@@ -4,95 +4,67 @@
 
 **A touch screen for Klipper, with Happy Hare, AFC, tool changers and Spoolman built in.**
 
-Formerly FreakyMate. An installed FreakyMate does not update itself to Sailhand: see
-[Coming from FreakyMate](docs/install.md#coming-from-freakymate).
+Sailhand is a native app for the display of a 3D printer. It runs on the printer host (Raspberry Pi, BTT CB1/CB2 and
+similar), starts fullscreen at boot and talks to [Klipper](https://www.klipper3d.org/) through
+[Moonraker](https://moonraker.readthedocs.io/). It is written in Rust with [Slint](https://slint.dev/) and needs no
+browser and no desktop.
 
-Sailhand is a small native app for the display on your 3D printer. It runs on the printer host (Raspberry Pi, BTT
-CB1/CB2 and similar), starts fullscreen at boot and talks to [Klipper](https://www.klipper3d.org/) through
-[Moonraker](https://moonraker.readthedocs.io/). Written in Rust with [Slint](https://slint.dev/): no browser, no
-desktop needed.
+Formerly FreakyMate; an installed FreakyMate does not update to Sailhand, see
+[Coming from FreakyMate](docs/install.md#coming-from-freakymate).
 
 ![Print page with Happy Hare and Spoolman](docs/screenshots/print.png)
 
-## At a glance
+## Features
 
-- **Everyday printing:** files with thumbnails, start, pause, cancel, exclude objects, pause at a layer; jog, move to a
-  typed position or live with joystick pads, home and level; routines (macros, bed calibration, PID tuning); heaters, fans, light, filament, console,
-  updates and Wi-Fi.
-- **Multi-material and several heads:** [Happy Hare](https://github.com/moggieuk/Happy-Hare) 4.1 or newer (also with
-  several units), [AFC](https://github.com/AFCProject/AFC-Klipper-Add-On) and tool changers with
-  [klipper-toolchanger](https://github.com/viesturz/klipper-toolchanger); ERCF, Tradrack, Box Turtle, StealthChanger
-  and more, on one Changer page.
-- **[Spoolman](https://github.com/Donkie/Spoolman):** the spool in use, a spool picker with weighing, and a hint
-  before a print when file and filament differ.
-- **Fits your printer:** shows only what your printer has, and points out what looks unusual without forbidding it.
-- **Needs:** Klipper with Moonraker on a Debian 12, Raspberry Pi OS Bookworm or Ubuntu 22.04 host (or newer) and a
-  display, ideally 5" at 800x480 with touch.
-- **Updates** through Moonraker's update manager, like Mainsail and Fluidd. No cloud, no telemetry.
+- **Printing:** files with thumbnails, start, pause, cancel, exclude objects, pause at a layer.
+- **Machine:** jog, move to a position or with joystick pads, home, level; bed calibration, PID tuning, macros;
+  heaters, fans, light, console, updates and Wi-Fi.
+- **Multi-material and tool changers:** [Happy Hare](https://github.com/moggieuk/Happy-Hare) 4.1 or newer,
+  [AFC](https://github.com/AFCProject/AFC-Klipper-Add-On) and
+  [klipper-toolchanger](https://github.com/viesturz/klipper-toolchanger) on one Changer page.
+- **[Spoolman](https://github.com/Donkie/Spoolman):** spool in use, spool picker with weighing, hints when file and
+  filament differ.
+- Shows only what the printer has. Updates through Moonraker's update manager. No cloud, no telemetry.
 
-|                                                   |                                                       |                                                         |
-| ------------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------- |
-| ![Files](docs/screenshots/files.png)              | ![Motion](docs/screenshots/move.png)                  | ![Thermal](docs/screenshots/temperature.png)            |
-| ![Happy Hare gates](docs/screenshots/mmu.png)     | ![Tool changer heads](docs/screenshots/toolchanger-heads.png) | ![Spool picker](docs/screenshots/spool-picker.png) |
-
-More pictures and every page in detail: [Features](docs/features.md). Which plugins and hardware work:
-[Requirements and hardware](docs/hardware.md).
+|                                               |                                                               |                                                    |
+| --------------------------------------------- | ------------------------------------------------------------- | -------------------------------------------------- |
+| ![Files](docs/screenshots/files.png)          | ![Motion](docs/screenshots/move.png)                          | ![Thermal](docs/screenshots/temperature.png)       |
+| ![Happy Hare gates](docs/screenshots/mmu.png) | ![Tool changer heads](docs/screenshots/toolchanger-heads.png) | ![Spool picker](docs/screenshots/spool-picker.png) |
 
 > [!IMPORTANT]
-> **Young software, tested on a few printers.** My means to test are limited: Sailhand runs on a modified Artillery
-> Sidewinder, a Voron 2.4 with Happy Hare and on a friend's Voron 2.4 with an ERCF, and it works well there (details in
-> [Requirements and hardware](docs/hardware.md#tested-setups)). Tool changers, AFC and Happy Hare with several units
-> have been built from the source code of these projects and tried against a simulated printer, not on real
-> machines. I am fairly confident that it works well on yours too; if it does not, please
-> [tell me](#contact-support-and-donations).
-> Sailhand moves motors, heats and restarts services, so do not leave the printer unattended while you try it. It
-> comes without warranty or liability, as far as the law allows (sections 15 and 16 of the [GPL](LICENSE)).
+> **Young software, tested on a few printers:** a modified Artillery Sidewinder and two Voron 2.4, one with Happy
+> Hare and one with an ERCF ([Tested setups](docs/hardware.md#tested-setups)). Tool changers, AFC and several Happy
+> Hare units were built from the source code of these projects and tried against a simulated printer. I am fairly
+> confident that it works on your printer too; if not, please [tell me](#contact).
+> Sailhand moves motors, heats and restarts services: do not leave the printer unattended while trying it. It comes
+> without warranty or liability, as far as the law allows (sections 15 and 16 of the [GPL](LICENSE)).
 
-## Install
+## Installation
 
-On the printer host, as the user that runs Klipper and Moonraker:
+Requires Klipper and Moonraker on Debian 12, Raspberry Pi OS Bookworm or Ubuntu 22.04 (or newer) and a display,
+ideally 5" at 800x480 with touch. Run on the printer host, as the user that runs Klipper and Moonraker:
 
 ```bash
 curl -fsSLO https://github.com/freakydude/sailhand/releases/latest/download/get-sailhand.sh
 bash get-sailhand.sh -m http://127.0.0.1:7125
 ```
 
-The script picks the build for your system, installs the few packages it needs and sets up a service. Sailhand then
-starts on the display at every boot, and new versions show up in the update list of Mainsail, Fluidd and its own
-System page.
-
-Other ways to run it, all described in [Install and update](docs/install.md):
-
-- [Android phone or tablet](docs/install.md#android) as touch screen near the printer
-- [Desktop window](docs/install.md#desktop-linux-windows) on Linux or Windows
-- [Debian and Arch Linux packages](docs/install.md#packages)
-- [Pre-release and pull request builds](docs/install.md#which-build),
-  [updates and channels](docs/install.md#updates-and-channels) and [uninstall](docs/install.md#uninstall)
-- [Coming from FreakyMate](docs/install.md#coming-from-freakymate): the update list does not switch over, move by hand
+Sailhand then starts on the display at every boot, and new versions appear in the update list of Mainsail, Fluidd and
+its own System page. Packages, Android, desktop and update channels: see [Installation](docs/install.md).
 
 ## Documentation
 
-| Page                                          | What it covers                                                                        |
-| --------------------------------------------- | ------------------------------------------------------------------------------------- |
-| [Requirements and hardware](docs/hardware.md) | Host, display, plugins and typical hardware, what is not supported yet, privacy       |
-| [Features](docs/features.md)                  | Every page in detail: print, motion, thermal, filament, changer, system, Spoolman     |
-| [Install and update](docs/install.md)         | Which build, printer host, Android, packages, desktop, update channels, uninstall      |
-| [Slicer and macros](docs/printer-setup.md)    | Thumbnails, layers, excluding objects; macros for filament, layer pause and tool spools |
-| [Configuration](docs/configuration.md)        | Command line, settings file, log, bug reports, Moonraker login, displays, network     |
-| [Troubleshooting](docs/troubleshooting.md)    | Black screen, no connection, touch, where the log is                                  |
-| [Development](docs/development.md)            | Build, simulated printer, checks and screenshots, CI and releases                     |
-| [Contributing](CONTRIBUTING.md)               | From an idea to a merged pull request                                                 |
+See the [documentation overview](docs/README.md).
 
-## Contact, support and donations
+## Contact
 
-Questions, ideas or a printer to show? Meet me and others who use Sailhand on Discord. Bugs and feature requests are
-welcome as [GitHub issues](https://github.com/freakydude/sailhand/issues/new/choose), pull requests too (see
-[Contributing](CONTRIBUTING.md)).
+Questions, ideas or a printer to show: join the Discord. Bugs and feature requests:
+[GitHub issues](https://github.com/freakydude/sailhand/issues/new/choose). Pull requests: see
+[Contributing](CONTRIBUTING.md).
 
 <a href="https://discord.gg/Ja2cxCcmJQ"><img src="https://img.shields.io/badge/Discord-join%20the%20chat-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join the Discord" height="40"></a>
 
-Sailhand is a private project that I work on in my spare time, so answers may take a while. If you like it and want
-to say thanks, you can support it here:
+Sailhand is a spare-time project, so answers may take a while. If you want to say thanks:
 
 <a href="https://ko-fi.com/freakydude"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support me on Ko-fi" height="40"></a>
 <a href="https://www.patreon.com/freakydude"><img src="https://c5.patreon.com/external/logo/become_a_patron_button.png" alt="Become a patron" height="40"></a>
@@ -100,36 +72,33 @@ to say thanks, you can support it here:
 
 ## Made possible by
 
-Sailhand only shows and controls what other projects do. Thank you to
+Sailhand only shows and controls what other projects do. Thank you to:
 
-- [Klipper](https://github.com/Klipper3d/klipper) and [Moonraker](https://github.com/Arksine/moonraker): the firmware
-  and the API that Sailhand talks to, including Moonraker's update manager, which installs its updates.
-- [Happy Hare](https://github.com/moggieuk/Happy-Hare) and [AFC](https://github.com/AFCProject/AFC-Klipper-Add-On)
-  for multi-material, [klipper-toolchanger](https://github.com/viesturz/klipper-toolchanger) and
-  [klipper-toolchanger-easy](https://github.com/jwellman80/klipper-toolchanger-easy) for tool changers,
-  [klipper-led_effect](https://github.com/julianschill/klipper-led_effect) for LED effects and
-  [Spoolman](https://github.com/Donkie/Spoolman) for keeping track of the spools.
+- [Klipper](https://github.com/Klipper3d/klipper) and [Moonraker](https://github.com/Arksine/moonraker), including
+  Moonraker's update manager.
+- [Happy Hare](https://github.com/moggieuk/Happy-Hare), [AFC](https://github.com/AFCProject/AFC-Klipper-Add-On),
+  [klipper-toolchanger](https://github.com/viesturz/klipper-toolchanger),
+  [klipper-toolchanger-easy](https://github.com/jwellman80/klipper-toolchanger-easy),
+  [klipper-led_effect](https://github.com/julianschill/klipper-led_effect) and
+  [Spoolman](https://github.com/Donkie/Spoolman).
 - [Mainsail](https://github.com/mainsail-crew/mainsail) and [Fluidd](https://github.com/fluidd-core/fluidd), whose
-  macro conventions (layer pause, spools of tool heads) Sailhand follows, and
-  [KlipperScreen](https://github.com/KlipperScreen/KlipperScreen) with the
+  macro conventions Sailhand follows, and [KlipperScreen](https://github.com/KlipperScreen/KlipperScreen) with the
   [KlipperScreen Happy Hare Edition](https://github.com/moggieuk/KlipperScreen-Happy-Hare-Edition) for their work on
-  running Klipper and Happy Hare from a touch screen.
-- [cage](https://github.com/cage-kiosk/cage), the Wayland kiosk that puts Sailhand fullscreen on the display, and
-  NetworkManager for the Wi-Fi settings.
-- [Slint](https://slint.dev/) for the UI toolkit, and the Rust crates Sailhand is built with, among them
-  [Tokio](https://tokio.rs/), [reqwest](https://github.com/seanmonstar/reqwest),
-  [tokio-tungstenite](https://github.com/snapview/tokio-tungstenite), [serde](https://serde.rs/),
-  [image](https://github.com/image-rs/image), [zbus](https://github.com/dbus2/zbus) and
-  [clap](https://github.com/clap-rs/clap); the [license](#license) section says where to find all of them.
+  Klipper touch screens.
+- [cage](https://github.com/cage-kiosk/cage), the Wayland kiosk, and NetworkManager.
+- [Slint](https://slint.dev/) and the Rust crates Sailhand is built with, among them [Tokio](https://tokio.rs/),
+  [reqwest](https://github.com/seanmonstar/reqwest), [tokio-tungstenite](https://github.com/snapview/tokio-tungstenite),
+  [serde](https://serde.rs/), [image](https://github.com/image-rs/image), [zbus](https://github.com/dbus2/zbus) and
+  [clap](https://github.com/clap-rs/clap).
 - [#3DBenchy](https://www.3dbenchy.com/) (CC0) for the boat in the screenshots.
 
 ## License
 
-GPL-3.0-or-later, see [LICENSE](LICENSE). Slint is used under its GPLv3 option. The packages list the licenses of
-all dependencies in `THIRD-PARTY-LICENSES.html`.
+GPL-3.0-or-later, see [LICENSE](LICENSE). Slint is used under its GPLv3 option. The packages list the licenses of all
+dependencies in `THIRD-PARTY-LICENSES.html`.
 
-- **Use is free for everyone**, companies included, for example on your own printers or in a print farm.
-- **Building Sailhand into a product** (preinstalled on printers, displays or kits) is possible under the GPL's
-  conditions. If they do not fit your plans, I am open to a commercial license: see [COMMERCIAL.md](COMMERCIAL.md).
+- **Use is free for everyone**, companies included, e.g. on your own printers or in a print farm.
+- **Building Sailhand into a product** (preinstalled on printers, displays or kits) is possible under the GPL. For
+  other terms, see [COMMERCIAL.md](COMMERCIAL.md).
 - **Name and logo** are not covered by the GPL; forks and products need their own name, see
   [TRADEMARKS.md](TRADEMARKS.md).

@@ -47,7 +47,15 @@ component WifiRow inherits ListRow {
                 overflow: elide;
             }
         }
-        if root.network.secured && root.network.in-range: Image {
+        if root.network.active: Image {
+            cross-axis-self-alignment: center;
+            source: Icons.ui-check;
+            colorize: Theme.accent;
+            width: Theme.icon-small;
+            height: Theme.icon-small;
+        }
+        // The check of the connected network takes the place of its lock: the name keeps the room.
+        if root.network.secured && root.network.in-range && !root.network.active: Image {
             cross-axis-self-alignment: center;
             source: Icons.ui-lock;
             colorize: Theme.muted;

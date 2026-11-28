@@ -1,84 +1,125 @@
-// Updates of the printer host through Moonraker's update manager; a tab of the system pages.
+// Updates of the printer host through Moonraker's update manager; a tab of the system pages. Built like the heaters:
+// one bar per component on the page, with its own button while it has an update; what stands and the buttons for all
+// above them (Frank 2026-11-28).
 
 import { Theme } from "../theme.slint";
 import { StateIcons } from "../state-icons.slint";
 import { Icons } from "../icons.slint";
-import { Actions, Confirm, Printer, UiSettings, Severity } from "../state.slint";
-import { Card, IconButton, IconLabel, ScrollList } from "../components/controls.slint";
+import { Actions, Confirm, Printer, UiSettings, Severity, UpdateItem } from "../state.slint";
+import { ButtonKind, IconButton, IconLabel, ScrollList, WrapText } from "../components/controls.slint";
 import { SystemTabs } from "../components/system-tabs.slint";
 
-export component UpdatesPage inherits Rectangle {
-    property <length> row-height: 48px;
+// One component: its name and version or what is new; "Update" only while it has one.
+component UpdateRow inherits Rectangle {
+    in property <UpdateItem> update;
+    height: Theme.row-height;
+    border-radius: Theme.radius;
+    background: Theme.surface;
+    accessible-role: list-item;
+    accessible-label: root.update.label;
 
+    HorizontalLayout {
+        padding: Theme.spacing-small;
+        padding-left: Theme.padding;
+        spacing: Theme.spacing;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text {
+                text: root.update.label;
+                color: Theme.foreground;
+                font-size: Theme.font-normal;
+                font-weight: root.update.has-update ? 700 : 400;
+                overflow: elide;
+            }
+            if root.update.up-to-date: IconLabel {
+                icon: Icons.ui-check;
+                text: root.update.detail;
+                color: Theme.muted;
+                font-size: Theme.font-small;
+                icon-size: Theme.icon-compact;
+            }
+            if !root.update.up-to-date: Text {
+                text: root.update.detail;
+                color: root.update.has-update ? StateIcons.severity-color(Severity.attention) : Theme.muted;
+                font-size: Theme.font-small;
+                overflow: elide;
+            }
+        }
+        if root.update.has-update: IconButton {
+            width: 2 * Theme.button-narrow;
+            icon: Icons.system-update;
+            icon-size: Theme.icon-small;
+            horizontal: true;
+            text: @tr("Update");
+            enabled: !Printer.host-actions-locked;
+            clicked => { Confirm.ask(@tr("Update {}", root.update.label), root.update.detail, "upgrade", root.update.name, false); }
+        }
+    }
+}
+
+export component UpdatesPage inherits Rectangle {
     init => { Actions.refresh-system(); }
 
     VerticalLayout {
         padding: Theme.padding;
         spacing: Theme.spacing;
         SystemTabs { }
-        Card {
-            title: @tr("Updates");
-            icon: Icons.system-update;
-            vertical-stretch: 1;
-            // Moonraker's updates replace only the program folder; what install.sh set up as root may be older.
-            if UiSettings.setup-command != "": IconLabel {
-                icon: Icons.ui-warning;
-                text: @tr("Finish the last update: run {} once on the printer host.", UiSettings.setup-command);
+        HorizontalLayout {
+            spacing: Theme.spacing;
+            height: Theme.touch;
+            // Why the buttons are grey (the status bar names the running command), or what there is to do.
+            if Printer.updates-busy: IconLabel {
+                horizontal-stretch: 1;
+                icon: Icons.ui-lock;
+                text: @tr("Locked while updating");
                 color: StateIcons.severity-color(Severity.attention);
                 font-size: Theme.font-small;
-                icon-size: Theme.icon-compact;
             }
-            update-list := ScrollList {
-                property <length> row-pitch: root.row-height + Theme.spacing-medium;
-                vertical-stretch: 1;
-                content-height: Printer.updates.length * self.row-pitch;
-                for update[index] in Printer.updates: HorizontalLayout {
-                    y: index * update-list.row-pitch;
-                    width: update-list.row-width;
-                    height: root.row-height;
-                    spacing: Theme.spacing;
-                    VerticalLayout {
-                        horizontal-stretch: 1;
-                        alignment: center;
-                        Text { text: update.label; color: Theme.foreground; font-size: Theme.font-normal; overflow: elide; }
-                        if update.up-to-date: IconLabel { icon: Icons.ui-check; text: update.detail; color: Theme.muted; font-size: Theme.font-small; icon-size: Theme.icon-compact; }
-                        if !update.up-to-date: Text { text: update.detail; color: update.has-update ? StateIcons.severity-color(Severity.attention) : Theme.muted; font-size: Theme.font-small; overflow: elide; }
-                    }
-                    IconButton {
-                        width: 128px;
-                        // Fits the row, so the buttons of two updates do not touch.
-                        min-height: 40px;
-                        icon: Icons.system-update;
-                        icon-size: Theme.icon-small;
-                        horizontal: true;
-                        text: @tr("Update");
-                        enabled: update.has-update && !Printer.host-actions-locked;
-                        clicked => { Confirm.ask(@tr("Update {}", update.label), update.detail, "upgrade", update.name, false); }
-                    }
-                }
+            if !Printer.updates-busy: WrapText {
+                horizontal-stretch: 1;
+                text: Printer.updates-available > 0 ? @tr("{} updates available.", Printer.updates-available)
+                    : @tr("Everything is up to date.");
+                color: Theme.muted;
+                font-size: Theme.font-small;
             }
-            HorizontalLayout {
-                spacing: Theme.spacing;
-                // Why the buttons are grey; the busy wheel in the status bar shows the running command.
-                // Always in the row, so the stretch stays; shown only while busy.
-                IconLabel {
-                    visible: Printer.updates-busy;
-                    horizontal-stretch: 1;
-                    icon: Icons.ui-lock;
-                    text: @tr("Locked while updating");
-                    color: StateIcons.severity-color(Severity.attention);
-                    font-size: Theme.font-small;
-                }
-                IconButton {
-                    width: 140px;
-                    height: Theme.touch;
-                    icon: Icons.ui-refresh;
-                    icon-size: Theme.icon-small;
-                    horizontal: true;
-                    text: @tr("Check");
-                    enabled: !Printer.host-actions-locked;
-                    clicked => { Actions.refresh-updates(); }
-                }
+            IconButton {
+                width: 2 * Theme.button-narrow;
+                icon: Icons.ui-refresh;
+                icon-size: Theme.icon-small;
+                horizontal: true;
+                text: @tr("Check");
+                enabled: !Printer.host-actions-locked;
+                clicked => { Actions.refresh-updates(); }
+            }
+            // Like Mainsail: all at once, in Moonraker's order.
+            if Printer.updates-available > 0: IconButton {
+                width: 2 * Theme.button-narrow + Theme.spacing-large;
+                icon: Icons.system-update;
+                icon-size: Theme.icon-small;
+                horizontal: true;
+                kind: ButtonKind.accent;
+                text: @tr("Update all");
+                enabled: !Printer.host-actions-locked;
+                clicked => { Confirm.ask(@tr("Update all"), @tr("{} updates are installed one after the other.", Printer.updates-available), "upgrade-all", "", false); }
+            }
+        }
+        // Moonraker's updates replace only the program folder; what install.sh set up as root may be older.
+        if UiSettings.setup-command != "": IconLabel {
+            icon: Icons.ui-warning;
+            text: @tr("Finish the last update: run {} once on the printer host.", UiSettings.setup-command);
+            color: StateIcons.severity-color(Severity.attention);
+            font-size: Theme.font-small;
+            icon-size: Theme.icon-compact;
+        }
+        update-list := ScrollList {
+            property <length> row-pitch: Theme.row-height + Theme.spacing;
+            vertical-stretch: 1;
+            content-height: Printer.updates.length * self.row-pitch;
+            for update[index] in Printer.updates: UpdateRow {
+                y: index * update-list.row-pitch;
+                width: update-list.row-width;
+                update: update;
             }
         }
     }

@@ -1,0 +1,12 @@
+// Preview: the system tab of the system pages with the sample printer.
+
+import { AppWindow } from "../app.slint";
+import { Navigation, Page } from "../state.slint";
+import { Sample } from "sample.slint";
+
+export component SystemPreview inherits AppWindow {
+    init => {
+        Sample.ready-printer();
+        Navigation.page = Page.system;
+    }
+}

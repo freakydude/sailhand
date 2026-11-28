@@ -1,229 +1,261 @@
-# Install and update
+# Installation
 
-Sailhand is young software: the note in the [README](../README.md) applies to every build and every way of
-installing it. What the host needs: [Requirements and hardware](hardware.md#requirements).
+This document describes how to install, update and remove Sailhand. Check the
+[requirements](hardware.md#requirements) first. Sailhand is young software; the note in the [README](../README.md)
+applies to every build.
 
-Ways to run it: on the [printer host](#printer-host) (the main use case), on an [Android](#android) phone or tablet, as
-[Debian or Arch package](#packages), or in a [desktop window](#desktop-linux-windows) on Linux or Windows.
+## Choosing a build
 
-## Which build
+The [releases page](https://github.com/freakydude/sailhand/releases) offers two builds:
 
-The [releases page](https://github.com/freakydude/sailhand/releases) offers two kinds of builds, and every open pull
-request is built as well:
+| Build       | Content                                                         | Update channel |
+| ----------- | --------------------------------------------------------------- | -------------- |
+| Release     | A tagged state of `main` (`vX.Y.0`). Few updates.               | `stable`       |
+| Pre-release | The latest `main` (`vX.Y.Z`), replaced by every merged change.  | `beta`         |
 
-| Build            | What it is                                                                          | Where                                                                                            |
-| ---------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| **Release**      | A tagged state of `main` (`vX.Y.0`), when a set of changes feels finished. Fewer updates, more time in use. | [Releases](https://github.com/freakydude/sailhand/releases/latest), update channel `stable` |
-| **Pre-release**  | Always the latest `main`, replaced by every merged change. The newest functions first.                      | [Releases](https://github.com/freakydude/sailhand/releases), update channel `beta`          |
-| **Pull request** | The state of an open pull request, to try a change before it is merged.             | Artifacts of the pull request's CI run (needs a GitHub login), see below                      |
+Every change reaches `main` through a reviewed pull request with green checks (tests, builds and packages for all
+targets), and a release was the pre-release before. Testing on real printers is limited to the printers listed in
+[Tested setups](hardware.md#tested-setups).
 
-Neither release nor pre-release is an untested nightly: a change only reaches `main` through a reviewed pull request
-whose automated checks (tests, builds and packages for all targets) are green, and a release is a state that was the
-pre-release before. Beyond that, testing on real printers is limited to a few machines (see
-[Requirements and hardware](hardware.md)), so the note in the README applies to both builds. Pick the release if you
-want few updates, the pre-release if you want to follow the development; the
-[update channel](#updates-and-channels) decides which one Moonraker installs.
+Every open pull request is built as well. Its packages (`packages-<target>`) are listed under Artifacts on the page of
+its CI run; downloading them needs a GitHub login. Install such a zip [by hand](#installing-from-the-zip). Moonraker
+does not offer pull request builds as updates; the next pre-release (`beta`) or release (`stable`) replaces it.
 
-**Builds of a pull request.** The packages (`packages-<target>`, the same zips, `.deb` and Arch packages as a release)
-are listed under Artifacts on the page of its CI run; a pull request from a branch of this repository also gets a
-comment with the link. Downloading them needs a GitHub login. Install such a zip by hand as described under
-[Printer host](#printer-host). Moonraker does not offer pull request builds as updates: on the `beta` channel the next
-pre-release replaces it, on `stable` the next release.
+## Installing on the printer host
 
-## Printer host
+Sailhand runs on the printer host, starts fullscreen on the display at boot and is updated by Moonraker's update
+manager. One build per architecture (`aarch64`, `armv7`, `x86_64`) runs on every system with glibc 2.35 or newer and
+the packages `cage` and `seatd`:
 
-This is the main use case: Sailhand runs on the host of the printer (Raspberry Pi OS, Armbian or another
-Debian- or Ubuntu-based system with the display attached), starts fullscreen on the display at boot and updates itself
-through Moonraker's update manager, like Mainsail or Fluidd.
+| System                                    | Status                                                 |
+| ----------------------------------------- | ------------------------------------------------------ |
+| Debian 12 Bookworm, 13 Trixie             | supported                                              |
+| Raspberry Pi OS Bookworm or newer         | supported (32-bit and 64-bit)                          |
+| Ubuntu 22.04, 24.04 and Armbian on them   | supported; `cage` and `seatd` come from `universe`     |
+| Armbian Bookworm or Trixie                | supported                                              |
+| Debian 11 Bullseye and images based on it | not supported: no `cage` and no `seatd`                |
 
-**Supported systems.** One build per architecture runs on every system that has glibc 2.35 or newer and the kiosk
-packages `cage` and `seatd`:
-
-| System                                    | Status                                                                 |
-| ----------------------------------------- | ---------------------------------------------------------------------- |
-| Debian 12 Bookworm, 13 Trixie             | supported                                                              |
-| Raspberry Pi OS Bookworm or newer         | supported (32-bit and 64-bit)                                          |
-| Ubuntu 22.04, 24.04 and Armbian on them   | supported; `cage` and `seatd` come from `universe`                     |
-| Armbian Bookworm or Trixie                | supported (Armbian uses Debian's packages)                             |
-| Debian 11 Bullseye and images based on it | not supported: it has neither `cage` nor `seatd`; update the system    |
-
-Builds for `aarch64-unknown-linux-gnu` (64-bit, e.g. CB1/CB2, Raspberry Pi 4/5 with a 64-bit system),
-`armv7-unknown-linux-gnueabihf` (32-bit systems) and `x86_64-unknown-linux-gnu`. The installer checks glibc,
-architecture and packages first and stops with a message if something does not fit.
-
-1. Download and start the installer as your normal user (the one running Klipper and Moonraker). The script picks
-   the zip for your system's architecture, unpacks it to a temporary directory, runs `install.sh` with your options
-   and removes the temporary directory again:
-
-   ```bash
-   curl -fsSLO https://github.com/freakydude/sailhand/releases/latest/download/get-sailhand.sh
-   bash get-sailhand.sh -m http://127.0.0.1:7125     # add -c beta for the pre-release channel
-   ```
-
-2. Or by hand: download the zip for your architecture from the
-   [releases](https://github.com/freakydude/sailhand/releases) (release or pre-release, see [Which build](#which-build)), unpack it and
-   run the installer:
-
-   ```bash
-   unzip sailhand-aarch64-unknown-linux-gnu.zip -d sailhand-setup
-   cd sailhand-setup && ./install.sh -m http://127.0.0.1:7125
-   ```
-
-   The installer copies everything to `~/sailhand`; the unpacked `sailhand-setup` can be deleted afterwards.
-
-   The installer
-   - installs the packages from `system-dependencies.json` (among them `cage`, a minimal Wayland kiosk compositor),
-   - copies the program to `~/sailhand` and creates the systemd service `sailhand` (fullscreen on `tty1`, through
-     the kiosk compositor `cage`). On systems without a DRM/KMS device it uses the
-     [framebuffer fallback](#framebuffer-fallback) instead. Run the installer again after changing the display,
-   - allows brightness and screen standby for the group `video` (udev rule `70-sailhand-backlight.rules`; only
-     displays with a controllable backlight have one, see [Configuration](configuration.md#brightness-and-standby)),
-   - registers it with Moonraker's update manager (`[update_manager sailhand]` in `moonraker.conf`, service in
-     `moonraker.asvc`) and restarts Moonraker.
-
-   Options: `-m <moonraker url>`, `-d <printer_data folder>` (default `~/printer_data`), `-c stable|beta` (update channel, see [Updates and channels](#updates-and-channels)).
-   Run again, it keeps the address and folder of the existing installation unless you give them.
-   Settings go to `printer_data/config/sailhand.conf` (INI, like `moonraker.conf`), next to the Klipper configs, so they can be edited in
-   Mainsail or Fluidd (see [Configuration](configuration.md#settings-file)). The log is `printer_data/logs/sailhand.log` (Mainsail: Machine → logs), see [Configuration](configuration.md#log).
-   To remove it again, see [Uninstall](#uninstall).
-
-### Framebuffer fallback
-
-`cage` needs a DRM/KMS device (`/dev/dri/card*`). Small displays with only a framebuffer driver (SPI, fbtft, e.g.
-`fb_st7796s`) have none. On such a system the installer sets up the service differently: Sailhand draws straight to
-`/dev/fbN` without `cage` (`--framebuffer`, software rendering, see [Configuration](configuration.md#command-line)), and
-the text console is detached from the framebuffer while it runs. Leave the display driver at `rotate=0` and set
-`rotation: 90`, `180` or `270` in the `[sailhand]` section of `sailhand.conf` instead
-([settings](configuration.md#settings-file)): Sailhand then turns the picture (clockwise by that angle) and the touch
-itself, which a driver of an SPI display (e.g. TFT35) often does not do for touch. This is a fallback: HDMI and DSI displays use the normal kiosk.
-
-**Taps land off target.** A resistive touch panel (ADS7846, TSC2007 and the like) that was never calibrated reports
-positions beside the finger, often pulled towards the middle of the screen: buttons light up but do not react, the
-narrow ones at the edges most of all. Calibrate it once:
+Run as the user that runs Klipper and Moonraker:
 
 ```bash
-sudo bash ~/sailhand/touch-calibrate.sh                  # zip installer
-sudo bash /usr/share/sailhand/touch-calibrate.sh         # .deb or Arch package
+curl -fsSLO https://github.com/freakydude/sailhand/releases/latest/download/get-sailhand.sh
+bash get-sailhand.sh -m http://127.0.0.1:7125
 ```
 
-It stops Sailhand, shows five crosshairs (tap their centres, a fingernail is more precise), turns the result into
-libinput's calibration matrix and, after asking, stores it as a udev rule in
-`/etc/udev/rules.d/99-touch-calibration.rules`; then Sailhand starts again. It needs tslib's tools (`libts-bin`, on Arch
-`tslib`) and installs them if they are missing. The script is also
-[on GitHub](https://github.com/freakydude/sailhand/blob/main/scripts/touch-calibrate.sh). The rule belongs to the
-display, so uninstalling Sailhand keeps it; to undo the calibration, delete the file and run
-`sudo udevadm control --reload && sudo udevadm trigger`, then restart Sailhand.
+The script downloads the zip for the architecture of the host and runs its `install.sh` with the given options. The
+installer checks glibc, architecture and packages first and stops with a message if something does not fit.
+
+| Option                    | Meaning                                                                   |
+| ------------------------- | ------------------------------------------------------------------------- |
+| `-m <url>`                | Moonraker address                                                         |
+| `-d <folder>`             | `printer_data` folder. The default is `~/printer_data`.                   |
+| `-c stable\|beta`         | [Update channel](#updates-and-channels). The default is `stable`.         |
+
+Run again, the installer keeps the Moonraker address and the `printer_data` folder of the existing installation
+unless they are given.
+
+The installer:
+
+- installs the packages listed in `system-dependencies.json`, among them the kiosk compositor `cage`;
+- copies the program to `~/sailhand`;
+- creates the systemd service `sailhand`: fullscreen on `tty1` through `cage`, or the
+  [framebuffer fallback](#framebuffer-fallback) on a system without a DRM/KMS device;
+- installs the udev rule `70-sailhand-backlight.rules` for [brightness and standby](configuration.md#brightness-and-standby)
+  and the polkit rule `50-sailhand.rules` for the [network settings](configuration.md#network-settings), and adds the
+  user to the groups `video`, `input`, `render`, `i2c` and `netdev`;
+- adds `[update_manager sailhand]` to `moonraker.conf` and `sailhand` to `moonraker.asvc`, then restarts Moonraker.
+
+Run the installer again after changing the display.
+
+Files of an installation:
+
+| Path                                      | Content                                                          |
+| ----------------------------------------- | ---------------------------------------------------------------- |
+| `~/sailhand`                              | The program. Moonraker replaces this folder on an update.        |
+| `printer_data/config/sailhand.conf`       | [Settings](configuration.md#settings-file)                       |
+| `printer_data/logs/sailhand.log`          | [Log](configuration.md#log)                                      |
+| `~/.config/sailhand/credentials.json`     | [Moonraker login](configuration.md#moonraker-login) and trusted certificates |
+
+### Installing from the zip
+
+Download `sailhand-<target>.zip` for the architecture from the
+[releases](https://github.com/freakydude/sailhand/releases), then:
+
+```bash
+unzip sailhand-aarch64-unknown-linux-gnu.zip -d sailhand-setup
+cd sailhand-setup && ./install.sh -m http://127.0.0.1:7125
+```
+
+The options are the same as above. The folder `sailhand-setup` can be deleted afterwards.
+
+## Framebuffer fallback
+
+`cage` needs a DRM/KMS device (`/dev/dri/card*`). Small displays with only a framebuffer driver (SPI, fbtft, e.g.
+`fb_st7796s`) have none. On such a system the installer sets up the service with `--framebuffer`: Sailhand draws to
+`/dev/fbN` with software rendering, and the text console is detached from the framebuffer while it runs. HDMI and DSI
+displays use `cage`.
+
+Leave the display driver at `rotate=0` and set the rotation in `sailhand.conf` instead. Sailhand then turns picture
+and touch together:
+
+```ini
+[sailhand]
+rotation: 90    # 0, 90, 180 or 270, clockwise
+```
+
+### Calibrating the touch panel
+
+A resistive touch panel (ADS7846, TSC2007 and similar) that was never calibrated reports taps beside the finger,
+often pulled towards the middle of the screen. Buttons then light up but do not react, the narrow ones at the edges
+most of all. Calibrate it once:
+
+```bash
+sudo bash ~/sailhand/touch-calibrate.sh            # zip installer
+sudo bash /usr/share/sailhand/touch-calibrate.sh   # .deb or Arch package
+```
+
+The script stops Sailhand and shows five crosshairs; tap their centres (a fingernail is more precise). It stores the
+result as libinput calibration matrix in `/etc/udev/rules.d/99-touch-calibration.rules` and starts Sailhand again. It
+installs tslib's tools (`libts-bin`, on Arch `tslib`) if they are missing.
+
+The rule belongs to the display and stays when Sailhand is removed. To undo the calibration, delete the file, run the
+following and restart Sailhand:
+
+```bash
+sudo udevadm control --reload && sudo udevadm trigger
+```
+
+## Debian package
+
+Each release contains `sailhand_<version>_<arch>.deb` for `amd64`, `arm64` and `armhf`. apt installs the dependencies;
+Moonraker does **not** update the package. Use either the installer or a package, not both: both want `tty1`.
+
+```bash
+sudo apt install ./sailhand_<version>_arm64.deb
+sudo systemctl disable getty@tty1             # free tty1 for the kiosk
+sudo usermod -aG video,i2c,netdev $USER       # brightness, DDC/CI monitors, Wi-Fi
+sudo systemctl enable --now sailhand@$USER    # fullscreen on tty1 as this user
+```
+
+To remove it:
+
+```bash
+sudo apt remove sailhand && sudo systemctl enable getty@tty1
+```
+
+## Arch Linux package
+
+Each release contains `sailhand-<version>-1-<arch>.pkg.tar.zst` for `x86_64`, `aarch64` and `armv7h` (Arch Linux
+ARM), built from the same binary as the `.deb` with the same service. It has had little testing. There is no
+repository; update by installing the next file.
+
+```bash
+sudo pacman -U sailhand-<version>-1-x86_64.pkg.tar.zst
+sudo systemctl disable getty@tty1
+sudo systemctl enable --now sailhand@$USER
+```
+
+To remove it:
+
+```bash
+sudo pacman -R sailhand && sudo systemctl enable getty@tty1
+```
 
 ## Android
 
-An old Android phone or tablet near the printer can serve as touch screen: the same UI, in landscape. It needs Android
-7.0 or newer on a 64-bit ARM device, and Moonraker must be reachable over the home network (plain `http`/`ws`). So far
-it has been tried in the Android emulator and on a real phone with a printer, not yet on many devices.
+An Android phone or tablet near the printer can serve as touch screen. It needs Android 7.0 or newer on a 64-bit ARM
+device and a Moonraker reachable over the network. It has been tried in the emulator and on one phone.
 
 1. Download `sailhand-<version>-arm64-v8a-prod-release.apk` from the latest
-   [pre-release](https://github.com/freakydude/sailhand/releases) and open it on the device; allow installing from
+   [pre-release](https://github.com/freakydude/sailhand/releases) and open it on the device. Allow installing from
    unknown sources when Android asks.
-2. Updates: add the repository `freakydude/sailhand` to [Obtainium](https://github.com/ImranR98/Obtainium) and enable
-   pre-releases.
+2. For updates, add the repository `freakydude/sailhand` to [Obtainium](https://github.com/ImranR98/Obtainium) and
+   enable pre-releases.
 
-For a bug report, Settings has "Export log": it copies the log of the last days into one text file you can attach to the
-issue; IP addresses, URLs, local host names, uuids, MAC addresses and user names in home paths are replaced in it. On Android 10 and newer it lands in `Download/Sailhand`; on Android 7 to 9 in the app's own folder
-(`Android/data/de.freakydu.sailhand/files/Download`), which the screen names after the export.
+To check the signature, run:
 
-The APK is signed with a release key; `apksigner verify --print-certs <apk>` shows the SHA-256 fingerprint of its
-certificate, which must be <!-- TODO Frank: SHA-256 fingerprint of the release certificate -->.
+```bash
+apksigner verify --print-certs sailhand-<version>-arm64-v8a-prod-release.apk
+```
 
-The APK in the artifacts of a pull request (`…-dev-release.apk`) is a test build: it installs as a separate app,
-Sailhand Dev, with its own settings, and leaves an installed Sailhand alone.
+The output must contain:
 
-## Packages
+```text
+Signer #1 certificate SHA-256 digest: bd3c83f2cd1096bc1eee5b43ad452781b0888510297b474c842a1b5e255aea16
+```
 
-Besides the Moonraker route there are plain packages for Debian-based and Arch-based systems:
+For a bug report, Settings → **Export log** writes the log of the last days to one text file, with addresses, host
+names, uuids and user names replaced. It lands in `Download/Sailhand` (Android 10 and newer) or in
+`Android/data/de.freakydu.sailhand/files/Download` (Android 7 to 9).
 
-- **Debian package**: each release contains `sailhand_<version>_<arch>.deb` (`amd64`, `arm64`, `armhf`). apt installs
-  the dependencies and removes the package cleanly, but Moonraker does **not** update it, install newer `.deb` files
-  yourself. Use either the zip installer or the package, not both (they would compete for `tty1`).
-
-  ```bash
-  sudo apt install ./sailhand_<version>_arm64.deb
-  sudo systemctl disable getty@tty1                # free tty1 for the kiosk
-  sudo usermod -aG video $USER                  # brightness and standby, if the display has a backlight
-  sudo usermod -aG i2c $USER                    # the same for a monitor on DDC/CI, with `ddcutil` installed
-  sudo systemctl enable --now sailhand@$USER  # fullscreen on tty1 as this user
-  # remove again (stops and disables all sailhand@ instances)
-  sudo apt remove sailhand && sudo systemctl enable getty@tty1
-  ```
-
-- **Arch Linux package**: each release also contains `sailhand-<version>-1-<arch>.pkg.tar.zst` for `x86_64`,
-  `aarch64` and `armv7h` (Arch Linux ARM). It is built in CI from the same binary as the `.deb`, with the same files and kiosk
-  service, and has had little testing. There is no repository: download the file and update by installing the next one.
-  As with the `.deb`, use either the zip installer or the package, not both (they would compete for `tty1`).
-
-  ```bash
-  sudo pacman -U sailhand-<version>-1-x86_64.pkg.tar.zst
-  sudo systemctl disable getty@tty1                # free tty1 for the kiosk
-  sudo systemctl enable --now sailhand@$USER     # fullscreen on tty1 as this user
-  # remove again
-  sudo pacman -R sailhand && sudo systemctl enable getty@tty1
-  ```
+The APK of a pull request (`…-dev-release.apk`) installs as a separate app, Sailhand Dev, with its own settings.
 
 ## Desktop (Linux, Windows)
 
-On a desktop (Linux PC, Raspberry Pi OS with desktop, Windows) the program opens as a normal window and talks to any
-Moonraker over the network. On Debian and Ubuntu install the [`.deb`](#packages) and start Sailhand from the
-application menu or with `sailhand` in a terminal (skip the `systemctl` lines, they set up the kiosk); on Windows
-unpack `sailhand-x86_64-pc-windows-msvc.zip` and run `sailhand.exe`. There is no Windows installer yet. Choose the
-printer on System → Printers or set it with `-m` (default `http://127.0.0.1:7125`). For fullscreen with a mouse,
-switch on Fullscreen on System → Settings → Display; `-f` is the kiosk mode for a touch screen and hides the mouse
-pointer.
+On a desktop Sailhand opens as a window and connects to any Moonraker on the network.
+
+- Debian and Ubuntu: install the [`.deb`](#debian-package) without the `systemctl` lines, then start `sailhand` from
+  the application menu or a terminal.
+- Windows: unpack `sailhand-x86_64-pc-windows-msvc.zip` and run `sailhand.exe`. There is no installer yet.
+
+Choose the printer on System → Printers, or start with `-m <url>`. System → Settings → Display → Fullscreen fills the
+screen and keeps the mouse pointer; `-f` is the kiosk mode for touch screens and hides it (see
+[Command line](configuration.md#command-line)).
 
 ## Updates and channels
 
-After the installation Sailhand shows up in the update list of Mainsail, Fluidd and its own System page.
-Moonraker downloads the matching zip from the GitHub releases, replaces `~/sailhand` and restarts the service.
-The section written by the installer (add it yourself if `moonraker.conf` lives elsewhere):
+Sailhand appears in the update list of Mainsail, Fluidd and its own System page. Moonraker downloads the zip of the
+new version, replaces `~/sailhand` and restarts the service. The installer writes this section to `moonraker.conf`;
+add it by hand if `moonraker.conf` lives elsewhere:
 
 ```ini
 [update_manager sailhand]
 type: zip
-channel: stable          # beta = also the pre-release (current main)
+channel: stable
 repo: freakydude/sailhand
 path: ~/sailhand
 managed_services: sailhand
 system_dependencies: system-dependencies.json
 ```
 
-| Channel  | What you get                                                                                                                        |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `stable` | Only releases `vX.Y.0`. Few updates, more time in use.                                                                              |
-| `beta`   | In addition the pre-release of **every** change on `main` (`vX.Y.Z`, replaced by the next one). New functions first.               |
+| Channel  | Updates                                                         |
+| -------- | --------------------------------------------------------------- |
+| `stable` | Releases `vX.Y.0` only                                          |
+| `beta`   | Releases and the pre-release of every change on `main`          |
 
-To change the channel set `channel:` in that section and restart Moonraker (`sudo systemctl restart moonraker`). The
-installer only writes the section once: re-running `install.sh` with `-c beta` does not change an existing `channel`
-line, so edit it by hand. Your edits survive later updates, because Moonraker only replaces the program folder.
+To change the channel, edit `channel:` and restart Moonraker:
 
-Because of that, what the installer set up outside the program folder (the service and its options, the udev and
-polkit rules, the groups) stays as it was. When a release needs more there, the Updates tab of the System page says
-so: run `~/sailhand/install.sh` once. Without `-m` and `-d` it keeps the Moonraker address and the `printer_data`
-folder of the existing installation; your settings stay. The Debian package brings everything along with each
-version.
+```bash
+sudo systemctl restart moonraker
+```
+
+The installer writes the section only once; `-c beta` does not change an existing `channel:` line.
+
+An update replaces only the program folder. When a version needs more outside of it (service options, udev or polkit
+rules, groups), System → Updates says so. Then run the installer once; it keeps address, folder and settings:
+
+```bash
+~/sailhand/install.sh
+```
+
+The Debian package brings everything along with each version.
 
 ## Coming from FreakyMate
 
-Sailhand was called FreakyMate until v0.6.x. It is a new program with new names (service, folder, settings file,
-update entry), so an existing FreakyMate does **not** turn into Sailhand by itself. Do not rely on its update entry:
-the new packages are named `sailhand-…` and contain `sailhand` instead of `freakymate`, and the old service, rules and
-entries are not replaced. Switch once by hand:
+Sailhand was called FreakyMate until v0.6.x. Service, folder, settings file and update entry have new names, so
+FreakyMate does **not** update to Sailhand. Switch once by hand:
 
-1. Uninstall FreakyMate: `~/freakymate/uninstall.sh` (installer) or `sudo apt remove freakymate` (package). Both
-   want `tty1`, so do not run them side by side. The Sailhand installer stops with a hint as long as something of
-   FreakyMate is left.
+1. Remove FreakyMate. The Sailhand installer refuses to run while parts of it are left.
 
-   If Update was pressed for FreakyMate after the rename, Moonraker has emptied `~/freakymate` (it removes the folder,
-   then fails on the new release) and `uninstall.sh` is gone with it; the screen stays dark. Then remove it by hand,
-   with your `printer_data` folder if it is not `~/printer_data`:
+   ```bash
+   ~/freakymate/uninstall.sh          # installed with the installer
+   sudo apt remove freakymate         # installed as package
+   ```
 
-   ```sh
+   If Update was pressed for FreakyMate after the rename, Moonraker has emptied `~/freakymate`, `uninstall.sh` is
+   gone and the screen stays dark. Remove it by hand (adjust `~/printer_data` if needed):
+
+   ```bash
    sudo systemctl disable --now freakymate.service
    sudo rm -f /etc/systemd/system/freakymate.service /etc/polkit-1/rules.d/50-freakymate.rules \
      /etc/udev/rules.d/70-freakymate-backlight.rules
@@ -234,34 +266,30 @@ entries are not replaced. Switch once by hand:
    rm -rf ~/freakymate
    ```
 
-   Then delete the `[update_manager freakymate]` section with its lines from `moonraker.conf` (Mainsail: Machine →
-   config) and restart Moonraker.
-2. Install Sailhand as in [Printer host](#printer-host) or [Packages](#packages).
-3. Keep your settings: the uninstall leaves them in `~/printer_data/config/`. If the file is `freakymate.conf`, the
-   keys did not change, so copy it:
-   `cp ~/printer_data/config/freakymate.conf ~/printer_data/config/sailhand.conf` (only the comment in its first lines
-   mentions the old name). Do this before the first start of Sailhand, which creates the file with defaults. A
-   `freakymate.json` (up to 0.3.8) is not read any more; take over by hand what you changed, see
-   [Configuration](configuration.md).
+   Then delete the section `[update_manager freakymate]` from `moonraker.conf` and restart Moonraker.
 
-From Sailhand on, updates come through `[update_manager sailhand]` as described under
-[Updates and channels](#updates-and-channels).
+2. Copy the settings before the first start of Sailhand, which would create the file with defaults. The options are
+   the same:
+
+   ```bash
+   cp ~/printer_data/config/freakymate.conf ~/printer_data/config/sailhand.conf
+   ```
+
+   A `freakymate.json` (up to 0.3.8) is not read; take over changed values by hand.
+
+3. Install Sailhand as described in [Installing on the printer host](#installing-on-the-printer-host) or as
+   [package](#debian-package).
 
 ## Uninstall
 
-Removing an old FreakyMate (`~/freakymate/uninstall.sh` or `sudo apt remove freakymate`) is the first step of
-[Coming from FreakyMate](#coming-from-freakymate); this section is about Sailhand itself.
-
-Installed with the installer:
+Installed with the installer (add `-d <folder>` if `printer_data` is not `~/printer_data`):
 
 ```bash
-~/sailhand/uninstall.sh            # add -d <printer_data folder> if it is not ~/printer_data
+~/sailhand/uninstall.sh
 ```
 
-It stops and removes the service, the udev and polkit rules and `~/sailhand`, removes the
-`[update_manager sailhand]` section from `moonraker.conf` and the entry in `moonraker.asvc`, restarts Moonraker and
-gives `tty1` back to the login console. It keeps the system packages (`cage`, `seatd`, …), the settings
-`printer_data/config/sailhand.conf`, the log and a stored Moonraker login (`~/.config/sailhand/credentials.json`);
-delete those by hand if you no longer need them.
+The script removes the service, the udev and polkit rules, `~/sailhand`, the section `[update_manager sailhand]` and
+the entry in `moonraker.asvc`, restarts Moonraker and gives `tty1` back to the login console. It keeps the system
+packages (`cage`, `seatd`, …), `sailhand.conf`, the log and `~/.config/sailhand/credentials.json`.
 
-Installed as Debian package: `sudo apt remove sailhand && sudo systemctl enable getty@tty1` (see [Packages](#packages)).
+Installed as package, see [Debian package](#debian-package) or [Arch Linux package](#arch-linux-package).

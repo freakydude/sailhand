@@ -104,7 +104,7 @@ component TuningRow inherits Rectangle {
 
 // The values of the configuration that Klipper can change at runtime; they are back after a restart.
 export component TuneExpertTab inherits Rectangle {
-    property <length> row-step: Theme.touch + Theme.spacing;
+    property <length> row-step: Theme.row-height + Theme.spacing;
 
     list := ScrollList {
         x: Theme.padding;

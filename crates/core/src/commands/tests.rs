@@ -39,6 +39,7 @@ fn each_command_reaches_its_source() {
     );
     assert_eq!(method(Command::RebootHost), "machine.reboot");
     assert_eq!(method(Command::Upgrade { name: "klipper".into() }), "machine.update.upgrade");
+    assert_eq!(method(Command::UpgradeAll), "machine.update.upgrade");
 }
 
 #[test]

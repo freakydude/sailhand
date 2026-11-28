@@ -2,7 +2,7 @@
 
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { Backlight, Confirm, Dialogs, Navigation, Network, Page, Place, Printer, PrinterChoice, Severity } from "../state.slint";
+import { Backlight, Confirm, Dialogs, Navigation, Page, Place, Printer, PrinterChoice, Severity } from "../state.slint";
 import { StateIcons } from "../state-icons.slint";
 import { BusyWheel } from "busy-wheel.slint";
 
@@ -55,13 +55,17 @@ component TemperatureReading inherits Rectangle {
 component UnreadCounter inherits Rectangle {
     in property <int> count;
     in property <Severity> severity;
+    // How far the touch area reaches below the ground (to the edge of the bar).
+    in property <length> touch-reach;
     callback clicked();
     width: counter-row.preferred-width;
-    border-radius: self.height / 2;
+    border-bottom-left-radius: Theme.radius;
+    border-bottom-right-radius: Theme.radius;
     background: counter-touch.pressed ? Theme.surface-active : StateIcons.severity-tint(root.severity);
     accessible-role: button;
     accessible-label: @tr("{} new messages", root.count);
     counter-touch := TouchArea {
+        height: parent.height + root.touch-reach;
         clicked => { root.clicked(); }
     }
     counter-row := HorizontalLayout {
@@ -72,8 +76,10 @@ component UnreadCounter inherits Rectangle {
             cross-axis-self-alignment: center;
             source: StateIcons.severity-icon(root.severity);
             colorize: StateIcons.severity-color(root.severity);
+            // Fixed only along the row: a fixed height would cap the chip below the height of the bar.
             width: Theme.icon-compact;
-            height: Theme.icon-compact;
+            min-height: Theme.icon-compact;
+            image-fit: contain;
         }
         Text {
             overflow: elide;
@@ -88,11 +94,12 @@ component UnreadCounter inherits Rectangle {
 
 // The fault that stands, as long as its state lasts: a pale chip in its colour with its symbol and short name. A tap
 // leads to the place where it is dealt with.
+// It hangs from the top edge like the other grounds of the status bar.
 component FaultChip inherits Rectangle {
-    height: 32px;
     min-width: chip-row.min-width;
     preferred-width: chip-row.preferred-width;
-    border-radius: Theme.radius-small;
+    border-bottom-left-radius: Theme.radius;
+    border-bottom-right-radius: Theme.radius;
     background: chip-touch.pressed ? Theme.surface-active : StateIcons.severity-tint(Printer.fault-severity);
     accessible-role: button;
     accessible-label: Printer.fault-label;
@@ -107,8 +114,10 @@ component FaultChip inherits Rectangle {
             cross-axis-self-alignment: center;
             source: StateIcons.severity-icon(Printer.fault-severity);
             colorize: StateIcons.severity-color(Printer.fault-severity);
+            // Fixed only along the row: a fixed height would cap the chip below the height of the bar.
             width: Theme.icon-small;
-            height: Theme.icon-small;
+            min-height: Theme.icon-small;
+            image-fit: contain;
         }
         Text {
             overflow: elide;
@@ -130,19 +139,30 @@ component FaultChip inherits Rectangle {
     }
 }
 
+// Progress of the print along the lower edge of the field: light on dark while it runs, grey while it stands. Not the
+// accent: beside a tinted message or fault chip the orange clashed (Frank 2026-11-26).
+component ProgressLine inherits Rectangle {
+    height: 3px;
+    border-radius: 1.5px;
+    background: Theme.surface-active;
+    Rectangle {
+        x: 0;
+        width: parent.width * Printer.progress;
+        border-radius: 1.5px;
+        background: Printer.print-state == "printing" ? Theme.foreground : Theme.muted;
+    }
+}
+
 export component StatusBar inherits Rectangle {
-    // The one place for what is running right now: a command of this display that waits long for its answer, what
-    // the MMU is doing (whoever started it), or the network being changed.
-    property <string> activity: Printer.running-command != "" ? Printer.running-command
-        : Printer.mmu-action != "" && Printer.mmu-action != "Idle" ? Printer.mmu-action
-        : Network.busy;
+    // The one place that names what is running right now; Print in the navigation turns the wheel for it.
+    property <string> activity: StateIcons.running-activity();
     property <Severity> severity: StateIcons.summary-severity();
     property <bool> shows-progress: !StateIcons.print-page-open() && Printer.ready && (Printer.print-state == "printing" || Printer.print-state == "paused");
     // A long printer name is shortened; the state beside it needs the room.
     property <length> printer-name-max-width: 160px;
-    property <length> counter-height: 28px;
-    // The ground of the field and the emergency stop keep the same distance to the edge as the chosen entry of the
-    // navigation beside them.
+    // Grounds (the field, chips, light, emergency stop) hang from the top edge of the screen, square there, and end
+    // this far above the bottom edge of the bar with round corners, like the entries of the navigation at its right
+    // edge (Frank 2026-11-28). The touch areas reach down to the edge.
     property <length> inset: Theme.spacing-small;
 
     height: Theme.status-bar-height;
@@ -160,6 +180,8 @@ export component StatusBar inherits Rectangle {
     HorizontalLayout {
         padding-left: Theme.spacing-small;
         padding-right: Theme.spacing-tight;
+        // Everything in the bar centres on the grounds, also the readings without one.
+        padding-bottom: root.inset;
         spacing: Theme.spacing-large;
 
         // State and messages in one field. The state rests here, a standing fault as a chip before it; an event (a
@@ -169,15 +191,12 @@ export component StatusBar inherits Rectangle {
             horizontal-stretch: 1;
             accessible-role: button;
             accessible-label: Printer.status-message-visible ? Printer.status-message : StateIcons.summary-label();
-            // The touch area keeps the full height.
-            Rectangle {
-                y: root.inset;
-                height: parent.height - 2 * root.inset;
-                border-radius: Theme.radius;
-                background: field-touch.pressed || Navigation.messages-open ? Theme.surface-active
-                    : Printer.status-message-visible ? StateIcons.severity-tint(Printer.status-message-severity) : transparent;
-            }
+            border-bottom-left-radius: Theme.radius;
+            border-bottom-right-radius: Theme.radius;
+            background: field-touch.pressed || Navigation.messages-open ? Theme.surface-active
+                : Printer.status-message-visible ? StateIcons.severity-tint(Printer.status-message-severity) : transparent;
             field-touch := TouchArea {
+                height: parent.height + root.inset;
                 clicked => { root.toggle-messages(); }
             }
 
@@ -185,10 +204,10 @@ export component StatusBar inherits Rectangle {
                 padding-left: Theme.spacing-medium;
                 padding-right: Theme.spacing-medium;
                 spacing: Theme.spacing;
-                // The rows below hold icons of fixed height, which caps their height; without this they sit at the top.
-                cross-axis-alignment: center;
 
+                // Its icon of fixed height caps the row's height; centred, it does not sit at the top.
                 if Printer.status-message-visible: HorizontalLayout {
+                    cross-axis-self-alignment: center;
                     horizontal-stretch: 1;
                     spacing: Theme.spacing;
                     Image {
@@ -208,61 +227,61 @@ export component StatusBar inherits Rectangle {
                     }
                 }
 
-                // While something runs, the turning wheel and its name replace the state.
-                if !Printer.status-message-visible && root.activity != "": HorizontalLayout {
+                // While something runs, its name replaces the state; the wheel turns on Print beside it.
+                if !Printer.status-message-visible && root.activity != "": Text {
                     horizontal-stretch: 1;
-                    spacing: Theme.spacing-medium;
-                    BusyWheel {
-                        cross-axis-self-alignment: center;
-                        width: 40px;
-                        height: 40px;
-                    }
-                    Text {
-                        horizontal-stretch: 1;
-                        text: root.activity + " …";
-                        color: Theme.foreground;
-                        font-size: Theme.font-normal;
-                        vertical-alignment: center;
-                        overflow: elide;
-                    }
+                    text: root.activity + " …";
+                    color: Theme.foreground;
+                    font-size: Theme.font-normal;
+                    vertical-alignment: center;
+                    overflow: elide;
                 }
 
                 if !Printer.status-message-visible && root.activity == "": HorizontalLayout {
                     horizontal-stretch: 1;
                     spacing: Theme.spacing;
-                    // The state's symbol is on Print in the navigation, beside this field.
-                    if Printer.fault-visible: FaultChip {
-                        cross-axis-self-alignment: center;
-                    }
-                    // The progress of a print stays whole when the detail is shortened.
-                    HorizontalLayout {
+                    // The state's symbol is on Print in the navigation, beside this field. The chip hangs over the
+                    // full height of the field.
+                    if Printer.fault-visible: FaultChip { }
+                    // The progress of a print stays whole when the detail is shortened. The progress line runs below
+                    // these texts, beside the chip, not under it.
+                    Rectangle {
                         horizontal-stretch: 1;
-                        spacing: Theme.spacing;
-                        if StateIcons.summary-label() != "" && !(Printer.fault-visible && Printer.fault-is-state): Text {
-                            overflow: elide;
-                            min-width: self.preferred-width;
-                            text: StateIcons.summary-label();
-                            color: StateIcons.label-color(root.severity);
-                            font-size: Theme.font-normal;
-                            font-weight: 600;
-                            vertical-alignment: center;
+                        min-width: state-texts.min-width;
+                        preferred-width: state-texts.preferred-width;
+                        state-texts := HorizontalLayout {
+                            spacing: Theme.spacing;
+                            if StateIcons.summary-label() != "" && !(Printer.fault-visible && Printer.fault-is-state): Text {
+                                overflow: elide;
+                                min-width: self.preferred-width;
+                                text: StateIcons.summary-label();
+                                color: StateIcons.label-color(root.severity);
+                                font-size: Theme.font-normal;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                            if StateIcons.summary-value() != "": Text {
+                                overflow: elide;
+                                min-width: self.preferred-width;
+                                text: StateIcons.summary-value();
+                                color: Theme.foreground;
+                                font-size: Theme.font-normal;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                horizontal-stretch: 1;
+                                text: StateIcons.summary-detail();
+                                color: Theme.muted;
+                                font-size: Theme.font-normal;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
                         }
-                        if StateIcons.summary-value() != "": Text {
-                            overflow: elide;
-                            min-width: self.preferred-width;
-                            text: StateIcons.summary-value();
-                            color: Theme.foreground;
-                            font-size: Theme.font-normal;
-                            font-weight: 600;
-                            vertical-alignment: center;
-                        }
-                        Text {
-                            horizontal-stretch: 1;
-                            text: StateIcons.summary-detail();
-                            color: Theme.muted;
-                            font-size: Theme.font-normal;
-                            vertical-alignment: center;
-                            overflow: elide;
+                        if root.shows-progress: ProgressLine {
+                            x: 0;
+                            y: parent.height - root.inset;
+                            width: parent.width;
                         }
                     }
                 }
@@ -279,36 +298,20 @@ export component StatusBar inherits Rectangle {
 
             }
 
-            // Progress of the print along the lower edge: light on dark while it runs, grey while it stands. Not the accent:
-            // beside a tinted message or fault chip the orange clashed (Frank 2026-11-26).
-            if root.shows-progress: Rectangle {
-                x: 6px;
-                y: parent.height - root.inset - 4px;
-                width: parent.width - 12px;
-                height: 3px;
-                border-radius: 1.5px;
-                background: Theme.surface-active;
-                Rectangle {
-                    x: 0;
-                    width: parent.width * Printer.progress;
-                    border-radius: 1.5px;
-                    background: Printer.print-state == "printing" ? Theme.foreground : Theme.muted;
-                }
+            // A message or an activity covers the state: the progress line stays below it over the whole field.
+            if root.shows-progress && (Printer.status-message-visible || root.activity != ""): ProgressLine {
+                x: Theme.spacing-medium;
+                y: parent.height - root.inset;
+                width: parent.width - 2 * Theme.spacing-medium;
             }
         }
 
-        // Right beside the field it belongs to, before the readings. In a column with room above and below, like the
-        // emergency stop: directly in the row, its fixed height would cap the height of the whole row and lift the
-        // field and the readings.
-        if Printer.unread-count > 0: VerticalLayout {
-            padding-top: (root.height - root.counter-height) / 2;
-            padding-bottom: self.padding-top;
-            UnreadCounter {
-                height: root.counter-height;
-                count: Printer.unread-count;
-                severity: Printer.unread-severity;
-                clicked => { root.toggle-messages(); }
-            }
+        // Right beside the field it belongs to, before the readings.
+        if Printer.unread-count > 0: UnreadCounter {
+            count: Printer.unread-count;
+            severity: Printer.unread-severity;
+            touch-reach: root.inset;
+            clicked => { root.toggle-messages(); }
         }
         // A message takes the room of the readings while it is shown; they come back when it leaves.
         if Printer.ready && !Printer.status-message-visible: TemperatureReading {
@@ -331,11 +334,13 @@ export component StatusBar inherits Rectangle {
         // of the display is reason enough, also without a ready printer.
         if (Printer.leds.length > 0 && Printer.ready) || Backlight.available: Rectangle {
             width: Theme.touch;
-            border-radius: Theme.radius;
+            border-bottom-left-radius: Theme.radius;
+            border-bottom-right-radius: Theme.radius;
             background: light-touch.pressed ? Theme.surface-raised : transparent;
             accessible-role: button;
             accessible-label: @tr("Light");
             light-touch := TouchArea {
+                height: parent.height + root.inset;
                 clicked => {
                     Dialogs.dismiss();
                     Navigation.light-open = !Navigation.light-open;
@@ -348,27 +353,25 @@ export component StatusBar inherits Rectangle {
                 height: Theme.icon-large;
             }
         }
-        VerticalLayout {
-            padding-top: root.inset;
-            padding-bottom: root.inset;
-            Rectangle {
-                width: 64px;
-                border-radius: Theme.radius;
-                background: stop-touch.pressed ? Theme.danger-fill-pressed : Theme.danger-fill;
-                accessible-role: button;
-                accessible-label: @tr("Emergency stop");
-                stop-touch := TouchArea {
-                    clicked => {
-                        Dialogs.dismiss();
-                        Confirm.ask(@tr("Emergency stop"), @tr("Stops all motors and heaters immediately. Klipper must be restarted afterwards."), "emergency-stop", "", true);
-                    }
+        Rectangle {
+            width: 64px;
+            border-bottom-left-radius: Theme.radius;
+            border-bottom-right-radius: Theme.radius;
+            background: stop-touch.pressed ? Theme.danger-fill-pressed : Theme.danger-fill;
+            accessible-role: button;
+            accessible-label: @tr("Emergency stop");
+            stop-touch := TouchArea {
+                height: parent.height + root.inset;
+                clicked => {
+                    Dialogs.dismiss();
+                    Confirm.ask(@tr("Emergency stop"), @tr("Stops all motors and heaters immediately. Klipper must be restarted afterwards."), "emergency-stop", "", true);
                 }
-                Image {
-                    source: Icons.system-emergency-stop;
-                    colorize: Theme.foreground;
-                    width: Theme.icon;
-                    height: Theme.icon;
-                }
+            }
+            Image {
+                source: Icons.system-emergency-stop;
+                colorize: Theme.foreground;
+                width: Theme.icon;
+                height: Theme.icon;
             }
         }
     }
@@ -383,13 +386,26 @@ component NavItem inherits Rectangle {
     in property <Severity> severity: Severity.neutral;
     // Something needs a look: a small dot in the top right corner.
     in property <bool> warn;
+    // Something runs (the status bar names it): the wheel of the app icon turns in place of the symbol.
+    in property <bool> busy;
     // System stays marked on its pages below (updates, printers, settings, network, console), so a tap leads back.
     property <bool> active: Navigation.page == root.page || (root.page == Page.system
         && (Navigation.page == Page.console || Navigation.page == Page.settings || Navigation.page == Page.updates
             || Navigation.page == Page.network || Navigation.page == Page.printers));
     property <color> content: !root.enabled ? Theme.disabled-foreground : root.active ? Theme.accent : Theme.foreground;
+    // A state's colour on the symbol carries over to the label of the chosen entry: one colour per entry, never the
+    // accent beside a state colour (Frank 2026-11-28). Not chosen, the label stays light.
+    // The turning wheel is in the colour of running.
+    property <Severity> shown-severity: root.busy ? Severity.running : root.severity;
+    property <color> label-color: root.enabled && root.active && root.shown-severity != Severity.neutral
+        ? StateIcons.severity-color(root.shown-severity) : root.content;
+    // Size of the wheel's drawing (48 units, the wheel itself about 37 high around (24, 22)): as tall as a symbol
+    // with a little more, as its drawing is finer.
+    property <length> wheel-size: 36px;
 
-    border-radius: Theme.radius;
+    // Flush with the left edge of the screen; round only towards the page.
+    border-top-right-radius: Theme.radius;
+    border-bottom-right-radius: Theme.radius;
     // The chosen page on the raised surface: the accent label stays readable there (on `surface-active` it is not).
     background: nav-touch.pressed ? Theme.surface-active : root.active ? Theme.surface-raised : transparent;
     accessible-role: tab;
@@ -405,16 +421,30 @@ component NavItem inherits Rectangle {
     VerticalLayout {
         alignment: center;
         spacing: Theme.spacing-tight;
-        Image {
+        Rectangle {
             cross-axis-self-alignment: center;
-            source: root.icon;
-            colorize: root.severity == Severity.neutral ? root.content : StateIcons.severity-color(root.severity);
             width: Theme.icon-nav;
             height: Theme.icon-nav;
+            Image {
+                visible: !root.busy;
+                source: root.icon;
+                colorize: root.severity == Severity.neutral ? root.content : StateIcons.severity-color(root.severity);
+                width: 100%;
+                height: 100%;
+            }
+            // Centred on the wheel, not on the drawing: the drop below falls towards the label.
+            BusyWheel {
+                visible: root.busy;
+                running: root.busy;
+                x: (parent.width - root.wheel-size) / 2;
+                y: parent.height / 2 - root.wheel-size * 22 / 48;
+                width: root.wheel-size;
+                height: root.wheel-size;
+            }
         }
         Text {
             text: root.label;
-            color: root.content;
+            color: root.label-color;
             font-size: Theme.font-label;
             font-weight: 600;
             horizontal-alignment: center;
@@ -437,11 +467,15 @@ export component NavRail inherits Rectangle {
     background: Theme.surface;
 
     VerticalLayout {
+        // The entries start at the left edge of the screen.
         padding: Theme.spacing-small;
+        padding-left: 0px;
         spacing: Theme.spacing-tight;
-        // In the top left corner: the printer's state as its symbol; a tap leads to the print as before.
+        // In the top left corner: the printer's state as its symbol, or the wheel while something runs; a tap leads
+        // to the print as before.
         NavItem {
             icon: StateIcons.summary();
+            busy: StateIcons.running-activity() != "";
             severity: StateIcons.summary-severity();
             label: @tr("Print");
             enabled: Printer.ready;

@@ -4,8 +4,16 @@ import { Theme } from "../theme.slint";
 import { StateIcons } from "../state-icons.slint";
 import { Icons } from "../icons.slint";
 import { Actions, Confirm, Navigation, Page, Printer, Severity } from "../state.slint";
-import { Card, IconButton, IconLabel, ToggleRow } from "../components/controls.slint";
+import { Card, IconButton, IconLabel, ToggleRow, WrapText } from "../components/controls.slint";
 import { SystemTabs } from "../components/system-tabs.slint";
+
+// One action of the machine tab; all share the width of their row, whatever their text.
+component SystemAction inherits IconButton {
+    horizontal-stretch: 1;
+    min-width: 0px;
+    preferred-width: 0px;
+    enabled: Printer.is-connected && !Printer.host-actions-locked;
+}
 
 export component SystemPage inherits Rectangle {
     // Height of a row of action buttons.
@@ -21,8 +29,10 @@ export component SystemPage inherits Rectangle {
             spacing: Theme.spacing;
             vertical-stretch: 1;
 
+            // Grouped by what restarts: the three ways to restart Klipper side by side, from the mildest; the host and
+            // its other service below. All buttons share one size (Frank 2026-11-28).
             VerticalLayout {
-                width: 260px;
+                width: 380px;
                 spacing: Theme.spacing;
                 Card {
                     title: @tr("Klipper");
@@ -31,18 +41,26 @@ export component SystemPage inherits Rectangle {
                     HorizontalLayout {
                         spacing: Theme.spacing;
                         height: root.action-row-height;
-                        IconButton {
+                        SystemAction {
                             icon: Icons.system-klipper-restart;
                             text: @tr("Restart");
-                            enabled: Printer.is-connected && !Printer.host-actions-locked;
                             clicked => { Confirm.ask(@tr("Restart Klipper"), @tr("Restarts Klipper and reloads the configuration; the MCUs keep running."), "restart-klipper", "", false); }
                         }
-                        IconButton {
+                        SystemAction {
                             icon: Icons.system-firmware-restart;
                             text: @tr("Firmware restart");
-                            enabled: Printer.is-connected && !Printer.host-actions-locked;
                             clicked => { Confirm.ask(@tr("Firmware restart"), @tr("Restarts Klipper and resets all MCUs, e.g. after a firmware update or an MCU error."), "firmware-restart", "", false); }
                         }
+                        SystemAction {
+                            icon: Icons.system-restart;
+                            text: @tr("Restart service");
+                            clicked => { Confirm.ask(@tr("Restart service"), @tr("Klipper"), "restart-service", "klipper", false); }
+                        }
+                    }
+                    WrapText {
+                        text: @tr("Restart reloads printer.cfg. Firmware restart also resets the MCUs. Restart service starts the Klipper program on the host anew, e.g. when it does not answer.");
+                        color: Theme.muted;
+                        font-size: Theme.font-small;
                     }
                 }
                 Card {
@@ -51,29 +69,26 @@ export component SystemPage inherits Rectangle {
                     HorizontalLayout {
                         spacing: Theme.spacing;
                         height: root.action-row-height;
-                        IconButton {
+                        SystemAction {
                             icon: Icons.system-restart;
                             text: @tr("Reboot");
-                            enabled: Printer.is-connected && !Printer.host-actions-locked;
                             clicked => { Confirm.ask(@tr("Reboot host"), @tr("The printer host restarts. The connection is lost for a while."), "reboot-host", "", true); }
                         }
-                        IconButton {
+                        SystemAction {
                             icon: Icons.system-shutdown;
                             text: @tr("Shutdown");
-                            enabled: Printer.is-connected && !Printer.host-actions-locked;
                             clicked => { Confirm.ask(@tr("Shut down host"), @tr("The printer host powers off and must be switched on by hand."), "shutdown-host", "", true); }
                         }
-                    }
-                    Text { text: @tr("Restart service"); color: Theme.muted; font-size: Theme.font-small; overflow: elide; }
-                    HorizontalLayout {
-                        spacing: Theme.spacing;
-                        height: root.action-row-height;
-                        for service in [{ id: "klipper", name: @tr("Klipper") }, { id: "moonraker", name: @tr("Moonraker") }]: IconButton {
-                            text: service.name;
+                        SystemAction {
                             icon: Icons.system-restart;
-                            enabled: Printer.is-connected && !Printer.host-actions-locked;
-                            clicked => { Confirm.ask(@tr("Restart service"), service.name, "restart-service", service.id, false); }
+                            text: @tr("Moonraker");
+                            clicked => { Confirm.ask(@tr("Restart service"), @tr("Moonraker"), "restart-service", "moonraker", false); }
                         }
+                    }
+                    WrapText {
+                        text: @tr("Moonraker restarts the service this display talks to; the connection returns by itself.");
+                        color: Theme.muted;
+                        font-size: Theme.font-small;
                     }
                     if Printer.host-actions-locked: IconLabel {
                         icon: Icons.ui-lock;

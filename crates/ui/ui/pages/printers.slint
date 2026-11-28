@@ -19,6 +19,8 @@ component PrinterRow inherits ListRow {
 
     HorizontalLayout {
         padding-left: Theme.padding;
+        // Without the button at the end, the check keeps its distance to the edge.
+        padding-right: root.printer.saved ? 0px : Theme.padding;
         spacing: Theme.spacing;
         Image {
             cross-axis-self-alignment: center;
@@ -51,6 +53,13 @@ component PrinterRow inherits ListRow {
                     : @tr("Not reachable");
                 value: root.printer.address;
             }
+        }
+        if root.printer.active: Image {
+            cross-axis-self-alignment: center;
+            source: Icons.ui-check;
+            colorize: Theme.accent;
+            width: Theme.icon-small;
+            height: Theme.icon-small;
         }
         if root.printer.saved: IconButton {
             width: Theme.touch;

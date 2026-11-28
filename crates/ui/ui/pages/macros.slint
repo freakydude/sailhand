@@ -218,17 +218,19 @@ export component MacrosTab inherits Rectangle {
             HorizontalLayout {
                 spacing: Theme.spacing;
                 height: Theme.touch;
+                // The name again, the whole of it where the list cuts it: at list size, beside a narrower button
+                // (Frank 2026-11-28).
                 Text {
                     horizontal-stretch: 1;
                     text: root.chosen == "" ? @tr("Choose a macro.") : root.chosen;
                     color: root.chosen == "" ? Theme.muted : Theme.foreground;
-                    font-size: Theme.font-large;
+                    font-size: Theme.font-normal;
                     font-weight: root.chosen == "" ? 400 : 700;
                     vertical-alignment: center;
                     overflow: elide;
                 }
                 IconButton {
-                    width: 160px;
+                    width: 2 * Theme.button-narrow;
                     icon: Icons.ui-check;
                     text: @tr("Run");
                     horizontal: true;
