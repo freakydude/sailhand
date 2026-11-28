@@ -1,5 +1,9 @@
 // Main window: status bar, navigation, current page and overlays.
 
+// The app brings its font: the system's default differs (Noto Sans on the desktop, the wider DejaVu Sans on a
+// Debian printer host), and texts sized for one were cut in the other (SIL OFL 1.1, `assets/fonts/OFL.txt`).
+import "../../../assets/fonts/NotoSans-Regular.ttf";
+import "../../../assets/fonts/NotoSans-Bold.ttf";
 import { Theme } from "theme.slint";
 import { Actions, Backlight, Confirm, Dialogs, EddyDialog, MeshDialogs, MmuDialogs, Navigation, Network, Page, Printer, PrinterChoice, SpoolPicker, UiSettings } from "state.slint";
 import { NavRail, StatusBar } from "components/chrome.slint";
@@ -43,6 +47,7 @@ export component AppWindow inherits Window {
     in property <bool> kiosk;
     no-frame: root.kiosk;
     background: Theme.background;
+    default-font-family: "Noto Sans";
     default-font-size: Theme.font-normal;
     // Edges the system draws over (Android: navigation bar, camera cutout); the layout stays clear of them, and Rust
     // fits the design size into the rest (`display.rs`). Zero on the desktop.

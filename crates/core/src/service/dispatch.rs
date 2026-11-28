@@ -72,7 +72,8 @@ impl Session<'_> {
         };
         let spools_change = spools_change || command.changes_spools();
         // Busy from the start: Moonraker's own `busy` and notifications only follow once it has begun.
-        let update_manager_call = matches!(command, Command::RefreshUpdates | Command::Upgrade { .. });
+        let update_manager_call =
+            matches!(command, Command::RefreshUpdates | Command::Upgrade { .. } | Command::UpgradeAll);
         if update_manager_call {
             self.outputs.event(Event::UpdateManagerBusy(true));
         }

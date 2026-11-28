@@ -838,6 +838,7 @@ export global Confirm {
         if (self.action == "shutdown-host") { Actions.shutdown-host(); }
         if (self.action == "restart-service") { Actions.restart-service(self.argument); }
         if (self.action == "upgrade") { Actions.upgrade(self.argument); }
+        if (self.action == "upgrade-all") { Actions.upgrade-all(); }
         if (self.action == "firmware-restart") { Actions.firmware-restart(); }
         if (self.action == "restart-klipper") { Actions.restart-klipper(); }
         if (self.action == "log-out") { Actions.log-out(); }

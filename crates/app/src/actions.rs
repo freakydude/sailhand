@@ -399,6 +399,7 @@ fn bind_system(actions: &Actions, service: &PrinterService) {
     });
     actions
         .on_upgrade(with(service, |service, name: SharedString| service.send(Command::Upgrade { name: name.into() })));
+    actions.on_upgrade_all(send(service, || Command::UpgradeAll));
 }
 
 /// The console, the G-code line and the macros with their parameter form.

@@ -70,6 +70,11 @@ pub fn upgrade(name: &str) -> Call {
     Call::with("machine.update.upgrade", json!({ "name": name }))
 }
 
+/// Without `name`, Moonraker upgrades every component that has an update (API 1.5.0, `machine.update.upgrade`).
+pub fn upgrade_all() -> Call {
+    Call::new("machine.update.upgrade")
+}
+
 fn update_info(name: &str, info: &Value) -> UpdateInfo {
     let text = |field: &str| info.get(field).and_then(Value::as_str).unwrap_or_default().to_owned();
     if name == SYSTEM {

@@ -92,8 +92,9 @@ export global Theme {
     out property <length> icon: 28px;
     // Icon of a navigation rail item.
     out property <length> icon-nav: 26px;
-    // Rows of controls (label, slider, buttons) and the narrow square-ish buttons in them.
-    out property <length> row-height: 60px;
+    // Rows of controls (label, slider, buttons): the buttons in them keep `touch` and the row's padding
+    // (`spacing-small`) above and below.
+    out property <length> row-height: self.touch + 2 * self.spacing-small;
     out property <length> row-height-small: 52px;
     // Tappable fields in a card that must share a column with 56 px buttons (Position card).
     out property <length> row-height-compact: 36px;

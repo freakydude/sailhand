@@ -353,8 +353,12 @@ export component TabBar inherits Rectangle {
     in property <LayoutAlignment> alignment: start;
     height: Theme.touch + root.inset;
 
+    // The line keeps the gap at the sides like the tabs above it (Frank 2026-11-28); a bar in a page with padding of
+    // its own (system pages) has no inset and gets the gap from the page.
     Rectangle {
+        x: root.inset;
         y: parent.height - self.height;
+        width: parent.width - 2 * self.x;
         height: 1px;
         background: Theme.border;
     }
@@ -370,7 +374,8 @@ export component TabBar inherits Rectangle {
 }
 
 // A row of a list that is tapped as a whole (networks, printers). The row content goes in as children; the border of
-// the active row lies above it, so it also frames the buttons inside.
+// the active row lies above it, so it also frames the buttons inside. Chosen like a row of a choice list in the
+// settings: accent border, a check in the row (Frank 2026-11-28).
 export component ListRow inherits Rectangle {
     in property <bool> active;
     // A tap on the row calls `clicked`; buttons inside lie above and keep their taps.
@@ -378,8 +383,9 @@ export component ListRow inherits Rectangle {
     callback clicked;
     height: Theme.row-height-small;
     border-radius: Theme.radius;
-    background: row-touch.pressed || root.active ? Theme.surface-active : Theme.surface-raised;
+    background: row-touch.pressed ? Theme.surface-active : Theme.surface-raised;
     accessible-role: button;
+    accessible-checked: root.active;
 
     row-touch := TouchArea {
         enabled: root.tappable;
@@ -387,10 +393,9 @@ export component ListRow inherits Rectangle {
     }
     @children
     Rectangle {
-        background: transparent;
         border-radius: Theme.radius;
         border-width: root.active ? 2px : 0px;
-        border-color: Theme.foreground;
+        border-color: Theme.accent;
     }
 }
 

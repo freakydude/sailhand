@@ -111,6 +111,7 @@ pub fn command_name(command: &Command) -> String {
         Command::ShutdownHost => "Shutdown Host".to_owned(),
         Command::RefreshUpdates => "Refresh Updates".to_owned(),
         Command::Upgrade { name } => format!("Upgrade {name}"),
+        Command::UpgradeAll => "Upgrade All".to_owned(),
     }
 }
 

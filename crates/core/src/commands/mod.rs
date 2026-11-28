@@ -380,6 +380,8 @@ pub enum Command {
     Upgrade {
         name: String,
     },
+    /// Every component with an update, one after the other (Moonraker's order: system, extras, Klipper, Moonraker).
+    UpgradeAll,
 }
 
 impl Command {
@@ -465,6 +467,7 @@ impl Command {
             Self::ShutdownHost => machine::shutdown(),
             Self::RefreshUpdates => update_manager::refresh(),
             Self::Upgrade { name } => update_manager::upgrade(name),
+            Self::UpgradeAll => update_manager::upgrade_all(),
             // Intents are resolved before; none of them is a call of its own.
             Self::Jog { .. }
             | Self::MoveTo { .. }
@@ -533,6 +536,7 @@ impl Command {
                 | Self::RebootHost
                 | Self::ShutdownHost
                 | Self::Upgrade { .. }
+                | Self::UpgradeAll
         )
     }
 

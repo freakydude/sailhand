@@ -1,0 +1,13 @@
+// Preview: a long command of this display runs while a print goes on; the status bar names it, Print turns the wheel.
+
+import { AppWindow } from "../app.slint";
+import { Navigation, Page, Printer } from "../state.slint";
+import { Sample } from "sample.slint";
+
+export component StatusBusyPreview inherits AppWindow {
+    init => {
+        Sample.printing();
+        Navigation.page = Page.print;
+        Printer.running-command = "QUAD_GANTRY_LEVEL";
+    }
+}

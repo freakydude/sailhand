@@ -3,7 +3,7 @@
 import { Icons } from "icons.slint";
 import { Theme } from "theme.slint";
 import { Units } from "units.slint";
-import { Navigation, Printer } from "state.slint";
+import { Navigation, Network, Printer } from "state.slint";
 import { Page, Severity } from "structs.slint";
 
 // Icons and texts for the three state levels: connection/Klipper (webhooks), machine activity
@@ -37,6 +37,14 @@ export global StateIcons {
         if (activity == "busy") { return Icons.state-busy; }
         if (activity == "idle") { return Icons.state-idle; }
         return Icons.state-ready;
+    }
+
+    // What runs right now: a command of this display that waits long for its answer, what the MMU is doing (whoever
+    // started it), or the network being changed; empty when nothing runs. The status bar names it, Print turns the wheel.
+    public pure function running-activity() -> string {
+        if (Printer.running-command != "") { return Printer.running-command; }
+        if (Printer.mmu-action != "" && Printer.mmu-action != "Idle") { return Printer.mmu-action; }
+        return Network.busy;
     }
 
     public pure function klippy-label(connection: string, state: string) -> string {

@@ -101,8 +101,10 @@ probe still counts as the probe).
   it with the emergency stop); macros started elsewhere show in the console, not on the card.
 - **Filament**: filament colours with transparency are drawn over a checkerboard, so a clear or translucent filament reads as see-through; extrude/retract with length and speed (lengths up to `max_extrude_only_distance`), `LOAD_FILAMENT`/`UNLOAD_FILAMENT` macros when present, filament sensors (with Happy Hare those it does not show itself).
 - **System**, in five tabs:
-  - **Machine**: Klipper/firmware restart, host reboot/shutdown, service restart, power devices.
-  - **Updates**: Moonraker's update manager; the tab shows how many updates are waiting.
+  - **Machine**: Klipper restart, firmware restart and restart of the Klipper service side by side, host
+    reboot/shutdown, Moonraker restart, power devices.
+  - **Updates**: Moonraker's update manager; the tab shows how many updates are waiting, each component can be updated
+    on its own or all at once with "Update all".
   - **Network**: Wi-Fi and Ethernet (see [Network settings](configuration.md#network-settings)).
   - **Printers**: switch between several printers, found on the network or added by address, and see which of them
     answer (see [Several printers](configuration.md#several-printers)).
