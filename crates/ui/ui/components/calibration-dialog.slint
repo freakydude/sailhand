@@ -82,34 +82,20 @@ export component CalibrationDialog inherits Scrim {
             if root.probing: HorizontalLayout {
                 spacing: Theme.spacing;
                 IconButton {
-                    icon: Icons.ui-chevrons-down;
-                    horizontal: true;
-                    text: Printer.probe-coarse-down;
-                    enabled: Printer.probe-coarse-down != "";
-                    accessible-label: @tr("Coarse step down to {}", Printer.probe-coarse-down);
-                    clicked => { Actions.probe-coarse(-1); }
-                }
-                IconButton {
                     icon: Icons.ui-chevron-down;
                     horizontal: true;
-                    text: Printer.probe-fine-down;
-                    accessible-label: @tr("Fine step down to {}", Printer.probe-fine-down);
-                    clicked => { Actions.probe-fine(-1); }
+                    text: Printer.probe-step-down;
+                    enabled: Printer.probe-step-down != "";
+                    accessible-label: @tr("Step down: {}", Printer.probe-step-down);
+                    clicked => { Actions.probe-step(-1); }
                 }
                 IconButton {
                     icon: Icons.ui-chevron-up;
                     horizontal: true;
-                    text: Printer.probe-fine-up;
-                    accessible-label: @tr("Fine step up to {}", Printer.probe-fine-up);
-                    clicked => { Actions.probe-fine(1); }
-                }
-                IconButton {
-                    icon: Icons.ui-chevrons-up;
-                    horizontal: true;
-                    text: Printer.probe-coarse-up;
-                    enabled: Printer.probe-coarse-up != "";
-                    accessible-label: @tr("Coarse step up to {}", Printer.probe-coarse-up);
-                    clicked => { Actions.probe-coarse(1); }
+                    text: Printer.probe-step-up;
+                    enabled: Printer.probe-step-up != "";
+                    accessible-label: @tr("Step up: {}", Printer.probe-step-up);
+                    clicked => { Actions.probe-step(1); }
                 }
             }
 

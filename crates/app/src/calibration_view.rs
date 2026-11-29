@@ -72,19 +72,19 @@ impl CalibrationView {
         printer.set_eddy_tap_height_off(calibration.eddy.is_some() && !tap_height_fits(z));
     }
 
-    /// A coarse press in `direction`: the distance to send, if the button is on.
-    pub fn press_coarse(&self, direction: Direction) -> Option<f64> {
+    /// An adaptive press in `direction`: the distance to send, if the button is on.
+    pub fn press_probe_step(&self, direction: Direction) -> Option<f64> {
         let mut probe = self.probe.borrow_mut();
         let heights = probe.heights?;
-        probe.steps.press_coarse(heights, direction)
+        probe.steps.press(heights, direction)
     }
 
-    /// A move other than a coarse press (fine, fixed step): the ladder starts over.
+    /// A move other than an adaptive press (fixed step): the doubling starts over.
     pub fn probe_moved(&self) {
         self.probe.borrow_mut().steps.reset();
     }
 
-    /// The target on each of the four buttons; the ladder starts over when no paper test runs.
+    /// Step and target of the two adaptive buttons; the doubling starts over when no paper test runs.
     fn show_probe_steps(&self, printer: &Printer, mode: Option<&CalibrationMode>) {
         let mut probe = self.probe.borrow_mut();
         probe.heights = match mode {
@@ -98,13 +98,22 @@ impl CalibrationView {
             return;
         };
         probe.steps.observe(heights.z);
-        let text = |target: f64| SharedString::from(format!("{target:.3}"));
-        let coarse = |direction| probe.steps.coarse_target(heights, direction);
-        printer.set_probe_fine_down(text(ProbeSteps::fine_target(heights, Direction::Down)));
-        printer.set_probe_fine_up(text(ProbeSteps::fine_target(heights, Direction::Up)));
-        printer.set_probe_coarse_down(coarse(Direction::Down).map(text).unwrap_or_default());
-        printer.set_probe_coarse_up(coarse(Direction::Up).map(text).unwrap_or_default());
+        let text = |direction| {
+            let distance = probe.steps.distance(heights, direction);
+            distance.map(|distance| probe_step_text(distance, heights.z + distance)).unwrap_or_default().into()
+        };
+        printer.set_probe_step_down(text(Direction::Down));
+        printer.set_probe_step_up(text(Direction::Up));
     }
+}
+
+/// An adaptive step and where it ends, e.g. `−0.05 → 1.150`: the step without trailing zeros, the target like
+/// Klipper's heights.
+fn probe_step_text(distance: f64, target: f64) -> String {
+    let sign = if distance < 0.0 { '−' } else { '+' };
+    let step = format!("{:.4}", distance.abs());
+    let step = step.trim_end_matches('0').trim_end_matches('.');
+    format!("{sign}{step} → {target:.3}")
 }
 
 impl CalibrationView {
@@ -193,6 +202,13 @@ fn pending_line(section: &PendingSection) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_probe_step_shows_its_size_without_trailing_zeros_and_the_target() {
+        assert_eq!(probe_step_text(-0.05, 1.15), "−0.05 → 1.150");
+        assert_eq!(probe_step_text(0.0125, 0.0626), "+0.0125 → 0.063");
+        assert_eq!(probe_step_text(2.0, 7.0), "+2 → 7.000");
+    }
 
     #[test]
     fn a_table_is_shown_by_its_points() {

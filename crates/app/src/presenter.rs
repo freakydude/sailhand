@@ -478,12 +478,12 @@ impl Presenter {
         replace_rows(&self.sensors, status.sensors.iter().map(sensor_item).collect());
     }
 
-    /// A coarse press of the paper test: the distance to send, if the button is on.
-    pub fn probe_coarse(&self, direction: Direction) -> Option<f64> {
-        self.calibration.press_coarse(direction)
+    /// An adaptive press of the paper test: the distance to send, if the button is on.
+    pub fn probe_step(&self, direction: Direction) -> Option<f64> {
+        self.calibration.press_probe_step(direction)
     }
 
-    /// A fine or fixed-step move of the paper test.
+    /// A fixed-step move of the paper test.
     pub fn probe_moved(&self) {
         self.calibration.probe_moved();
     }

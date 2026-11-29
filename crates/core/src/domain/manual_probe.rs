@@ -1,18 +1,19 @@
-//! The paper test of Klipper's `manual_probe`: where each of the four step buttons would move the nozzle, and the
-//! coarse ladder. The target shown on a button and the distance sent with it come from the same function.
+//! The paper test of Klipper's `manual_probe`: the two adaptive step buttons. The step and target a button shows and
+//! the distance sent with it come from the same function.
 //!
-//! Fine is Klipper's own bisecting `TESTZ Z=+` / `Z=-` (`cmd_TESTZ` in `manual_probe.py`). Coarse is a relative
-//! `TESTZ Z=<distance>`: 0.5, 1, then 2 mm while no height was tried on that side, otherwise halfway to the nearest
-//! height tried, at most 2 mm and only if that is more than a fine step.
+//! Towards a height already tried on that side, a press goes halfway there: a bisection like Klipper's `TESTZ Z=+` /
+//! `Z=-` (`cmd_TESTZ` in `manual_probe.py`), but without its 0.2 mm cap, as the move stays between heights tried. On a
+//! side without a height tried, each further press in the same direction doubles the step, starting at
+//! [`FIRST_STEP`]: downwards at most [`DOWN_MAX`], as nothing below is known to be clear of the bed, upwards without
+//! a limit. Any other move (fixed step, Mainsail, console) starts the doubling over.
 
-/// Largest step of Klipper's bisecting `TESTZ` (`BISECT_MAX`).
-pub const FINE_MAX: f64 = 0.2;
-/// Coarse steps on a side without a height tried; the last one stays.
-const LADDER: [f64; 3] = [0.5, 1.0, 2.0];
-/// Largest coarse step towards a height tried.
-const COARSE_MAX: f64 = 2.0;
-/// Absorbs rounding when a half gap is compared with the fine step.
-const EPSILON: f64 = 1e-9;
+/// First step on a side without a height tried, in mm.
+pub const FIRST_STEP: f64 = 0.05;
+/// Largest step down while no height below was tried, in mm: Klipper's `BISECT_MAX`.
+pub const DOWN_MAX: f64 = 0.2;
+/// Klipper reports heights as floats; a move that arrived is within this of its target, and a shorter step does not
+/// move the nozzle, in mm.
+const ARRIVED_MM: f64 = 0.0005;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Direction {
@@ -38,97 +39,75 @@ impl Heights {
     }
 }
 
-/// Klipper reports heights as floats; a move that arrived is within this of its target, in mm.
-const ARRIVED_MM: f64 = 0.0005;
-
-/// The last coarse press: its rung, and where it started and should end, to notice moves made elsewhere.
+/// The last press: its direction and size, and where it started and should end, to notice moves made elsewhere.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct CoarsePress {
+struct Press {
     direction: Direction,
-    rung: usize,
+    step: f64,
     from: f64,
     to: f64,
 }
 
-/// The coarse ladder: which rung the next coarse press in a direction takes.
+/// The adaptive steps: what the next press in a direction does.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct ProbeSteps {
-    /// The last coarse press up the ladder, if no other move came after it.
-    last_coarse: Option<CoarsePress>,
+    /// The last press of an adaptive button, if no other move came after it.
+    last: Option<Press>,
 }
 
 impl ProbeSteps {
-    /// A reported height that is neither where the last coarse press started nor where it should end means someone
-    /// moved elsewhere (Mainsail, console): the ladder starts over.
+    /// A reported height that is neither where the last press started nor where it should end means someone moved
+    /// elsewhere (Mainsail, console): the doubling starts over.
     pub fn observe(&mut self, z: f64) {
-        let moved_elsewhere = self
-            .last_coarse
-            .is_some_and(|press| (z - press.from).abs() > ARRIVED_MM && (z - press.to).abs() > ARRIVED_MM);
+        let moved_elsewhere =
+            self.last.is_some_and(|press| (z - press.from).abs() > ARRIVED_MM && (z - press.to).abs() > ARRIVED_MM);
         if moved_elsewhere {
             self.reset();
         }
     }
 
-    /// A move other than a ladder press, or the end or start of a mode, starts the ladder over.
+    /// A move other than an adaptive press, or the end or start of a mode, starts the doubling over.
     pub fn reset(&mut self) {
-        self.last_coarse = None;
+        self.last = None;
     }
 
-    /// Where Klipper's `TESTZ Z=+` / `Z=-` goes.
-    pub fn fine_target(heights: Heights, direction: Direction) -> f64 {
-        match direction {
-            Direction::Up => {
-                heights.upper.map_or(f64::MAX, |upper| (upper + heights.z) / 2.0).min(heights.z + FINE_MAX)
-            }
-            Direction::Down => {
-                heights.lower.map_or(f64::MIN, |lower| (lower + heights.z) / 2.0).max(heights.z - FINE_MAX)
-            }
-        }
-    }
-
-    /// The signed distance of the next coarse press; `None` if it would do no more than the fine step.
-    pub fn coarse_distance(&self, heights: Heights, direction: Direction) -> Option<f64> {
-        let magnitude = match heights.tried(direction) {
-            Some(tried) => {
-                let half = (tried - heights.z).abs() / 2.0;
-                if half <= FINE_MAX + EPSILON {
-                    return None;
-                }
-                half.min(COARSE_MAX)
-            }
-            None => LADDER[self.next_rung(direction)],
+    /// The signed distance of the next press; `None` if the height tried on that side is too close for a move.
+    pub fn distance(&self, heights: Heights, direction: Direction) -> Option<f64> {
+        let step = match heights.tried(direction) {
+            Some(tried) => (tried - heights.z).abs() / 2.0,
+            None => self.doubled(direction),
         };
-        let magnitude = (magnitude * 10_000.0).round() / 10_000.0;
+        let step = (step * 10_000.0).round() / 10_000.0;
+        if step < ARRIVED_MM {
+            return None;
+        }
         Some(match direction {
-            Direction::Up => magnitude,
-            Direction::Down => -magnitude,
+            Direction::Up => step,
+            Direction::Down => -step,
         })
     }
 
-    /// Where the next coarse press goes.
-    pub fn coarse_target(&self, heights: Heights, direction: Direction) -> Option<f64> {
-        self.coarse_distance(heights, direction).map(|distance| heights.z + distance)
+    /// Where the next press goes.
+    pub fn target(&self, heights: Heights, direction: Direction) -> Option<f64> {
+        self.distance(heights, direction).map(|distance| heights.z + distance)
     }
 
-    /// Takes a coarse press: the distance to send, and the ladder moves up if the side has no height tried.
-    pub fn press_coarse(&mut self, heights: Heights, direction: Direction) -> Option<f64> {
-        let distance = self.coarse_distance(heights, direction)?;
-        self.last_coarse = match heights.tried(direction) {
-            None => Some(CoarsePress {
-                direction,
-                rung: self.next_rung(direction),
-                from: heights.z,
-                to: heights.z + distance,
-            }),
-            Some(_) => None,
-        };
+    /// Takes a press: the distance to send, remembered for the next press.
+    pub fn press(&mut self, heights: Heights, direction: Direction) -> Option<f64> {
+        let distance = self.distance(heights, direction)?;
+        self.last = Some(Press { direction, step: distance.abs(), from: heights.z, to: heights.z + distance });
         Some(distance)
     }
 
-    fn next_rung(&self, direction: Direction) -> usize {
-        match self.last_coarse {
-            Some(press) if press.direction == direction => (press.rung + 1).min(LADDER.len() - 1),
-            _ => 0,
+    /// The step on a side without a height tried: twice the last one in the same direction, or the first step.
+    fn doubled(&self, direction: Direction) -> f64 {
+        let step = match self.last {
+            Some(press) if press.direction == direction => press.step * 2.0,
+            _ => FIRST_STEP,
+        };
+        match direction {
+            Direction::Up => step,
+            Direction::Down => step.min(DOWN_MAX),
         }
     }
 }
@@ -146,107 +125,108 @@ mod tests {
         heights(5.0, None, None)
     }
 
-    #[test]
-    fn coarse_climbs_the_ladder_up_and_stays_at_the_maximum() {
-        let mut steps = ProbeSteps::default();
-        let taken: Vec<_> = (0..5).filter_map(|_| steps.press_coarse(open(), Up)).collect();
-        assert_eq!(taken, [0.5, 1.0, 2.0, 2.0, 2.0]);
+    /// Presses in a row on a side without a height tried, each from where the last one ended.
+    fn presses(steps: &mut ProbeSteps, direction: Direction, count: usize) -> Vec<f64> {
+        let mut z = 5.0;
+        (0..count)
+            .filter_map(|_| {
+                let distance = steps.press(heights(z, None, None), direction)?;
+                z += distance;
+                Some(distance)
+            })
+            .collect()
     }
 
     #[test]
-    fn coarse_climbs_the_ladder_down_and_stays_at_the_maximum() {
+    fn up_doubles_without_a_limit() {
         let mut steps = ProbeSteps::default();
-        let taken: Vec<_> = (0..4).filter_map(|_| steps.press_coarse(open(), Down)).collect();
-        assert_eq!(taken, [-0.5, -1.0, -2.0, -2.0]);
+        assert_eq!(presses(&mut steps, Up, 6), [0.05, 0.1, 0.2, 0.4, 0.8, 1.6]);
     }
 
     #[test]
-    fn the_button_shows_the_rung_the_next_press_takes() {
+    fn down_doubles_up_to_the_cap() {
         let mut steps = ProbeSteps::default();
-        assert_eq!(steps.coarse_target(open(), Up), Some(5.5));
-        steps.press_coarse(open(), Up);
-        assert_eq!(steps.coarse_target(open(), Up), Some(6.0));
-        assert_eq!(steps.coarse_target(open(), Down), Some(4.5));
+        assert_eq!(presses(&mut steps, Down, 5), [-0.05, -0.1, -0.2, -0.2, -0.2]);
     }
 
     #[test]
-    fn a_direction_change_starts_the_ladder_over() {
+    fn the_button_shows_the_step_the_next_press_takes() {
         let mut steps = ProbeSteps::default();
-        steps.press_coarse(open(), Up);
-        steps.press_coarse(open(), Up);
-        assert_eq!(steps.press_coarse(open(), Down), Some(-0.5));
-        assert_eq!(steps.press_coarse(open(), Up), Some(0.5));
+        assert_eq!(steps.target(open(), Up), Some(5.05));
+        steps.press(open(), Up);
+        assert_eq!(steps.distance(heights(5.05, None, None), Up), Some(0.1));
+        assert_eq!(steps.target(heights(5.05, None, None), Down), Some(5.0));
     }
 
     #[test]
-    fn any_other_move_starts_the_ladder_over() {
+    fn a_direction_change_starts_the_doubling_over() {
         let mut steps = ProbeSteps::default();
-        steps.press_coarse(open(), Up);
+        presses(&mut steps, Up, 3);
+        assert_eq!(presses(&mut steps, Down, 1), [-0.05]);
+    }
+
+    #[test]
+    fn any_other_move_starts_the_doubling_over() {
+        let mut steps = ProbeSteps::default();
+        steps.press(open(), Up);
         steps.reset();
-        assert_eq!(steps.press_coarse(open(), Up), Some(0.5));
+        assert_eq!(steps.press(open(), Up), Some(0.05));
     }
 
     #[test]
-    fn the_ladder_goes_on_while_the_height_is_where_the_press_started_or_ends() {
+    fn a_move_made_elsewhere_starts_the_doubling_over() {
         let mut steps = ProbeSteps::default();
-        let start = heights(5.0, None, None);
-        assert_eq!(steps.press_coarse(start, Down), Some(-0.5));
-        steps.observe(5.0);
-        steps.observe(4.5);
-        assert_eq!(steps.press_coarse(heights(4.5, None, Some(5.0)), Down), Some(-1.0));
-    }
-
-    #[test]
-    fn a_move_made_elsewhere_starts_the_ladder_over() {
-        let mut steps = ProbeSteps::default();
-        steps.press_coarse(heights(5.0, None, None), Down);
+        steps.press(open(), Down);
+        steps.observe(4.95);
+        assert_eq!(steps.distance(heights(4.95, None, Some(5.0)), Up), Some(0.025));
         steps.observe(4.4);
-        assert_eq!(steps.press_coarse(heights(4.4, None, Some(5.0)), Down), Some(-0.5));
+        assert_eq!(steps.press(heights(4.4, None, Some(5.0)), Down), Some(-0.05));
     }
 
     #[test]
-    fn towards_a_height_tried_coarse_goes_halfway() {
+    fn towards_a_height_tried_a_press_goes_halfway_without_a_cap() {
         let steps = ProbeSteps::default();
-        assert_eq!(steps.coarse_distance(heights(1.0, None, Some(2.0)), Up), Some(0.5));
-        assert_eq!(steps.coarse_distance(heights(1.0, Some(0.0), None), Down), Some(-0.5));
-        assert_eq!(steps.coarse_target(heights(1.0, None, Some(2.0)), Up), Some(1.5));
+        assert_eq!(steps.distance(heights(1.0, None, Some(2.0)), Up), Some(0.5));
+        assert_eq!(steps.distance(heights(1.0, Some(0.0), None), Down), Some(-0.5));
+        assert_eq!(steps.distance(heights(0.0, None, Some(10.0)), Up), Some(5.0));
+        assert_eq!(steps.target(heights(1.0, None, Some(2.0)), Up), Some(1.5));
     }
 
     #[test]
-    fn towards_a_height_tried_coarse_is_capped_at_two_millimetres() {
-        let steps = ProbeSteps::default();
-        assert_eq!(steps.coarse_distance(heights(0.0, None, Some(10.0)), Up), Some(2.0));
-        assert_eq!(steps.coarse_distance(heights(0.0, Some(-10.0), None), Down), Some(-2.0));
-    }
-
-    #[test]
-    fn coarse_is_off_when_it_would_do_what_fine_does() {
-        let steps = ProbeSteps::default();
-        assert_eq!(steps.coarse_distance(heights(1.0, None, Some(1.4)), Up), None);
-        assert_eq!(steps.coarse_distance(heights(1.0, None, Some(1.1)), Up), None);
-        assert_eq!(steps.coarse_distance(heights(1.0, Some(0.6), None), Down), None);
-        assert_eq!(steps.coarse_distance(heights(1.0, None, Some(1.41)), Up).map(|d| (d * 1e4).round()), Some(2050.0));
-    }
-
-    #[test]
-    fn a_press_towards_a_height_tried_leaves_the_ladder_at_its_start() {
+    fn after_a_turn_each_press_halves_the_gap_again() {
+        // 0.8 loose, down to 0.4 tight, up halfway to 0.6, still tight: up again goes to 0.7, not past 0.8.
         let mut steps = ProbeSteps::default();
-        steps.press_coarse(open(), Up);
-        steps.press_coarse(heights(5.0, None, Some(9.0)), Up);
-        assert_eq!(steps.press_coarse(open(), Up), Some(0.5));
+        assert_eq!(steps.press(heights(0.6, Some(0.4), Some(0.8)), Up), Some(0.1));
+        assert_eq!(steps.press(heights(0.7, Some(0.6), Some(0.8)), Up), Some(0.05));
     }
 
     #[test]
-    fn fine_goes_to_the_next_height_tried_or_at_most_two_tenths() {
-        assert_eq!(ProbeSteps::fine_target(heights(1.0, None, Some(1.2)), Up), 1.1);
-        assert_eq!(ProbeSteps::fine_target(heights(1.0, None, Some(2.0)), Up), 1.2);
-        assert_eq!(ProbeSteps::fine_target(heights(1.0, Some(0.8), None), Down), 0.9);
-        assert_eq!(ProbeSteps::fine_target(heights(1.0, Some(0.0), None), Down), 0.8);
+    fn a_height_tried_too_close_for_a_move_turns_the_button_off() {
+        let steps = ProbeSteps::default();
+        assert_eq!(steps.distance(heights(1.0, None, Some(1.0008)), Up), None);
+        assert_eq!(steps.distance(heights(1.0, None, Some(1.001)), Up), Some(0.0005));
     }
 
     #[test]
-    fn fine_without_a_height_tried_takes_the_largest_step() {
-        assert_eq!(ProbeSteps::fine_target(open(), Up), 5.2);
-        assert_eq!(ProbeSteps::fine_target(open(), Down), 4.8);
+    fn the_drift_calibration_example_needs_eight_presses() {
+        // Start at 1.0, the paper drags at 0.10: loose above, tight below.
+        let paper = 0.10;
+        let mut steps = ProbeSteps::default();
+        let mut tried: Vec<f64> = Vec::new();
+        let mut z: f64 = 1.0;
+        let mut deepest = z;
+        let mut count = 0;
+        while (z - paper).abs() > 1e-6 {
+            let lower = tried.iter().copied().filter(|height| *height < z - 1e-9).reduce(f64::max);
+            let upper = tried.iter().copied().filter(|height| *height > z + 1e-9).reduce(f64::min);
+            let direction = if z > paper { Down } else { Up };
+            let distance = steps.press(heights(z, lower, upper), direction).expect("a step");
+            tried.push(z);
+            z = ((z + distance) * 10_000.0).round() / 10_000.0;
+            deepest = deepest.min(z);
+            count += 1;
+        }
+        assert_eq!(count, 8);
+        assert!(paper - deepest <= 0.05 + 1e-9);
     }
 }

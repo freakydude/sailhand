@@ -174,15 +174,9 @@ fn bind_calibration(actions: &Actions, service: &PrinterService, presenter: &Rc<
         probe_service.send(Command::TestZ { step: TestZ::By(slint_decimal(distance)) })
     });
     let (probe_service, probe_presenter) = (service.clone(), Rc::clone(presenter));
-    actions.on_probe_fine(move |direction: i32| {
-        probe_presenter.probe_moved();
-        let step = if direction > 0 { TestZ::BisectUp } else { TestZ::BisectDown };
-        probe_service.send(Command::TestZ { step })
-    });
-    let (probe_service, probe_presenter) = (service.clone(), Rc::clone(presenter));
-    actions.on_probe_coarse(move |direction: i32| {
+    actions.on_probe_step(move |direction: i32| {
         let direction = if direction > 0 { Direction::Up } else { Direction::Down };
-        if let Some(distance) = probe_presenter.probe_coarse(direction) {
+        if let Some(distance) = probe_presenter.probe_step(direction) {
             probe_service.send(Command::TestZ { step: TestZ::By(distance) })
         }
     });

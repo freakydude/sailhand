@@ -57,11 +57,10 @@ export global Actions {
     callback eddy-tap(string);
     // Moves X and Y so that the "nozzle" or the "sensor" is over the middle of the bed.
     callback eddy-centre(string);
-    // Within the manual probe: a relative move in mm; probe-fine and probe-coarse (up 1, down -1) take the step
-    // whose target the button shows.
+    // Within the manual probe: a relative move in mm; probe-step (up 1, down -1) takes the adaptive step the button
+    // shows.
     callback test-z(float);
-    callback probe-fine(int);
-    callback probe-coarse(int);
+    callback probe-step(int);
     callback accept-calibration();
     callback screw-adjusted();
     callback abort-calibration();

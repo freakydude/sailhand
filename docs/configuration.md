@@ -196,9 +196,11 @@ list without a usable value or with too many values falls back to the default, a
 #   max_extrude_only_distance are shown disabled. At most six values.
 #extrude_speed: 1, 2, 5, 10
 #   Filament, in mm/s. At most six values.
-#manual_probe_mm: 0.01, 0.05, 0.1, 1
-#   Paper test, in mm, each offered as minus and plus. At most four
-#   values.
+#manual_probe_mm: 0.005, 0.02, 0.2, 2
+#   Paper test, fixed steps in mm, each offered as minus and plus. At
+#   most four values. Below them two adaptive buttons double the step
+#   while you keep going one way (down at most 0.2) and go halfway back
+#   after a turn.
 ```
 
 ### [backlight]

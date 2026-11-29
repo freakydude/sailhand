@@ -14,7 +14,9 @@ pub const DEFAULT_TEMPERATURE: [f64; 4] = [1.0, 5.0, 10.0, 25.0];
 /// Lengths in mm the Filament page offers for extruding by hand, before the limit of the printer cuts them.
 pub const DEFAULT_EXTRUDE_MM: [f64; 5] = [5.0, 10.0, 25.0, 50.0, 100.0];
 pub const DEFAULT_EXTRUDE_SPEED: [f64; 4] = [1.0, 2.0, 5.0, 10.0];
-pub const DEFAULT_MANUAL_PROBE_MM: [f64; 4] = [0.01, 0.05, 0.1, 1.0];
+/// Fixed steps of the paper test, one decade apart; 0.005 is the smallest that moves a common Z drive (0.0025 mm per
+/// microstep with an 8 mm lead screw, 200 steps, 16 microsteps) by whole microsteps.
+pub const DEFAULT_MANUAL_PROBE_MM: [f64; 4] = [0.005, 0.02, 0.2, 2.0];
 
 /// The lists as written in the settings file; `None` is a key that is not there. Kept as written, so saving the
 /// settings does not rearrange what someone typed.
