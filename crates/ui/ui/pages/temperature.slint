@@ -277,14 +277,14 @@ component HeatersTab inherits Rectangle {
 
 // Every fan; scrolls when there are many.
 component FansTab inherits Rectangle {
-    property <length> row-step: 64px;
+    property <length> row-step: Theme.row-height + Theme.spacing;
 
     list := ScrollList {
         x: Theme.padding;
         y: Theme.padding;
         width: parent.width - 2 * Theme.padding;
         height: parent.height - 2 * Theme.padding;
-        content-height: Printer.fans.length * root.row-step;
+        content-height: Printer.fans.length * root.row-step - Theme.spacing;
         for fan[index] in Printer.fans: FanRow {
             y: index * root.row-step;
             width: list.row-width;
