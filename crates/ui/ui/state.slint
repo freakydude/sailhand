@@ -312,11 +312,9 @@ export global Printer {
     in property <string> probe-z;
     in property <string> probe-z-lower;
     in property <string> probe-z-upper;
-    // Target heights of the four step buttons; an empty coarse target means the button is off.
-    in property <string> probe-fine-down;
-    in property <string> probe-fine-up;
-    in property <string> probe-coarse-down;
-    in property <string> probe-coarse-up;
+    // Step and target of the two adaptive buttons, e.g. "−0.05 → 1.150"; empty means the button is off.
+    in property <string> probe-step-down;
+    in property <string> probe-step-up;
     // The Eddy current probe (Klipper has no PROBE_CALIBRATE for it): the section, e.g. "probe_eddy_current eddy",
     // empty without one, and the options its setup steps write.
     in property <string> eddy-section;
@@ -468,7 +466,7 @@ export global UiSettings {
     in property <[float]> temperature-steps: [1, 5, 10, 25];
     in property <[float]> extrude-speeds: [1, 2, 5, 10];
     // Both sides of the manual probe: the minus side descending, then the plus side ascending.
-    in property <[float]> manual-probe-steps: [-1, -0.1, -0.05, -0.01, 0.01, 0.05, 0.1, 1];
+    in property <[float]> manual-probe-steps: [-2, -0.2, -0.02, -0.005, 0.005, 0.02, 0.2, 2];
     in-out property <float> move-step: 10;
     // Live pad: the speed limits on offer and the chosen one (mm/s); the pad sends `Actions.drive` at this interval
     // while held, Rust sets it from the core.
