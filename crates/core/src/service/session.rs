@@ -555,6 +555,8 @@ impl<'a> Session<'a> {
             .map(|names| names.iter().filter_map(Value::as_str).map(str::to_owned).collect())
             .unwrap_or_default();
         let mut sources = Sources::detect(&available, self.components.clone());
+        let heaters = self.connection.call("printer.objects.query", Some(Sources::heaters_query())).await?;
+        sources.apply_heaters(heaters.pointer("/status/heaters"));
         let parameters = sources.subscription(&available);
         let result = self.connection.call("printer.objects.subscribe", Some(parameters)).await?;
         sources.apply_settings(result.pointer("/status/configfile/settings"));

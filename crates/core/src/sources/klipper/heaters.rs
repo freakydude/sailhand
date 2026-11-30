@@ -1,6 +1,7 @@
 //! Heaters with a target (`extruder`, `heater_bed`, `heater_generic`, `temperature_fan`, additional extruders) and
-//! temperatures without one (`temperature_sensor`, drivers that measure their own).
+//! temperatures without one (Klipper's list of sensors and drivers that measure their own).
 
+use super::devices;
 use super::setup::is_additional_extruder;
 use super::status::label;
 use crate::sources::fields::{number, section};
@@ -93,8 +94,8 @@ pub struct TemperatureSensor {
     /// driver the operating range of its datasheet (see [`DRIVER_RANGE`]).
     pub min_temp: Option<f64>,
     pub max_temp: Option<f64>,
-    /// Lowest and highest reading since Klipper started (`measured_min_temp`/`measured_max_temp`, only
-    /// `temperature_sensor`); none before the first reading.
+    /// Lowest and highest reading since Klipper started (`measured_min_temp`/`measured_max_temp`); none before the
+    /// first reading and for sensors without them.
     pub measured: Option<(f64, f64)>,
     /// Moonraker keeps a temperature history of it; see [`history_objects`].
     pub has_history: bool,
@@ -176,25 +177,44 @@ fn read_pid(settings: &Value) -> Option<PidValues> {
     controlled.then(|| PidValues::read(|name| settings.get(format!("pid_{name}")).and_then(Value::as_f64))).flatten()
 }
 
-/// Object kinds that are only a temperature. `temperature_probe` is the thermistor of a probe for its drift
-/// compensation; it reports `temperature` and `measured_min_temp`/`measured_max_temp` like a `temperature_sensor`,
-/// registers with `heaters` (so Moonraker keeps its history) and reads `min_temp`/`max_temp` with the same defaults
-/// (`extras/temperature_probe.py`, Klipper master 2026-11-30). `tmc2240` and `tmc5262` report the temperature of the
-/// driver (the other TMC drivers have no temperature register, their `temperature` is always null). Not
-/// `temperature_host`/`temperature_combined`: Klipper adds them beside the section that uses the sensor type, so they
-/// would show the same sensor twice (see `Setup::temperature_sensors`).
-const SENSOR_KINDS: [&str; 4] = ["temperature_sensor", "temperature_probe", "tmc2240", "tmc5262"];
+/// A temperature without a target as Klipper lists it in `heaters`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct ListedSensor<'a> {
+    pub name: &'a str,
+    /// A stepper driver that measures its own temperature (`available_monitors`).
+    pub monitor: bool,
+}
 
-/// The kinds in [`SENSOR_KINDS`] that are stepper drivers, without `min_temp`/`max_temp`.
-const DRIVER_KINDS: [&str; 2] = ["tmc2240", "tmc5262"];
+/// Klipper's own lists in `heaters` (`klippy/extras/heaters.py`, master 2026-11-30), in its order: every module that
+/// registers a sensor (`available_sensors`: `temperature_sensor`, `temperature_probe`, `z_thermal_adjust`, ...) except
+/// the heaters (`available_heaters`) and `temperature_fan`, both shown as heaters; then the stepper drivers with a
+/// temperature register (`available_monitors`: `tmc2240`, `tmc5262`). Klipper lists the section, not the
+/// `temperature_host`/`temperature_combined`/`bme280` object it adds beside it for the sensor type, so nothing shows
+/// twice. Helpers (`_name`) stay hidden.
+pub(super) fn listed_sensors(heaters: &Value) -> Vec<ListedSensor<'_>> {
+    let names = |key: &str| {
+        heaters.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>()
+    };
+    let heater_names = names("available_heaters");
+    let sensors = names("available_sensors")
+        .into_iter()
+        .filter(|name| !heater_names.contains(name) && !name.starts_with("temperature_fan "))
+        .map(|name| ListedSensor { name, monitor: false });
+    let monitors = names("available_monitors").into_iter().map(|name| ListedSensor { name, monitor: true });
+    sensors.chain(monitors).filter(|sensor| !devices::is_hidden(sensor.name)).collect()
+}
 
-/// Range of the stepper drivers in [`SENSOR_KINDS`], which have no `min_temp`/`max_temp`: the operating temperature
+/// Range of the stepper drivers among the sensors, which have no `min_temp`/`max_temp`: the operating temperature
 /// range of their datasheets (TMC2240 19-101548 Rev 2 11/23, TMC5262 19-102041 Rev 0 09/25: -40 to 125 °C). They shut
 /// down at 165 °C (typical) at the power stages, but measure in the middle of the die; the TMC5262 sheet puts that
 /// 20 to 40 °C cooler ("Thermal Protection and Shutdown"), so from 125 °C on the reading a shutdown can come.
 const DRIVER_RANGE: (f64, f64) = (-40.0, 125.0);
 
-/// In the order of [`SENSOR_KINDS`], each kind in name order.
+/// `z_thermal_adjust` starts `measured_min_temp` and `measured_max_temp` at 0 and only widens them
+/// (`z_thermal_adjust.py` l.44, l.147), so above freezing its minimum stays 0: not a measurement.
+const WITHOUT_MEASURED_MINIMUM: &str = "z_thermal_adjust";
+
+/// In the order of [`listed_sensors`].
 pub(super) fn read_sensors(store: &ObjectStore) -> Vec<TemperatureSensor> {
     let with_history = history_objects(store);
     let settings = store.object("configfile").and_then(|configfile| configfile.get("settings"));
@@ -206,23 +226,20 @@ pub(super) fn read_sensors(store: &ObjectStore) -> Vec<TemperatureSensor> {
     };
     // Klipper fills a missing `max_temp` of a sensor with 99999999.9: that is no limit.
     let maximum = |name: &str| setting(name, "max_temp").filter(|maximum| *maximum < UNSET_MAX_TEMP);
-    SENSOR_KINDS
-        .iter()
-        .flat_map(|kind| {
-            store
-                .names()
-                .filter(move |name| name.split_once(' ').is_some_and(|(prefix, _)| prefix == *kind))
-                .map(move |name| (*kind, name))
-        })
-        .filter_map(|(kind, name)| {
-            let datasheet = DRIVER_KINDS.contains(&kind).then_some(DRIVER_RANGE);
+    let Some(heaters) = store.object("heaters") else {
+        return Vec::new();
+    };
+    listed_sensors(heaters)
+        .into_iter()
+        .filter_map(|ListedSensor { name, monitor }| {
+            let datasheet = monitor.then_some(DRIVER_RANGE);
             store.object(name).map(|value| TemperatureSensor {
                 min_temp: setting(name, "min_temp").or(datasheet.map(|range| range.0)),
                 max_temp: maximum(name).or(datasheet.map(|range| range.1)),
                 object: name.to_owned(),
                 label: label(name),
                 temperature: value.get("temperature").and_then(Value::as_f64),
-                measured: measured_range(value),
+                measured: (name != WITHOUT_MEASURED_MINIMUM).then(|| measured_range(value)).flatten(),
                 has_history: with_history.contains(&name),
             })
         })
@@ -247,6 +264,10 @@ mod tests {
         store.replace(&json!({
             "temperature_sensor M8P": { "temperature": 40.0 },
             "heater_generic Dryer": { "temperature": 30.0, "target": 0.0, "power": 0.0 },
+            "heaters": {
+                "available_heaters": ["heater_generic Dryer"],
+                "available_sensors": ["temperature_sensor M8P", "heater_generic Dryer"],
+            },
             "configfile": { "settings": {
                 "temperature_sensor m8p": { "min_temp": 10.0, "max_temp": 80.0 },
                 "heater_generic dryer": { "min_temp": 0.0, "max_temp": 70.0 },
@@ -267,6 +288,7 @@ mod tests {
                 "temperature": 74.2, "measured_min_temp": 74.2, "measured_max_temp": 76.93,
                 "in_calibration": false, "estimated_expansion": 0, "compensation_enabled": true,
             },
+            "heaters": { "available_heaters": [], "available_sensors": ["temperature_probe EDDY"] },
             "configfile": { "settings": {
                 "temperature_probe eddy": { "min_temp": -273.15, "max_temp": 99999999.9 },
             } }
@@ -301,9 +323,14 @@ mod tests {
             // Values of a Voron (2026-11-15); a fresh sensor still has Klipper's start values.
             "temperature_sensor EBB": { "temperature": 87.41, "measured_min_temp": 60.51, "measured_max_temp": 87.66 },
             "temperature_sensor fresh": { "temperature": 0.0, "measured_min_temp": 99999999.0, "measured_max_temp": 0.0 },
+            // Klipper's start values of z_thermal_adjust are 0 and 0: the minimum stays there.
+            "z_thermal_adjust": { "temperature": 31.0, "measured_min_temp": 0.0, "measured_max_temp": 35.2 },
+            "heaters": {
+                "available_sensors": ["temperature_sensor EBB", "temperature_sensor fresh", "z_thermal_adjust"],
+            },
         }));
         let measured: Vec<_> = read_sensors(&store).iter().map(|sensor| sensor.measured).collect();
-        assert_eq!(measured, [Some((60.51, 87.66)), None]);
+        assert_eq!(measured, [Some((60.51, 87.66)), None, None]);
     }
 
     #[test]
@@ -312,6 +339,7 @@ mod tests {
         store.replace(&json!({
             "temperature_sensor chamber": { "temperature": 30.0 },
             "temperature_sensor mcu": { "temperature": 40.0 },
+            "heaters": { "available_sensors": ["temperature_sensor chamber", "temperature_sensor mcu"] },
             "configfile": { "settings": {
                 "temperature_sensor chamber": { "min_temp": 10.0, "max_temp": 99999999.9 },
                 "temperature_sensor mcu": { "min_temp": 10.0, "max_temp": 80.0 },
@@ -328,6 +356,7 @@ mod tests {
         store.replace(&json!({
             "tmc2240 stepper_x": { "temperature": 45.0 },
             "tmc5262 stepper_y": { "temperature": null },
+            "heaters": { "available_monitors": ["tmc2240 stepper_x", "tmc5262 stepper_y"] },
         }));
         let ranges: Vec<_> = read_sensors(&store).iter().map(|sensor| (sensor.min_temp, sensor.max_temp)).collect();
         assert_eq!(ranges, [(Some(-40.0), Some(125.0)); 2]);
@@ -368,6 +397,7 @@ mod tests {
             "temperature_sensor mcu": { "temperature": 40.0 },
             "tmc2240 stepper_x": { "temperature": 30.0 },
             "heaters": {
+                "available_heaters": ["extruder", "heater_bed"],
                 "available_sensors": ["extruder", "heater_bed", "temperature_sensor mcu"],
                 "available_monitors": ["tmc2240 stepper_x"]
             }

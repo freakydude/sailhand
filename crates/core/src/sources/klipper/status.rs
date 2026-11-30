@@ -174,6 +174,14 @@ mod tests {
             "tmc2240 stepper_x": { "temperature": null },
             "temperature_sensor pi": { "temperature": 48.5 },
             "temperature_host pi": { "temperature": 48.5 },
+            "heaters": {
+                "available_heaters": ["extruder", "heater_bed", "heater_generic chamber"],
+                "available_sensors": [
+                    "extruder", "heater_bed", "heater_generic chamber", "temperature_sensor mcu_temp",
+                    "temperature_sensor pi",
+                ],
+                "available_monitors": ["tmc2240 stepper_x"],
+            },
             "fan": { "speed": 0.5 },
             "quad_gantry_level": { "applied": true }
         })));
