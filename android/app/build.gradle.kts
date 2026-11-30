@@ -8,7 +8,12 @@ plugins {
     id("com.android.application")
 }
 
-val compileSdkLevel = 36
+// Same platform as .github/scripts/setup-android.sh installs; since API 37 the SDK names it with its minor level.
+val compileSdkMajor = 37
+val compileSdkMinor = 0
+val compileSdkPlatform = "android-$compileSdkMajor.$compileSdkMinor"
+// Stays at 36: targeting 37 needs the runtime permission ACCESS_LOCAL_NETWORK to reach the printer on the LAN.
+val targetSdkLevel = 36
 val appVersion = providers.gradleProperty("appVersion").orElse("0.0.1-dev").get()
 
 // X.Y.Z -> X*10_000_000 + Y*10_000 + Z (suffixes such as -pr.1.2 are ignored); stays below Android's limit of 2.1 billion.
@@ -24,7 +29,7 @@ val jniLibs = layout.buildDirectory.dir("jniLibs")
 val cargoNdk = tasks.register<Exec>("cargoNdk") {
     workingDir = rootDir.parentFile
     // slint's build script does not find the platform on its own.
-    environment("ANDROID_JAR", "$androidHome/platforms/android-$compileSdkLevel/android.jar")
+    environment("ANDROID_JAR", "$androidHome/platforms/$compileSdkPlatform/android.jar")
     commandLine(
         listOf("cargo", "ndk") + abis.flatMap { listOf("-t", it) } +
             listOf("-o", jniLibs.get().asFile.absolutePath, "build", "--release", "-p", "sailhand-android"),
@@ -35,14 +40,16 @@ base.archivesName.set("sailhand-$appVersion-${abis.joinToString("+")}")
 
 android {
     namespace = "de.freakydu.sailhand"
-    compileSdk = compileSdkLevel
+    compileSdk {
+        version = release(compileSdkMajor) { minorApiLevel = compileSdkMinor }
+    }
     // Needed to strip the library; the same NDK as .github/scripts/setup-android.sh installs.
     ndkVersion = "30.0.16248370"
 
     defaultConfig {
         applicationId = "de.freakydu.sailhand"
         minSdk = 24
-        targetSdk = compileSdkLevel
+        targetSdk = targetSdkLevel
         versionCode = versionCodeOf(appVersion)
         versionName = appVersion
         ndk { abiFilters += abis }
@@ -95,7 +102,6 @@ tasks.matching { it.name == "preProdReleaseBuild" }.configureEach {
 }
 
 dependencies {
-    // FileProvider: hands a downloaded update to Android's installer (Apache-2.0). 1.18.0, not 1.19.x: that needs
-    // compileSdk 37, the project builds against 36.
-    implementation("androidx.core:core:1.18.0")
+    // FileProvider: hands a downloaded update to Android's installer (Apache-2.0).
+    implementation("androidx.core:core:1.19.1")
 }
