@@ -4,7 +4,7 @@
 # Versions are the ones android/ and crates/android are built and tested with.
 set -euo pipefail
 
-platform=36
+platform=37.0
 build_tools=36.0.0
 ndk=30.0.16248370
 

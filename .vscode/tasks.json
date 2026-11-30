@@ -10,211 +10,7 @@
     {
       "label": "run: fake-moonraker",
       "type": "shell",
-      "command": "cargo run -p fake-moonraker -- --port 7125 --time-scale 10 --profile voron",
-      "isBackground": true,
-      "problemMatcher": {
-        "owner": "rust",
-        "pattern": {
-          "regexp": "^__never__$"
-        },
-        "background": {
-          "activeBegin": true,
-          "beginsPattern": "^.*(Compiling|Finished|Running).*$",
-          "endsPattern": "^Fake-Moonraker listening.*$"
-        }
-      }
-    },
-    {
-      "label": "run: fake-moonraker (Happy Hare)",
-      "type": "shell",
-      "command": "cargo run -p fake-moonraker -- --port 7125 --time-scale 10 --profile happy-hare --gates 8",
-      "isBackground": true,
-      "problemMatcher": {
-        "owner": "rust",
-        "pattern": {
-          "regexp": "^__never__$"
-        },
-        "background": {
-          "activeBegin": true,
-          "beginsPattern": "^.*(Compiling|Finished|Running).*$",
-          "endsPattern": "^Fake-Moonraker listening.*$"
-        }
-      }
-    },
-    {
-      "label": "run: fake-moonraker (Basic)",
-      "type": "shell",
-      "command": "cargo run -p fake-moonraker -- --port 7125 --time-scale 10 --profile basic",
-      "isBackground": true,
-      "problemMatcher": {
-        "owner": "rust",
-        "pattern": {
-          "regexp": "^__never__$"
-        },
-        "background": {
-          "activeBegin": true,
-          "beginsPattern": "^.*(Compiling|Finished|Running).*$",
-          "endsPattern": "^Fake-Moonraker listening.*$"
-        }
-      }
-    },
-    {
-      "label": "run: fake-moonraker (ERCF)",
-      "type": "shell",
-      "command": "cargo run -p fake-moonraker -- --port 7125 --time-scale 10 --profile ercf --gates 8",
-      "isBackground": true,
-      "problemMatcher": {
-        "owner": "rust",
-        "pattern": {
-          "regexp": "^__never__$"
-        },
-        "background": {
-          "activeBegin": true,
-          "beginsPattern": "^.*(Compiling|Finished|Running).*$",
-          "endsPattern": "^Fake-Moonraker listening.*$"
-        }
-      }
-    },
-    {
-      "label": "run: fake-moonraker (Encoder)",
-      "type": "shell",
-      "command": "cargo run -p fake-moonraker -- --port 7125 --time-scale 10 --profile happy-hare-encoder --gates 8",
-      "isBackground": true,
-      "problemMatcher": {
-        "owner": "rust",
-        "pattern": {
-          "regexp": "^__never__$"
-        },
-        "background": {
-          "activeBegin": true,
-          "beginsPattern": "^.*(Compiling|Finished|Running).*$",
-          "endsPattern": "^Fake-Moonraker listening.*$"
-        }
-      }
-    },
-    {
-      "label": "run: fake-moonraker (CO buffer)",
-      "type": "shell",
-      "command": "cargo run -p fake-moonraker -- --port 7125 --time-scale 10 --profile happy-hare-co --gates 8",
-      "isBackground": true,
-      "problemMatcher": {
-        "owner": "rust",
-        "pattern": {
-          "regexp": "^__never__$"
-        },
-        "background": {
-          "activeBegin": true,
-          "beginsPattern": "^.*(Compiling|Finished|Running).*$",
-          "endsPattern": "^Fake-Moonraker listening.*$"
-        }
-      }
-    },
-    {
-      "label": "run: fake-moonraker (TO buffer)",
-      "type": "shell",
-      "command": "cargo run -p fake-moonraker -- --port 7125 --time-scale 10 --profile happy-hare-to --gates 8",
-      "isBackground": true,
-      "problemMatcher": {
-        "owner": "rust",
-        "pattern": {
-          "regexp": "^__never__$"
-        },
-        "background": {
-          "activeBegin": true,
-          "beginsPattern": "^.*(Compiling|Finished|Running).*$",
-          "endsPattern": "^Fake-Moonraker listening.*$"
-        }
-      }
-    },
-    {
-      "label": "run: fake-moonraker (Tool changer)",
-      "type": "shell",
-      "command": "cargo run -p fake-moonraker -- --port 7125 --time-scale 10 --profile toolchanger",
-      "isBackground": true,
-      "problemMatcher": {
-        "owner": "rust",
-        "pattern": {
-          "regexp": "^__never__$"
-        },
-        "background": {
-          "activeBegin": true,
-          "beginsPattern": "^.*(Compiling|Finished|Running).*$",
-          "endsPattern": "^Fake-Moonraker listening.*$"
-        }
-      }
-    },
-    {
-      "label": "run: fake-moonraker (Happy Hare units)",
-      "type": "shell",
-      "command": "cargo run -p fake-moonraker -- --port 7125 --time-scale 10 --profile happy-hare-units",
-      "isBackground": true,
-      "problemMatcher": {
-        "owner": "rust",
-        "pattern": {
-          "regexp": "^__never__$"
-        },
-        "background": {
-          "activeBegin": true,
-          "beginsPattern": "^.*(Compiling|Finished|Running).*$",
-          "endsPattern": "^Fake-Moonraker listening.*$"
-        }
-      }
-    },
-    {
-      "label": "run: fake-moonraker (Tool changer + Happy Hare)",
-      "type": "shell",
-      "command": "cargo run -p fake-moonraker -- --port 7125 --time-scale 10 --profile toolchanger-mmu",
-      "isBackground": true,
-      "problemMatcher": {
-        "owner": "rust",
-        "pattern": {
-          "regexp": "^__never__$"
-        },
-        "background": {
-          "activeBegin": true,
-          "beginsPattern": "^.*(Compiling|Finished|Running).*$",
-          "endsPattern": "^Fake-Moonraker listening.*$"
-        }
-      }
-    },
-    {
-      "label": "run: fake-moonraker (AFC)",
-      "type": "shell",
-      "command": "cargo run -p fake-moonraker -- --port 7125 --time-scale 10 --profile afc",
-      "isBackground": true,
-      "problemMatcher": {
-        "owner": "rust",
-        "pattern": {
-          "regexp": "^__never__$"
-        },
-        "background": {
-          "activeBegin": true,
-          "beginsPattern": "^.*(Compiling|Finished|Running).*$",
-          "endsPattern": "^Fake-Moonraker listening.*$"
-        }
-      }
-    },
-    {
-      "label": "run: fake-moonraker (AFC tool changer)",
-      "type": "shell",
-      "command": "cargo run -p fake-moonraker -- --port 7125 --time-scale 10 --profile afc-toolchanger",
-      "isBackground": true,
-      "problemMatcher": {
-        "owner": "rust",
-        "pattern": {
-          "regexp": "^__never__$"
-        },
-        "background": {
-          "activeBegin": true,
-          "beginsPattern": "^.*(Compiling|Finished|Running).*$",
-          "endsPattern": "^Fake-Moonraker listening.*$"
-        }
-      }
-    },
-    {
-      "label": "run: fake-moonraker (Tool changer, UNSELECT_TOOL absent)",
-      "type": "shell",
-      "command": "cargo run -p fake-moonraker -- --port 7125 --time-scale 10 --profile toolchanger-required",
+      "command": "cargo run -p fake-moonraker -- --port 7125 --time-scale 10 --profile ${input:fakeProfile}",
       "isBackground": true,
       "problemMatcher": {
         "owner": "rust",
@@ -262,6 +58,32 @@
       },
       "problemMatcher": [
         "$rustc"
+      ]
+    }
+  ],
+  // Profile of the debug fake. Also asked when a launch config in launch.json
+  // starts "run: fake-moonraker" as its preLaunchTask: inputs of a task are
+  // resolved from this file, not from launch.json.
+  "inputs": [
+    {
+      "id": "fakeProfile",
+      "type": "pickString",
+      "description": "Fake Moonraker profile",
+      "default": "voron",
+      "options": [
+        { "label": "Voron", "value": "voron" },
+        { "label": "Happy Hare", "value": "happy-hare --gates 8" },
+        { "label": "Basic", "value": "basic" },
+        { "label": "ERCF", "value": "ercf --gates 8" },
+        { "label": "Encoder", "value": "happy-hare-encoder --gates 8" },
+        { "label": "CO buffer", "value": "happy-hare-co --gates 8" },
+        { "label": "TO buffer", "value": "happy-hare-to --gates 8" },
+        { "label": "Tool changer", "value": "toolchanger" },
+        { "label": "Happy Hare units", "value": "happy-hare-units" },
+        { "label": "Tool changer + Happy Hare", "value": "toolchanger-mmu" },
+        { "label": "AFC", "value": "afc" },
+        { "label": "AFC tool changer", "value": "afc-toolchanger" },
+        { "label": "Tool changer, UNSELECT_TOOL absent", "value": "toolchanger-required" }
       ]
     }
   ]

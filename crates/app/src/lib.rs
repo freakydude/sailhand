@@ -41,4 +41,5 @@ pub mod startup;
 mod status_log;
 mod status_view;
 mod thumbnail;
+mod update_controller;
 mod view;

@@ -5,6 +5,7 @@ use super::calibration::{self, CalibrationSetup};
 use super::devices::{self, FanKind, WhiteChannel};
 use super::eddy;
 use super::filament_sensors::is_filament_sensor;
+use super::heaters;
 use super::leveling::Leveling;
 use super::macros::{self, MacroDetails};
 use super::tuning::TuningConfig;
@@ -15,6 +16,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 const HEATER_FIELDS: &[&str] = &["temperature", "target", "power"];
+/// The lists of `heaters` that tell the sensors apart from the heaters, see [`heaters::listed_sensors`].
+pub(crate) const HEATERS_LISTS: &[&str] = &["available_heaters", "available_sensors", "available_monitors"];
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Setup {
@@ -28,11 +31,10 @@ pub struct Setup {
     pub max_z_accel: Option<f64>,
     /// Bed mesh, bed screws and the Z endstop, see [`CalibrationSetup`].
     pub calibration: CalibrationSetup,
-    /// Additional heaters with a target temperature (`heater_generic`, `temperature_fan`, additional extruders).
+    /// Additional heaters with a target temperature (`heater_generic`, additional extruders, `temperature_fan`), from
+    /// Klipper's own lists in `heaters` (see [`Self::apply_heaters`]).
     pub extra_heaters: Vec<String>,
-    /// Temperatures without a target: `temperature_sensor` and the drivers that measure their own (`tmc2240`, `tmc5262`).
-    /// Klipper adds a `temperature_host` or `temperature_combined` object next to the section that uses that sensor
-    /// type (`temperature_sensor cb1` brings `temperature_host cb1`); those are the same sensor and left out.
+    /// Temperatures without a target, from Klipper's own lists in `heaters` (see [`Self::apply_heaters`]).
     pub temperature_sensors: Vec<String>,
     pub filament_sensors: Vec<String>,
     /// `fan`, `fan_generic`, `heater_fan` and `controller_fan` objects.
@@ -81,17 +83,12 @@ impl Setup {
                 ("save_variables", None) => setup.save_variables = true,
                 // What is only shown leaves out helpers; what changes behaviour (probe, leveling) counts above.
                 _ if devices::is_hidden(name) => {}
-                ("heater_generic" | "temperature_fan", Some(_)) => setup.extra_heaters.push(name.to_owned()),
-                ("temperature_sensor" | "tmc2240" | "tmc5262", Some(_)) => {
-                    setup.temperature_sensors.push(name.to_owned())
-                }
                 _ if FanKind::of(name).is_some() => setup.fans.push(name.to_owned()),
                 _ if devices::is_led(name) => setup.leds.push(name.to_owned()),
                 (_, Some(_)) if is_filament_sensor(kind) => setup.filament_sensors.push(name.to_owned()),
                 ("gcode_macro", Some(macro_name)) => {
                     setup.macros.push(macro_name.to_ascii_uppercase());
                 }
-                (extruder, None) if is_additional_extruder(extruder) => setup.extra_heaters.push(name.to_owned()),
                 _ => {}
             }
         }
@@ -147,6 +144,16 @@ impl Setup {
         Self { macros: macros.iter().map(|name| name.to_ascii_uppercase()).collect(), ..Self::default() }
     }
 
+    /// The additional heaters and the temperatures without a target as Klipper lists them in `heaters`
+    /// ([`heaters::listed_extra_heaters`], [`heaters::listed_sensors`]); asked before subscribing, as the lists decide
+    /// which objects to subscribe. They change only with a restart.
+    pub fn apply_heaters(&mut self, heaters: Option<&Value>) {
+        let sensors = heaters.map(heaters::listed_sensors).unwrap_or_default();
+        self.temperature_sensors = sensors.iter().map(|sensor| sensor.name.to_owned()).collect();
+        let extra_heaters = heaters.map(heaters::listed_extra_heaters).unwrap_or_default();
+        self.extra_heaters = extra_heaters.into_iter().map(str::to_owned).collect();
+    }
+
     /// Klipper's own objects and fields; `configfile.settings` holds the heater limits and is sent once, it does not
     /// change at runtime.
     pub(in crate::sources) fn subscribe(&self, subscription: &mut Subscription) {
@@ -179,7 +186,7 @@ impl Setup {
         subscription
             .add("configfile", Some(&["config", "save_config_pending", "save_config_pending_items", "settings"]));
         subscription.add("heater_bed", Some(HEATER_FIELDS));
-        subscription.add("heaters", Some(&["available_sensors"]));
+        subscription.add("heaters", Some(HEATERS_LISTS));
         for leveling in Leveling::objects() {
             subscription.add(leveling, Some(&["applied"]));
         }
@@ -264,15 +271,11 @@ mod tests {
         let setup = Setup::from_objects([
             "webhooks",
             "extruder",
-            "extruder1",
             "heater_bed",
             "fan",
             "quad_gantry_level",
             "bed_mesh",
             "bltouch",
-            "heater_generic chamber",
-            "temperature_sensor raspberry_pi",
-            "temperature_host raspberry_pi",
             "filament_switch_sensor runout",
             "gcode_macro PRINT_START",
             "gcode_macro load_filament",
@@ -282,11 +285,32 @@ mod tests {
         assert_eq!(setup.leveling, Some(Leveling::QuadGantry));
         assert!(setup.probe);
         assert_eq!(setup.fans, ["fan"]);
-        assert_eq!(setup.extra_heaters, ["extruder1", "heater_generic chamber"]);
-        assert_eq!(setup.temperature_sensors, ["temperature_sensor raspberry_pi"]);
         assert_eq!(setup.filament_sensors, ["filament_switch_sensor runout"]);
         assert_eq!(setup.macros, ["LOAD_FILAMENT", "PRINT_START"]);
         assert!(setup.has_macro("load_filament"));
+    }
+
+    #[test]
+    fn heaters_and_temperature_sensors_come_from_klippers_lists() {
+        let mut setup = Setup::default();
+        // Lists like those of Frank's Voron (2026-11-30), plus further heaters, a temperature fan, helpers and a frame
+        // sensor.
+        setup.apply_heaters(Some(&serde_json::json!({
+            "available_heaters": ["heater_bed", "extruder", "extruder1", "heater_generic chamber", "heater_generic _dryer"],
+            "available_sensors": [
+                "temperature_sensor EDDY_PI2040", "temperature_probe EDDY", "heater_bed", "temperature_fan exhaust",
+                "temperature_sensor _helper", "z_thermal_adjust", "extruder", "extruder1", "heater_generic chamber",
+                "heater_generic _dryer",
+            ],
+            "available_monitors": ["tmc2240 stepper_x"],
+        })));
+        assert_eq!(setup.extra_heaters, ["extruder1", "heater_generic chamber", "temperature_fan exhaust"]);
+        assert_eq!(
+            setup.temperature_sensors,
+            ["temperature_sensor EDDY_PI2040", "temperature_probe EDDY", "z_thermal_adjust", "tmc2240 stepper_x"]
+        );
+        setup.apply_heaters(None);
+        assert!(setup.extra_heaters.is_empty() && setup.temperature_sensors.is_empty());
     }
 
     #[test]

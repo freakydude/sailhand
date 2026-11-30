@@ -11,4 +11,6 @@ pub use call::Call;
 pub use connection::{CallError, Connection, ConnectionState, Notification, PendingCall};
 pub use endpoint::{Endpoint, InvalidEndpoint};
 pub use rpc::RpcError;
-pub use tls::{CertificateFingerprint, InvalidFingerprint, Tls, UntrustedCertificate};
+pub use tls::{
+    CertificateFingerprint, InvalidFingerprint, PublicTlsError, Tls, UntrustedCertificate, public_http_client,
+};

@@ -4,7 +4,6 @@ use crate::presenter::Presenter;
 use crate::settings_controller::SettingsController;
 use crate::{Actions, AppWindow, UiSettings};
 use sailhand_core::domain::machine_tree::LaneId;
-use sailhand_core::domain::manual_probe::Direction;
 use sailhand_core::moonraker::CertificateFingerprint;
 use sailhand_core::sources::happy_hare::commands::{Gates, ServoCommand};
 use sailhand_core::sources::klipper::tuning::TuningKey;
@@ -168,18 +167,19 @@ fn bind_calibration(actions: &Actions, service: &PrinterService, presenter: &Rc<
         };
         service.send(Command::EddyTapCalibrate { step })
     }));
-    let (probe_service, probe_presenter) = (service.clone(), Rc::clone(presenter));
-    actions.on_test_z(move |distance: f32| {
-        probe_presenter.probe_moved();
-        probe_service.send(Command::TestZ { step: TestZ::By(slint_decimal(distance)) })
-    });
-    let (probe_service, probe_presenter) = (service.clone(), Rc::clone(presenter));
-    actions.on_probe_step(move |direction: i32| {
-        let direction = if direction > 0 { Direction::Up } else { Direction::Down };
-        if let Some(distance) = probe_presenter.probe_step(direction) {
-            probe_service.send(Command::TestZ { step: TestZ::By(distance) })
-        }
-    });
+    actions.on_test_z(with(service, |service, distance: f32| {
+        service.send(Command::TestZ { step: TestZ::By(slint_decimal(distance)) })
+    }));
+    actions.on_test_z_tried(with(service, |service, step: SharedString| {
+        let step = match step.as_str() {
+            "+" => TestZ::BisectUp,
+            "-" => TestZ::BisectDown,
+            "++" => TestZ::ToTriedAbove,
+            "--" => TestZ::ToTriedBelow,
+            _ => return,
+        };
+        service.send(Command::TestZ { step })
+    }));
     actions.on_accept_calibration(send(service, || Command::AcceptCalibration));
     actions.on_screw_adjusted(send(service, || Command::ScrewAdjusted));
     actions.on_abort_calibration(send(service, || Command::AbortCalibration));

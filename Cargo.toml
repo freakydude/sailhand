@@ -34,8 +34,18 @@ image = { version = "0.25.10", default-features = false, features = [
 ] }
 log = "0.4.35"
 serde = { version = "1.0.229", features = ["derive"] }
+ring = "0.17.14"
+# Shared base; sailhand-core adds `logging`.
+rustls = { version = "0.23.46", default-features = false, features = [
+    "ring",
+    "std",
+    "tls12",
+] }
 serde_json = "1.0.154"
 slint = { version = "1.19.1", default-features = false }
+# Keep in step with `slint`.
+slint-build = "1.19.1"
+tempfile = "3.27.0"
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = [
     "rt-multi-thread",
@@ -48,6 +58,21 @@ tokio-tungstenite = { version = "0.30.0", default-features = false, features = [
     "connect",
     "rustls-tls-native-roots",
 ] }
+
+# Smaller, faster dev builds. Measured on the dev machine: debug binary 1014 -> 497 MB, target dir 9.1 -> 7 GB,
+# UI rebuild after touching a .slint file 24 -> 16.5 s, app rebuild 2.6 -> 1.9 s; a clean build gets slower
+# (106 -> 122 s). Breakpoints in our own crates keep working, they still carry full debug info.
+# Rejected: opt-level = 1 for dependencies (UI snapshot run only 141 -> 133 s).
+[profile.dev.package."*"]
+debug = "line-tables-only"
+
+# sailhand-ui is a workspace member, so "*" does not cover it; its generated Slint code is huge.
+[profile.dev.package.sailhand-ui]
+debug = "line-tables-only"
+
+# Optimise build scripts and proc macros, above all the Slint compiler in sailhand-ui's build script.
+[profile.dev.build-override]
+opt-level = 3
 
 [profile.release]
 lto = "thin"

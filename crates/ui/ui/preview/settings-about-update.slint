@@ -1,0 +1,22 @@
+// Preview: the About section with Sailhand's own update check, a newer pre-release found. Open in the Slint preview or render with scripts/ui-preview.sh.
+
+import { AppWindow } from "../app.slint";
+import { Navigation, Page, SettingsSection, UiSettings } from "../state.slint";
+import { Sample } from "sample.slint";
+
+export component SettingsAboutUpdatePreview inherits AppWindow {
+    init => {
+        Sample.ready-printer();
+        UiSettings.version = "0.8.3";
+        UiSettings.settings-file = "/home/pi/printer_data/config/sailhand.conf";
+        UiSettings.app-update-offered = true;
+        UiSettings.update-channel = "beta";
+        UiSettings.app-update-available = true;
+        UiSettings.app-update-version = "0.8.4";
+        UiSettings.app-update-prerelease = true;
+        UiSettings.app-update-installs = true;
+        UiSettings.app-update-status = "Checked at 10:12";
+        Navigation.settings-section = SettingsSection.about;
+        Navigation.page = Page.settings;
+    }
+}

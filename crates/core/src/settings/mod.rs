@@ -6,6 +6,7 @@ mod store;
 
 pub use store::{SettingsError, SettingsFile, SettingsStore};
 
+use crate::app_update::UpdateChannel;
 use crate::backlight::BacklightSettings;
 use crate::moonraker::Endpoint;
 use crate::step_choices::StepChoices;
@@ -46,6 +47,9 @@ pub struct Settings {
     pub record_flow: bool,
     /// Brightness and standby of this display; only used where a backlight can be controlled.
     pub backlight: BacklightSettings,
+    /// Which releases the update check offers where Moonraker does not update Sailhand; `None` until the first start
+    /// there sets the channel of the build, so a beta that updates to a release stays on beta.
+    pub update_channel: Option<UpdateChannel>,
 }
 
 /// A printer the user chose once, kept with what belongs to it alone.
@@ -226,6 +230,7 @@ impl Default for Settings {
             rotation: 0,
             record_flow: false,
             backlight: BacklightSettings::default(),
+            update_channel: None,
         }
     }
 }

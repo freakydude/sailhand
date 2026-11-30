@@ -141,6 +141,11 @@ General settings.
 #   Turn picture and touch clockwise by 0, 90, 180 or 270 degrees.
 #   Used by the framebuffer fallback only; under cage rotate the
 #   display in the system.
+#update_channel:
+#   stable, beta or off: which releases Sailhand looks for on GitHub
+#   (Settings → About). Only where Moonraker does not update it
+#   (Android, Windows, a desktop); the first start writes the channel
+#   of the installed build.
 ```
 
 ### [printer]
@@ -198,9 +203,8 @@ list without a usable value or with too many values falls back to the default, a
 #   Filament, in mm/s. At most six values.
 #manual_probe_mm: 0.005, 0.02, 0.2, 2
 #   Paper test, fixed steps in mm, each offered as minus and plus. At
-#   most four values. Below them two adaptive buttons double the step
-#   while you keep going one way (down at most 0.2) and go halfway back
-#   after a turn.
+#   most four values. Below them Klipper's own steps TESTZ Z=-- - + ++
+#   (halfway or all the way to the height tried, at most 0.2 each).
 ```
 
 ### [backlight]

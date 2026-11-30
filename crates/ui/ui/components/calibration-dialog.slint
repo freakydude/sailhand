@@ -79,23 +79,28 @@ export component CalibrationDialog inherits Scrim {
                     clicked => { Actions.test-z(distance); }
                 }
             }
+            // Klipper's own steps towards the heights tried (TESTZ Z=-- / - / + / ++), at most 0.2 mm each.
             if root.probing: HorizontalLayout {
                 spacing: Theme.spacing;
                 IconButton {
+                    icon: Icons.ui-chevrons-down;
+                    accessible-label: @tr("Down to the height tried below");
+                    clicked => { Actions.test-z-tried("--"); }
+                }
+                IconButton {
                     icon: Icons.ui-chevron-down;
-                    horizontal: true;
-                    text: Printer.probe-step-down;
-                    enabled: Printer.probe-step-down != "";
-                    accessible-label: @tr("Step down: {}", Printer.probe-step-down);
-                    clicked => { Actions.probe-step(-1); }
+                    accessible-label: @tr("Halfway down to the height tried below");
+                    clicked => { Actions.test-z-tried("-"); }
                 }
                 IconButton {
                     icon: Icons.ui-chevron-up;
-                    horizontal: true;
-                    text: Printer.probe-step-up;
-                    enabled: Printer.probe-step-up != "";
-                    accessible-label: @tr("Step up: {}", Printer.probe-step-up);
-                    clicked => { Actions.probe-step(1); }
+                    accessible-label: @tr("Halfway up to the height tried above");
+                    clicked => { Actions.test-z-tried("+"); }
+                }
+                IconButton {
+                    icon: Icons.ui-chevrons-up;
+                    accessible-label: @tr("Up to the height tried above");
+                    clicked => { Actions.test-z-tried("++"); }
                 }
             }
 

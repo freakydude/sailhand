@@ -225,12 +225,20 @@ fn default_name(index: usize) -> String {
     format!("screw {}", index + 1)
 }
 
-/// `TESTZ` within `manual_probe`: a relative move, or halfway towards the nearest height tried above or below.
+/// `TESTZ` within `manual_probe`: a relative move, or Klipper's own steps towards the nearest height tried above or
+/// below. Those go at most `BISECT_MAX` (0.2 mm), and that far on a side without a height tried (`cmd_TESTZ` in
+/// `manual_probe.py`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TestZ {
     By(f64),
+    /// `Z=+`: halfway up to the height tried above.
     BisectUp,
+    /// `Z=-`: halfway down to the height tried below.
     BisectDown,
+    /// `Z=++`: up to the height tried above.
+    ToTriedAbove,
+    /// `Z=--`: down to the height tried below.
+    ToTriedBelow,
 }
 
 #[cfg(test)]

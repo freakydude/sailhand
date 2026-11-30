@@ -28,17 +28,21 @@ impl Printer {
         Value::Object(objects)
     }
 
-    /// Klipper's `heaters`: the sensors are what the temperature store keeps (Moonraker builds it from this list);
-    /// TMC drivers register only as monitors (`klippy/extras/tmc.py`).
+    /// Klipper's `heaters`: the sensors are what the temperature store keeps (Moonraker builds it from this list),
+    /// heaters register as heater and sensor; TMC drivers register only as monitors (`klippy/extras/heaters.py`,
+    /// `tmc.py`).
     fn heaters_json(&self, objects: &Map<String, Value>) -> Value {
-        let sensors: Vec<String> = self.temperature_samples().into_iter().map(|(name, _)| name).collect();
-        let monitors: Vec<&String> = objects.keys().filter(|name| name.starts_with("tmc2240 ")).collect();
-        let mut sensors = sensors;
+        let samples = self.temperature_samples();
+        let heaters: Vec<&String> =
+            samples.iter().filter(|(_, sample)| sample.heater.is_some()).map(|(name, _)| name).collect();
+        let mut sensors: Vec<&String> = samples.iter().map(|(name, _)| name).collect();
+        let z_thermal_adjust = "z_thermal_adjust".to_owned();
         if self.profile.z_thermal_adjust {
             // The module registers its own sensor with `heaters`, which makes it an available sensor.
-            sensors.push("z_thermal_adjust".to_owned());
+            sensors.push(&z_thermal_adjust);
         }
-        json!({ "available_sensors": sensors, "available_monitors": monitors })
+        let monitors: Vec<&String> = objects.keys().filter(|name| name.starts_with("tmc2240 ")).collect();
+        json!({ "available_heaters": heaters, "available_sensors": sensors, "available_monitors": monitors })
     }
 
     /// The objects that a machine profile or a module adds: gantry, objects to exclude, calibration, MMU, devices.
@@ -56,7 +60,8 @@ impl Printer {
                 json!({
                     "enabled": true,
                     "temperature": temperature,
-                    "measured_min_temp": temperature,
+                    // Klipper starts both at 0 and only widens them, so the minimum stays 0 (`z_thermal_adjust.py`).
+                    "measured_min_temp": 0.0,
                     "measured_max_temp": temperature,
                     // `-temp_coeff * (T - ref)` (`klippy/extras/z_thermal_adjust.py`)
                     "current_z_adjust": -Z_THERMAL_TEMP_COEFF * (temperature - Z_THERMAL_REF_TEMP),

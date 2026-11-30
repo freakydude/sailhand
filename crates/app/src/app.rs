@@ -8,6 +8,7 @@ use crate::network_controller::NetworkController;
 use crate::presenter::Presenter;
 use crate::printers_controller::{PrinterBridges, PrintersController};
 use crate::settings_controller::{Bridges, SettingsController};
+use crate::update_controller::UpdateController;
 use crate::{AppWindow, UiSettings};
 use sailhand_core::backlight::{BacklightBackend, BacklightService};
 use sailhand_core::network::{NetworkBackend, NetworkService};
@@ -42,6 +43,9 @@ pub struct Options {
     /// Set when the setup outside the program folder is older than the program: the command that updates it, shown
     /// as a hint on the Updates tab.
     pub setup_command: Option<String>,
+    /// Not started as the installed service, whose updates Moonraker's update manager brings: Sailhand looks for a
+    /// newer release on GitHub itself.
+    pub app_updates: bool,
 }
 
 #[derive(Debug, Error)]
@@ -67,6 +71,7 @@ pub struct Application {
     _network: std::rc::Rc<NetworkController>,
     _printers: std::rc::Rc<PrintersController>,
     _backlight: std::rc::Rc<BacklightController>,
+    _updates: Option<std::rc::Rc<UpdateController>>,
     _clock: Timer,
     _runtime: tokio::runtime::Runtime,
 }
@@ -147,6 +152,10 @@ impl Application {
             PrinterBridges { settings: settings.clone(), discovery, credentials, presenter: presenter.clone() },
         );
         actions::bind(&window, &service, &presenter, &settings);
+        let updates = options
+            .app_updates
+            .then(|| UpdateController::start(&window, runtime.handle(), settings.clone(), presenter.clone()))
+            .flatten();
         presenter.follow(channels)?;
         network.follow(network_channels)?;
         printers.follow(discovery_states)?;
@@ -194,6 +203,7 @@ impl Application {
             _network: network,
             _printers: printers,
             _backlight: backlight,
+            _updates: updates,
             _clock: clock,
             _runtime: runtime,
         })

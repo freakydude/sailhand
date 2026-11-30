@@ -312,9 +312,6 @@ export global Printer {
     in property <string> probe-z;
     in property <string> probe-z-lower;
     in property <string> probe-z-upper;
-    // Step and target of the two adaptive buttons, e.g. "−0.05 → 1.150"; empty means the button is off.
-    in property <string> probe-step-down;
-    in property <string> probe-step-up;
     // The Eddy current probe (Klipper has no PROBE_CALIBRATE for it): the section, e.g. "probe_eddy_current eddy",
     // empty without one, and the options its setup steps write.
     in property <string> eddy-section;
@@ -480,6 +477,28 @@ export global UiSettings {
     in-out property <[PresetItem]> presets;
     in property <string> settings-file;
     in property <string> version;
+    // Sailhand's own update check, only where Moonraker does not update Sailhand (Android, Windows, a desktop).
+    in property <bool> app-update-offered;
+    // "stable", "beta" or "off"; the buttons set it at once, Rust saves it.
+    in-out property <string> update-channel: "stable";
+    // A newer release was found.
+    in property <bool> app-update-available;
+    // Its version, e.g. "0.8.4".
+    in property <string> app-update-version;
+    in property <bool> app-update-prerelease;
+    in property <bool> app-update-checking;
+    // What the last check said, formatted by Rust: "Checked today at 10:12", "Not checked yet", "Last check failed today at 10:12".
+    in property <string> app-update-status;
+    callback update-channel-chosen(string);
+    callback app-update-check();
+    callback app-update-download();
+    // Android: the update installs from within the app (download, then Android's installer); elsewhere the button opens
+    // the release page.
+    in property <bool> app-update-installs;
+    in property <bool> app-update-downloading;
+    // Share of the download, 0 to 1; negative while the size is unknown.
+    in property <float> app-update-progress;
+    callback app-update-cancel();
     // Not empty when the setup outside the program folder is older than the program: the command that updates it.
     in property <string> setup-command;
 

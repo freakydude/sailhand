@@ -190,6 +190,7 @@ fn is_old_toml(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app_update::UpdateChannel;
     use crate::moonraker::Endpoint;
     use crate::settings::{DEFAULT_MOONRAKER, SavedPrinter, Steps};
 
@@ -492,6 +493,23 @@ off_when_idle_minutes: 5
         changed.fullscreen = !changed.fullscreen;
         store.save_changes(&on, &changed).unwrap();
         assert!(store.load().unwrap().record_flow);
+    }
+
+    #[test]
+    fn the_update_channel_is_written_once_chosen_and_read_back() {
+        let (_dir, store) = temporary_store();
+        let created = store.load_or_create().unwrap();
+        assert_eq!(created.update_channel, None);
+        assert!(!file_text(&store).contains("update_channel"));
+
+        let mut chosen = created.clone();
+        chosen.update_channel = Some(UpdateChannel::Beta);
+        store.save_changes(&created, &chosen).unwrap();
+        assert!(file_text(&store).contains("update_channel: beta"));
+        assert_eq!(store.load().unwrap().update_channel, Some(UpdateChannel::Beta));
+
+        let (_dir, store) = store_with("[sailhand]\nupdate_channel: nightly\n");
+        assert!(matches!(store.load(), Err(SettingsError::Format { .. })));
     }
 
     #[test]

@@ -157,13 +157,47 @@ fn crypto_provider() -> Arc<CryptoProvider> {
         .clone()
 }
 
-/// Built once: loading the roots reads the system's certificate store. `None` where the system has none (Android).
+/// The client for public servers (the release check on GitHub): only what the system trusts, no fingerprint.
+pub fn public_http_client(user_agent: &str) -> Result<reqwest::Client, PublicTlsError> {
+    let verifier = system_verifier().clone().ok_or(PublicTlsError::NoSystemRoots)?;
+    let config = ClientConfig::builder_with_provider(crypto_provider())
+        .with_safe_default_protocol_versions()
+        .expect("ring supports the default TLS versions")
+        .with_webpki_verifier(verifier)
+        .with_no_client_auth();
+    Ok(reqwest::Client::builder().user_agent(user_agent).tls_backend_preconfigured(config).build()?)
+}
+
+#[derive(Debug, Error)]
+pub enum PublicTlsError {
+    #[error("the system has no certificate store")]
+    NoSystemRoots,
+    #[error("cannot build the HTTP client: {0}")]
+    Client(#[from] reqwest::Error),
+}
+
+/// Android keeps its roots as one PEM file per certificate, followed by a text dump the PEM reader skips; since
+/// Android 14 in the Conscrypt module, before in the system partition (where newer versions keep an outdated copy).
+#[cfg(target_os = "android")]
+const ANDROID_ROOT_FOLDERS: [&str; 2] = ["/apex/com.android.conscrypt/cacerts", "/system/etc/security/cacerts"];
+
+/// Built once: loading the roots reads the system's certificate store. `None` where none can be read.
 fn system_verifier() -> &'static Option<Arc<WebPkiServerVerifier>> {
     static VERIFIER: OnceLock<Option<Arc<WebPkiServerVerifier>>> = OnceLock::new();
     VERIFIER.get_or_init(|| {
-        let loaded = rustls_native_certs::load_native_certs();
+        #[cfg_attr(not(target_os = "android"), expect(unused_mut))]
+        let mut loaded = rustls_native_certs::load_native_certs();
         for error in &loaded.errors {
             log::debug!("system certificate store: {error}");
+        }
+        // rustls-native-certs knows no store on Android.
+        #[cfg(target_os = "android")]
+        if loaded.certs.is_empty() {
+            loaded.certs = ANDROID_ROOT_FOLDERS
+                .iter()
+                .map(|folder| certificates_in(std::path::Path::new(folder)))
+                .find(|certs| !certs.is_empty())
+                .unwrap_or_default();
         }
         let mut roots = RootCertStore::empty();
         let (added, ignored) = roots.add_parsable_certificates(loaded.certs);
@@ -176,6 +210,14 @@ fn system_verifier() -> &'static Option<Arc<WebPkiServerVerifier>> {
             .inspect_err(|error| log::warn!("cannot use the system certificate store: {error}"))
             .ok()
     })
+}
+
+/// The first certificate of each file in the folder; files without one are skipped.
+#[cfg(any(target_os = "android", test))]
+fn certificates_in(folder: &std::path::Path) -> Vec<CertificateDer<'static>> {
+    use rustls::pki_types::pem::PemObject;
+    let Ok(entries) = std::fs::read_dir(folder) else { return Vec::new() };
+    entries.flatten().filter_map(|entry| CertificateDer::from_pem_file(entry.path()).ok()).collect()
 }
 
 #[derive(Debug)]
@@ -310,5 +352,18 @@ mod tests {
         assert_eq!(rejected.fingerprint, CertificateFingerprint::of(b"new"));
         assert_eq!(rejected.trusted_before, Some(CertificateFingerprint::of(b"old")));
         assert_eq!(tls.take_rejected(), None);
+    }
+
+    #[test]
+    fn android_root_files_are_read_past_their_text_dump() {
+        let folder = tempfile::tempdir().unwrap();
+        // Layout of Android's `cacerts/<hash>.0`: the PEM block, then the output of `openssl x509 -text`.
+        let root = "-----BEGIN CERTIFICATE-----\nQUJD\n-----END CERTIFICATE-----\nCertificate:\n    Data:\n";
+        std::fs::write(folder.path().join("00673b5b.0"), root).unwrap();
+        std::fs::write(folder.path().join("notes.txt"), "no certificate").unwrap();
+
+        let certificates = certificates_in(folder.path());
+
+        assert_eq!(certificates, vec![CertificateDer::from(b"ABC".to_vec())]);
     }
 }

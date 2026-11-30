@@ -93,6 +93,16 @@ impl Sources {
         self.klipper.apply_settings(settings);
     }
 
+    /// Klipper's `heaters` object, asked before subscribing: its lists tell which temperature sensors to subscribe.
+    pub fn apply_heaters(&mut self, heaters: Option<&Value>) {
+        self.klipper.apply_heaters(heaters);
+    }
+
+    /// The query for [`Self::apply_heaters`] (`printer.objects.query`).
+    pub fn heaters_query() -> Value {
+        serde_json::json!({ "objects": { "heaters": klipper::HEATERS_LISTS } })
+    }
+
     /// What only Klipper's command list (`printer.gcode.help`) tells: the tool commands and the commands that drop the
     /// head of a tool changer (`UNSELECT_TOOL`, AFC's `AFC_UNSELECT_TOOL`).
     pub fn apply_help(&mut self, help: &Value) {
@@ -133,7 +143,9 @@ mod tests {
     fn subscribes_only_available_objects() {
         let available: Vec<String> =
             ["webhooks", "extruder", "heater_generic chamber", "gcode_macro START"].map(String::from).to_vec();
-        let sources = Sources::detect(&available, ServerComponents::default());
+        let mut sources = Sources::detect(&available, ServerComponents::default());
+        sources
+            .apply_heaters(Some(&serde_json::json!({ "available_heaters": ["extruder", "heater_generic chamber"] })));
 
         let parameters = sources.subscription(&available);
 
@@ -151,7 +163,9 @@ mod tests {
                 .map(String::from)
                 .to_vec();
         let components = ServerComponents::from_names(["power", "spoolman"]);
-        let sources = Sources::detect(&available, components);
+        let mut sources = Sources::detect(&available, components);
+        sources
+            .apply_heaters(Some(&serde_json::json!({ "available_heaters": ["extruder", "heater_generic chamber"] })));
 
         let summary = sources.summary();
 

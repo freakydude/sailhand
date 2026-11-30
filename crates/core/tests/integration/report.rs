@@ -1,29 +1,13 @@
 //! The diagnostic report against the fake Moonraker in the same process.
 
+use crate::common::start_fake;
 use fake_moonraker::machine::MachineProfile;
-use fake_moonraker::server::{ServerConfig, serve};
+use sailhand_core::CredentialStore;
 use sailhand_core::report::collect;
-use sailhand_core::{CredentialStore, Endpoint};
 use serde_json::{Value, json};
-use std::time::Duration;
-use tokio::net::TcpListener;
-
-async fn start_fake(profile: MachineProfile) -> Endpoint {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let config = ServerConfig {
-        time_scale: 1000.0,
-        status_interval: Duration::from_millis(20),
-        profile,
-        access: None,
-        tls: None,
-    };
-    tokio::spawn(serve(listener, config));
-    Endpoint::parse(&address.to_string()).unwrap()
-}
 
 async fn report_of(profile: MachineProfile) -> Value {
-    let endpoint = start_fake(profile).await;
+    let endpoint = start_fake(profile, None).await;
     collect(&endpoint, &CredentialStore::in_memory(), json!({ "Version": "test" })).await.unwrap()
 }
 
@@ -44,7 +28,7 @@ async fn reports_versions_objects_and_what_was_detected() {
 
 #[tokio::test]
 async fn leaves_out_the_address_of_moonraker() {
-    let endpoint = start_fake(MachineProfile::happy_hare(2)).await;
+    let endpoint = start_fake(MachineProfile::happy_hare(2), None).await;
     let report = collect(&endpoint, &CredentialStore::in_memory(), json!({ "Version": "test" })).await.unwrap();
     assert_eq!(report["moonraker"]["address"], "<redacted>");
     assert_eq!(report["moonraker"]["local"], true);
