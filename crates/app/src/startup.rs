@@ -182,6 +182,7 @@ pub fn run(cli: Cli) -> ExitCode {
     if cli.fullscreen && !framebuffer {
         crate::kiosk_pointer::hide();
     }
+    let app_updates = setup == SetupState::NotInstalled;
     let setup_command = matches!(setup, SetupState::Outdated { .. }).then(setup_command);
     if let Some(command) = &setup_command {
         log::warn!("the setup outside the program folder is older than this program; run {command} once");
@@ -195,6 +196,7 @@ pub fn run(cli: Cli) -> ExitCode {
         framebuffer,
         settings_file: cli.settings,
         credentials_file: cli.credentials,
+        app_updates,
     };
     let result = Application::build(options).and_then(Application::run);
     if let Err(error) = &result {

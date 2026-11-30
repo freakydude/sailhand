@@ -6,6 +6,7 @@ use crate::network_controller::NetworkController;
 use crate::presenter::{DisplayChoices, Presenter};
 use crate::{AppWindow, Backlight, ChoiceItem, PresetItem, UiSettings};
 use sailhand_core::Snapshot;
+use sailhand_core::app_update::UpdateChannel;
 use sailhand_core::backlight::{BacklightService, BacklightSettings, usable_brightness};
 use sailhand_core::domain::{chamber, light};
 use sailhand_core::settings::{MAX_SHOWN_PRESETS, SavedPrinter, Settings, SettingsFile, TemperaturePreset};
@@ -89,6 +90,26 @@ impl SettingsController {
 
     pub fn keep_screen_on(&self) -> bool {
         self.settings.borrow().keep_screen_on
+    }
+
+    /// The channel of the update check; the first time the channel of this build, saved so that an update to a
+    /// release does not move a beta user to stable.
+    pub fn update_channel(&self) -> UpdateChannel {
+        let saved = self.settings.borrow().update_channel;
+        saved.unwrap_or_else(|| {
+            let channel = UpdateChannel::of_build(sailhand_core::BUILD_CHANNEL);
+            self.set_update_channel(channel);
+            channel
+        })
+    }
+
+    pub fn set_update_channel(&self, channel: UpdateChannel) {
+        self.update(|settings| settings.update_channel = Some(channel));
+    }
+
+    /// The folder of the settings file, where Sailhand keeps its other files of this kind.
+    pub fn settings_folder(&self) -> Option<std::path::PathBuf> {
+        self.file.borrow().path().parent().map(std::path::Path::to_path_buf)
     }
 
     fn show(&self, window: &AppWindow, endpoint: &Endpoint) {

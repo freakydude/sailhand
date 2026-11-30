@@ -3,7 +3,7 @@
 // navigation rail keeps System marked on all of them.
 
 import { Icons } from "../icons.slint";
-import { Navigation, Page, Printer } from "../state.slint";
+import { Navigation, Page, Printer, UiSettings } from "../state.slint";
 import { TabBar, TabButton } from "controls.slint";
 
 component SystemTab inherits TabButton {
@@ -29,7 +29,7 @@ export component SystemTabs inherits TabBar {
         enabled: Printer.is-connected;
     }
     SystemTab { page: Page.printers; icon: Icons.nav-printer; label: @tr("Printers"); }
-    SystemTab { page: Page.settings; icon: Icons.nav-settings; label: @tr("Settings"); }
+    SystemTab { page: Page.settings; icon: Icons.nav-settings; label: @tr("Settings"); count: UiSettings.app-update-available ? 1 : 0; }
     SystemTab {
         page: Page.console;
         icon: Icons.nav-console;

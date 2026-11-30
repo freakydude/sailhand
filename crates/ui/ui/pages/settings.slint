@@ -5,9 +5,10 @@
 
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { Actions, Backlight, ChoiceItem, Confirm, Navigation, Network, Page, Printer, PrinterChoice, SettingsSection, UiSettings } from "../state.slint";
-import { Card, IconButton, ScrollList, ToggleRow } from "../components/controls.slint";
+import { Actions, Backlight, ChoiceItem, Confirm, Navigation, Network, Page, Printer, PrinterChoice, SettingsSection, Severity, UiSettings } from "../state.slint";
+import { ButtonKind, Card, IconButton, ScrollList, ToggleRow } from "../components/controls.slint";
 import { SystemTabs } from "../components/system-tabs.slint";
+import { StateIcons } from "../state-icons.slint";
 import { NetworkSection, WifiConnectDialogs } from "network.slint";
 
 // One row of minute choices for the standby; 0 is never.
@@ -29,11 +30,35 @@ component MinutesRow inherits VerticalLayout {
     }
 }
 
+// The three choices of the update channel; the buttons set it at once.
+component ChannelRow inherits VerticalLayout {
+    spacing: Theme.spacing-tight;
+    Text { text: @tr("Update channel"); color: Theme.muted; font-size: Theme.font-small; overflow: elide; }
+    HorizontalLayout {
+        spacing: Theme.spacing;
+        for choice[index] in [
+            { value: "stable", name: @tr("Stable") },
+            { value: "beta", name: @tr("Beta") },
+            { value: "off", name: @tr("Off") },
+        ]: IconButton {
+            min-height: Theme.row-height-small;
+            text: choice.name;
+            checked: UiSettings.update-channel == choice.value;
+            clicked => {
+                UiSettings.update-channel = choice.value;
+                UiSettings.update-channel-chosen(choice.value);
+            }
+        }
+    }
+}
+
 // One entry of the section list; the chosen one has the accent border like the adapters of the network.
 component SectionRow inherits Rectangle {
     in property <image> icon;
     in property <string> text;
     in property <bool> selected;
+    // Something in the section needs a look, e.g. an update.
+    in property <bool> attention;
     callback clicked;
     height: Theme.row-height-small;
     border-radius: Theme.radius;
@@ -62,6 +87,13 @@ component SectionRow inherits Rectangle {
             color: root.selected ? Theme.accent : Theme.foreground;
             font-size: Theme.font-normal;
             overflow: elide;
+        }
+        if root.attention: Image {
+            cross-axis-self-alignment: center;
+            source: Icons.system-update;
+            colorize: StateIcons.severity-color(Severity.attention);
+            width: Theme.icon-compact;
+            height: Theme.icon-compact;
         }
     }
     Rectangle {
@@ -332,6 +364,67 @@ component AboutCard inherits Card {
         font-size: Theme.font-small;
         wrap: word-wrap;
     }
+    if UiSettings.app-update-offered: ChannelRow { }
+    if UiSettings.app-update-offered && UiSettings.app-update-available: Rectangle {
+        height: Theme.row-height-small;
+        border-radius: Theme.radius;
+        background: StateIcons.severity-tint(Severity.attention);
+        HorizontalLayout {
+            x: 0;
+            y: 0;
+            padding-left: Theme.spacing-medium;
+            padding-right: Theme.spacing-medium;
+            spacing: Theme.spacing;
+            Image {
+                cross-axis-self-alignment: center;
+                source: StateIcons.severity-icon(Severity.attention);
+                colorize: StateIcons.severity-color(Severity.attention);
+                width: Theme.icon-small;
+                height: Theme.icon-small;
+            }
+            Text {
+                vertical-alignment: center;
+                text: @tr("Sailhand {} is available.", UiSettings.app-update-version);
+                color: Theme.foreground;
+                font-size: Theme.font-normal;
+                overflow: elide;
+            }
+            if UiSettings.app-update-prerelease: Text {
+                vertical-alignment: center;
+                text: @tr("Pre-release");
+                color: Theme.muted;
+                font-size: Theme.font-small;
+                overflow: elide;
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+    }
+    if UiSettings.app-update-offered && UiSettings.app-update-status != "": Text {
+        overflow: elide;
+        text: UiSettings.app-update-status;
+        color: Theme.muted;
+        font-size: Theme.font-small;
+    }
+    if UiSettings.app-update-offered: HorizontalLayout {
+        alignment: start;
+        spacing: Theme.spacing;
+        IconButton {
+            icon: Icons.ui-refresh;
+            text: @tr("Check now");
+            horizontal: true;
+            min-height: Theme.row-height-small;
+            enabled: !UiSettings.app-update-checking && UiSettings.update-channel != "off";
+            clicked => { UiSettings.app-update-check(); }
+        }
+        if UiSettings.app-update-available: IconButton {
+            kind: ButtonKind.accent;
+            icon: Icons.system-update;
+            text: @tr("Download");
+            horizontal: true;
+            min-height: Theme.row-height-small;
+            clicked => { UiSettings.app-update-download(); }
+        }
+    }
 }
 
 export component SettingsPage inherits Rectangle {
@@ -411,6 +504,7 @@ export component SettingsPage inherits Rectangle {
                 SectionRow {
                     icon: Icons.ui-info;
                     text: @tr("About");
+                    attention: UiSettings.app-update-available;
                     selected: !root.network-shown && root.shown == SettingsSection.about;
                     clicked => { root.open(SettingsSection.about); }
                 }

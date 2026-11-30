@@ -141,6 +141,11 @@ General settings.
 #   Turn picture and touch clockwise by 0, 90, 180 or 270 degrees.
 #   Used by the framebuffer fallback only; under cage rotate the
 #   display in the system.
+#update_channel:
+#   stable, beta or off: which releases Sailhand looks for on GitHub
+#   (Settings → About). Only where Moonraker does not update it
+#   (Android, Windows, a desktop); the first start writes the channel
+#   of the installed build.
 ```
 
 ### [printer]
