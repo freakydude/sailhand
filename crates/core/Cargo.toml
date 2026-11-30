@@ -25,8 +25,7 @@ rustls-native-certs = "0.8.5"
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-# fs and io-util: the update package is written while it arrives.
-tokio = { workspace = true, features = ["fs", "io-util"] }
+tokio.workspace = true
 tokio-tungstenite.workspace = true
 # Network management via NetworkManager over D-Bus (pure Rust, no libdbus).
 [target.'cfg(target_os = "linux")'.dependencies]

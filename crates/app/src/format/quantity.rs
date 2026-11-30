@@ -33,10 +33,6 @@ pub const LENGTH: &[Unit] =
 /// Weights in grams.
 pub const WEIGHT: &[Unit] = &[Unit { symbol: "g", factor: 1.0 }, Unit { symbol: "kg", factor: 1e3 }];
 
-/// Amounts of data in bytes, decimal as download sizes are given.
-pub const DATA: &[Unit] =
-    &[Unit { symbol: "kB", factor: 1e3 }, Unit { symbol: "MB", factor: 1e6 }, Unit { symbol: "GB", factor: 1e9 }];
-
 /// The value in the unit that fits, e.g. `412.6 mm` or `48.21 m`.
 pub fn quantity(value: f64, units: &[Unit], fit: Fit) -> String {
     let (unit, number) = scaled(value, units, fit);

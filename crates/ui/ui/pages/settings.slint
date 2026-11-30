@@ -6,7 +6,7 @@
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Actions, Backlight, ChoiceItem, Confirm, Navigation, Network, Page, Printer, PrinterChoice, SettingsSection, Severity, UiSettings } from "../state.slint";
-import { ButtonKind, Card, IconButton, ProgressBar, ScrollList, ToggleRow } from "../components/controls.slint";
+import { ButtonKind, Card, IconButton, ScrollList, ToggleRow } from "../components/controls.slint";
 import { SystemTabs } from "../components/system-tabs.slint";
 import { StateIcons } from "../state-icons.slint";
 import { NetworkSection, WifiConnectDialogs } from "network.slint";
@@ -405,11 +405,6 @@ component AboutCard inherits Card {
         color: Theme.muted;
         font-size: Theme.font-small;
     }
-    // Space is reserved where the update installs from within the app, so the buttons do not jump.
-    if UiSettings.app-update-offered && UiSettings.app-update-installs: ProgressBar {
-        visible: UiSettings.app-update-downloading;
-        progress: UiSettings.app-update-progress;
-    }
     if UiSettings.app-update-offered: HorizontalLayout {
         alignment: start;
         spacing: Theme.spacing;
@@ -418,23 +413,16 @@ component AboutCard inherits Card {
             text: @tr("Check now");
             horizontal: true;
             min-height: Theme.row-height-small;
-            enabled: !UiSettings.app-update-checking && !UiSettings.app-update-downloading && UiSettings.update-channel != "off";
+            enabled: !UiSettings.app-update-checking && UiSettings.update-channel != "off";
             clicked => { UiSettings.app-update-check(); }
         }
-        if UiSettings.app-update-available && !UiSettings.app-update-downloading: IconButton {
+        if UiSettings.app-update-available: IconButton {
             kind: ButtonKind.accent;
             icon: Icons.system-update;
-            text: UiSettings.app-update-installs ? @tr("Install") : @tr("Download");
+            text: @tr("Download");
             horizontal: true;
             min-height: Theme.row-height-small;
             clicked => { UiSettings.app-update-download(); }
-        }
-        if UiSettings.app-update-downloading: IconButton {
-            icon: Icons.ui-close;
-            text: @tr("Cancel");
-            horizontal: true;
-            min-height: Theme.row-height-small;
-            clicked => { UiSettings.app-update-cancel(); }
         }
     }
 }

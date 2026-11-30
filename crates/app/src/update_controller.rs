@@ -1,39 +1,34 @@
 //! Connects Sailhand's own update check with the About section: channel buttons, what the last check found, and the
-//! way to the update. Android downloads the APK itself and hands it to its installer; elsewhere the release page
-//! opens in the browser. Only where Moonraker's update manager does not update Sailhand.
+//! way to the update. The browser fetches it: on Android the APK of the release, which Android's installer opens from
+//! the download; elsewhere the release page. Only where Moonraker's update manager does not update Sailhand.
+//!
+//! Sailhand does not install updates itself: the permission for that (`REQUEST_INSTALL_PACKAGES`) made Google Play
+//! Protect block 0.8.5 as harmful; the same APK without it installs.
 
 use crate::format;
 use crate::presenter::Presenter;
 use crate::settings_controller::SettingsController;
 use crate::{AppWindow, UiSettings};
 use chrono::{DateTime, Local};
-use sailhand_core::app_update::{
-    AvailableUpdate, CheckConfig, Download, DownloadState, UpdateChannel, UpdateCheck, UpdateStatus, package_file,
-    remove_packages_except,
-};
+use sailhand_core::app_update::{AvailableUpdate, CheckConfig, UpdateChannel, UpdateCheck, UpdateStatus};
 use slint::ComponentHandle;
 use std::cell::RefCell;
-use std::path::PathBuf;
+use std::path::Path;
 use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::watch;
 
 /// Next to the settings file; Sailhand's own, not meant to be edited.
 const RECORD_FILE: &str = "update-check.json";
-/// Below the settings folder (on Android `files/`); the FileProvider of the manifest serves this folder.
-const PACKAGE_FOLDER: &str = "updates";
+/// Where 0.8.5 downloaded update packages (Android `files/updates`); removed at start.
+const LEFT_PACKAGE_FOLDER: &str = "updates";
 
 pub struct UpdateController {
     window: slint::Weak<AppWindow>,
-    runtime: tokio::runtime::Handle,
     check: UpdateCheck,
     settings: Rc<SettingsController>,
     presenter: Rc<Presenter>,
-    package_folder: PathBuf,
     status: RefCell<UpdateStatus>,
-    download: RefCell<Option<Download>>,
-    /// Of the running download; `None` when none runs.
-    progress: RefCell<Option<DownloadState>>,
 }
 
 impl UpdateController {
@@ -46,18 +41,15 @@ impl UpdateController {
     ) -> Option<Rc<Self>> {
         let channel = settings.update_channel();
         let folder = settings.settings_folder()?;
+        remove_left_packages(&folder.join(LEFT_PACKAGE_FOLDER));
         let config = CheckConfig::for_this_build(channel, folder.join(RECORD_FILE))?;
         let (check, statuses) = UpdateCheck::start(runtime, config);
         let controller = Rc::new(Self {
             window: window.as_weak(),
-            runtime: runtime.clone(),
             check,
             settings,
             presenter,
-            package_folder: folder.join(PACKAGE_FOLDER),
             status: RefCell::new(UpdateStatus::NotChecked),
-            download: RefCell::default(),
-            progress: RefCell::default(),
         });
         let ui = window.global::<UiSettings>();
         ui.set_app_update_offered(true);
@@ -91,12 +83,6 @@ impl UpdateController {
                 controller.get_update();
             }
         });
-        let controller = Rc::downgrade(self);
-        ui.on_app_update_cancel(move || {
-            if let Some(controller) = controller.upgrade() {
-                controller.cancel_download();
-            }
-        });
     }
 
     fn follow(self: &Rc<Self>, mut statuses: watch::Receiver<UpdateStatus>) {
@@ -118,11 +104,6 @@ impl UpdateController {
     }
 
     fn note_status(&self, status: UpdateStatus) {
-        // Packages of installed or replaced releases go; the found one stays for a second try at installing.
-        if self.download.borrow().is_none() {
-            let keep = self.update_of(&status).map(|update| package_file(&self.package_folder, &update.version));
-            remove_packages_except(&self.package_folder, keep.as_deref());
-        }
         *self.status.borrow_mut() = status;
         self.show();
     }
@@ -139,102 +120,18 @@ impl UpdateController {
         let ui = window.global::<UiSettings>();
         let status = self.status.borrow();
         let update = self.update_of(&status);
-        let progress = self.progress.borrow();
         ui.set_app_update_available(update.is_some());
         ui.set_app_update_version(update.map(|update| update.version.as_str()).unwrap_or_default().into());
         ui.set_app_update_prerelease(update.is_some_and(|update| update.prerelease));
-        ui.set_app_update_installs(update.and_then(installable_package).is_some());
         ui.set_app_update_checking(*status == UpdateStatus::Checking);
-        ui.set_app_update_downloading(progress.is_some());
-        ui.set_app_update_progress(progress.as_ref().map_or(-1.0, share));
-        let text = progress.as_ref().map_or_else(|| status_text(&status, Local::now()), download_text);
-        ui.set_app_update_status(text.into());
+        ui.set_app_update_status(status_text(&status, Local::now()).into());
     }
 
-    /// Android with an APK: download and install; otherwise the release page in the browser.
-    fn get_update(self: &Rc<Self>) {
-        let Some(update) = self.update_of(&self.status.borrow()).cloned() else { return };
-        match installable_package(&update) {
-            Some(url) => self.start_download(url.to_owned(), &update.version),
-            None => self.open_page(update.page_url),
-        }
-    }
-
-    fn start_download(self: &Rc<Self>, url: String, version: &str) {
-        if self.download.borrow().is_some() {
+    fn get_update(&self) {
+        let Some(url) = self.update_of(&self.status.borrow()).map(|update| update_link(update).to_owned()) else {
             return;
-        }
-        let download = Download::start(&self.runtime, url, package_file(&self.package_folder, version));
-        let mut states = download.states();
-        *self.download.borrow_mut() = Some(download);
-        let controller = Rc::downgrade(self);
-        let followed = slint::spawn_local(async move {
-            loop {
-                let state = states.borrow_and_update().clone();
-                let Some(strong) = controller.upgrade() else { break };
-                let running = matches!(state, DownloadState::Running { .. });
-                strong.note_download(state);
-                drop(strong);
-                if !running || states.changed().await.is_err() {
-                    break;
-                }
-            }
-        });
-        if let Err(error) = followed {
-            log::warn!("update download: cannot follow it: {error}");
-        }
-    }
-
-    fn note_download(&self, state: DownloadState) {
-        match state {
-            DownloadState::Running { .. } => *self.progress.borrow_mut() = Some(state),
-            DownloadState::Done { file } => {
-                self.end_download();
-                self.install(file);
-            }
-            DownloadState::Failed { reason } => {
-                self.end_download();
-                self.presenter.show_notice(&format!("Download failed: {reason}"), true);
-            }
-        }
-        self.show();
-    }
-
-    fn cancel_download(&self) {
-        if let Some(download) = self.download.borrow().as_ref() {
-            download.cancel();
-        }
-        self.end_download();
-        self.show();
-    }
-
-    fn end_download(&self) {
-        self.download.borrow_mut().take();
-        self.progress.borrow_mut().take();
-    }
-
-    #[cfg(target_os = "android")]
-    fn install(&self, file: PathBuf) {
-        let (sender, shown) = tokio::sync::oneshot::channel();
-        crate::android::intents::install_package(file, move |result| {
-            let _ = sender.send(result);
-        });
-        let presenter = Rc::downgrade(&self.presenter);
-        let _ = slint::spawn_local(async move {
-            if let (Ok(Err(error)), Some(presenter)) = (shown.await, presenter.upgrade()) {
-                presenter.show_notice(&format!("Cannot start the installer: {error}"), true);
-            }
-        });
-    }
-
-    /// Only Android installs packages itself (see [`installable_package`]).
-    #[cfg(not(target_os = "android"))]
-    fn install(&self, file: PathBuf) {
-        log::warn!("no installer for {}", file.display());
-    }
-
-    fn open_page(&self, url: String) {
-        let failed = |url: &str| format!("Cannot open the browser; the release is at {url}");
+        };
+        let failed = |url: &str| format!("Cannot open the browser; the update is at {url}");
         #[cfg(target_os = "android")]
         {
             let (sender, opened) = tokio::sync::oneshot::channel();
@@ -256,9 +153,17 @@ impl UpdateController {
     }
 }
 
-/// The APK to install from within the app: on Android, when the release has one.
-fn installable_package(update: &AvailableUpdate) -> Option<&str> {
-    update.apk_url.as_deref().filter(|_| cfg!(target_os = "android"))
+/// Android: the APK itself, so the browser downloads it at once; elsewhere, or without an APK, the release page.
+fn update_link(update: &AvailableUpdate) -> &str {
+    update.apk_url.as_deref().filter(|_| cfg!(target_os = "android")).unwrap_or(&update.page_url)
+}
+
+fn remove_left_packages(folder: &Path) {
+    match std::fs::remove_dir_all(folder) {
+        Ok(()) => log::info!("removed the update packages left in {}", folder.display()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => log::warn!("cannot remove {}: {error}", folder.display()),
+    }
 }
 
 /// The system's handler for web addresses; it returns at once and the browser runs on its own.
@@ -266,28 +171,6 @@ fn installable_package(update: &AvailableUpdate) -> Option<&str> {
 fn open_in_browser(url: &str) -> std::io::Result<()> {
     let program = if cfg!(windows) { "explorer" } else { "xdg-open" };
     std::process::Command::new(program).arg(url).spawn().map(drop)
-}
-
-/// Share of the download for the bar; negative while the size is unknown.
-fn share(state: &DownloadState) -> f32 {
-    match state {
-        DownloadState::Running { received_bytes, total_bytes: Some(total) } if *total > 0 => {
-            (*received_bytes as f64 / *total as f64) as f32
-        }
-        _ => -1.0,
-    }
-}
-
-fn download_text(state: &DownloadState) -> String {
-    match state {
-        DownloadState::Running { received_bytes, total_bytes: Some(total) } => {
-            format!("Downloading {}", format::download_progress(*received_bytes, *total))
-        }
-        DownloadState::Running { received_bytes, total_bytes: None } => {
-            format!("Downloading {}", format::data_amount(*received_bytes))
-        }
-        DownloadState::Done { .. } | DownloadState::Failed { .. } => String::new(),
-    }
 }
 
 /// The line under the channel: what the last check found and when.
@@ -327,13 +210,30 @@ mod tests {
     }
 
     #[test]
-    fn the_download_shows_what_arrived() {
-        let known = DownloadState::Running { received_bytes: 7_612_345, total_bytes: Some(18_098_765) };
-        let unknown = DownloadState::Running { received_bytes: 512_000, total_bytes: None };
+    fn android_gets_the_apk_and_others_the_release_page() {
+        let mut update = AvailableUpdate {
+            version: "0.8.6".to_owned(),
+            prerelease: false,
+            page_url: "https://github.com/freakydude/sailhand/releases/tag/v0.8.6".to_owned(),
+            apk_url: Some("https://github.com/freakydude/sailhand/releases/download/v0.8.6/sailhand.apk".to_owned()),
+        };
+        let expected =
+            if cfg!(target_os = "android") { update.apk_url.clone().unwrap() } else { update.page_url.clone() };
+        assert_eq!(update_link(&update), expected);
 
-        assert_eq!(download_text(&known), "Downloading 7.6 / 18.1 MB");
-        assert!((share(&known) - 0.42).abs() < 0.01);
-        assert_eq!(download_text(&unknown), "Downloading 0.5 MB");
-        assert!(share(&unknown) < 0.0);
+        update.apk_url = None;
+        assert_eq!(update_link(&update), update.page_url);
+    }
+
+    #[test]
+    fn left_packages_go_and_a_missing_folder_is_fine() {
+        let settings = tempfile::tempdir().unwrap();
+        let left = settings.path().join(LEFT_PACKAGE_FOLDER);
+        std::fs::create_dir(&left).unwrap();
+        std::fs::write(left.join("sailhand-0.8.5.apk"), b"apk").unwrap();
+
+        remove_left_packages(&left);
+        assert!(!left.exists());
+        remove_left_packages(&left);
     }
 }

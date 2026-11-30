@@ -169,10 +169,9 @@ device and a Moonraker reachable over the network. It has been tried in the emul
 1. Download `sailhand-<version>-arm64-v8a-prod-release.apk` from the latest
    [pre-release](https://github.com/freakydude/sailhand/releases) and open it on the device. Allow installing from
    unknown sources when Android asks.
-2. Updates: Sailhand looks for a newer release once a day and shows it on System → Settings → About. **Install**
-   downloads the APK and opens Android's installer, which asks to confirm the update. The first time Android asks to
-   allow installing apps from Sailhand. The channel there follows the first installed build (release: `stable`,
-   pre-release: `beta`) and can be changed or turned off. Alternatively add the repository `freakydude/sailhand` to
+2. Updates: Sailhand looks for a newer release once a day and shows it on System → Settings → About. **Download**
+   opens the APK in the browser; open the finished download to install the update. The channel there follows the first
+   installed build (release: `stable`, pre-release: `beta`) and can be changed or turned off. Alternatively add the repository `freakydude/sailhand` to
    [Obtainium](https://github.com/ImranR98/Obtainium) (with pre-releases for `beta`).
 
 To check the signature, run:
