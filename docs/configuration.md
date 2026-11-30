@@ -198,9 +198,8 @@ list without a usable value or with too many values falls back to the default, a
 #   Filament, in mm/s. At most six values.
 #manual_probe_mm: 0.005, 0.02, 0.2, 2
 #   Paper test, fixed steps in mm, each offered as minus and plus. At
-#   most four values. Below them two adaptive buttons double the step
-#   while you keep going one way (down at most 0.2) and go halfway back
-#   after a turn.
+#   most four values. Below them Klipper's own steps TESTZ Z=-- - + ++
+#   (halfway or all the way to the height tried, at most 0.2 each).
 ```
 
 ### [backlight]

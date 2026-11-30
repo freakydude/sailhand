@@ -176,11 +176,17 @@ fn read_pid(settings: &Value) -> Option<PidValues> {
     controlled.then(|| PidValues::read(|name| settings.get(format!("pid_{name}")).and_then(Value::as_f64))).flatten()
 }
 
-/// Object kinds that are only a temperature; `tmc2240` and `tmc5262` report the temperature of the driver (the other
-/// TMC drivers have no temperature register, their `temperature` is always null). Not
+/// Object kinds that are only a temperature. `temperature_probe` is the thermistor of a probe for its drift
+/// compensation; it reports `temperature` and `measured_min_temp`/`measured_max_temp` like a `temperature_sensor`,
+/// registers with `heaters` (so Moonraker keeps its history) and reads `min_temp`/`max_temp` with the same defaults
+/// (`extras/temperature_probe.py`, Klipper master 2026-11-30). `tmc2240` and `tmc5262` report the temperature of the
+/// driver (the other TMC drivers have no temperature register, their `temperature` is always null). Not
 /// `temperature_host`/`temperature_combined`: Klipper adds them beside the section that uses the sensor type, so they
 /// would show the same sensor twice (see `Setup::temperature_sensors`).
-const SENSOR_KINDS: [&str; 3] = ["temperature_sensor", "tmc2240", "tmc5262"];
+const SENSOR_KINDS: [&str; 4] = ["temperature_sensor", "temperature_probe", "tmc2240", "tmc5262"];
+
+/// The kinds in [`SENSOR_KINDS`] that are stepper drivers, without `min_temp`/`max_temp`.
+const DRIVER_KINDS: [&str; 2] = ["tmc2240", "tmc5262"];
 
 /// Range of the stepper drivers in [`SENSOR_KINDS`], which have no `min_temp`/`max_temp`: the operating temperature
 /// range of their datasheets (TMC2240 19-101548 Rev 2 11/23, TMC5262 19-102041 Rev 0 09/25: -40 to 125 °C). They shut
@@ -209,7 +215,7 @@ pub(super) fn read_sensors(store: &ObjectStore) -> Vec<TemperatureSensor> {
                 .map(move |name| (*kind, name))
         })
         .filter_map(|(kind, name)| {
-            let datasheet = (kind != "temperature_sensor").then_some(DRIVER_RANGE);
+            let datasheet = DRIVER_KINDS.contains(&kind).then_some(DRIVER_RANGE);
             store.object(name).map(|value| TemperatureSensor {
                 min_temp: setting(name, "min_temp").or(datasheet.map(|range| range.0)),
                 max_temp: maximum(name).or(datasheet.map(|range| range.1)),
@@ -250,6 +256,25 @@ mod tests {
         assert_eq!(read_sensors(&store)[0].max_temp, Some(80.0));
         let dryer = &read_heaters(&store)[0];
         assert_eq!((dryer.max_temp, dryer.hysteresis), (Some(70.0), 3.0));
+    }
+
+    #[test]
+    fn the_thermistor_of_a_probe_reads_like_a_temperature_sensor() {
+        let mut store = ObjectStore::default();
+        // As Frank's Voron reports it, with Klipper's defaults for the limits (2026-11-30).
+        store.replace(&json!({
+            "temperature_probe EDDY": {
+                "temperature": 74.2, "measured_min_temp": 74.2, "measured_max_temp": 76.93,
+                "in_calibration": false, "estimated_expansion": 0, "compensation_enabled": true,
+            },
+            "configfile": { "settings": {
+                "temperature_probe eddy": { "min_temp": -273.15, "max_temp": 99999999.9 },
+            } }
+        }));
+        let probe = &read_sensors(&store)[0];
+        assert_eq!(probe.object, "temperature_probe EDDY");
+        assert_eq!((probe.temperature, probe.measured), (Some(74.2), Some((74.2, 76.93))));
+        assert_eq!(probe.max_temp, None);
     }
 
     #[test]

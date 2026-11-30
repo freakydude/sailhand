@@ -32,7 +32,6 @@ use sailhand_core::domain::filament_match::{self, ToolMatch};
 use sailhand_core::domain::heads::{self, ChangerNote};
 use sailhand_core::domain::job_end::{self, ShownJob};
 use sailhand_core::domain::machine_tree::LaneId;
-use sailhand_core::domain::manual_probe::Direction;
 use sailhand_core::domain::prepared_job::PreparedJob;
 use sailhand_core::domain::print_hints;
 use sailhand_core::domain::routines::{Routine, routine_of};
@@ -476,16 +475,6 @@ impl Presenter {
                 .collect(),
         );
         replace_rows(&self.sensors, status.sensors.iter().map(sensor_item).collect());
-    }
-
-    /// An adaptive press of the paper test: the distance to send, if the button is on.
-    pub fn probe_step(&self, direction: Direction) -> Option<f64> {
-        self.calibration.press_probe_step(direction)
-    }
-
-    /// A fixed-step move of the paper test.
-    pub fn probe_moved(&self) {
-        self.calibration.probe_moved();
     }
 
     /// What the printer offers: leveling, probe, calibration, the filament macros, power devices, updates and macros.

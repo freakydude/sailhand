@@ -4,7 +4,6 @@
 use crate::bed_mesh_view;
 use crate::items::replace_rows;
 use crate::{BedMeshMap, EddyValue, MeshCellItem, MeshFrameItem, Printer, ScrewItem};
-use sailhand_core::domain::manual_probe::{Direction, Heights, ProbeSteps};
 use sailhand_core::sources::klipper::{
     BedMesh, CalibrationMode, CalibrationState, EddyOption, EddyProbe, PendingSection, ScrewAdjustment, Setup,
     tap_height_fits,
@@ -25,14 +24,6 @@ pub struct CalibrationView {
     mesh_frames: Rc<VecModel<MeshFrameItem>>,
     /// The mesh last drawn: the picture is built again only when the mesh changes.
     drawn_mesh: RefCell<Option<BedMesh>>,
-    probe: RefCell<ProbeState>,
-}
-
-/// The paper test: the heights last reported and the coarse ladder the buttons go by.
-#[derive(Default)]
-struct ProbeState {
-    heights: Option<Heights>,
-    steps: ProbeSteps,
 }
 
 impl CalibrationView {
@@ -64,7 +55,6 @@ impl CalibrationView {
         printer.set_pending_config(pending.join(" · ").into());
         show_eddy(printer, calibration.eddy.as_ref());
         show_mode(printer, calibration.mode.as_ref());
-        self.show_probe_steps(printer, calibration.mode.as_ref());
     }
 
     /// Whether the toolhead height suits the tap steps of the Eddy probe; only a hint.
@@ -72,51 +62,6 @@ impl CalibrationView {
         printer.set_eddy_tap_height_off(calibration.eddy.is_some() && !tap_height_fits(z));
     }
 
-    /// An adaptive press in `direction`: the distance to send, if the button is on.
-    pub fn press_probe_step(&self, direction: Direction) -> Option<f64> {
-        let mut probe = self.probe.borrow_mut();
-        let heights = probe.heights?;
-        probe.steps.press(heights, direction)
-    }
-
-    /// A move other than an adaptive press (fixed step): the doubling starts over.
-    pub fn probe_moved(&self) {
-        self.probe.borrow_mut().steps.reset();
-    }
-
-    /// Step and target of the two adaptive buttons; the doubling starts over when no paper test runs.
-    fn show_probe_steps(&self, printer: &Printer, mode: Option<&CalibrationMode>) {
-        let mut probe = self.probe.borrow_mut();
-        probe.heights = match mode {
-            Some(CalibrationMode::ManualProbe { z, lower, upper }) => {
-                Some(Heights { z: *z, lower: *lower, upper: *upper })
-            }
-            _ => None,
-        };
-        let Some(heights) = probe.heights else {
-            probe.steps.reset();
-            return;
-        };
-        probe.steps.observe(heights.z);
-        let text = |direction| {
-            let distance = probe.steps.distance(heights, direction);
-            distance.map(|distance| probe_step_text(distance, heights.z + distance)).unwrap_or_default().into()
-        };
-        printer.set_probe_step_down(text(Direction::Down));
-        printer.set_probe_step_up(text(Direction::Up));
-    }
-}
-
-/// An adaptive step and where it ends, e.g. `−0.05 → 1.150`: the step without trailing zeros, the target like
-/// Klipper's heights.
-fn probe_step_text(distance: f64, target: f64) -> String {
-    let sign = if distance < 0.0 { '−' } else { '+' };
-    let step = format!("{:.4}", distance.abs());
-    let step = step.trim_end_matches('0').trim_end_matches('.');
-    format!("{sign}{step} → {target:.3}")
-}
-
-impl CalibrationView {
     fn show_mesh(&self, printer: &Printer, mesh: Option<&BedMesh>) {
         let mut drawn = self.drawn_mesh.borrow_mut();
         if drawn.as_ref() == mesh {
@@ -202,13 +147,6 @@ fn pending_line(section: &PendingSection) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_probe_step_shows_its_size_without_trailing_zeros_and_the_target() {
-        assert_eq!(probe_step_text(-0.05, 1.15), "−0.05 → 1.150");
-        assert_eq!(probe_step_text(0.0125, 0.0626), "+0.0125 → 0.063");
-        assert_eq!(probe_step_text(2.0, 7.0), "+2 → 7.000");
-    }
 
     #[test]
     fn a_table_is_shown_by_its_points() {

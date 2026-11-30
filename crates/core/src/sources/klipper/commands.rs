@@ -232,6 +232,8 @@ pub fn test_z(step: TestZ) -> String {
         TestZ::By(distance) => format!("TESTZ Z={}", number(distance)),
         TestZ::BisectUp => "TESTZ Z=+".to_owned(),
         TestZ::BisectDown => "TESTZ Z=-".to_owned(),
+        TestZ::ToTriedAbove => "TESTZ Z=++".to_owned(),
+        TestZ::ToTriedBelow => "TESTZ Z=--".to_owned(),
     }
 }
 
@@ -324,6 +326,9 @@ mod tests {
         assert_eq!(adjust_z_offset(-0.005), "SET_GCODE_OFFSET Z_ADJUST=-0.005 MOVE=1");
         assert_eq!(test_z(TestZ::By(-0.05)), "TESTZ Z=-0.05");
         assert_eq!(test_z(TestZ::BisectUp), "TESTZ Z=+");
+        assert_eq!(test_z(TestZ::BisectDown), "TESTZ Z=-");
+        assert_eq!(test_z(TestZ::ToTriedAbove), "TESTZ Z=++");
+        assert_eq!(test_z(TestZ::ToTriedBelow), "TESTZ Z=--");
         assert_eq!(load_bed_mesh("default").as_deref(), Some("BED_MESH_PROFILE LOAD=default"));
         assert_eq!(load_bed_mesh("my mesh"), None);
         assert_eq!(save_bed_mesh("pei").as_deref(), Some("BED_MESH_PROFILE SAVE=pei"));

@@ -30,7 +30,8 @@ pub struct Setup {
     pub calibration: CalibrationSetup,
     /// Additional heaters with a target temperature (`heater_generic`, `temperature_fan`, additional extruders).
     pub extra_heaters: Vec<String>,
-    /// Temperatures without a target: `temperature_sensor` and the drivers that measure their own (`tmc2240`, `tmc5262`).
+    /// Temperatures without a target: `temperature_sensor`, the thermistor of a probe for its drift compensation
+    /// (`temperature_probe`) and the drivers that measure their own (`tmc2240`, `tmc5262`).
     /// Klipper adds a `temperature_host` or `temperature_combined` object next to the section that uses that sensor
     /// type (`temperature_sensor cb1` brings `temperature_host cb1`); those are the same sensor and left out.
     pub temperature_sensors: Vec<String>,
@@ -82,7 +83,7 @@ impl Setup {
                 // What is only shown leaves out helpers; what changes behaviour (probe, leveling) counts above.
                 _ if devices::is_hidden(name) => {}
                 ("heater_generic" | "temperature_fan", Some(_)) => setup.extra_heaters.push(name.to_owned()),
-                ("temperature_sensor" | "tmc2240" | "tmc5262", Some(_)) => {
+                ("temperature_sensor" | "temperature_probe" | "tmc2240" | "tmc5262", Some(_)) => {
                     setup.temperature_sensors.push(name.to_owned())
                 }
                 _ if FanKind::of(name).is_some() => setup.fans.push(name.to_owned()),
@@ -273,6 +274,7 @@ mod tests {
             "heater_generic chamber",
             "temperature_sensor raspberry_pi",
             "temperature_host raspberry_pi",
+            "temperature_probe EDDY",
             "filament_switch_sensor runout",
             "gcode_macro PRINT_START",
             "gcode_macro load_filament",
@@ -283,7 +285,7 @@ mod tests {
         assert!(setup.probe);
         assert_eq!(setup.fans, ["fan"]);
         assert_eq!(setup.extra_heaters, ["extruder1", "heater_generic chamber"]);
-        assert_eq!(setup.temperature_sensors, ["temperature_sensor raspberry_pi"]);
+        assert_eq!(setup.temperature_sensors, ["temperature_sensor raspberry_pi", "temperature_probe EDDY"]);
         assert_eq!(setup.filament_sensors, ["filament_switch_sensor runout"]);
         assert_eq!(setup.macros, ["LOAD_FILAMENT", "PRINT_START"]);
         assert!(setup.has_macro("load_filament"));

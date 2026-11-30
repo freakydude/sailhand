@@ -57,10 +57,10 @@ export global Actions {
     callback eddy-tap(string);
     // Moves X and Y so that the "nozzle" or the "sensor" is over the middle of the bed.
     callback eddy-centre(string);
-    // Within the manual probe: a relative move in mm; probe-step (up 1, down -1) takes the adaptive step the button
-    // shows.
+    // Within the manual probe: a relative move in mm; test-z-tried takes Klipper's steps towards the heights tried:
+    // "+"/"-" halfway, "++"/"--" all the way.
     callback test-z(float);
-    callback probe-step(int);
+    callback test-z-tried(string);
     callback accept-calibration();
     callback screw-adjusted();
     callback abort-calibration();
