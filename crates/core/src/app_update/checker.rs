@@ -3,7 +3,7 @@
 //! nor loses the hint.
 
 use super::UpdateChannel;
-use super::release::{AvailableUpdate, Package, Release, ReleaseVersion, newest_update};
+use super::release::{AvailableUpdate, Release, ReleaseVersion, newest_update};
 use crate::atomic_file::write_atomically;
 use serde::{Deserialize, Serialize};
 use std::future::Future;
@@ -46,14 +46,13 @@ pub struct CheckConfig {
     /// Keeps the last result across restarts, e.g. `update-check.json` next to the settings.
     pub record_file: PathBuf,
     pub current: ReleaseVersion,
-    pub package: Package,
 }
 
 impl CheckConfig {
     /// For this build; `None` if its version cannot be compared ([`crate::VERSION`] is always `X.Y.Z`).
     pub fn for_this_build(channel: UpdateChannel, record_file: PathBuf) -> Option<Self> {
         let current = ReleaseVersion::parse(crate::VERSION)?;
-        Some(Self { channel, record_file, current, package: Package::of_this_platform() })
+        Some(Self { channel, record_file, current })
     }
 }
 
@@ -199,7 +198,7 @@ fn checked(
     let checked_at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
     match releases {
         Ok(releases) => {
-            let update = newest_update(&releases, channel, config.current, config.package);
+            let update = newest_update(&releases, channel, config.current);
             match &update {
                 Some(update) => log::info!("update check: Sailhand {} is available", update.version),
                 None => log::debug!("update check: up to date ({channel})"),
@@ -263,7 +262,6 @@ mod tests {
             channel,
             record_file: folder.join("update-check.json"),
             current: ReleaseVersion::parse("0.8.0").unwrap(),
-            package: Package::ReleasePage,
         }
     }
 
@@ -401,7 +399,12 @@ mod tests {
         let record = CheckRecord {
             checked_at: seconds_ago(HOUR),
             channel: Some(UpdateChannel::Beta),
-            update: Some(AvailableUpdate { version: "0.8.4".to_owned(), prerelease: true, url: String::new() }),
+            update: Some(AvailableUpdate {
+                version: "0.8.4".to_owned(),
+                prerelease: true,
+                page_url: String::new(),
+                apk_url: None,
+            }),
             failed: false,
         };
 

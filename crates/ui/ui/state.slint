@@ -492,6 +492,13 @@ export global UiSettings {
     callback update-channel-chosen(string);
     callback app-update-check();
     callback app-update-download();
+    // Android: the update installs from within the app (download, then Android's installer); elsewhere the button opens
+    // the release page.
+    in property <bool> app-update-installs;
+    in property <bool> app-update-downloading;
+    // Share of the download, 0 to 1; negative while the size is unknown.
+    in property <float> app-update-progress;
+    callback app-update-cancel();
     // Not empty when the setup outside the program folder is older than the program: the command that updates it.
     in property <string> setup-command;
 

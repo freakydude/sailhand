@@ -49,37 +49,20 @@ pub struct Asset {
     pub browser_download_url: String,
 }
 
-/// What the hint offers to download.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Package {
-    /// The APK itself: the browser downloads it and Android offers to install it.
-    Apk,
-    /// The release page, where the user picks the package of the system.
-    ReleasePage,
-}
-
-impl Package {
-    pub fn of_this_platform() -> Self {
-        if cfg!(target_os = "android") { Self::Apk } else { Self::ReleasePage }
-    }
-}
-
 /// A newer release than this build, with where to get it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AvailableUpdate {
     pub version: String,
     pub prerelease: bool,
-    pub url: String,
+    /// The release on GitHub, where the user picks the package of the system.
+    pub page_url: String,
+    /// The APK of the app Sailhand (Sailhand Dev is never attached); `None` if the release has none.
+    pub apk_url: Option<String>,
 }
 
 /// The newest release of the channel if it is newer than `current`. Beta takes the newest of releases and
 /// pre-releases, since a release can follow the last pre-release.
-pub fn newest_update(
-    releases: &[Release],
-    channel: UpdateChannel,
-    current: ReleaseVersion,
-    package: Package,
-) -> Option<AvailableUpdate> {
+pub fn newest_update(releases: &[Release], channel: UpdateChannel, current: ReleaseVersion) -> Option<AvailableUpdate> {
     let offered = |release: &&Release| match channel {
         UpdateChannel::Stable => !release.draft && !release.prerelease,
         UpdateChannel::Beta => !release.draft,
@@ -93,17 +76,13 @@ pub fn newest_update(
     (version > current).then(|| AvailableUpdate {
         version: version.to_string(),
         prerelease: release.prerelease,
-        url: download_url(release, package),
+        page_url: release.html_url.clone(),
+        apk_url: release
+            .assets
+            .iter()
+            .find(|asset| asset.name.ends_with(".apk"))
+            .map(|asset| asset.browser_download_url.clone()),
     })
-}
-
-/// The APK of the release (only the app Sailhand is attached, not Sailhand Dev); the release page without one.
-fn download_url(release: &Release, package: Package) -> String {
-    let apk = || release.assets.iter().find(|asset| asset.name.ends_with(".apk"));
-    match package {
-        Package::Apk => apk().map_or(&release.html_url, |asset| &asset.browser_download_url).clone(),
-        Package::ReleasePage => release.html_url.clone(),
-    }
 }
 
 #[cfg(test)]
@@ -145,28 +124,28 @@ mod tests {
 
     #[test]
     fn stable_skips_pre_releases() {
-        let update = newest_update(&listed(), UpdateChannel::Stable, version("0.7.0"), Package::ReleasePage);
+        let update = newest_update(&listed(), UpdateChannel::Stable, version("0.7.0"));
 
         assert_eq!(update.map(|update| update.version), Some("0.8.0".to_owned()));
-        assert_eq!(newest_update(&listed(), UpdateChannel::Stable, version("0.8.0"), Package::ReleasePage), None);
+        assert_eq!(newest_update(&listed(), UpdateChannel::Stable, version("0.8.0")), None);
     }
 
     #[test]
     fn beta_takes_the_newest_of_both() {
-        let update = newest_update(&listed(), UpdateChannel::Beta, version("0.8.0"), Package::ReleasePage).unwrap();
+        let update = newest_update(&listed(), UpdateChannel::Beta, version("0.8.0")).unwrap();
         assert_eq!((update.version.as_str(), update.prerelease), ("0.8.4", true));
 
         let mut released = listed();
         released.insert(0, release("v0.9.0", false));
-        let update = newest_update(&released, UpdateChannel::Beta, version("0.8.4"), Package::ReleasePage).unwrap();
+        let update = newest_update(&released, UpdateChannel::Beta, version("0.8.4")).unwrap();
         assert_eq!((update.version.as_str(), update.prerelease), ("0.9.0", false));
     }
 
     #[test]
     fn nothing_when_off_current_or_ahead() {
-        assert_eq!(newest_update(&listed(), UpdateChannel::Off, version("0.1.0"), Package::ReleasePage), None);
-        assert_eq!(newest_update(&listed(), UpdateChannel::Beta, version("0.8.4"), Package::ReleasePage), None);
-        assert_eq!(newest_update(&listed(), UpdateChannel::Beta, version("0.8.5-dev"), Package::ReleasePage), None);
+        assert_eq!(newest_update(&listed(), UpdateChannel::Off, version("0.1.0")), None);
+        assert_eq!(newest_update(&listed(), UpdateChannel::Beta, version("0.8.4")), None);
+        assert_eq!(newest_update(&listed(), UpdateChannel::Beta, version("0.8.5-dev")), None);
     }
 
     #[test]
@@ -175,19 +154,20 @@ mod tests {
         releases.insert(0, Release { draft: true, ..release("v0.9.0", false) });
         releases.insert(0, release("nightly", true));
 
-        let update = newest_update(&releases, UpdateChannel::Beta, version("0.8.0"), Package::ReleasePage);
+        let update = newest_update(&releases, UpdateChannel::Beta, version("0.8.0"));
 
         assert_eq!(update.map(|update| update.version), Some("0.8.4".to_owned()));
     }
 
     #[test]
-    fn android_gets_the_apk_and_the_page_without_one() {
-        let update = newest_update(&listed(), UpdateChannel::Stable, version("0.7.0"), Package::Apk).unwrap();
-        assert_eq!(update.url, "https://example.invalid/v0.8.0.apk");
+    fn the_update_names_its_page_and_its_apk() {
+        let update = newest_update(&listed(), UpdateChannel::Stable, version("0.7.0")).unwrap();
+        assert_eq!(update.page_url, "https://github.com/freakydude/sailhand/releases/tag/v0.8.0");
+        assert_eq!(update.apk_url.as_deref(), Some("https://example.invalid/v0.8.0.apk"));
 
         let without_apk = vec![Release { assets: Vec::new(), ..release("v0.8.0", false) }];
-        let update = newest_update(&without_apk, UpdateChannel::Stable, version("0.7.0"), Package::Apk).unwrap();
-        assert_eq!(update.url, "https://github.com/freakydude/sailhand/releases/tag/v0.8.0");
+        let update = newest_update(&without_apk, UpdateChannel::Stable, version("0.7.0")).unwrap();
+        assert_eq!(update.apk_url, None);
     }
 
     #[test]

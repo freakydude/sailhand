@@ -53,6 +53,12 @@ android {
     // Compressed in the APK: 15 instead of 41 MB to download; the library is unpacked on install.
     packaging.jniLibs.useLegacyPackaging = true
 
+    // R8 keeps of androidx only FileProvider (named in the manifest and in proguard-rules.pro).
+    buildTypes.getByName("release") {
+        isMinifyEnabled = true
+        proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+    }
+
     signingConfigs {
         releaseKeystore?.let { keystore ->
             create("release") {
@@ -86,4 +92,10 @@ tasks.named("preBuild") { dependsOn(cargoNdk) }
 // Without the key Gradle would pack an unsigned or debug-signed prod APK that no later release could update.
 tasks.matching { it.name == "preProdReleaseBuild" }.configureEach {
     doFirst { check(releaseKeystore != null) { "prod needs the release key: set ANDROID_KEYSTORE and ANDROID_KEYSTORE_PASSWORD" } }
+}
+
+dependencies {
+    // FileProvider: hands a downloaded update to Android's installer (Apache-2.0). 1.18.0, not 1.19.x: that needs
+    // compileSdk 37, the project builds against 36.
+    implementation("androidx.core:core:1.18.0")
 }

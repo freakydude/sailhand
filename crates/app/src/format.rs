@@ -6,7 +6,7 @@ mod quantity;
 
 use chrono::{DateTime, Local, TimeZone};
 use duration::{MINUTE, SECOND, duration_in};
-use quantity::{Fit, LENGTH, WEIGHT, fixed, quantity, quantity_pair};
+use quantity::{DATA, Fit, LENGTH, WEIGHT, fixed, quantity, quantity_pair};
 use sailhand_core::domain::temperature_limits::BarReading;
 
 /// Print times and estimates to the second: `45 s`, `12 min 05 s`, `2 h 07 min`, `1 d 03 h`.
@@ -72,6 +72,19 @@ pub fn height_of(current_millimetres: f64, object_millimetres: f64) -> String {
 /// What the encoder leaves of the length it watches, e.g. `7.5 / 12.0 mm`.
 pub fn encoder_headroom(headroom_millimetres: f64, detection_millimetres: f64) -> String {
     quantity_pair(headroom_millimetres, detection_millimetres, LENGTH, Fit::width(3, 0.1))
+}
+
+/// Downloads to a tenth of a megabyte (`18.1 MB`).
+const DATA_AMOUNT: Fit = Fit { width: 4, significant: 3, resolution: 1e5 };
+
+/// What arrived of a download, e.g. `7.6 / 18.1 MB`.
+pub fn download_progress(received_bytes: u64, total_bytes: u64) -> String {
+    quantity_pair(received_bytes as f64, total_bytes as f64, DATA, DATA_AMOUNT)
+}
+
+/// What arrived of a download of unknown size, e.g. `7.6 MB`.
+pub fn data_amount(bytes: u64) -> String {
+    quantity(bytes as f64, DATA, DATA_AMOUNT)
 }
 
 /// An axis position to the hundredth, as Klipper takes it: `152.30 mm`.
@@ -241,6 +254,13 @@ mod tests {
 
         assert_eq!(finish_time(now, 5_400.0), "11:30");
         assert_eq!(finish_time(now, 20.0 * 3600.0), "22.10. 06:00");
+    }
+
+    #[test]
+    fn downloads_show_tenths_of_a_megabyte() {
+        assert_eq!(download_progress(7_612_345, 18_098_765), "7.6 / 18.1 MB");
+        assert_eq!(download_progress(0, 18_098_765), "0.0 / 18.1 MB");
+        assert_eq!(data_amount(512_000), "0.5 MB");
     }
 
     #[test]

@@ -1,14 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A native activity without any Java code: libsailhand.so (crates/android) does everything. -->
+<!-- A native activity: libsailhand.so (crates/android) does everything. The only Java code is androidx's FileProvider,
+     which hands a downloaded update to Android's installer. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Installing a downloaded update; Android asks the user to allow it for Sailhand once and confirms every
+         install itself. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Moonraker is reached over plain http/ws inside the home network; Android blocks that by default. -->
     <application
         android:label="${appLabel}"
         android:icon="@mipmap/ic_launcher"
-        android:hasCode="false"
+        android:hasCode="true"
         android:usesCleartextTraffic="true"
         android:allowBackup="false">
         <activity
@@ -23,5 +27,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Lends the installer read access to the downloaded package (files/updates, see res/xml/update_paths.xml). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths" />
+        </provider>
     </application>
 </manifest>
