@@ -19,8 +19,8 @@ image.workspace = true
 log.workspace = true
 mdns-sd = "0.22.0"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider"] }
-ring = "0.17.14"
-rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+ring.workspace = true
+rustls = { workspace = true, features = ["logging"] }
 rustls-native-certs = "0.8.5"
 serde.workspace = true
 serde_json.workspace = true
@@ -34,6 +34,6 @@ zbus = { version = "5.19.0", default-features = false, features = ["tokio"] }
 
 [dev-dependencies]
 fake-moonraker.workspace = true
-tempfile = "3.27.0"
+tempfile.workspace = true
 # Paused clock for the daily update check.
 tokio = { workspace = true, features = ["test-util"] }

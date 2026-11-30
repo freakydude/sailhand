@@ -38,6 +38,10 @@ slint = { workspace = true, features = [
 ] }
 
 # Android: Slint's android-activity backend, which draws with Skia (winit and FemtoVG are not built there).
+# FemtoVG is no option in Slint 1.19.1: the backend depends on i-slint-renderer-skia unconditionally and holds a
+# concrete `SkiaRenderer` (i-slint-backend-android-activity androidwindowadapter.rs:24,37), slint builds
+# i-slint-renderer-femtovg only for `cfg(not(target_os = "android"))` (slint Cargo.toml:466), and the backend
+# selector refuses any other renderer there ("Only the Skia renderer is supported on Android", api.rs:449).
 [target.'cfg(target_os = "android")'.dependencies]
 android_logger = "0.15.1"
 # The version Slint's Android backend already uses, so only one copy is built.
@@ -52,7 +56,7 @@ libc = "0.2.191"
 memmap2 = "0.9.12"
 
 [dev-dependencies]
-tempfile = "3.27.0"
+tempfile.workspace = true
 # Reads the transparent kiosk cursor back the way winit's cursor loader does.
 xcursor = "0.3.11"
 

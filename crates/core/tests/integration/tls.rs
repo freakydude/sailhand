@@ -1,30 +1,19 @@
 //! Trust on first use of a self-signed certificate, end to end against the fake Moonraker served over TLS.
 
-use fake_moonraker::server::{ServerConfig, serve};
+use crate::common::{WAIT_LIMIT, fast_config, serve_on_free_port};
+use fake_moonraker::server::ServerConfig;
 use fake_moonraker::tls::TlsIdentity;
 use sailhand_core::moonraker::CertificateFingerprint;
 use sailhand_core::{
     ConnectionState, CredentialStore, Endpoint, Event, PrinterService, Query, ServiceChannels, Snapshot,
 };
-use std::time::Duration;
-use tokio::net::TcpListener;
 use tokio::time::timeout;
-
-const WAIT_LIMIT: Duration = Duration::from_secs(10);
 
 /// A TLS fake on a free port; returns its address as `https://` and the certificate fingerprint.
 async fn start_tls_fake() -> (Endpoint, String) {
     let identity = TlsIdentity::generate().unwrap();
     let fingerprint = identity.fingerprint();
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let config = ServerConfig {
-        time_scale: 1000.0,
-        status_interval: Duration::from_millis(20),
-        tls: Some(identity),
-        ..ServerConfig::default()
-    };
-    tokio::spawn(serve(listener, config));
+    let address = serve_on_free_port(ServerConfig { tls: Some(identity), ..fast_config() }).await;
     (Endpoint::parse(&format!("https://{address}")).unwrap(), fingerprint)
 }
 

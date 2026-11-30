@@ -50,7 +50,7 @@ fake_arguments=(--port "$port" --time-scale 20 --profile "$profile" "${extra_fak
 if [[ ,$scenes, == *,login,* ]]; then
     fake_arguments+=(--auth test:secret)
 fi
-target/debug/fake-moonraker "${fake_arguments[@]}" > /dev/null 2>&1 &
+"${CARGO_TARGET_DIR:-target}"/debug/fake-moonraker "${fake_arguments[@]}" > /dev/null 2>&1 &
 fake=$!
 trap 'kill "$fake" 2>/dev/null || true' EXIT
 
@@ -68,4 +68,4 @@ fi
 if [[ " ${extra_fake_arguments[*]} " == *" --long-names "* ]]; then
     arguments+=(--keep-going)
 fi
-target/debug/ui-snapshot "${arguments[@]}"
+"${CARGO_TARGET_DIR:-target}"/debug/ui-snapshot "${arguments[@]}"

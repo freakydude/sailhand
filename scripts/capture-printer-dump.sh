@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Saves the Happy Hare objects of a real printer as a test fixture (read-only: one HTTP GET, nothing is sent to
-# Klipper). `crates/core/tests/fixtures.rs` checks every file in that folder against the rules of the core.
+# Klipper). `crates/core/tests/integration/fixtures.rs` checks every file in that folder against the rules of the core.
 # Look through the file before committing it: it can contain spool names and other personal values.
 # Usage (repo root): scripts/capture-printer-dump.sh <moonraker-url> <name> [--force]
 #   scripts/capture-printer-dump.sh http://printer.local:7125 happy-hare-4.1.0-single-gate-psf

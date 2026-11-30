@@ -1,8 +1,8 @@
 //! End-to-end test of the service against the fake Moonraker in the same process.
 
+use crate::common::{self, WAIT_LIMIT};
 use fake_moonraker::access::AccessConfig;
 use fake_moonraker::machine::{MachineProfile, SpoolmanMode as FakeSpoolmanMode};
-use fake_moonraker::server::{ServerConfig, serve};
 use sailhand_core::commands::CommandError;
 use sailhand_core::credentials::Credential;
 use sailhand_core::domain::active_spool::{ActiveSpoolMismatch, active_spool_mismatch};
@@ -29,28 +29,17 @@ use std::time::Duration;
 use tokio::net::TcpListener;
 use tokio::time::timeout;
 
-const WAIT_LIMIT: Duration = Duration::from_secs(10);
-
 async fn start_fake() -> Endpoint {
     start_fake_with(MachineProfile::voron()).await
 }
 
 async fn start_fake_with(profile: MachineProfile) -> Endpoint {
-    start_fake_configured(profile, None).await
+    common::start_fake(profile, None).await
 }
 
 /// A fake that trusts nobody: user `test`, password `secret`, and its API key.
 async fn start_guarded_fake() -> Endpoint {
-    start_fake_configured(MachineProfile::voron(), Some(AccessConfig::new("test", "secret"))).await
-}
-
-async fn start_fake_configured(profile: MachineProfile, access: Option<AccessConfig>) -> Endpoint {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let config =
-        ServerConfig { time_scale: 1000.0, status_interval: Duration::from_millis(20), profile, access, tls: None };
-    tokio::spawn(serve(listener, config));
-    Endpoint::parse(&address.to_string()).unwrap()
+    common::start_fake(MachineProfile::voron(), Some(AccessConfig::new("test", "secret"))).await
 }
 
 fn start_service(endpoint: Endpoint, credentials: CredentialStore) -> (PrinterService, ServiceChannels) {
@@ -1021,7 +1010,7 @@ async fn a_wrong_key_asks_for_a_login_but_does_not_lock_out_a_trusted_display() 
 
     // Moonraker refuses a wrong key even from a trusted client; the display then goes on without it.
     let trusting =
-        start_fake_configured(MachineProfile::voron(), Some(AccessConfig::new("test", "secret").trusting())).await;
+        common::start_fake(MachineProfile::voron(), Some(AccessConfig::new("test", "secret").trusting())).await;
     let (_trusting_dir, credentials) = temporary_credentials();
     credentials.store(&trusting, wrong).unwrap();
     let (_service, mut channels) = start_service(trusting, credentials);

@@ -33,6 +33,7 @@ run_step() {
 
 run_step "cargo fmt --check" cargo fmt --all -- --check
 run_step "cargo clippy" cargo clippy --workspace --all-targets -- -D warnings
+run_step "cargo clippy release" cargo clippy -p sailhand --no-default-features -- -D warnings
 run_step "cargo test" cargo test --workspace
 # The whole workspace, not only -p sailhand: the same features as the test run, so the UI crate is not compiled again.
 run_step "cargo build" cargo build --workspace --bins
