@@ -143,7 +143,9 @@ mod tests {
     fn subscribes_only_available_objects() {
         let available: Vec<String> =
             ["webhooks", "extruder", "heater_generic chamber", "gcode_macro START"].map(String::from).to_vec();
-        let sources = Sources::detect(&available, ServerComponents::default());
+        let mut sources = Sources::detect(&available, ServerComponents::default());
+        sources
+            .apply_heaters(Some(&serde_json::json!({ "available_heaters": ["extruder", "heater_generic chamber"] })));
 
         let parameters = sources.subscription(&available);
 
@@ -161,7 +163,9 @@ mod tests {
                 .map(String::from)
                 .to_vec();
         let components = ServerComponents::from_names(["power", "spoolman"]);
-        let sources = Sources::detect(&available, components);
+        let mut sources = Sources::detect(&available, components);
+        sources
+            .apply_heaters(Some(&serde_json::json!({ "available_heaters": ["extruder", "heater_generic chamber"] })));
 
         let summary = sources.summary();
 

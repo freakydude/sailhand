@@ -126,19 +126,29 @@ pub(super) fn read_heaters(store: &ObjectStore) -> Vec<Heater> {
         .into_iter()
         .filter_map(|name| store.object(name).map(|value| heater(name, value)))
         .collect();
-    heaters.extend(
-        store
-            .names()
-            .filter(|name| is_extra_heater(name))
-            .filter_map(|name| store.object(name).map(|value| heater(name, value))),
-    );
+    let extra = store.object("heaters").map(listed_extra_heaters).unwrap_or_default();
+    heaters.extend(extra.into_iter().filter_map(|name| store.object(name).map(|value| heater(name, value))));
     heaters
 }
 
-fn is_extra_heater(name: &str) -> bool {
-    name.starts_with("heater_generic ")
-        || name.starts_with("temperature_fan ")
-        || (name.starts_with("extruder") && name != "extruder" && !name.contains(' '))
+/// A `temperature_fan` has a target like a heater, but Klipper lists it only as a sensor (`temperature_fan.py`
+/// registers no heater).
+const TEMPERATURE_FAN: &str = "temperature_fan ";
+
+/// The heaters besides the nozzle and the bed from Klipper's own lists in `heaters` (`klippy/extras/heaters.py`,
+/// master 2026-11-30), in its order: `available_heaters` holds every heater a module sets up (`heater_generic`,
+/// additional extruders, plugins); then the `temperature_fan`s from `available_sensors`. Helpers (`_name`) stay hidden.
+pub(super) fn listed_extra_heaters(heaters: &Value) -> Vec<&str> {
+    let heater_names =
+        listed(heaters, "available_heaters").into_iter().filter(|name| ![NOZZLE_HEATER, BED_HEATER].contains(name));
+    let temperature_fans =
+        listed(heaters, "available_sensors").into_iter().filter(|name| name.starts_with(TEMPERATURE_FAN));
+    heater_names.chain(temperature_fans).filter(|name| !devices::is_hidden(name)).collect()
+}
+
+/// One of Klipper's name lists in `heaters`; empty when Klipper has none.
+fn listed<'a>(heaters: &'a Value, key: &str) -> Vec<&'a str> {
+    heaters.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect()
 }
 
 fn heater(
@@ -165,7 +175,7 @@ fn heater(
         min_extrude_temp: is_nozzle
             .then(|| settings.get("min_extrude_temp").and_then(Value::as_f64).unwrap_or(DEFAULT_MIN_EXTRUDE_TEMP)),
         nozzle_diameter: is_nozzle.then(|| settings.get("nozzle_diameter").and_then(Value::as_f64)).flatten(),
-        cools_only: object.starts_with("temperature_fan "),
+        cools_only: object.starts_with(TEMPERATURE_FAN),
         has_history,
         pid: read_pid(settings),
     }
@@ -192,15 +202,12 @@ pub(super) struct ListedSensor<'a> {
 /// `temperature_host`/`temperature_combined`/`bme280` object it adds beside it for the sensor type, so nothing shows
 /// twice. Helpers (`_name`) stay hidden.
 pub(super) fn listed_sensors(heaters: &Value) -> Vec<ListedSensor<'_>> {
-    let names = |key: &str| {
-        heaters.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>()
-    };
-    let heater_names = names("available_heaters");
-    let sensors = names("available_sensors")
+    let heater_names = listed(heaters, "available_heaters");
+    let sensors = listed(heaters, "available_sensors")
         .into_iter()
-        .filter(|name| !heater_names.contains(name) && !name.starts_with("temperature_fan "))
+        .filter(|name| !heater_names.contains(name) && !name.starts_with(TEMPERATURE_FAN))
         .map(|name| ListedSensor { name, monitor: false });
-    let monitors = names("available_monitors").into_iter().map(|name| ListedSensor { name, monitor: true });
+    let monitors = listed(heaters, "available_monitors").into_iter().map(|name| ListedSensor { name, monitor: true });
     sensors.chain(monitors).filter(|sensor| !devices::is_hidden(sensor.name)).collect()
 }
 
