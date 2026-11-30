@@ -3,11 +3,9 @@
 //! background at most once a day; a check that fails stays silent apart from the log.
 
 mod checker;
-mod download;
 mod release;
 
 pub use checker::{CHECK_INTERVAL, CheckConfig, UpdateCheck, UpdateStatus};
-pub use download::{Download, DownloadState, package_file, remove_packages_except};
 pub use release::{AvailableUpdate, Release, ReleaseVersion, newest_update};
 
 use serde::{Deserialize, Serialize};
