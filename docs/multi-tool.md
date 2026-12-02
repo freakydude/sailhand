@@ -313,7 +313,8 @@ A device is tied to a tree node only where the printer states it; everything els
 Besides what a part measures, some functions can be switched on and off while the printer runs. The same Klipper
 object can mean different things: what "off" does depends on who owns the function, and the configuration states the
 owner. The core models each such function once: the object, its owner, its purpose and, where there is one, its
-switch (command, status field, effect, whether it survives a restart). It shows where its owner shows it (the device
+switch (command, status field, effect). Whether the owner keeps a state over a restart is its own business: the UI
+shows what the status reports. It shows where its owner shows it (the device
 rules above). Read from the upstream repositories on 2026-12-02: Klipper `master` e6c3e65, Happy Hare `main` 8ca5987
 (4.2.0), AFC `main` 5ea84ea, KTC-easy e881fe4, Moonraker `master` 73e8d79, Spoolman 0.27.1, moonraker-obico 3b0b6ca.
 
@@ -325,11 +326,11 @@ and `enabled`, and all take `SET_FILAMENT_SENSOR SENSOR=<name> ENABLE=0|1`. Exce
 sensors not at all (buffer parts, NFC and touch endstops; `register=False`) and reports its active ones also in
 `mmu.sensors` (`None` when switched off).
 
-| Owner | Stated by | Effect of `ENABLE=0` | After a restart |
+| Owner | Stated by | Effect of `ENABLE=0` | After a restart (background, not modelled) |
 |---|---|---|---|
 | Klipper | its own section in `configfile.settings` | `runout_gcode`, `insert_gcode` and the pause stop; `filament_detected` keeps updating (`filament_switch_sensor.py` L63-68) | on again (`sensor_enabled = True` at start) |
 | Happy Hare | created by Happy Hare (`add_object`, no section); name in `mmu.sensors` or the load path naming | Happy Hare treats the sensor as absent (`check_sensor` → `None`), so loading and homing change | stays off: kept in `mmu_state_sensor_enabled`, also when switched from Mainsail (`mmu_sensor_utils.py` L304-309) |
-| AFC | created by AFC (prep and load of a lane, `<hub>_Hub`, `<extruder>_tool_start`/`_tool_end`) | only the runout reaction stops; loading still reads the sensor (`AFC_lane.py` L1172, L1301) | from AFC's `enable_runout`; whether a change is kept: not checked |
+| AFC | created by AFC (prep and load of a lane, `<hub>_Hub`, `<extruder>_tool_start`/`_tool_end`) | only the runout reaction stops; loading still reads the sensor (`AFC_lane.py` L1172, L1301) | starts from AFC's `enable_runout` |
 
 The owner rule (own section means Klipper, none means a plugin) follows from the code; verify it read-only on a
 printer before building. The purpose of a Klipper sensor is stated too: `pause_on_runout` or `runout_gcode` (runout),
@@ -380,7 +381,27 @@ was found (`moonraker_conn.py`, `app.py`).
 - No lock while printing (Mainsail has none either); switching a sensor off mid-print is a normal case.
 - The place tells the meaning, not a description: a switch carries the name of what it switches, nothing more. The
   owner's effect matters for the core (what to offer where), not as text on the screen.
-- Feature request #249 (filament sensor switches) is the first step of this: Klipper's own sensors.
+- Feature request #249 (filament sensor switches) is covered by the package "sensors in the filament path": Klipper's
+  own sensors and those of Happy Hare and AFC together.
+
+### Where things live (decided 2026-12-02)
+
+- **One home per thing, no duplicates.** A quick access (the light switch in the status bar) is a shortcut to the
+  home, not a second home.
+- **The purpose decides the home, where it is known.** Thermal holds what influences or reports temperature and
+  cooling: temperature sensors, heaters, temperature fans, fans to switch or set. The light flyout holds the lights
+  and LED effects. A light is an output with a known purpose, so it lives there and leaves any general list of
+  outputs. The same goes for every device we know more about than "output" or "sensor".
+- **Filament sensors live where they sit physically**, in the tree and its load path, and can be switched there.
+  ERCF with one head under Happy Hare v4: `mmu_entry_N` (pre-gate) and `mmu_exit_N` at their lane, the shared exit
+  (`mmu_shared_exit`) and the encoder once at the unit, the sync feedback sensors once in its bowden (`BufferSide` in
+`load_path.rs`), `extruder` (before the gears) and
+  `toolhead` (after them) at the head. AFC alike: prep and load at the lane, the hub at the unit, `tool_start` and
+  `tool_end` at the head. Klipper's own sensors state no place: Filament/Extruder with one head, the Sensors tab of
+  the Changer page with several.
+- **System › Machine is the catch-all**, for what has no better home (power devices, output pins of unknown purpose,
+  sensors tied to nothing). Question each entry there again whenever we learn more about it.
+- **App settings** (full screen, screen on, shown macros) are no printer functions and stay in Settings.
 
 ## Screens (draft for package D, 2026-11-11)
 
