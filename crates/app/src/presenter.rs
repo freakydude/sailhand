@@ -7,15 +7,16 @@ use crate::console_view::ConsoleView;
 use crate::files_view::{FileState, FilesView};
 use crate::history_view::HistoryView;
 use crate::items::{
-    active_spool_note, compared_tool_items, connection_name, fan_item, fans_part_fan_first, float_model, head_item,
-    head_nozzles, heater_item, heaters_by_head, host_interface_item, keeping_parts, led_effect_item, led_item,
-    no_head_selected, power_item, replace_rows, selected_head, sensor_item, split_tuning, spool_in_use_target,
-    spool_tool, tuning_item, update_item,
+    active_spool_note, compared_tool_items, connection_name, fan_item, fans_part_fan_first, filament_sensor_item,
+    float_model, head_item, head_nozzles, heater_item, heaters_by_head, host_interface_item, keeping_parts,
+    led_effect_item, led_item, no_head_selected, power_item, replace_rows, selected_head, sensor_item, split_tuning,
+    spool_in_use_target, spool_tool, tuning_item, update_item,
 };
 use crate::macro_view::MacroView;
 use crate::mmu_view::{JobFile, MmuView, SpoolContext};
 use crate::objects_view::ObjectsView;
 use crate::prompt_view::PromptView;
+use crate::sensors_view::PathSensorsView;
 use crate::spool_view::{SpoolView, SpoolmanLine};
 use crate::status_view::StatusView;
 use crate::{
@@ -106,6 +107,7 @@ pub struct Presenter {
     extrude_choices: RefCell<Vec<f64>>,
     extrude_lengths: RefCell<(Vec<f64>, f64)>,
     filament_sensors: Rc<VecModel<FilamentSensorItem>>,
+    path_sensors: PathSensorsView,
     print_objects: ObjectsView,
     calibration: CalibrationView,
     mmu: MmuView,
@@ -145,6 +147,7 @@ impl Presenter {
             extrude_choices: RefCell::new(DEFAULT_EXTRUDE_MM.to_vec()),
             extrude_lengths: RefCell::default(),
             filament_sensors: Rc::default(),
+            path_sensors: PathSensorsView::default(),
             print_objects: ObjectsView::default(),
             calibration: CalibrationView::default(),
             mmu: MmuView::default(),
@@ -172,6 +175,7 @@ impl Presenter {
         printer.set_led_effects(ModelRc::from(presenter.led_effects.clone()));
         printer.set_tuning(ModelRc::from(presenter.tuning.clone()));
         printer.set_filament_sensors(ModelRc::from(presenter.filament_sensors.clone()));
+        presenter.path_sensors.bind(&printer);
         presenter.print_objects.bind(&printer);
         presenter.calibration.bind(&printer);
         presenter.mmu.bind(&printer);
@@ -504,15 +508,10 @@ impl Presenter {
     /// The filament: sensors, the MMU, the job's file compared with it and the spool in use.
     fn show_filament(&self, printer: &Printer, snapshot: &Snapshot, lanes: &[Lane], active_spool: Option<&Spool>) {
         let status = &snapshot.status;
-        let sensors: Vec<FilamentSensorItem> = filament::printer_sensors(status)
-            .map(|sensor| FilamentSensorItem {
-                label: sensor.label.as_str().into(),
-                enabled: sensor.enabled,
-                detected: sensor.detected,
-            })
-            .collect();
+        let sensors: Vec<FilamentSensorItem> = filament::printer_sensors(status).map(filament_sensor_item).collect();
         printer.set_filament_sensor_runout(sensors.iter().any(|sensor| sensor.enabled && !sensor.detected));
         replace_rows(&self.filament_sensors, sensors);
+        self.path_sensors.show(&filament::path_sensor_groups(status));
         self.cache.borrow_mut().prepared.follow_job(&status.job);
         self.show_job_matches(printer, snapshot, lanes);
         let spoolman = SpoolmanLine {

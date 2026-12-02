@@ -9,6 +9,8 @@ members = [
     "crates/icon-index",
     "fake-moonraker",
 ]
+# Patched third-party crates (see [patch.crates-io]) are no members: fmt and clippy leave them alone.
+exclude = ["patches"]
 default-members = ["crates/app"]
 
 [workspace.package]
@@ -58,6 +60,12 @@ tokio-tungstenite = { version = "0.30.0", default-features = false, features = [
     "connect",
     "rustls-tls-native-roots",
 ] }
+
+# android-activity 0.6.1 with one fix: `AndroidApp::set_window_flags` takes a read lock instead of a write lock.
+# Slint handles input inside `poll_events`, which holds the read lock, so switching "Keep the screen on" off froze the
+# app until Android closed it (ANR). Drop the patch once a release takes a read lock there (patches/README.md).
+[patch.crates-io]
+android-activity = { path = "patches/android-activity" }
 
 # Smaller, faster dev builds. Measured on the dev machine: debug binary 1014 -> 497 MB, target dir 9.1 -> 7 GB,
 # UI rebuild after touching a .slint file 24 -> 16.5 s, app rebuild 2.6 -> 1.9 s; a clean build gets slower

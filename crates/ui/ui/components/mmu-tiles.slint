@@ -24,10 +24,6 @@ export global MmuTexts {
         if (availability == "empty") { return @tr("Empty"); }
         return @tr("Unknown");
     }
-    // The state of an entry or exit sensor (`MmuGateItem.entry-sensor`).
-    pure public function sensor(state: string) -> string {
-        return state == "detected" ? @tr("Detected") : @tr("Empty");
-    }
 }
 
 // Whether a gate has filament, as an icon with a word; shared by the Gates tab and the gate dialog.

@@ -74,6 +74,8 @@ export global Actions {
     callback drop-head();
     callback initialize-toolchanger(bool);
     callback exclude-object(string);
+    // Switches a filament sensor by its Klipper object; the status reports the result.
+    callback set-filament-sensor(string, bool);
     // User and password; only Moonraker sees the password.
     callback log-in(string, string);
     callback log-out();

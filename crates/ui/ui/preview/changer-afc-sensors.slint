@@ -1,0 +1,14 @@
+// Preview: Changer › Sensors of a machine with AFC: toolhead, buffer, hub and the lanes with prep and load side by
+// side, scrolling. Render with scripts/ui-preview.sh -n changer-afc-sensors.
+
+import { AppWindow } from "../app.slint";
+import { ChangerTab, Navigation, Page } from "../state.slint";
+import { Sample } from "sample.slint";
+
+export component ChangerAfcSensorsPreview inherits AppWindow {
+    init => {
+        Sample.afc();
+        Navigation.page = Page.changer;
+        Navigation.changer-tab = ChangerTab.sensors;
+    }
+}

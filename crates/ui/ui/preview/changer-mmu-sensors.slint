@@ -1,0 +1,20 @@
+// Preview: Changer › Sensors of a machine with Happy Hare: the sensors by where they sit (toolhead, buffer, gates),
+// each with a switch, a gate's entry and exit side by side. Render with scripts/ui-preview.sh -n changer-mmu-sensors.
+
+import { AppWindow } from "../app.slint";
+import { ChangerTab, Navigation, Page, Printer } from "../state.slint";
+import { Sample } from "sample.slint";
+
+export component ChangerMmuSensorsPreview inherits AppWindow {
+    init => {
+        Sample.mmu();
+        // A long name in one column must not change the width of the columns.
+        Printer.path-sensors-buffer = [{
+            first: { object: "filament_switch_sensor filament_compression", label: "Filament Compression Sensor Of The Buffer", enabled: true, detected: false },
+            second: { object: "filament_switch_sensor filament_tension", label: "Filament Tension", enabled: true, detected: true },
+            has-second: true,
+        }];
+        Navigation.page = Page.changer;
+        Navigation.changer-tab = ChangerTab.sensors;
+    }
+}

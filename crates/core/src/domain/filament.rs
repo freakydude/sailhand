@@ -2,8 +2,9 @@
 //! than to Happy Hare.
 
 use super::load_path;
+use crate::sources::afc::{AfcSensorSite, AfcStatus};
 use crate::sources::happy_hare::is_shown_by_mmu;
-use crate::sources::klipper::FilamentSensor;
+use crate::sources::klipper::{FilamentSensor, SensorOwner};
 use crate::sources::macro_conventions::FilamentMacros;
 use crate::sources::{PrinterStatus, Sources};
 
@@ -25,28 +26,134 @@ pub fn handling(sources: &Sources, status: &PrinterStatus) -> FilamentHandling {
     sources.filament_macros.map_or(FilamentHandling::None, FilamentHandling::Macros)
 }
 
-/// The filament sensors of the printer itself. The sensors Happy Hare (while in charge) and AFC create belong to their
-/// load paths (`load_path`); other sensors stay, and so do Happy Hare's toolhead sensors that no head can claim.
+/// The filament sensors of the printer itself: every sensor that has a section of its own in Klipper's configuration,
+/// whatever its name. Of the others, the ones Happy Hare (while in charge) and AFC create belong to their load paths
+/// (`load_path`, [`path_sensor_groups`]); the rest stay, and so do Happy Hare's toolhead sensors that no head can claim.
 pub fn printer_sensors(status: &PrinterStatus) -> impl Iterator<Item = &FilamentSensor> {
-    let mmu = status.happy_hare();
-    let afc = status.afc.as_ref();
-    status.filament_sensors.iter().filter(move |sensor| {
-        let by_mmu = mmu.is_some_and(|mmu| {
-            is_shown_by_mmu(&sensor.object) && !load_path::is_untied_toolhead_sensor(mmu, &sensor.object)
-        });
-        let by_afc = afc.is_some_and(|afc| sensor_name(&sensor.object).is_some_and(|name| afc.owns_sensor(name)));
-        !(by_mmu || by_afc)
-    })
+    status
+        .filament_sensors
+        .iter()
+        .filter(move |sensor| sensor.owner == SensorOwner::Klipper || plugin_site(status, sensor).is_none())
 }
 
-/// The name of a filament switch without its kind.
-fn sensor_name(object: &str) -> Option<&str> {
-    object.split_once(' ').map(|(_, name)| name)
+/// Where a plugin's sensor sits, which decides the card it is listed on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SensorPlace {
+    /// At the head: before and after the extruder gears.
+    Toolhead,
+    /// The sync-feedback buffer on the way.
+    Buffer,
+    /// Shared by the lanes of a unit: Happy Hare's shared exit, AFC's hub.
+    Unit,
+    /// A gate of Happy Hare: entry and exit.
+    Gates,
+    /// A lane of AFC: prep and load.
+    Lanes,
+}
+
+/// The sensors of one place; each row is one thing with up to two sensors that are listed side by side.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SensorGroup<'a> {
+    pub place: SensorPlace,
+    pub rows: Vec<Vec<&'a FilamentSensor>>,
+}
+
+/// The sensors Happy Hare and AFC create, grouped by where they sit in the load path (toolhead, buffer, unit, gates or
+/// lanes, in this order; a place without sensors is left out), the places a sensor can be switched off at.
+pub fn path_sensor_groups(status: &PrinterStatus) -> Vec<SensorGroup<'_>> {
+    let sites: Vec<(&FilamentSensor, Site)> = status
+        .filament_sensors
+        .iter()
+        .filter(|sensor| sensor.owner == SensorOwner::Plugin)
+        .filter_map(|sensor| plugin_site(status, sensor).map(|site| (sensor, site)))
+        .collect();
+    let mut groups = Vec::new();
+    for place in [SensorPlace::Toolhead, SensorPlace::Buffer, SensorPlace::Unit, SensorPlace::Gates, SensorPlace::Lanes]
+    {
+        let mut pending: Vec<PendingRow> = Vec::new();
+        for (sensor, site) in sites.iter().filter(|(_, site)| site.place == place) {
+            match pending.iter_mut().find(|row| row.1 == site.row) {
+                Some(row) => row.2.push((site.slot, *sensor)),
+                None => pending.push((site.order, site.row.clone(), vec![(site.slot, *sensor)])),
+            }
+        }
+        pending.sort_by_key(|row| row.0);
+        let rows: Vec<Vec<&FilamentSensor>> = pending
+            .into_iter()
+            .map(|(_, _, mut row)| {
+                row.sort_by_key(|(slot, _)| *slot);
+                row.into_iter().map(|(_, sensor)| sensor).collect()
+            })
+            .collect();
+        if !rows.is_empty() {
+            groups.push(SensorGroup { place, rows });
+        }
+    }
+    groups
+}
+
+/// A row being collected: its order, the key of its partner sensors and the sensors with their slots.
+type PendingRow<'a> = (usize, String, Vec<(usize, &'a FilamentSensor)>);
+
+/// The place of a plugin's sensor: the row it shares with its partner, the row's order and the sensor's slot in it.
+struct Site {
+    place: SensorPlace,
+    row: String,
+    order: usize,
+    slot: usize,
+}
+
+impl Site {
+    fn new(place: SensorPlace, row: impl Into<String>, order: usize, slot: usize) -> Self {
+        Self { place, row: row.into(), order, slot }
+    }
+}
+
+/// Where Happy Hare or AFC put the sensor; `None` for a sensor that neither created.
+fn plugin_site(status: &PrinterStatus, sensor: &FilamentSensor) -> Option<Site> {
+    let by_mmu = status
+        .happy_hare()
+        .filter(|mmu| is_shown_by_mmu(&sensor.object) && !load_path::is_untied_toolhead_sensor(mmu, &sensor.object));
+    if by_mmu.is_some() {
+        return Some(happy_hare_site(sensor.name()));
+    }
+    afc_site(status.afc.as_ref()?, sensor.name())
+}
+
+/// Happy Hare names its sensors `[<unit>:]<sensor>`, the owner only with several units. The same sensor of different
+/// owners is a row of its own.
+fn happy_hare_site(name: &str) -> Site {
+    let (owner, sensor) = name.rsplit_once(':').unwrap_or(("", name));
+    let numbered = |prefix: &str| sensor.strip_prefix(prefix).and_then(|gate| gate.parse::<usize>().ok());
+    match sensor {
+        "extruder" => Site::new(SensorPlace::Toolhead, owner, 0, 0),
+        "toolhead" => Site::new(SensorPlace::Toolhead, owner, 0, 1),
+        "filament_compression" => Site::new(SensorPlace::Buffer, owner, 0, 0),
+        "filament_tension" => Site::new(SensorPlace::Buffer, owner, 0, 1),
+        "filament_proportional" => Site::new(SensorPlace::Buffer, format!("{owner}/{sensor}"), 1, 0),
+        _ => match (numbered("mmu_entry_"), numbered("mmu_exit_")) {
+            (Some(gate), _) => Site::new(SensorPlace::Gates, gate.to_string(), gate, 0),
+            (_, Some(gate)) => Site::new(SensorPlace::Gates, gate.to_string(), gate, 1),
+            _ => Site::new(SensorPlace::Unit, name, 0, 0),
+        },
+    }
+}
+
+fn afc_site(afc: &AfcStatus, name: &str) -> Option<Site> {
+    Some(match afc.sensor_site(name)? {
+        AfcSensorSite::Lane { index, exit } => {
+            Site::new(SensorPlace::Lanes, index.to_string(), index, usize::from(exit))
+        }
+        AfcSensorSite::Hub(hub) => Site::new(SensorPlace::Unit, hub, 0, 0),
+        AfcSensorSite::Buffer { name, compressed } => Site::new(SensorPlace::Buffer, name, 0, usize::from(compressed)),
+        AfcSensorSite::Toolhead { extruder, end } => Site::new(SensorPlace::Toolhead, extruder, 0, usize::from(end)),
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sources::afc::AfcLane;
     use crate::sources::happy_hare::MmuStatus;
 
     fn happy_hare(enabled: bool, version: &str) -> MmuStatus {
@@ -125,5 +232,117 @@ mod tests {
         let left: Vec<&str> = printer_sensors(&status).map(|sensor| sensor.object.as_str()).collect();
 
         assert_eq!(left, ["filament_switch_sensor lane1_runout"]);
+    }
+
+    fn plugin_sensor(name: &str) -> FilamentSensor {
+        FilamentSensor { object: format!("filament_switch_sensor {name}"), enabled: true, ..FilamentSensor::default() }
+    }
+
+    fn objects(sensors: &[&FilamentSensor]) -> Vec<String> {
+        sensors.iter().map(|sensor| sensor.name().to_owned()).collect()
+    }
+
+    /// A section of its own makes a sensor Klipper's, also where its name is one Happy Hare or AFC uses.
+    #[test]
+    fn a_sensor_with_a_section_of_its_own_stays_on_the_printer_whatever_its_name() {
+        let klipper = |name: &str| FilamentSensor { owner: SensorOwner::Klipper, ..plugin_sensor(name) };
+        let status = PrinterStatus {
+            mmu: Some(happy_hare(true, "4.1.0")),
+            afc: Some(AfcStatus {
+                lanes: vec![AfcLane { name: "lane1".into(), ..AfcLane::default() }],
+                ..AfcStatus::default()
+            }),
+            filament_sensors: vec![klipper("toolhead"), klipper("lane1_prep"), plugin_sensor("mmu_entry_0")],
+            ..PrinterStatus::default()
+        };
+
+        assert_eq!(names(&status), ["filament_switch_sensor toolhead", "filament_switch_sensor lane1_prep"]);
+        assert_eq!(path_sensor_groups(&status).len(), 1);
+    }
+
+    fn names(status: &PrinterStatus) -> Vec<String> {
+        printer_sensors(status).map(|sensor| sensor.object.clone()).collect()
+    }
+
+    #[test]
+    fn happy_hares_sensors_are_grouped_by_place_with_a_gates_sides_in_one_row() {
+        let status = PrinterStatus {
+            mmu: Some(happy_hare(true, "4.1.0")),
+            filament_sensors: [
+                "mmu_exit_1",
+                "toolhead",
+                "mmu_entry_1",
+                "mmu_entry_0",
+                "filament_tension",
+                "mmu_shared_exit",
+                "extruder",
+                "filament_compression",
+                "mmu_exit_0",
+                "runout",
+            ]
+            .map(plugin_sensor)
+            .to_vec(),
+            ..PrinterStatus::default()
+        };
+
+        let groups: Vec<(SensorPlace, Vec<Vec<String>>)> = path_sensor_groups(&status)
+            .into_iter()
+            .map(|group| (group.place, group.rows.iter().map(|row| objects(row)).collect()))
+            .collect();
+
+        let row = |names: &[&str]| names.iter().map(|name| name.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            groups,
+            [
+                (SensorPlace::Toolhead, vec![row(&["extruder", "toolhead"])]),
+                (SensorPlace::Buffer, vec![row(&["filament_compression", "filament_tension"])]),
+                (SensorPlace::Unit, vec![row(&["mmu_shared_exit"])]),
+                (SensorPlace::Gates, vec![row(&["mmu_entry_0", "mmu_exit_0"]), row(&["mmu_entry_1", "mmu_exit_1"])]),
+            ]
+        );
+    }
+
+    #[test]
+    fn afcs_sensors_are_grouped_by_lane_hub_buffer_and_toolhead() {
+        use crate::sources::afc::{AfcBuffer, AfcExtruder, AfcHub};
+        let lane = |name: &str| AfcLane { name: name.into(), ..AfcLane::default() };
+        let status = PrinterStatus {
+            afc: Some(AfcStatus {
+                lanes: vec![lane("lane1"), lane("lane2")],
+                hubs: vec![AfcHub { name: "Turtle_1".into(), switch: None }],
+                buffers: vec![AfcBuffer { name: "TN".into(), ..AfcBuffer::default() }],
+                extruders: vec![AfcExtruder { name: "extruder".into(), ..AfcExtruder::default() }],
+                ..AfcStatus::default()
+            }),
+            filament_sensors: [
+                "lane2_load",
+                "lane2_prep",
+                "extruder_tool_end",
+                "Turtle_1_Hub",
+                "lane1_prep",
+                "TN_compressed",
+                "TN_expanded",
+                "extruder_tool_start",
+                "lane1_runout",
+            ]
+            .map(plugin_sensor)
+            .to_vec(),
+            ..PrinterStatus::default()
+        };
+
+        let groups = path_sensor_groups(&status);
+
+        let places: Vec<SensorPlace> = groups.iter().map(|group| group.place).collect();
+        assert_eq!(places, [SensorPlace::Toolhead, SensorPlace::Buffer, SensorPlace::Unit, SensorPlace::Lanes]);
+        assert_eq!(objects(&groups[0].rows[0]), ["extruder_tool_start", "extruder_tool_end"]);
+        assert_eq!(objects(&groups[1].rows[0]), ["TN_expanded", "TN_compressed"]);
+        assert_eq!(objects(&groups[3].rows[0]), ["lane1_prep"]);
+        assert_eq!(objects(&groups[3].rows[1]), ["lane2_prep", "lane2_load"]);
+        assert_eq!(names(&status), ["filament_switch_sensor lane1_runout"]);
+    }
+
+    #[test]
+    fn without_a_plugin_no_sensor_is_grouped() {
+        assert!(path_sensor_groups(&status_with(None)).is_empty());
     }
 }

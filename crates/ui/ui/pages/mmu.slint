@@ -10,6 +10,7 @@ import { ButtonKind, Card, IconButton, IconLabel, TextWithValue } from "../compo
 import { FilamentColors, FilamentSwatch } from "../components/filament-swatch.slint";
 import { FilamentPath } from "../components/filament-path.slint";
 import { BypassTile, FlowGuardInstrument, GateTile, MmuTexts, SlotTile } from "../components/mmu-tiles.slint";
+import { FilamentSensorLabel } from "../components/sensor-grid.slint";
 
 // Recover and unlock while the MMU holds the print or is locked; the print page shows the same in its strip.
 component MmuRecoverRow inherits HorizontalLayout {
@@ -134,14 +135,14 @@ export component MmuGatesTab inherits Rectangle {
                         property <length> cell-width: (self.width - (self.columns - 1) * Theme.spacing) / self.columns;
                         property <length> row-height: 26px;
                         height: ceil(Printer.mmu-sensors.length / self.columns) * self.row-height;
-                        for sensor[index] in Printer.mmu-sensors: IconLabel {
+                        for sensor[index] in Printer.mmu-sensors: FilamentSensorLabel {
                             x: mod(index, sensor-grid.columns) * (sensor-grid.cell-width + Theme.spacing);
                             y: floor(index / sensor-grid.columns) * sensor-grid.row-height;
                             width: sensor-grid.cell-width;
                             height: sensor-grid.row-height;
-                            icon: sensor.state == "disabled" ? Icons.ui-minus : sensor.state == "triggered" ? Icons.ui-check : Icons.filament-runout;
                             text: sensor.label;
-                            color: sensor.state == "triggered" ? Theme.foreground : sensor.state == "disabled" ? Theme.disabled-foreground : Theme.muted;
+                            enabled: sensor.state != "disabled";
+                            detected: sensor.state == "triggered";
                             font-size: Theme.font-small;
                         }
                     }

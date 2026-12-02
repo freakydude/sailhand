@@ -437,11 +437,12 @@ fn page_item(page: &GatePage, heads: &[HeadRow]) -> MmuGatePage {
     }
 }
 
-/// What the sensors of a lane say, for its dialog: `""` for a sensor that is not fitted or disabled, else
-/// `"detected"` or `"empty"`.
+/// What the sensors of a lane say, for its dialog: `""` for a sensor that is not fitted, else `"off"`, `"detected"`
+/// or `"empty"`.
 fn sensor_key(sensor: PathSensor) -> &'static str {
     match sensor {
         PathSensor::Absent => "",
+        PathSensor::Off => "off",
         PathSensor::Free => "empty",
         PathSensor::Triggered => "detected",
     }

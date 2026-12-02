@@ -11,6 +11,7 @@ import { FilamentColors, FilamentSwatch } from "../components/filament-swatch.sl
 import { DialogHeader, DialogPanel, Scrim } from "../components/dialog.slint";
 import { GateAvailabilityLabel, MmuTexts } from "../components/mmu-tiles.slint";
 import { NumberEntryDialog } from "../components/entry-dialogs.slint";
+import { FilamentSensorLabel } from "../components/sensor-grid.slint";
 
 // Happy Hare unloads loaded filament before it checks another gate, and loads it again afterwards outside a print.
 export global GateCheck {
@@ -192,21 +193,20 @@ export component GateDialog inherits Scrim {
             HorizontalLayout {
                 property <bool> has-sensors: root.item.entry-sensor != "" || root.item.exit-sensor != "";
                 spacing: Theme.spacing-medium;
+                alignment: start;
                 height: self.has-sensors ? Theme.font-small * 1.6 : 0px;
                 visible: self.has-sensors;
-                if root.item.entry-sensor != "": Text {
-                    overflow: elide;
-                    text: @tr("Entry sensor: {}", MmuTexts.sensor(root.item.entry-sensor));
-                    color: Theme.muted;
+                if root.item.entry-sensor != "": FilamentSensorLabel {
+                    text: @tr("Entry sensor");
+                    enabled: root.item.entry-sensor != "off";
+                    detected: root.item.entry-sensor == "detected";
                     font-size: Theme.font-small;
-                    vertical-alignment: center;
                 }
-                if root.item.exit-sensor != "": Text {
-                    overflow: elide;
-                    text: @tr("Exit sensor: {}", MmuTexts.sensor(root.item.exit-sensor));
-                    color: Theme.muted;
+                if root.item.exit-sensor != "": FilamentSensorLabel {
+                    text: @tr("Exit sensor");
+                    enabled: root.item.exit-sensor != "off";
+                    detected: root.item.exit-sensor == "detected";
                     font-size: Theme.font-small;
-                    vertical-alignment: center;
                 }
                 if root.item.sensor-conflict: Text {
                     horizontal-stretch: 1;

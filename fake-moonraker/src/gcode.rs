@@ -89,6 +89,12 @@ pub enum Command {
         heater: String,
         target: f64,
     },
+    /// `SET_FILAMENT_SENSOR SENSOR=<name> ENABLE=0|1` (`filament_switch_sensor.py`, registered for both sensor kinds
+    /// with the name after the kind as the key; `ENABLE` defaults to 1).
+    SetFilamentSensor {
+        sensor: String,
+        enabled: bool,
+    },
     /// `FAKE_OVERSHOOT HEATER=<name> DELTA=<°C>`: the reading lies DELTA above the simulated temperature until the
     /// target changes or DELTA=0 is sent (not a Klipper command).
     FakeOvershoot {
@@ -804,6 +810,15 @@ mod tests {
         assert_eq!(parse_script("SET_DISPLAY_TEXT MSG=Hello").unwrap(), text("Hello"));
         assert_eq!(parse_script("SET_DISPLAY_TEXT MSG=\"Hello world\"").unwrap(), text("Hello world"));
         assert_eq!(parse_script("SET_DISPLAY_TEXT").unwrap(), vec![Command::DisplayText(None)]);
+    }
+
+    #[test]
+    fn parses_the_switch_of_a_filament_sensor() {
+        let sensor = |sensor: &str, enabled| Command::SetFilamentSensor { sensor: sensor.into(), enabled };
+
+        assert_eq!(parse_script("SET_FILAMENT_SENSOR SENSOR=runout ENABLE=0").unwrap(), vec![sensor("runout", false)]);
+        assert_eq!(parse_script("set_filament_sensor sensor=mmu_entry_0").unwrap(), vec![sensor("mmu_entry_0", true)]);
+        assert!(parse_script("SET_FILAMENT_SENSOR ENABLE=1").is_err());
     }
 
     #[test]

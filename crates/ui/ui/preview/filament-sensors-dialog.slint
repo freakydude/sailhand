@@ -1,0 +1,20 @@
+// Preview: the dialog that switches Klipper's own filament sensors, opened from the card of the Extruder tab. Render
+// with scripts/ui-preview.sh -n filament-sensors-dialog.
+
+import { AppWindow } from "../app.slint";
+import { Dialogs, FilamentTab, Navigation, Page, Printer } from "../state.slint";
+import { Sample } from "sample.slint";
+
+export component FilamentSensorsDialogPreview inherits AppWindow {
+    init => {
+        Sample.ready-printer();
+        Printer.filament-sensors = [
+            { object: "filament_switch_sensor runout", label: "Runout", enabled: true, detected: true },
+            { object: "filament_motion_sensor extruder_encoder", label: "Extruder Encoder", enabled: true, detected: false },
+            { object: "filament_switch_sensor spool_runout", label: "Spool Runout", enabled: false, detected: true },
+        ];
+        Navigation.page = Page.filament;
+        Navigation.filament-tab = FilamentTab.extruder;
+        Dialogs.filament-sensors-open = true;
+    }
+}

@@ -107,8 +107,9 @@ impl LoadPath {
         let tube = |stretch: Stretch| PathPart::Tube { stretch, fill: stretch.fill(position, self.bowden_progress) };
         let sensor = |sensor: PathSensor| match sensor {
             PathSensor::Absent => None,
-            PathSensor::Free => Some(PathPart::Sensor { triggered: false }),
-            PathSensor::Triggered => Some(PathPart::Sensor { triggered: true }),
+            PathSensor::Off => Some(PathPart::Sensor { triggered: false, enabled: false }),
+            PathSensor::Free => Some(PathPart::Sensor { triggered: false, enabled: true }),
+            PathSensor::Triggered => Some(PathPart::Sensor { triggered: true, enabled: true }),
         };
         let mut parts = Vec::new();
         if scope == PathScope::Whole {
@@ -121,7 +122,7 @@ impl LoadPath {
                 parts.extend(sensor(self.hub));
             }
             match self.encoder {
-                PathSensor::Absent => {}
+                PathSensor::Absent | PathSensor::Off => {}
                 PathSensor::Free => parts.push(PathPart::Encoder { moving: false }),
                 PathSensor::Triggered => parts.push(PathPart::Encoder { moving: true }),
             }
@@ -160,8 +161,10 @@ pub enum PathScope {
 /// One drawn piece of the way.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PathPart {
+    /// A switch of the path; `enabled` false while it is switched off.
     Sensor {
         triggered: bool,
+        enabled: bool,
     },
     /// A stretch of tube, filled from the lane's side.
     Tube {
@@ -270,7 +273,7 @@ pub fn load_path(status: &PrinterStatus, lane: &LaneId) -> Option<LoadPath> {
     match lane {
         LaneId::Gate(gate) => status.happy_hare().and_then(|mmu| gate_path(mmu, &status.filament_sensors, *gate)),
         LaneId::Bypass => status.happy_hare().map(bypass_path),
-        LaneId::Afc(name) => status.afc.as_ref().and_then(|afc| afc_lane_path(afc, name)),
+        LaneId::Afc(name) => status.afc.as_ref().and_then(|afc| afc_lane_path(afc, &status.filament_sensors, name)),
     }
 }
 
@@ -293,8 +296,9 @@ pub fn head_path(status: &PrinterStatus, extruder: &str) -> LoadPath {
         let lanes = afc.lanes.iter().filter(|lane| lane.extruder == extruder);
         for lane in lanes {
             if let Some(own) = afc.extruder(&lane.afc_extruder) {
-                path.extruder = PathSensor::of_switch(own.tool_start);
-                path.toolhead = PathSensor::of_switch(own.tool_end);
+                let (start, end) = (format!("{}_tool_start", own.name), format!("{}_tool_end", own.name));
+                path.extruder = switched_off(&status.filament_sensors, &start, PathSensor::of_switch(own.tool_start));
+                path.toolhead = switched_off(&status.filament_sensors, &end, PathSensor::of_switch(own.tool_end));
             }
             if lane.in_tool {
                 path.position = Some(LOADED);
@@ -357,7 +361,7 @@ fn gate_path(mmu: &MmuStatus, sensors: &[FilamentSensor], gate: usize) -> Option
         path.hub = generic_or(reported, SHARED_EXIT, path.hub);
         path.extruder = generic_or(reported, EXTRUDER_ENTRY, path.extruder);
         path.toolhead = generic_or(reported, TOOLHEAD, path.toolhead);
-        path.encoder = generic(reported, ENCODER);
+        path.encoder = encoder(reported);
         path.position = Some(mmu.filament_pos);
         path.direction = mmu.filament_direction.signum();
         path.distance = Some(mmu.filament_position);
@@ -404,7 +408,7 @@ fn reported_shared_path(mmu: &MmuStatus) -> LoadPath {
     path
 }
 
-fn afc_lane_path(afc: &AfcStatus, name: &str) -> Option<LoadPath> {
+fn afc_lane_path(afc: &AfcStatus, sensors: &[FilamentSensor], name: &str) -> Option<LoadPath> {
     let lane = afc.lane(name)?;
     let own = afc.extruder(&lane.afc_extruder);
     let position = if lane.in_tool {
@@ -416,13 +420,18 @@ fn afc_lane_path(afc: &AfcStatus, name: &str) -> Option<LoadPath> {
     } else {
         None
     };
+    let hub = lane.hub.as_deref().and_then(|hub| afc.hub(hub));
+    let switch = |name: Option<String>, state: Option<bool>| match name {
+        Some(name) => switched_off(sensors, &name, PathSensor::of_switch(state)),
+        None => PathSensor::of_switch(state),
+    };
     Some(LoadPath {
-        entry: PathSensor::of_switch(lane.prep),
-        exit: PathSensor::of_switch(lane.load),
-        hub: PathSensor::of_switch(lane.hub.as_deref().and_then(|hub| afc.hub(hub)).and_then(|hub| hub.switch)),
+        entry: switch(Some(format!("{}_prep", lane.name)), lane.prep),
+        exit: switch(Some(format!("{}_load", lane.name)), lane.load),
+        hub: switch(hub.map(|hub| format!("{}_Hub", hub.name)), hub.and_then(|hub| hub.switch)),
         encoder: PathSensor::Absent,
-        extruder: PathSensor::of_switch(own.and_then(|own| own.tool_start)),
-        toolhead: PathSensor::of_switch(own.and_then(|own| own.tool_end)),
+        extruder: switch(own.map(|own| format!("{}_tool_start", own.name)), own.and_then(|own| own.tool_start)),
+        toolhead: switch(own.map(|own| format!("{}_tool_end", own.name)), own.and_then(|own| own.tool_end)),
         buffer: lane.buffer.as_deref().and_then(|buffer| afc.buffer(buffer)).map(|buffer| afc_side(buffer.state)),
         position,
         direction: lane.direction(),
@@ -448,21 +457,37 @@ fn afc_side(state: BufferState) -> BufferSide {
     }
 }
 
-/// A sensor of the selected gate by its generic name in `mmu.sensors`.
-fn generic(sensors: &[MmuSensor], name: &str) -> PathSensor {
-    PathSensor::of_switch(sensors.iter().find(|sensor| sensor.name == name).and_then(|sensor| sensor.triggered))
+/// The encoder has no switch to turn off: a state of `None` means it reports nothing, so it is not drawn.
+fn encoder(sensors: &[MmuSensor]) -> PathSensor {
+    match generic(sensors, ENCODER) {
+        PathSensor::Off => PathSensor::Absent,
+        other => other,
+    }
 }
 
-/// [`generic`] where `mmu.sensors` lists the sensor (a disabled one is absent), else `fallback`.
+/// A sensor of the selected gate by its generic name in `mmu.sensors`.
+fn generic(sensors: &[MmuSensor], name: &str) -> PathSensor {
+    PathSensor::of_reported(sensors, name)
+}
+
+/// [`generic`] where `mmu.sensors` lists the sensor (a switched-off one has no state), else `fallback`.
 fn generic_or(sensors: &[MmuSensor], name: &str, fallback: PathSensor) -> PathSensor {
     if sensors.iter().any(|sensor| sensor.name == name) { generic(sensors, name) } else { fallback }
 }
 
-/// A Klipper filament switch by its name; a disabled one counts as absent, as in `mmu.sensors`.
+/// AFC reports a switch's state even where the sensor object is switched off; the object's `enabled` says so.
+fn switched_off(sensors: &[FilamentSensor], name: &str, reported: PathSensor) -> PathSensor {
+    let object = format!("{SWITCH_SENSOR}{name}");
+    match sensors.iter().find(|sensor| sensor.object == object) {
+        Some(sensor) if !sensor.enabled => PathSensor::Off,
+        _ => reported,
+    }
+}
+
+/// A Klipper filament switch by its name.
 fn sensor(sensors: &[FilamentSensor], name: &str) -> PathSensor {
     let object = format!("{SWITCH_SENSOR}{name}");
-    let found = sensors.iter().find(|sensor| sensor.object == object && sensor.enabled);
-    PathSensor::of_switch(found.map(|sensor| sensor.detected))
+    PathSensor::of_object(sensors.iter().find(|sensor| sensor.object == object))
 }
 
 /// A sensor owned by `owner`, which Happy Hare names only when it has several units.
@@ -562,9 +587,42 @@ mod tests {
         let path = load_path(&two_heads(), &LaneId::Gate(1)).unwrap();
 
         assert_eq!((path.entry, path.exit, path.hub), (PathSensor::Triggered, PathSensor::Absent, PathSensor::Absent));
-        assert_eq!((path.extruder, path.toolhead), (PathSensor::Triggered, PathSensor::Absent));
+        assert_eq!((path.extruder, path.toolhead), (PathSensor::Triggered, PathSensor::Off));
         assert_eq!((path.position, path.direction, path.distance), (Some(10), 1, Some(512.0)));
         assert_eq!(path.buffer, Some(BufferSide::Tension));
+    }
+
+    #[test]
+    fn a_switched_off_sensor_is_off_not_absent() {
+        let mut status = two_heads();
+        for sensor in &mut status.filament_sensors {
+            sensor.enabled = !sensor.object.ends_with("mmu_exit_5");
+        }
+
+        let path = load_path(&status, &LaneId::Gate(5)).unwrap();
+
+        assert_eq!((path.entry, path.exit), (PathSensor::Triggered, PathSensor::Off));
+        let selected = load_path(&two_heads(), &LaneId::Gate(1)).unwrap();
+        assert_eq!(selected.toolhead, PathSensor::Off, "`mmu.sensors` lists it without a state");
+        assert_eq!(selected.exit, PathSensor::Absent, "not listed, no object: not fitted");
+    }
+
+    #[test]
+    fn afcs_sensor_objects_tell_when_a_switch_is_off() {
+        let afc = AfcStatus {
+            lanes: vec![AfcLane { name: "lane1".into(), prep: Some(true), load: Some(false), ..AfcLane::default() }],
+            ..AfcStatus::default()
+        };
+        let off = FilamentSensor { enabled: false, ..switch("lane1_load", false) };
+        let status = PrinterStatus {
+            afc: Some(afc),
+            filament_sensors: vec![switch("lane1_prep", true), off],
+            ..PrinterStatus::default()
+        };
+
+        let path = load_path(&status, &LaneId::Afc("lane1".into())).unwrap();
+
+        assert_eq!((path.entry, path.exit), (PathSensor::Triggered, PathSensor::Off));
     }
 
     #[test]
@@ -634,7 +692,7 @@ mod tests {
         let at_hub = without_gate_path(mmu);
 
         assert_eq!((loaded.entry, loaded.exit), (PathSensor::Absent, PathSensor::Absent));
-        assert_eq!((loaded.extruder, loaded.toolhead), (PathSensor::Triggered, PathSensor::Absent));
+        assert_eq!((loaded.extruder, loaded.toolhead), (PathSensor::Triggered, PathSensor::Off));
         assert_eq!((loaded.position, at_hub.position), (Some(LOADED), None));
     }
 
@@ -717,12 +775,25 @@ mod tests {
 
         let parts = path.parts(PathScope::Whole);
 
-        assert_eq!(parts.first(), Some(&PathPart::Sensor { triggered: true }));
-        assert_eq!(parts.get(2), Some(&PathPart::Sensor { triggered: false }));
+        assert_eq!(parts.first(), Some(&PathPart::Sensor { triggered: true, enabled: true }));
+        assert_eq!(parts.get(2), Some(&PathPart::Sensor { triggered: false, enabled: true }));
         assert_eq!(parts.last(), Some(&PathPart::Nozzle { reached: true }));
         assert!(!parts.iter().any(|part| matches!(part, PathPart::Tube { stretch: Stretch::Hub, .. })));
         assert!(!parts.iter().any(|part| matches!(part, PathPart::Buffer(_))));
         assert_eq!(parts.iter().filter(|part| matches!(part, PathPart::Sensor { .. })).count(), 3);
+    }
+
+    #[test]
+    fn a_switched_off_sensor_stays_on_the_way_drawn_as_off() {
+        let mut path = path_at(LOADED);
+        path.toolhead = PathSensor::Off;
+        path.encoder = PathSensor::Off;
+
+        let parts = path.parts(PathScope::Whole);
+
+        assert!(parts.contains(&PathPart::Sensor { triggered: false, enabled: false }));
+        assert!(parts.iter().any(|part| matches!(part, PathPart::Tube { stretch: Stretch::Extruder, .. })));
+        assert!(!parts.iter().any(|part| matches!(part, PathPart::Encoder { .. })));
     }
 
     #[test]
@@ -761,7 +832,7 @@ mod tests {
 
         let parts = path.parts(PathScope::HeadOnly);
 
-        assert_eq!(parts.first(), Some(&PathPart::Sensor { triggered: true }));
+        assert_eq!(parts.first(), Some(&PathPart::Sensor { triggered: true, enabled: true }));
         assert!(matches!(parts.get(1), Some(PathPart::Tube { stretch: Stretch::ExtruderEntry, .. })));
         assert_eq!(parts.get(2), Some(&PathPart::Gears { reached: true }));
         assert!(!parts.iter().any(|part| matches!(part, PathPart::Tube { stretch: Stretch::Bowden, .. })));

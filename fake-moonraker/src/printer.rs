@@ -10,7 +10,7 @@ use crate::gcode::{
 use crate::happy_hare::HappyHare;
 use crate::history::{Sample, TemperatureStore};
 use crate::layer_pause::LayerPause;
-use crate::machine::{FILAMENT_SENSORS, MachineProfile};
+use crate::machine::{FILAMENT_SENSORS, MachineProfile, RUNOUT_SENSOR};
 use crate::pid_tuning::{self, PidConfig, PidRun};
 use crate::print_objects::{self, Definitions};
 use serde_json::{Map, Value, json};
@@ -291,6 +291,9 @@ pub struct Printer {
     total_duration: f64,
     job: Option<PrintJob>,
     excluded_objects: Vec<String>,
+    /// The filament sensors (Klipper objects) switched off with `SET_FILAMENT_SENSOR`, whoever created them. A restart
+    /// switches them on again, as for Klipper's own sensors; Happy Hare would keep its own off (not simulated).
+    sensors_off: std::collections::BTreeSet<String>,
     layer_pause: LayerPause,
     /// Simulated seconds since the last command; drives `idle_timeout.state`.
     inactive_seconds: f64,
@@ -380,6 +383,7 @@ impl Printer {
             total_duration: 0.0,
             job: None,
             excluded_objects: Vec::new(),
+            sensors_off: std::collections::BTreeSet::new(),
             layer_pause: LayerPause::default(),
             inactive_seconds: BUSY_SECONDS,
         };
@@ -547,6 +551,7 @@ impl Printer {
             Command::SetHeaterTemperature { heater, target } => self.set_named_heater(&heater, target)?,
             Command::FakeOvershoot { heater, delta } => self.named_heater_mut(&heater)?.0.overshoot = delta,
             Command::ExcludeObject { name } => self.exclude_object(&name),
+            Command::SetFilamentSensor { sensor, enabled } => self.set_filament_sensor(&sensor, enabled)?,
             Command::PidCalibrate { heater, target } => self.start_pid_run(&heater, target)?,
             Command::SaveConfig => {
                 self.pid_config.save(&self.calibration.pending_json());
@@ -728,6 +733,25 @@ impl Printer {
         retraction.retract_speed = change.retract_speed.unwrap_or(retraction.retract_speed);
         retraction.unretract_extra_length = change.unretract_extra_length.unwrap_or(retraction.unretract_extra_length);
         retraction.unretract_speed = change.unretract_speed.unwrap_or(retraction.unretract_speed);
+        Ok(())
+    }
+
+    /// `SET_FILAMENT_SENSOR` is a mux command keyed by the name after the kind; an unknown name is an error (the
+    /// wording follows `gcode.py` `_cmd_mux` and is assumed).
+    fn set_filament_sensor(&mut self, name: &str, enabled: bool) -> Result<(), CommandError> {
+        let object = self
+            .object_names()
+            .into_iter()
+            .find(|object| {
+                crate::machine::is_filament_sensor(object)
+                    && object.split_once(' ').is_some_and(|(_, sensor)| sensor == name)
+            })
+            .ok_or_else(|| CommandError::new(format!("The value '{name}' is not valid for SENSOR")))?;
+        if enabled {
+            self.sensors_off.remove(&object);
+        } else {
+            self.sensors_off.insert(object);
+        }
         Ok(())
     }
 

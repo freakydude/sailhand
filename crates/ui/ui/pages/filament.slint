@@ -3,10 +3,10 @@
 import { Theme } from "../theme.slint";
 import { Units } from "../units.slint";
 import { Icons } from "../icons.slint";
-import { Actions, FilamentTab, HeadItem, Navigation, Place, Printer, Severity, UiSettings } from "../state.slint";
+import { Actions, Dialogs, FilamentTab, HeadItem, Navigation, Place, Printer, Severity, UiSettings } from "../state.slint";
 import { StateIcons } from "../state-icons.slint";
 import { ButtonKind, Card, IconButton, IconLabel, StepSelector, TabBar, TabButton } from "../components/controls.slint";
-import { FilamentSensorGrid } from "../components/sensor-grid.slint";
+import { FilamentSensorGrid, FilamentSensorsDialog } from "../components/sensor-grid.slint";
 import { FilamentPath } from "../components/filament-path.slint";
 import { ActiveSpoolNotice } from "../components/active-spool-notice.slint";
 import { SpoolStrip } from "../components/spool-strip.slint";
@@ -134,6 +134,8 @@ component ExtruderTab inherits Rectangle {
                 if !root.has-head && Printer.filament-sensors.length > 0: Card {
                     title: @tr("Filament sensors");
                     icon: Icons.filament-sensor;
+                    tappable: true;
+                    clicked => { Dialogs.filament-sensors-open = true; }
                     FilamentSensorGrid { }
                 }
             }
@@ -271,6 +273,7 @@ export component FilamentPage inherits Rectangle {
         }
     }
 
+    if root.tab == FilamentTab.extruder && !root.has-heads: FilamentSensorsDialog { }
     if root.tab == FilamentTab.gates: GateDialog { }
     if root.tab == FilamentTab.gates: BypassDialog { }
     if root.has-heads: HeadPicker {

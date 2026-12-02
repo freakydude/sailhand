@@ -228,6 +228,11 @@ pub enum Command {
     ExcludeObject {
         name: String,
     },
+    /// Switches a filament sensor on or off; `sensor` is its Klipper object (`filament_switch_sensor runout`).
+    SetFilamentSensor {
+        sensor: String,
+        enabled: bool,
+    },
     // Happy Hare. `MMU_LOAD` and `MMU_UNLOAD` act on the selected gate; they have no gate parameter.
     MmuSelectGate {
         gate: usize,
@@ -436,6 +441,10 @@ impl Command {
             Self::RunMacro { name } => run_gcode(name.clone()),
             Self::RunGcode { script } => run_gcode(script.clone()),
             Self::ExcludeObject { name } => run_gcode(klipper::exclude_object(name)?),
+            Self::SetFilamentSensor { sensor, enabled } => {
+                let (_, name) = sensor.split_once(' ')?;
+                run_gcode(klipper::set_filament_sensor(name, *enabled)?)
+            }
             // Klipper plugins
             Self::SetLedEffect { effect, on } => run_gcode(led_effect::set_effect(effect, *on)),
             Self::PickUpHead { head } => run_gcode(toolchanger::commands::pick_up(head)?),

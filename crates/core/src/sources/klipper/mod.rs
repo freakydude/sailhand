@@ -33,7 +33,7 @@ pub use eddy::{CentreOf, EddyOption, EddyProbe, EddyTap, TAP_HEIGHT_MM, centre_t
 pub use exclude_object::{PrintObject, object_at};
 pub use extruder::ExtruderState;
 pub use fan_watch::FanWatch;
-pub use filament_sensors::FilamentSensor;
+pub use filament_sensors::{FilamentSensor, SensorOwner};
 pub use firmware_retraction::Retraction;
 pub use heaters::{BED_HEATER, DEFAULT_MIN_EXTRUDE_TEMP, Heater, NOZZLE_HEATER, PidValues, TemperatureSensor};
 pub use height_watch::HeightWatch;

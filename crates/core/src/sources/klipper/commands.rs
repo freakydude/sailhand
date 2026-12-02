@@ -149,6 +149,12 @@ pub fn extrude(length: f64, speed: f64) -> String {
     )
 }
 
+/// Switches a filament sensor (`filament_switch_sensor.py`: the name is the one after the kind, one word).
+pub fn set_filament_sensor(name: &str, enable: bool) -> Option<String> {
+    (!name.is_empty() && !name.contains(char::is_whitespace))
+        .then(|| format!("SET_FILAMENT_SENSOR SENSOR={name} ENABLE={}", u8::from(enable)))
+}
+
 /// `EXCLUDE_OBJECT` reads the name up to the next space, so names with spaces cannot be excluded.
 pub fn exclude_object(name: &str) -> Option<String> {
     (!name.is_empty() && !name.contains(char::is_whitespace)).then(|| format!("EXCLUDE_OBJECT NAME={name}"))
@@ -267,6 +273,16 @@ mod tests {
         assert_eq!(eddy_calibrate("eddy").as_deref(), Some("PROBE_EDDY_CURRENT_CALIBRATE CHIP=eddy"));
         assert_eq!(eddy_calibrate("my eddy"), None);
         assert_eq!(eddy_tap(EddyTap::Refine), "PROBE_EDDY_CURRENT_TAP_CALIBRATE TAP=refine");
+    }
+
+    #[test]
+    fn a_filament_sensor_is_switched_by_its_name() {
+        assert_eq!(set_filament_sensor("runout", false).as_deref(), Some("SET_FILAMENT_SENSOR SENSOR=runout ENABLE=0"));
+        assert_eq!(
+            set_filament_sensor("unit0:mmu_exit_1", true).as_deref(),
+            Some("SET_FILAMENT_SENSOR SENSOR=unit0:mmu_exit_1 ENABLE=1")
+        );
+        assert_eq!(set_filament_sensor("my sensor", true), None);
     }
 
     #[test]

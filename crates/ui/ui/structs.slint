@@ -110,9 +110,19 @@ export struct TuningItem {
 }
 
 export struct FilamentSensorItem {
+    // The Klipper object, which `Actions.set-filament-sensor` takes.
+    object: string,
     label: string,
     enabled: bool,
     detected: bool,
+}
+
+// One row of Changer › Sensors: a thing of the load path with its one or two sensors, listed side by side (a gate's
+// entry and exit, the two sides of a buffer).
+export struct PathSensorRow {
+    first: FilamentSensorItem,
+    second: FilamentSensorItem,
+    has-second: bool,
 }
 
 // The colours of a filament (`FilamentSwatch`): up to six, how many there are (0 to 6), and whether they
@@ -139,6 +149,8 @@ export struct PathPartItem {
     // A sensor: triggered. The encoder: it counts movement. Gears and nozzle: the filament has reached them. The
     // buffer: it reports a side.
     active: bool,
+    // A sensor that is switched off (the path draws it crossed out and grey).
+    off: bool,
     // A stretch of tube: the filled share, 0 to 1 from the lane's side.
     fill: float,
 }

@@ -9,6 +9,18 @@ import { Page, Severity } from "structs.slint";
 // Icons and texts for the three state levels: connection/Klipper (webhooks), machine activity
 // (idle_timeout) and print job (print_stats). The same state name uses the same icon on every level.
 export global StateIcons {
+    // A filament sensor: switched off (grey, crossed out, whatever it reads), filament detected (green: filament
+    // present is a state that is fine) or empty (neutral, never an alarm: an empty gate is normal). Frank 2026-12-02.
+    public pure function filament-sensor(enabled: bool, detected: bool) -> image {
+        if (!enabled) { return Icons.filament-sensor-off; }
+        return detected ? Icons.filament-sensor-detected : Icons.filament-sensor-empty;
+    }
+
+    public pure function filament-sensor-color(enabled: bool, detected: bool) -> color {
+        if (!enabled) { return Theme.muted; }
+        return detected ? Theme.success : Theme.foreground;
+    }
+
     public pure function print-state-label(state: string) -> string {
         if (state == "printing") { return @tr("Printing"); }
         if (state == "paused") { return @tr("Paused"); }

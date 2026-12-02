@@ -23,6 +23,7 @@ impl Printer {
             objects.insert(format!("gcode_macro {name}"), json!({}));
         }
         objects.insert(format!("gcode_macro {PRINT_STATS_INFO_MACRO}"), self.layer_pause.macro_status());
+        self.apply_sensor_switches(&mut objects);
         let heaters = self.heaters_json(&objects);
         objects.insert("heaters".to_owned(), heaters);
         Value::Object(objects)
@@ -102,8 +103,28 @@ impl Printer {
             }
             return;
         }
+        if self.profile.runout_sensor {
+            objects.insert(RUNOUT_SENSOR.to_owned(), json!({ "enabled": true, "filament_detected": true }));
+        }
         for (index, name) in FILAMENT_SENSORS.iter().take(self.profile.filament_sensors).enumerate() {
             objects.insert((*name).to_owned(), json!({ "enabled": true, "filament_detected": index != 1 }));
+        }
+    }
+
+    /// What `SET_FILAMENT_SENSOR` did: `enabled` of the sensor object, and `None` in `mmu.sensors` for a sensor of
+    /// the selected gate that Happy Hare then treats as absent (`check_sensor`, `docs/multi-tool.md`).
+    fn apply_sensor_switches(&self, objects: &mut Map<String, Value>) {
+        for object in &self.sensors_off {
+            if let Some(Value::Object(sensor)) = objects.get_mut(object) {
+                sensor.insert("enabled".to_owned(), json!(false));
+            }
+            let reported = self.mmu.as_ref().and_then(|mmu| mmu.reported_sensor(object));
+            if let (Some(key), Some(Value::Object(mmu))) = (reported, objects.get_mut("mmu"))
+                && let Some(sensors) = mmu.get_mut("sensors").and_then(Value::as_object_mut)
+                && let Some(state) = sensors.get_mut(key)
+            {
+                *state = Value::Null;
+            }
         }
     }
 

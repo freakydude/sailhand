@@ -1,14 +1,15 @@
 //! Turns core values into the row structs of the Slint models, and keeps those models up to date.
 
 use crate::{
-    BarColors, FanItem, FilamentPathItem, HeadItem, HeaterItem, HostInterfaceItem, LedEffectItem, LedItem,
-    PathPartItem, PathPartKind, PowerItem, ScaleItem, SensorItem, Severity, SpoolItem, ToolMatchItem, TuningItem,
-    UpdateItem,
+    BarColors, FanItem, FilamentPathItem, FilamentSensorItem, HeadItem, HeaterItem, HostInterfaceItem, LedEffectItem,
+    LedItem, PathPartItem, PathPartKind, PathSensorRow, PowerItem, ScaleItem, SensorItem, Severity, SpoolItem,
+    ToolMatchItem, TuningItem, UpdateItem,
 };
 use crate::{format, view};
 use sailhand_core::ConnectionState;
 use sailhand_core::color::Rgba;
 use sailhand_core::domain::active_spool::ActiveSpoolMismatch;
+use sailhand_core::domain::filament::SensorGroup;
 use sailhand_core::domain::filament_match::{self, Difference, ToolMatch, Verdict};
 use sailhand_core::domain::heads::{HeadRow, PickUp};
 use sailhand_core::domain::lane_filament::{LaneFilament, lane_filament};
@@ -18,7 +19,7 @@ use sailhand_core::domain::spools::{self, FilamentColors, Lane, SpoolHolder};
 use sailhand_core::domain::temperature_limits::{self, Level, Limits};
 use sailhand_core::sources::PrinterStatus;
 use sailhand_core::sources::klipper::tuning::{TuningKey, TuningValue};
-use sailhand_core::sources::klipper::{Fan, Heater, Led, TemperatureSensor};
+use sailhand_core::sources::klipper::{Fan, FilamentSensor, Heater, Led, TemperatureSensor};
 use sailhand_core::sources::led_effect::LedEffect;
 use sailhand_core::sources::moonraker_server::machine::HostInterface;
 use sailhand_core::sources::moonraker_server::power::PowerDevice;
@@ -400,14 +401,41 @@ pub(crate) fn load_path_item(
 
 fn path_part_item(part: PathPart) -> PathPartItem {
     let (kind, active, fill) = match part {
-        PathPart::Sensor { triggered } => (PathPartKind::Sensor, triggered, 0.0),
+        PathPart::Sensor { triggered, .. } => (PathPartKind::Sensor, triggered, 0.0),
         PathPart::Tube { stretch, fill } => (tube_kind(stretch), false, fill_share(fill)),
         PathPart::Encoder { moving } => (PathPartKind::Encoder, moving, 0.0),
         PathPart::Buffer(side) => (PathPartKind::Buffer, side != BufferSide::Unknown, 0.0),
         PathPart::Gears { reached } => (PathPartKind::Gears, reached, 0.0),
         PathPart::Nozzle { reached } => (PathPartKind::Nozzle, reached, 0.0),
     };
-    PathPartItem { kind, active, fill }
+    let off = matches!(part, PathPart::Sensor { enabled: false, .. });
+    PathPartItem { kind, active, off, fill }
+}
+
+/// One of Klipper's filament sensors for a list or a switch.
+pub(crate) fn filament_sensor_item(sensor: &FilamentSensor) -> FilamentSensorItem {
+    FilamentSensorItem {
+        object: sensor.object.as_str().into(),
+        label: sensor.label.as_str().into(),
+        enabled: sensor.enabled,
+        detected: sensor.detected,
+    }
+}
+
+/// The rows of one place, each with its one or two sensors side by side.
+pub(crate) fn path_sensor_rows(group: &SensorGroup) -> Vec<PathSensorRow> {
+    group
+        .rows
+        .iter()
+        .filter_map(|row| {
+            let (first, second) = (row.first()?, row.get(1));
+            Some(PathSensorRow {
+                first: filament_sensor_item(first),
+                second: second.map(|sensor| filament_sensor_item(sensor)).unwrap_or_default(),
+                has_second: second.is_some(),
+            })
+        })
+        .collect()
 }
 
 /// How much of a drawn stretch each stage fills; the core knows only the stages.
@@ -624,9 +652,34 @@ mod tests {
     }
 
     #[test]
+    fn the_sensors_of_a_place_come_as_rows_with_one_or_two_sensors() {
+        let sensor = |name: &str, enabled| FilamentSensor {
+            object: format!("filament_switch_sensor {name}"),
+            label: name.into(),
+            enabled,
+            ..FilamentSensor::default()
+        };
+        let (entry, exit, last) =
+            (sensor("mmu_entry_0", true), sensor("mmu_exit_0", false), sensor("mmu_entry_1", true));
+        let group = SensorGroup {
+            place: sailhand_core::domain::filament::SensorPlace::Gates,
+            rows: vec![vec![&entry, &exit], vec![&last]],
+        };
+
+        let rows = path_sensor_rows(&group);
+
+        assert_eq!(rows.len(), 2);
+        assert!(rows[0].has_second && !rows[1].has_second);
+        assert_eq!(rows[0].first.object.as_str(), "filament_switch_sensor mmu_entry_0");
+        assert!(!rows[0].second.enabled);
+        assert_eq!(rows[1].first.label.as_str(), "mmu_entry_1");
+    }
+
+    #[test]
     fn a_part_is_active_when_its_sensor_or_gears_have_reached_it() {
-        let sensor = path_part_item(PathPart::Sensor { triggered: true });
-        assert_eq!((sensor.kind, sensor.active, sensor.fill), (PathPartKind::Sensor, true, 0.0));
+        let sensor = path_part_item(PathPart::Sensor { triggered: true, enabled: true });
+        assert_eq!((sensor.kind, sensor.active, sensor.off, sensor.fill), (PathPartKind::Sensor, true, false, 0.0));
+        assert!(path_part_item(PathPart::Sensor { triggered: false, enabled: false }).off);
         assert!(!path_part_item(PathPart::Gears { reached: false }).active);
         assert!(path_part_item(PathPart::Nozzle { reached: true }).active);
         assert!(!path_part_item(PathPart::Buffer(BufferSide::Unknown)).active);

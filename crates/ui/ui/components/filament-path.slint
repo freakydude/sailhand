@@ -4,6 +4,7 @@
 
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
+import { StateIcons } from "../state-icons.slint";
 import { FilamentColors, FilamentSwatch } from "filament-swatch.slint";
 import { BarColors, FilamentPathItem, PathPartItem, PathPartKind } from "../state.slint";
 
@@ -35,7 +36,7 @@ component PathPart inherits VerticalLayout {
     property <PathPartKind> kind: root.part.kind;
     property <bool> tube: root.kind == PathPartKind.lane || root.kind == PathPartKind.hub || root.kind == PathPartKind.bowden || root.kind == PathPartKind.link;
     // The symbol, not a coloured dot, so it stands out from any filament colour.
-    property <image> symbol: root.kind == PathPartKind.gears ? Icons.filament-extruder-gears : root.kind == PathPartKind.nozzle ? Icons.thermal-nozzle : root.kind == PathPartKind.encoder ? Icons.mmu-encoder : root.kind == PathPartKind.buffer ? Icons.mmu-sync : Icons.filament-sensor;
+    property <image> symbol: root.kind == PathPartKind.gears ? Icons.filament-extruder-gears : root.kind == PathPartKind.nozzle ? Icons.thermal-nozzle : root.kind == PathPartKind.encoder ? Icons.mmu-encoder : root.kind == PathPartKind.buffer ? Icons.mmu-sync : StateIcons.filament-sensor(!root.part.off, root.part.active);
     property <bool> large: root.kind == PathPartKind.gears || root.kind == PathPartKind.nozzle;
     property <length> symbol-size: root.large ? Theme.icon-large : Theme.icon-small;
     property <string> label: root.kind == PathPartKind.lane ? root.lane-label : root.kind == PathPartKind.hub ? @tr("Hub") : root.kind == PathPartKind.bowden ? @tr("Bowden") : root.kind == PathPartKind.encoder ? @tr("Encoder") : root.kind == PathPartKind.buffer ? @tr("Buffer") : root.kind == PathPartKind.gears ? @tr("Extruder") : root.kind == PathPartKind.nozzle ? @tr("Nozzle") : "";
@@ -62,7 +63,8 @@ component PathPart inherits VerticalLayout {
             // Bright once the filament is there (gears, nozzle) or while the piece reports something (sensors,
             // encoder, buffer), dim otherwise. Only the tube carries the filament's colour: a red or black symbol
             // would read as a state, or not at all.
-            colorize: root.part.active ? Theme.foreground : root.large ? Theme.muted : Theme.disabled-foreground;
+            // A sensor in the colours of every sensor (`StateIcons.filament-sensor-color`).
+            colorize: root.kind == PathPartKind.sensor ? StateIcons.filament-sensor-color(!root.part.off, root.part.active) : root.part.active ? Theme.foreground : root.large ? Theme.muted : Theme.disabled-foreground;
         }
     }
     // A station keeps its whole name, so neighbours stay `Theme.spacing` apart (the spacing of the row). The name of
