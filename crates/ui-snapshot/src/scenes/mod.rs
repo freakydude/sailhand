@@ -18,6 +18,7 @@ mod network;
 mod pages;
 mod printing;
 mod prompt;
+mod sensors;
 mod spools;
 mod system;
 mod temperature;

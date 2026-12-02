@@ -358,6 +358,10 @@ fn bind_files_and_print(actions: &Actions, service: &PrinterService, presenter: 
     actions.on_exclude_object(with(service, |service, name: SharedString| {
         service.send(Command::ExcludeObject { name: name.into() })
     }));
+    let sensor_service = service.clone();
+    actions.on_set_filament_sensor(move |sensor, enabled| {
+        sensor_service.send(Command::SetFilamentSensor { sensor: sensor.into(), enabled });
+    });
 }
 
 /// Login, emergency stop, restarts, power devices, updates and the host.

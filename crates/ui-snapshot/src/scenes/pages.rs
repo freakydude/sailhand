@@ -2,6 +2,7 @@
 
 use super::mmu::{mmu_bypass, mmu_gate, mmu_service, mmu_tools_and_groups};
 use super::prompt::macro_prompt;
+use super::sensors::{klipper_sensors, mmu_sensors};
 use super::temperature::heat_tabs;
 use crate::session::Session;
 use sailhand::{
@@ -133,9 +134,13 @@ pub(super) fn pages(session: &mut Session) -> Result<(), String> {
             mmu_gate(session)?;
             mmu_tools_and_groups(session)?;
             mmu_bypass(session)?;
+            mmu_sensors(session)?;
             session.window.global::<Navigation>().set_filament_tab(FilamentTab::Extruder);
             session.show_page(Page::Filament, "filament-extruder")?;
             session.window.global::<Navigation>().set_filament_tab(FilamentTab::Gates);
+        }
+        if page == Page::Filament && session.presenter.snapshot().status.mmu.is_none() {
+            klipper_sensors(session)?;
         }
     }
     changer_pages(session)?;

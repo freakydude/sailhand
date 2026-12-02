@@ -1,5 +1,6 @@
 //! The filament sensors of the MMU and the filament path they draw.
 
+use crate::sources::klipper::FilamentSensor;
 use serde_json::Value;
 
 const COMPRESSION_SENSOR: &str = "filament_compression";
@@ -29,19 +30,41 @@ const TOOLHEAD_PATH_SENSOR: &str = "toolhead";
 /// A sensor drawn on the filament path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PathSensor {
-    /// Not fitted or disabled: not drawn.
+    /// Not fitted: not drawn.
     Absent,
+    /// Fitted but switched off (`enabled` false, `None` in `mmu.sensors`): drawn as off, the plugin does without it.
+    Off,
     Free,
     Triggered,
 }
 
 impl PathSensor {
-    /// A switch that is triggered or free; `None` for one that is not fitted or disabled.
+    /// A switch that is triggered or free; `None` for one that is not fitted.
     pub fn of_switch(triggered: Option<bool>) -> Self {
         match triggered {
             Some(true) => Self::Triggered,
             Some(false) => Self::Free,
             None => Self::Absent,
+        }
+    }
+}
+
+impl PathSensor {
+    /// A Klipper filament sensor object, if the printer has it.
+    pub fn of_object(sensor: Option<&FilamentSensor>) -> Self {
+        match sensor {
+            None => Self::Absent,
+            Some(sensor) if !sensor.enabled => Self::Off,
+            Some(sensor) => Self::of_switch(Some(sensor.detected)),
+        }
+    }
+
+    /// The sensor `name` of `mmu.sensors`, which lists a switched-off one with no state.
+    pub fn of_reported(sensors: &[MmuSensor], name: &str) -> Self {
+        match sensors.iter().find(|sensor| sensor.name == name) {
+            None => Self::Absent,
+            Some(MmuSensor { triggered: None, .. }) => Self::Off,
+            Some(MmuSensor { triggered, .. }) => Self::of_switch(*triggered),
         }
     }
 }

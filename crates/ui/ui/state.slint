@@ -2,10 +2,10 @@
 
 import { Icons } from "icons.slint";
 import { Theme } from "theme.slint";
-import { Severity, Page, Place, AxesAreaItem, AxisEntryItem, HeaterItem, HeadItem, SensorItem, FanItem, LedItem, LedEffectItem, TuningItem, FilamentSensorItem, BarColors, MmuGateItem, MmuGatePage, MmuPageRange, ToolMatchItem, ChartLabel, PidValueItem, PidHeaterItem, FilamentPathItem, PathPartItem, PathPartKind, SpoolItem, MmuSensorItem, AfcHubReturnItem, AfcToolItem, PrintObjectItem, BedMapItem, BedMeshMap, MeshCellItem, MeshFrameItem, ScrewItem, EddyValue, FileItem, ConsoleItem, MessageItem, MacroItem, MacroRun, MacroRunState, MacroParamItem, PowerItem, UpdateItem, PresetItem, ChoiceItem, PrinterItem, WifiItem, AdapterStatus, AdapterItem, HostInterfaceItem } from "structs.slint";
+import { Severity, Page, Place, AxesAreaItem, AxisEntryItem, HeaterItem, HeadItem, SensorItem, FanItem, LedItem, LedEffectItem, TuningItem, FilamentSensorItem, PathSensorRow, BarColors, MmuGateItem, MmuGatePage, MmuPageRange, ToolMatchItem, ChartLabel, PidValueItem, PidHeaterItem, FilamentPathItem, PathPartItem, PathPartKind, SpoolItem, MmuSensorItem, AfcHubReturnItem, AfcToolItem, PrintObjectItem, BedMapItem, BedMeshMap, MeshCellItem, MeshFrameItem, ScrewItem, EddyValue, FileItem, ConsoleItem, MessageItem, MacroItem, MacroRun, MacroRunState, MacroParamItem, PowerItem, UpdateItem, PresetItem, ChoiceItem, PrinterItem, WifiItem, AdapterStatus, AdapterItem, HostInterfaceItem } from "structs.slint";
 import { Actions } from "actions.slint";
 
-export { Severity, Page, Place, AxesAreaItem, AxisEntryItem, HeaterItem, HeadItem, SensorItem, FanItem, LedItem, LedEffectItem, TuningItem, FilamentSensorItem, BarColors, MmuGateItem, MmuGatePage, MmuPageRange, ToolMatchItem, ChartLabel, PidValueItem, PidHeaterItem, FilamentPathItem, PathPartItem, PathPartKind, SpoolItem, MmuSensorItem, AfcHubReturnItem, AfcToolItem, PrintObjectItem, BedMapItem, BedMeshMap, MeshCellItem, MeshFrameItem, ScrewItem, EddyValue, FileItem, ConsoleItem, MessageItem, MacroItem, MacroRun, MacroRunState, MacroParamItem, PowerItem, UpdateItem, PresetItem, ChoiceItem, PrinterItem, WifiItem, AdapterStatus, AdapterItem, HostInterfaceItem } from "structs.slint";
+export { Severity, Page, Place, AxesAreaItem, AxisEntryItem, HeaterItem, HeadItem, SensorItem, FanItem, LedItem, LedEffectItem, TuningItem, FilamentSensorItem, PathSensorRow, BarColors, MmuGateItem, MmuGatePage, MmuPageRange, ToolMatchItem, ChartLabel, PidValueItem, PidHeaterItem, FilamentPathItem, PathPartItem, PathPartKind, SpoolItem, MmuSensorItem, AfcHubReturnItem, AfcToolItem, PrintObjectItem, BedMapItem, BedMeshMap, MeshCellItem, MeshFrameItem, ScrewItem, EddyValue, FileItem, ConsoleItem, MessageItem, MacroItem, MacroRun, MacroRunState, MacroParamItem, PowerItem, UpdateItem, PresetItem, ChoiceItem, PrinterItem, WifiItem, AdapterStatus, AdapterItem, HostInterfaceItem } from "structs.slint";
 export { Actions } from "actions.slint";
 
 
@@ -187,13 +187,23 @@ export global Printer {
     // Lengths for extruding by hand; those above the limit (`max_extrude_only_distance`) are shown disabled.
     in property <[float]> extrude-lengths: [5, 10, 25, 50, 100];
     in property <float> extrude-limit: 50;
+    // Klipper's own sensors (the Extruder tab, or Changer › Sensors with several heads).
     in property <[FilamentSensorItem]> filament-sensors;
+    // The sensors of Happy Hare and AFC by where they sit (Changer › Sensors), the rows of one card each.
+    in property <[PathSensorRow]> path-sensors-toolhead;
+    in property <[PathSensorRow]> path-sensors-buffer;
+    in property <[PathSensorRow]> path-sensors-unit;
+    in property <[PathSensorRow]> path-sensors-gates;
+    in property <[PathSensorRow]> path-sensors-lanes;
+    out property <bool> has-path-sensors: self.path-sensors-toolhead.length + self.path-sensors-buffer.length + self.path-sensors-unit.length + self.path-sensors-gates.length + self.path-sensors-lanes.length > 0;
     // A switched-on filament sensor reports no filament; the Sensors tab of a tool changer shows a dot.
     in property <bool> filament-sensor-runout;
     // What the tabs of the Changer page have to show; the page and its entry exist when one of them has.
     out property <bool> has-changer-tools: self.has-mmu || self.afc-tools.length > 0;
     out property <bool> has-changer-service: self.has-mmu || self.has-toolchanger || self.has-afc;
-    out property <bool> has-changer-sensors: self.heads.length > 0 && self.filament-sensors.length > 0;
+    // Klipper's own sensors on the tab: with several heads they are not at one extruder.
+    out property <bool> has-changer-printer-sensors: self.heads.length > 0 && self.filament-sensors.length > 0;
+    out property <bool> has-changer-sensors: self.has-changer-printer-sensors || self.has-path-sensors;
     out property <bool> has-changer: self.has-changer-tools || self.has-changer-service || self.has-changer-sensors;
     // Objects of the running print; excluded ones cannot be printed again.
     in property <[PrintObjectItem]> print-objects;
@@ -881,11 +891,14 @@ export global MeshDialogs {
 // the dialogs of the pages close when `dismissals` changes.
 export global Dialogs {
     out property <int> dismissals;
+    // The dialog that switches Klipper's own filament sensors (Extruder tab).
+    in-out property <bool> filament-sensors-open;
 
     public function dismiss() {
         Navigation.close-messages();
         Confirm.open = false;
         SpoolPicker.open = false;
+        self.filament-sensors-open = false;
         MmuDialogs.gate-row = -1;
         MmuDialogs.bypass-open = false;
         MmuDialogs.endless-spool-open = false;

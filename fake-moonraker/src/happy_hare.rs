@@ -1198,6 +1198,37 @@ impl HappyHare {
         sensors
     }
 
+    /// The Klipper object of a sensor owned by `owner` (`mmu_sensor_utils.py` L363-368: the registered name loses the
+    /// owner prefix with exactly one unit).
+    fn owned_object(&self, owner: &str, sensor: &str) -> String {
+        let name = if self.units.len() >= 2 { format!("{owner}:{sensor}") } else { sensor.to_owned() };
+        format!("{SENSOR_PREFIX}{name}")
+    }
+
+    /// The key in `mmu.sensors` of the Klipper object `object`, when it is a sensor of the selected gate or of its
+    /// unit (the map lists no others).
+    pub fn reported_sensor(&self, object: &str) -> Option<&'static str> {
+        let gate = usize::try_from(self.gate).ok()?;
+        let entry = format!("{SENSOR_PREFIX}{SENSOR_ENTRY}_{gate}");
+        let exit = format!("{SENSOR_PREFIX}{SENSOR_EXIT}_{gate}");
+        if object == entry {
+            return Some(SENSOR_ENTRY);
+        }
+        if object == exit {
+            return Some(SENSOR_EXIT);
+        }
+        let unit = self
+            .sensor_units()
+            .into_iter()
+            .find(|unit| (unit.first_gate..unit.first_gate + unit.gates).contains(&gate))?;
+        let shared = unit.shared_exit.map(|owner| (self.owned_object(owner, SENSOR_SHARED_EXIT), SENSOR_SHARED_EXIT));
+        let buffer = unit.buffer.into_iter().flat_map(|buffer| {
+            [SENSOR_COMPRESSION, SENSOR_TENSION].map(|sensor| (self.owned_object(buffer, sensor), sensor))
+        });
+        let head = [SENSOR_TOOLHEAD, SENSOR_EXTRUDER].map(|sensor| (self.owned_object(unit.toolhead, sensor), sensor));
+        shared.into_iter().chain(buffer).chain(head).find(|(name, _)| name == object).map(|(_, key)| key)
+    }
+
     /// The Klipper objects `filament_switch_sensor <name>` of the machine with their `filament_detected`, named like
     /// `MmuSensorManager` and the sensor classes do (`mmu_sensor_manager.py` L23-90): gate sensors with the global
     /// gate number and no prefix, the others with their owner (unit, toolhead or buffer) in front, which is dropped
@@ -1208,11 +1239,7 @@ impl HappyHare {
         let printing = print_state == "printing";
         let selected_gate = usize::try_from(self.gate).ok();
         let past = |sensor: i32| self.filament_position() >= sensor;
-        // `mmu_sensor_utils.py` L363-368: the registered name loses the owner prefix with exactly one unit.
-        let owned = |owner: &str, sensor: &str| {
-            let name = if self.units.len() >= 2 { format!("{owner}:{sensor}") } else { sensor.to_owned() };
-            format!("{SENSOR_PREFIX}{name}")
-        };
+        let owned = |owner: &str, sensor: &str| self.owned_object(owner, sensor);
         let mut sensors: Vec<(String, bool)> = Vec::new();
         let mut add = |name: String, detected: bool| {
             // Units may share a toolhead or a buffer (`mmu_unit.py` L463-473, L534-546): one sensor, which sees the

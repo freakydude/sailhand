@@ -1,0 +1,15 @@
+// Preview: dialog of a gate whose entry sensor reads empty while Happy Hare counts the gate as available (the hint
+// beside the sensors). Open in the Slint preview or render with scripts/ui-preview.sh.
+
+import { AppWindow } from "../app.slint";
+import { FilamentTab, MmuDialogs, Navigation, Page } from "../state.slint";
+import { Sample } from "sample.slint";
+
+export component FilamentMmuGateSensorsPreview inherits AppWindow {
+    init => {
+        Sample.mmu();
+        Navigation.page = Page.filament;
+        Navigation.filament-tab = FilamentTab.gates;
+        MmuDialogs.gate-row = 0;
+    }
+}

@@ -7,33 +7,43 @@ import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Actions, ChangerTab, Confirm, Navigation, Place, Printer, Severity } from "../state.slint";
 import { StateIcons } from "../state-icons.slint";
-import { ButtonKind, Card, IconButton, IconLabel, TabBar, TabButton } from "../components/controls.slint";
+import { ButtonKind, Card, IconButton, IconLabel, ScrollList, TabBar, TabButton } from "../components/controls.slint";
 import { Highlight, JumpHint } from "../components/jump.slint";
-import { FilamentSensorGrid } from "../components/sensor-grid.slint";
+import { FilamentSensorSwitchGrid, SensorPlaceCard } from "../components/sensor-grid.slint";
 import { AfcServiceTab } from "afc-service.slint";
 import { AfcToolLaneDialog, AfcToolsTab } from "afc-tools.slint";
 import { MmuServiceTab } from "mmu-service.slint";
 import { EndlessSpoolDialog, MmuToolsTab, ToolDialog, ToolGateDialog } from "mmu-tools.slint";
 
-// The filament sensors of the machine with several heads: they are not at one extruder, so they have a tab of their own.
-component SensorsTab inherits VerticalLayout {
-    padding: Theme.padding;
-    Card {
-        vertical-stretch: 0;
-        title: @tr("Filament sensors");
-        icon: Icons.filament-sensor;
-        VerticalLayout {
+// The filament sensors of the machine, which no single extruder owns: Klipper's own with a switch each (a printer with
+// several heads), and those of Happy Hare and AFC by where they sit in the load path, one card per place. The content
+// scrolls where there are many gates or lanes.
+component SensorsTab inherits Rectangle {
+    scroll := ScrollList {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        content-height: content.preferred-height + 2 * Theme.padding;
+
+        content := VerticalLayout {
+            x: Theme.padding;
+            y: Theme.padding;
+            width: scroll.row-width - 2 * Theme.padding;
             spacing: Theme.spacing;
-            FilamentSensorGrid { }
-            Text {
-                overflow: elide;
-                text: @tr("Not tied to a head");
-                color: Theme.muted;
-                font-size: Theme.font-small;
+            if Printer.has-changer-printer-sensors: Card {
+                vertical-stretch: 0;
+                title: @tr("Filament sensors");
+                icon: Icons.filament-sensor;
+                FilamentSensorSwitchGrid { }
             }
+            if Printer.path-sensors-toolhead.length > 0: SensorPlaceCard { place: "toolhead"; rows: Printer.path-sensors-toolhead; }
+            if Printer.path-sensors-buffer.length > 0: SensorPlaceCard { place: "buffer"; rows: Printer.path-sensors-buffer; }
+            if Printer.path-sensors-unit.length > 0: SensorPlaceCard { place: "unit"; rows: Printer.path-sensors-unit; }
+            if Printer.path-sensors-gates.length > 0: SensorPlaceCard { place: "gates"; rows: Printer.path-sensors-gates; }
+            if Printer.path-sensors-lanes.length > 0: SensorPlaceCard { place: "lanes"; rows: Printer.path-sensors-lanes; }
         }
     }
-    Rectangle { vertical-stretch: 1; }
 }
 
 // The state of the tool changer: what the plugin reports, then the commands that act on it. The reason a command is
@@ -174,7 +184,7 @@ export component ChangerPage inherits Rectangle {
             if Printer.has-changer-sensors: TabButton {
                 icon: Icons.filament-sensor;
                 text: @tr("Sensors");
-                warn: Printer.filament-sensor-runout;
+                warn: Printer.has-changer-printer-sensors && Printer.filament-sensor-runout;
                 checked: root.tab == ChangerTab.sensors;
                 clicked => { Navigation.changer-tab = ChangerTab.sensors; }
             }

@@ -107,8 +107,8 @@ export global Sample {
             { object: "tmc2240 stepper_x", label: "Stepper X", temperature: 0, known: false },
         ];
         Printer.filament-sensors = [
-            { label: "Toolhead Runout", enabled: true, detected: true },
-            { label: "Extruder Encoder", enabled: true, detected: false },
+            { object: "filament_switch_sensor toolhead_runout", label: "Toolhead Runout", enabled: true, detected: true },
+            { object: "filament_motion_sensor extruder_encoder", label: "Extruder Encoder", enabled: true, detected: false },
         ];
         Printer.macros = ["PRINT_START", "PRINT_END", "LOAD_FILAMENT", "UNLOAD_FILAMENT", "PARK"];
         Printer.macro-items = [
@@ -179,6 +179,41 @@ export global Sample {
             { lane: "lane2", unit: "Turtle_1", enabled: true, reason: "" },
             { lane: "lane3", unit: "Turtle_1", enabled: true, reason: "" },
         ];
+        Printer.path-sensors-toolhead = [{
+            first: { object: "filament_switch_sensor extruder_tool_start", label: "Extruder Tool Start", enabled: true, detected: true },
+            second: { object: "filament_switch_sensor extruder_tool_end", label: "Extruder Tool End", enabled: true, detected: true },
+            has-second: true,
+        }];
+        Printer.path-sensors-buffer = [{
+            first: { object: "filament_switch_sensor TN_expanded", label: "TN Expanded", enabled: true, detected: false },
+            second: { object: "filament_switch_sensor TN_compressed", label: "TN Compressed", enabled: false, detected: false },
+            has-second: true,
+        }];
+        Printer.path-sensors-unit = [{
+            first: { object: "filament_switch_sensor Turtle_1_Hub", label: "Turtle 1 Hub", enabled: true, detected: false },
+        }];
+        Printer.path-sensors-lanes = [
+            {
+                first: { object: "filament_switch_sensor lane1_prep", label: "Lane1 Prep", enabled: true, detected: true },
+                second: { object: "filament_switch_sensor lane1_load", label: "Lane1 Load", enabled: true, detected: true },
+                has-second: true,
+            },
+            {
+                first: { object: "filament_switch_sensor lane2_prep", label: "Lane2 Prep", enabled: true, detected: true },
+                second: { object: "filament_switch_sensor lane2_load", label: "Lane2 Load", enabled: false, detected: false },
+                has-second: true,
+            },
+            {
+                first: { object: "filament_switch_sensor lane3_prep", label: "Lane3 Prep", enabled: true, detected: true },
+                second: { object: "filament_switch_sensor lane3_load", label: "Lane3 Load", enabled: true, detected: false },
+                has-second: true,
+            },
+            {
+                first: { object: "filament_switch_sensor lane4_prep", label: "Lane4 Prep", enabled: true, detected: false },
+                second: { object: "filament_switch_sensor lane4_load", label: "Lane4 Load", enabled: true, detected: false },
+                has-second: true,
+            },
+        ];
     }
 
     // Ready printer with a job at 37 %.
@@ -195,8 +230,8 @@ export global Sample {
         Printer.mmu-tool = 0;
         Printer.mmu-gates = [
             { title: "Gate 0", index: 0, availability: "available", name: "Red PLA", material: "PLA", colors: { first: #e03131, count: 1 }, has-color: true, tools: "T0", group: 0, selected: true, temperature: 210, entry-sensor: "detected", exit-sensor: "empty", sets-filament: true, can-pick-spool: false, can-refresh-spool: false },
-            { title: "Gate 1", index: 1, availability: "available", name: "Green PETG", material: "PETG", colors: { first: #37b24d, count: 1 }, has-color: true, tools: "T1", group: 1, selected: false, temperature: 240, entry-sensor: "empty", sensor-conflict: true, sets-filament: true, can-pick-spool: false, can-refresh-spool: false },
-            { title: "Gate 2", index: 2, availability: "buffered", name: "", material: "ABS", colors: { first: #4dabf7, count: 1 }, has-color: true, tools: "T2", group: 2, selected: false, temperature: 255, sets-filament: true, can-pick-spool: false, can-refresh-spool: false },
+            { title: "Gate 1", index: 1, availability: "available", name: "Green PETG", material: "PETG", colors: { first: #37b24d, count: 1 }, has-color: true, tools: "T1", group: 1, selected: false, temperature: 240, entry-sensor: "empty", exit-sensor: "off", sensor-conflict: true, sets-filament: true, can-pick-spool: false, can-refresh-spool: false },
+            { title: "Gate 2", index: 2, availability: "buffered", name: "", material: "ABS", colors: { first: #4dabf7, count: 1 }, has-color: true, tools: "T2", group: 2, selected: false, temperature: 255, entry-sensor: "empty", exit-sensor: "off", sets-filament: true, can-pick-spool: false, can-refresh-spool: false },
             { title: "Gate 3", index: 3, availability: "empty", name: "", material: "", colors: { first: #000000 }, has-color: false, tools: "T3", group: 3, selected: false, entry-sensor: "detected", sensor-conflict: true, sets-filament: true, can-pick-spool: false, can-refresh-spool: false },
         ];
         Printer.mmu-pages = [{ first-row: 0, count: 4, bypass: true, unit: "", head: "", first-gate: 0, last-gate: 3 }];
@@ -212,6 +247,28 @@ export global Sample {
             { label: "Pre gate 0", state: "triggered" },
             { label: "Gear touch", state: "open" },
         ];
+        Printer.path-sensors-toolhead = [{
+            first: { object: "filament_switch_sensor extruder", label: "Extruder", enabled: true, detected: true },
+            second: { object: "filament_switch_sensor toolhead", label: "Toolhead", enabled: false, detected: false },
+            has-second: true,
+        }];
+        Printer.path-sensors-buffer = [{
+            first: { object: "filament_switch_sensor filament_compression", label: "Filament Compression", enabled: true, detected: false },
+            second: { object: "filament_switch_sensor filament_tension", label: "Filament Tension", enabled: true, detected: true },
+            has-second: true,
+        }];
+        Printer.path-sensors-gates = [
+            {
+                first: { object: "filament_switch_sensor mmu_entry_0", label: "Mmu Entry 0", enabled: true, detected: true },
+                second: { object: "filament_switch_sensor mmu_exit_0", label: "Mmu Exit 0", enabled: true, detected: false },
+                has-second: true,
+            },
+            {
+                first: { object: "filament_switch_sensor mmu_entry_1", label: "Mmu Entry 1", enabled: true, detected: true },
+                second: { object: "filament_switch_sensor mmu_exit_1", label: "Mmu Exit 1", enabled: false, detected: false },
+                has-second: true,
+            },
+        ];
         Printer.mmu-has-buffer = true;
         Printer.mmu-path = {
             direction: 1, distance: "1712 mm", gate-label: "Gate 2",
@@ -225,7 +282,7 @@ export global Sample {
                 { kind: PathPartKind.link, fill: 1 },
                 { kind: PathPartKind.gears, active: true },
                 { kind: PathPartKind.link, fill: 1 },
-                { kind: PathPartKind.sensor, active: true },
+                { kind: PathPartKind.sensor, active: false, off: true },
                 { kind: PathPartKind.link, fill: 1 },
                 { kind: PathPartKind.nozzle, active: true },
             ],

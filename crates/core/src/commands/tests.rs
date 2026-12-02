@@ -30,6 +30,10 @@ fn each_command_reaches_its_source() {
         "SET_LED_EFFECT EFFECT=rainbow STOP=1"
     );
     assert_eq!(script(Command::RunMacro { name: "PARK".into() }), "PARK");
+    assert_eq!(
+        script(Command::SetFilamentSensor { sensor: "filament_switch_sensor runout".into(), enabled: false }),
+        "SET_FILAMENT_SENSOR SENSOR=runout ENABLE=0"
+    );
     assert_eq!(method(Command::StartPrint { filename: "a.gcode".into() }), "printer.print.start");
     assert_eq!(method(Command::DeleteFile { path: "a.gcode".into() }), "server.files.delete_file");
     assert_eq!(method(Command::SetActiveSpool { spool_id: None }), "server.spoolman.post_spool_id");
@@ -45,6 +49,7 @@ fn each_command_reaches_its_source() {
 #[test]
 fn commands_without_effect_are_not_sent() {
     assert_eq!(Command::ExcludeObject { name: "Part 2".into() }.to_call(), None);
+    assert_eq!(Command::SetFilamentSensor { sensor: "runout".into(), enabled: true }.to_call(), None);
     assert_eq!(Command::SetFanSpeed { fan: "heater_fan hotend".into(), speed: 1.0 }.to_call(), None);
 }
 

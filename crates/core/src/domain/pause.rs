@@ -167,6 +167,7 @@ mod tests {
             label: label.into(),
             enabled: true,
             detected,
+            ..FilamentSensor::default()
         }
     }
 

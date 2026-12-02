@@ -92,6 +92,7 @@ impl Printer {
             }
             sections.insert(format!("gcode_macro {name}"), section);
         }
+        sections.extend(self.filament_sensor_sections());
         sections.extend(self.calibration.config_sections());
         if let Some(toolchanger) = &self.toolchanger {
             sections.extend(toolchanger.config_sections());
@@ -116,6 +117,31 @@ impl Printer {
                     "unretract_speed": retraction.unretract_speed,
                 }),
             );
+        }
+        sections
+    }
+}
+
+impl Printer {
+    /// The sections of the filament sensors that Klipper creates itself: a plugin's sensor has none (`add_object`).
+    /// The pins are made up; the options and their defaults follow `filament_switch_sensor.py` and
+    /// `filament_motion_sensor.py` (`pause_on_runout` and `event_delay` 3 s, `pause_delay` 0.5 s, `detection_length` 7 mm).
+    fn filament_sensor_sections(&self) -> Map<String, Value> {
+        let mut sections = Map::new();
+        if self.mmu.is_some() {
+            return sections;
+        }
+        let names = FILAMENT_SENSORS
+            .iter()
+            .take(self.profile.filament_sensors)
+            .chain(self.profile.runout_sensor.then_some(&RUNOUT_SENSOR));
+        for name in names {
+            let mut section =
+                json!({ "switch_pin": "^PA2", "pause_on_runout": true, "event_delay": 3.0, "pause_delay": 0.5 });
+            if name.starts_with("filament_motion_sensor ") {
+                section["detection_length"] = json!(7.0);
+            }
+            sections.insert((*name).to_owned(), section);
         }
         sections
     }

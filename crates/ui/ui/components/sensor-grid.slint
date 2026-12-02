@@ -1,11 +1,40 @@
-// The filament sensors of the machine (`Printer.filament-sensors`) in a grid with equal columns, so every name gets the
-// same width; shared by the Extruder tab and the System page.
+// The filament sensors of the machine: a grid with equal columns, so every name gets the same width (the card of the
+// Extruder tab), the row that switches one sensor on or off, and what is built of it: the dialog of Klipper's own
+// sensors, and the cards of Changer › Sensors (Klipper's own sensors, and Happy Hare's and AFC's by where they sit).
+// The icon tells what a sensor reads and whether it is on (`StateIcons.filament-sensor`); the name stays bright, as
+// with lights and fans.
 
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { Printer, Severity } from "../state.slint";
+import { Actions, Dialogs, FilamentSensorItem, PathSensorRow, Printer } from "../state.slint";
 import { StateIcons } from "../state-icons.slint";
-import { IconLabel } from "controls.slint";
+import { Card, ScrollList, Switch } from "controls.slint";
+import { DialogHeader, DialogPanel, Scrim } from "dialog.slint";
+
+// A sensor's name with its state icon, where it is only shown (grids, the gate dialog).
+export component FilamentSensorLabel inherits HorizontalLayout {
+    in property <string> text;
+    in property <bool> enabled;
+    in property <bool> detected;
+    in property <length> font-size: Theme.font-normal;
+    spacing: Theme.spacing;
+
+    Image {
+        cross-axis-self-alignment: center;
+        source: StateIcons.filament-sensor(root.enabled, root.detected);
+        colorize: StateIcons.filament-sensor-color(root.enabled, root.detected);
+        width: Theme.icon-small;
+        height: Theme.icon-small;
+    }
+    Text {
+        horizontal-stretch: 1;
+        text: root.text;
+        color: Theme.foreground;
+        font-size: root.font-size;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
 
 export component FilamentSensorGrid inherits Rectangle {
     property <int> columns: max(1, min(Printer.filament-sensors.length, floor(self.width / 180px)));
@@ -13,14 +42,161 @@ export component FilamentSensorGrid inherits Rectangle {
     property <length> row-height: 26px;
 
     height: ceil(Printer.filament-sensors.length / self.columns) * self.row-height;
-    for sensor[index] in Printer.filament-sensors: IconLabel {
+    for sensor[index] in Printer.filament-sensors: FilamentSensorLabel {
         x: mod(index, root.columns) * (root.cell-width + Theme.spacing);
         y: floor(index / root.columns) * root.row-height;
         width: root.cell-width;
         height: root.row-height;
-        icon: !sensor.enabled ? Icons.ui-minus : sensor.detected ? Icons.ui-check : Icons.filament-runout;
         text: sensor.label;
-        color: !sensor.enabled ? Theme.muted : sensor.detected ? Theme.foreground : StateIcons.severity-color(Severity.attention);
-        font-size: Theme.font-small;
+        enabled: sensor.enabled;
+        detected: sensor.detected;
+    }
+}
+
+// One sensor to switch: state icon, name, the switch at the right edge; the whole row is the touch area.
+export component FilamentSensorRow inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled;
+    in property <bool> detected;
+    callback toggled;
+
+    min-height: Theme.row-height-small;
+    border-radius: Theme.radius;
+    background: touch.pressed ? Theme.surface-active : Theme.surface-raised;
+    accessible-role: switch;
+    accessible-label: root.label;
+    accessible-checked: root.enabled;
+
+    touch := TouchArea {
+        clicked => { root.toggled(); }
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.dialog-padding;
+        padding-right: Theme.padding;
+        spacing: Theme.spacing;
+        Image {
+            cross-axis-self-alignment: center;
+            source: StateIcons.filament-sensor(root.enabled, root.detected);
+            colorize: StateIcons.filament-sensor-color(root.enabled, root.detected);
+            width: Theme.icon-large;
+            height: Theme.icon-large;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.label;
+            color: Theme.foreground;
+            font-size: Theme.font-normal;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Switch {
+            cross-axis-self-alignment: center;
+            checked: root.enabled;
+        }
+    }
+}
+
+// A sensor of the list as a row to switch; the status reports the result, nothing is kept here.
+component SwitchRow inherits FilamentSensorRow {
+    in property <FilamentSensorItem> sensor;
+    label: root.sensor.label;
+    enabled: root.sensor.enabled;
+    detected: root.sensor.detected;
+    toggled => { Actions.set-filament-sensor(root.sensor.object, !root.sensor.enabled); }
+}
+
+// Klipper's own sensors (`Printer.filament-sensors`) as rows with a switch each, in equal columns.
+export component FilamentSensorSwitchGrid inherits Rectangle {
+    in property <int> columns: 2;
+    property <length> cell-width: (self.width - (self.columns - 1) * Theme.spacing) / self.columns;
+    property <length> row-height: Theme.row-height-small;
+    property <int> rows: ceil(Printer.filament-sensors.length / self.columns);
+
+    height: self.rows * self.row-height + max(0, self.rows - 1) * Theme.spacing;
+    for sensor[index] in Printer.filament-sensors: SwitchRow {
+        x: mod(index, root.columns) * (root.cell-width + Theme.spacing);
+        y: floor(index / root.columns) * (root.row-height + Theme.spacing);
+        width: root.cell-width;
+        height: root.row-height;
+        sensor: sensor;
+    }
+}
+
+// Klipper's own sensors in a dialog, opened from the card of the Extruder tab: a tap on a row switches that sensor.
+export component FilamentSensorsDialog inherits Scrim {
+    property <int> dismissals: Dialogs.dismissals;
+    property <int> count: Printer.filament-sensors.length;
+    property <length> rows-height: self.count * Theme.row-height-small + max(0, self.count - 1) * Theme.spacing;
+    property <length> chrome-height: Theme.touch + Theme.spacing + 2 * Theme.dialog-padding;
+    property <length> list-height: min(self.rows-height, self.height - 2 * Theme.dialog-inset - self.chrome-height);
+    visible: Dialogs.filament-sensors-open && self.count > 0;
+
+    changed dismissals => { Dialogs.filament-sensors-open = false; }
+
+    DialogPanel {
+        width: min(parent.width - 2 * Theme.dialog-inset, 440px);
+        height: root.chrome-height + root.list-height;
+        x: (parent.width - self.width) / 2;
+        y: Theme.dialog-inset;
+
+        VerticalLayout {
+            padding: Theme.dialog-padding;
+            spacing: Theme.spacing;
+            DialogHeader {
+                title: @tr("Filament sensors");
+                close => { Dialogs.filament-sensors-open = false; }
+            }
+            list := ScrollList {
+                height: root.list-height;
+                content-height: root.rows-height;
+                for sensor[index] in Printer.filament-sensors: SwitchRow {
+                    y: index * (Theme.row-height-small + Theme.spacing);
+                    width: list.row-width;
+                    height: Theme.row-height-small;
+                    sensor: sensor;
+                }
+            }
+        }
+    }
+}
+
+// One row of a card of Changer › Sensors: one sensor, or two side by side. Two columns of the same width at fixed
+// positions, so a long name never widens its column and the edges line up across all rows; names elide.
+component SensorPairRow inherits Rectangle {
+    in property <PathSensorRow> pair;
+    property <length> column-width: (self.width - Theme.spacing) / 2;
+    height: Theme.row-height-small;
+
+    SwitchRow {
+        x: 0;
+        width: root.column-width;
+        height: parent.height;
+        sensor: root.pair.first;
+    }
+    if root.pair.has-second: SwitchRow {
+        x: root.column-width + Theme.spacing;
+        width: root.column-width;
+        height: parent.height;
+        sensor: root.pair.second;
+    }
+}
+
+// The sensors of Happy Hare or AFC at one place of the load path. `place` is "toolhead", "buffer", "unit", "gates" or
+// "lanes" (the core's `SensorPlace`); the title is the only text of it.
+export component SensorPlaceCard inherits Card {
+    in property <string> place;
+    in property <[PathSensorRow]> rows;
+    title: root.place == "toolhead" ? @tr("Toolhead")
+        : root.place == "buffer" ? @tr("Buffer")
+        : root.place == "unit" ? @tr("Unit")
+        : root.place == "gates" ? @tr("Gates")
+        : @tr("Lanes");
+    icon: Icons.filament-sensor;
+    vertical-stretch: 0;
+
+    VerticalLayout {
+        spacing: Theme.spacing;
+        for pair in root.rows: SensorPairRow { pair: pair; }
     }
 }

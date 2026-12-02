@@ -890,3 +890,37 @@ fn fake_mmu_pause_needs_happy_hare() {
 
     assert!(run(&mut printer, "FAKE_MMU_PAUSE").is_err());
 }
+
+#[test]
+fn a_klipper_sensor_has_a_section_and_switches_off_and_on() {
+    let mut printer = Printer::with_profile(1.0, MachineProfile::basic());
+    let enabled = |printer: &Printer| printer.status()["filament_switch_sensor runout"]["enabled"].clone();
+    let settings = &printer.status()["configfile"]["settings"];
+    assert_eq!(settings["filament_switch_sensor runout"]["pause_on_runout"], true);
+
+    assert_eq!(enabled(&printer), true);
+    run(&mut printer, "SET_FILAMENT_SENSOR SENSOR=runout ENABLE=0").unwrap();
+    assert_eq!(enabled(&printer), false);
+    run(&mut printer, "SET_FILAMENT_SENSOR SENSOR=runout ENABLE=1").unwrap();
+    assert_eq!(enabled(&printer), true);
+    assert!(run(&mut printer, "SET_FILAMENT_SENSOR SENSOR=missing ENABLE=0").is_err());
+}
+
+#[test]
+fn happy_hares_sensors_switch_too_and_report_none_in_the_map_of_the_selected_gate() {
+    // The profile has the sensors of gate 0 only (the recorded single-lane machine).
+    let mut printer = Printer::with_profile(1.0, MachineProfile::happy_hare(4));
+    run(&mut printer, "MMU_HOME\nMMU_SELECT GATE=0").unwrap();
+    assert!(printer.status()["configfile"]["settings"].get("filament_switch_sensor mmu_entry_0").is_none());
+    assert!(!printer.status()["mmu"]["sensors"]["mmu_entry"].is_null());
+
+    run(&mut printer, "SET_FILAMENT_SENSOR SENSOR=mmu_entry_0 ENABLE=0").unwrap();
+    run(&mut printer, "SET_FILAMENT_SENSOR SENSOR=filament_compression ENABLE=0").unwrap();
+
+    let status = printer.status();
+    assert_eq!(status["filament_switch_sensor mmu_entry_0"]["enabled"], false);
+    assert_eq!(status["filament_switch_sensor mmu_exit_0"]["enabled"], true);
+    assert!(status["mmu"]["sensors"]["mmu_entry"].is_null());
+    assert!(status["mmu"]["sensors"]["filament_compression"].is_null());
+    assert!(!status["mmu"]["sensors"]["mmu_exit"].is_null());
+}

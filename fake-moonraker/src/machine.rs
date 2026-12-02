@@ -140,6 +140,8 @@ pub struct MachineProfile {
     pub devices: bool,
     /// Number of filament sensors, taken from the front of the list (`FILAMENT_SENSORS`; the profiles with Happy Hare units list the sensors of their units instead).
     pub filament_sensors: usize,
+    /// The profile has the runout switch `RUNOUT_SENSOR` and nothing else (`basic`).
+    pub runout_sensor: bool,
     /// A probe (`[probe]`, simulated like a BLTouch).
     pub probe: bool,
     /// `[bed_mesh]` with the profile `default`.
@@ -215,6 +217,15 @@ impl InitializeOn {
 pub const FILAMENT_SENSORS: [&str; 2] =
     ["filament_switch_sensor toolhead_runout", "filament_motion_sensor extruder_encoder"];
 
+/// The runout switch of the profile `basic`, named like the one on a Sidewinder (`filament_switch_sensor runout`,
+/// read from a real printer on 2026-12-02): a sensor of Klipper's own, with a section of its own in the configuration.
+pub const RUNOUT_SENSOR: &str = "filament_switch_sensor runout";
+
+/// A Klipper object that is a filament sensor (`filament_switch_sensor <name>` or `filament_motion_sensor <name>`).
+pub fn is_filament_sensor(object: &str) -> bool {
+    object.starts_with("filament_switch_sensor ") || object.starts_with("filament_motion_sensor ")
+}
+
 impl MachineProfile {
     pub const MAX_MMU_GATES: usize = 16;
     pub const TOOLCHANGER_TOOLS: usize = 3;
@@ -233,6 +244,7 @@ impl MachineProfile {
             macro_active_spool: false,
             devices: false,
             filament_sensors: 0,
+            runout_sensor: true,
             probe: true,
             bed_mesh: true,
             bed_screws: true,
@@ -264,6 +276,7 @@ impl MachineProfile {
             macro_active_spool: false,
             devices: true,
             filament_sensors: 2,
+            runout_sensor: false,
             probe: true,
             bed_mesh: true,
             bed_screws: false,
@@ -295,6 +308,7 @@ impl MachineProfile {
             macro_active_spool: false,
             devices: true,
             filament_sensors: 5,
+            runout_sensor: false,
             probe: true,
             bed_mesh: true,
             bed_screws: false,

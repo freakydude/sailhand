@@ -115,6 +115,27 @@ export component IconButton inherits Rectangle {
     }
 }
 
+// The switch of an on/off row; it only shows the state, the row around it takes the touch.
+export component Switch inherits Rectangle {
+    in property <bool> checked;
+    in property <bool> enabled: true;
+    width: 48px;
+    height: 28px;
+    border-radius: self.height / 2;
+    background: root.checked && root.enabled ? Theme.accent : Theme.surface;
+    border-width: root.checked ? 0px : 1px;
+    border-color: Theme.border;
+    animate background { duration: 120ms; }
+    Rectangle {
+        x: root.checked ? parent.width - self.width - 3px : 3px;
+        width: 22px;
+        height: 22px;
+        border-radius: self.height / 2;
+        background: !root.enabled ? Theme.disabled-foreground : root.checked ? Theme.on-accent : Theme.foreground;
+        animate x { duration: 120ms; }
+    }
+}
+
 // A setting that is on or off: the name at the left, a switch at the right edge; the whole row is the touch area.
 export component ToggleRow inherits Rectangle {
     in property <string> text;
@@ -155,23 +176,10 @@ export component ToggleRow inherits Rectangle {
             vertical-alignment: center;
             overflow: elide;
         }
-        Rectangle {
+        Switch {
             cross-axis-self-alignment: center;
-            width: 48px;
-            height: 28px;
-            border-radius: self.height / 2;
-            background: root.checked && root.enabled ? Theme.accent : Theme.surface;
-            border-width: root.checked ? 0px : 1px;
-            border-color: Theme.border;
-            animate background { duration: 120ms; }
-            Rectangle {
-                x: root.checked ? parent.width - self.width - 3px : 3px;
-                width: 22px;
-                height: 22px;
-                border-radius: self.height / 2;
-                background: !root.enabled ? Theme.disabled-foreground : root.checked ? Theme.on-accent : Theme.foreground;
-                animate x { duration: 120ms; }
-            }
+            checked: root.checked;
+            enabled: root.enabled;
         }
     }
 }

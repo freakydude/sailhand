@@ -32,6 +32,10 @@ pub(super) fn parse(name: &str, args: &[&str]) -> Result<Option<Command>, Comman
             fan: required_text(args, "FAN")?,
             stall: named_index(args, "STALL")?.is_none_or(|stall| stall != 0),
         })),
+        "SET_FILAMENT_SENSOR" => Ok(Command::SetFilamentSensor {
+            sensor: required_text(args, "SENSOR")?,
+            enabled: named_index(args, "ENABLE")?.is_none_or(|enable| enable != 0),
+        }),
         "SET_HEATER_TEMPERATURE" => Ok(Command::SetHeaterTemperature {
             heater: named_text(args, "HEATER").ok_or_else(|| CommandError::new("Missing parameter HEATER"))?,
             target: named_value(args, "TARGET")?.unwrap_or(0.0),

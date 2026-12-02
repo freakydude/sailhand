@@ -427,19 +427,53 @@ impl AfcStatus {
             .collect()
     }
 
-    /// The names of the switch sensors AFC creates for its lanes, hubs, buffers and toolheads (`AFC_utils.py` L42-90,
-    /// `<lane>_prep`, `<hub>_Hub`, …); they belong to its view, not to the printer's list of sensors.
-    pub fn owns_sensor(&self, name: &str) -> bool {
+    /// Where the switch sensor `name` (a Klipper object without its kind) sits, if AFC creates it for its lanes, hubs,
+    /// buffers and toolheads (`AFC_utils.py` L42-90, `<lane>_prep`, `<hub>_Hub`, …); such sensors belong to its view,
+    /// not to the printer's list of sensors.
+    pub fn sensor_site(&self, name: &str) -> Option<AfcSensorSite> {
         let of = |owner: &str, suffixes: &[&str]| {
-            name.strip_prefix(owner)
-                .and_then(|rest| rest.strip_prefix('_'))
-                .is_some_and(|rest| suffixes.contains(&rest))
+            let rest = name.strip_prefix(owner)?.strip_prefix('_')?;
+            suffixes.iter().position(|suffix| *suffix == rest)
         };
-        self.lanes.iter().any(|lane| of(&lane.name, &["prep", "load"]))
-            || self.hubs.iter().any(|hub| of(&hub.name, &["Hub"]))
-            || self.buffers.iter().any(|buffer| of(&buffer.name, &["expanded", "compressed"]))
-            || self.extruders.iter().any(|extruder| of(&extruder.name, &["tool_start", "tool_end"]))
+        let lane = self.lanes.iter().enumerate().find_map(|(index, lane)| {
+            of(&lane.name, &["prep", "load"]).map(|side| AfcSensorSite::Lane { index, exit: side == 1 })
+        });
+        let hub =
+            || self.hubs.iter().find_map(|hub| of(&hub.name, &["Hub"]).map(|_| AfcSensorSite::Hub(hub.name.clone())));
+        let buffer = || {
+            self.buffers.iter().find_map(|buffer| {
+                of(&buffer.name, &["expanded", "compressed"])
+                    .map(|side| AfcSensorSite::Buffer { name: buffer.name.clone(), compressed: side == 1 })
+            })
+        };
+        let toolhead = || {
+            self.extruders.iter().find_map(|extruder| {
+                of(&extruder.name, &["tool_start", "tool_end"])
+                    .map(|side| AfcSensorSite::Toolhead { extruder: extruder.name.clone(), end: side == 1 })
+            })
+        };
+        lane.or_else(hub).or_else(buffer).or_else(toolhead)
     }
+}
+
+/// Where one of AFC's switch sensors sits, see [`AfcStatus::sensor_site`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AfcSensorSite {
+    /// `prep` at the lane's entry, `load` at its exit (`exit`); `index` is the lane's place in [`AfcStatus::lanes`].
+    Lane {
+        index: usize,
+        exit: bool,
+    },
+    Hub(String),
+    Buffer {
+        name: String,
+        compressed: bool,
+    },
+    /// `tool_start` before the extruder gears, `tool_end` (`end`) after them.
+    Toolhead {
+        extruder: String,
+        end: bool,
+    },
 }
 
 /// The Klipper extruder of an `AFC_extruder`: `extruder_name` in its section, else its own name.

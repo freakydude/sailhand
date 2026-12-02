@@ -337,11 +337,17 @@ printer before building. The purpose of a Klipper sensor is stated too: `pause_o
 `insert_gcode` (insert, such as automatic loading). Plugin sensors serve their load path (position, homing, runout,
 sync feedback); the load path (`load_path.rs`) already places them.
 
-**Where they show.** Klipper's sensors as today (Extruder tab, or the Sensors tab of the Changer page: a list
-without a drawn path), with a switch per sensor in a flyout. Happy Hare's and AFC's at their place in the load path
-(the gate dialog, backlog P3), drawn switched off when they are. The context tells the effect: a sensor in a plain
-list stops reporting runout and insert; a point in the drawn load path is one the plugin does without. No text
-explains it, and the state after a restart is simply what the status reports.
+**Where they show (built).** Klipper's own sensors: the card "Filament sensors" of the Extruder tab opens a dialog with
+a switch per sensor; with several heads they are rows with switches on Changer › Sensors. Happy Hare's and AFC's
+sensors: switched on Changer › Sensors, one card per place (toolhead, buffer, unit, gates or lanes; a gate's entry
+and exit, AFC's prep and load side by side), also on a machine with an MMU alone. The gate dialog and the drawn load
+path stay display only and show a switched-off sensor as off. The context tells the effect: a sensor in a plain list
+stops reporting runout and insert; a point in the drawn load path is one the plugin does without. No text explains
+it, and the state after a restart is simply what the status reports. Owner: a sensor with a section of its own in
+`configfile.settings` is Klipper's, whatever its name; without one it belongs to the plugin.
+
+Not checked: switching off both buffer switches of Happy Hare (`mmu_buffer.py` handles one switched-off side as
+one-sided).
 
 ### Other switches
 
