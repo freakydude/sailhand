@@ -308,6 +308,80 @@ A device is tied to a tree node only where the printer states it; everything els
   stated devices. System: the rest, grouped by kind. A warning (a hot driver) is a hint at the device and, where the
   tie is stated, at its head; never a block.
 
+## Functions that can be switched (draft 2026-12-02)
+
+Besides what a part measures, some functions can be switched on and off while the printer runs. The same Klipper
+object can mean different things: what "off" does depends on who owns the function, and the configuration states the
+owner. The core models each such function once: the object, its owner, its purpose and, where there is one, its
+switch (command, status field, effect, whether it survives a restart). It shows where its owner shows it (the device
+rules above). Read from the upstream repositories on 2026-12-02: Klipper `master` e6c3e65, Happy Hare `main` 8ca5987
+(4.2.0), AFC `main` 5ea84ea, KTC-easy e881fe4, Moonraker `master` 73e8d79, Spoolman 0.27.1, moonraker-obico 3b0b6ca.
+
+### Filament sensors: one object, three owners
+
+All of them appear as `filament_switch_sensor <name>` or `filament_motion_sensor <name>` with `filament_detected`
+and `enabled`, and all take `SET_FILAMENT_SENSOR SENSOR=<name> ENABLE=0|1`. Except: AFC renames a sensor to
+`_filament_switch_sensor …` when `enable_sensors_in_gui` is off (`AFC_utils.py` L82-86); Happy Hare registers some
+sensors not at all (buffer parts, NFC and touch endstops; `register=False`) and reports its active ones also in
+`mmu.sensors` (`None` when switched off).
+
+| Owner | Stated by | Effect of `ENABLE=0` | After a restart |
+|---|---|---|---|
+| Klipper | its own section in `configfile.settings` | `runout_gcode`, `insert_gcode` and the pause stop; `filament_detected` keeps updating (`filament_switch_sensor.py` L63-68) | on again (`sensor_enabled = True` at start) |
+| Happy Hare | created by Happy Hare (`add_object`, no section); name in `mmu.sensors` or the load path naming | Happy Hare treats the sensor as absent (`check_sensor` → `None`), so loading and homing change | stays off: kept in `mmu_state_sensor_enabled`, also when switched from Mainsail (`mmu_sensor_utils.py` L304-309) |
+| AFC | created by AFC (prep and load of a lane, `<hub>_Hub`, `<extruder>_tool_start`/`_tool_end`) | only the runout reaction stops; loading still reads the sensor (`AFC_lane.py` L1172, L1301) | from AFC's `enable_runout`; whether a change is kept: not checked |
+
+The owner rule (own section means Klipper, none means a plugin) follows from the code; verify it read-only on a
+printer before building. The purpose of a Klipper sensor is stated too: `pause_on_runout` or `runout_gcode` (runout),
+`insert_gcode` (insert, such as automatic loading). Plugin sensors serve their load path (position, homing, runout,
+sync feedback); the load path (`load_path.rs`) already places them.
+
+**Where they show.** Klipper's sensors as today (Extruder tab, or the Sensors tab of the Changer page: a list
+without a drawn path), with a switch per sensor in a flyout. Happy Hare's and AFC's at their place in the load path
+(the gate dialog, backlog P3), drawn switched off when they are. The context tells the effect: a sensor in a plain
+list stops reporting runout and insert; a point in the drawn load path is one the plugin does without. No text
+explains it, and the state after a restart is simply what the status reports.
+
+### Other switches
+
+| Source | Function | Command | Status field | Sailhand |
+|---|---|---|---|---|
+| Klipper | filament width sensor (hall) | `ENABLE_`/`DISABLE_FILAMENT_WIDTH_SENSOR` | `is_active` | – |
+| Klipper | filament width sensor (tsl1401cl) | same | not checked | – |
+| Klipper | Z thermal adjust | `SET_Z_THERMAL_ADJUST ENABLE=` | `enabled` | – |
+| Klipper | drift compensation of `temperature_probe` | `TEMPERATURE_PROBE_ENABLE` | not checked | – |
+| Klipper | stepper motors | `SET_STEPPER_ENABLE`, `M84` | – | – |
+| Happy Hare | the whole MMU | `MMU ENABLE=` | `mmu.enabled` | read |
+| Happy Hare | endless spool | `MMU_ENDLESS_SPOOL ENABLE=` (kept) | `endless_spool_enabled` | yes |
+| Happy Hare | FlowGuard | `MMU_FLOWGUARD ENABLE=` | `flowguard.enabled` | shown |
+| Happy Hare | sync feedback | `MMU_SYNC_FEEDBACK ENABLE=` | `sync_feedback_enabled` | – |
+| Happy Hare | MMU LEDs | `MMU_LED ENABLE=` | `enabled` of the unit's LEDs | – |
+| Happy Hare | `MMU_FAN`, `MMU_NFC` | `ENABLE=` | not checked | – |
+| AFC | buffer, eSpooler assist | `ENABLE_`/`DISABLE_BUFFER`, `…_ESPOOLER_ASSIST` | not checked | – |
+| AFC | quiet mode | `AFC_QUIET_MODE ENABLE=` | not checked | – |
+| Tool changer | crash detection | `START_`/`STOP_TOOL_PROBE_CRASH_DETECTION` | none (`crash_detection_active` is internal) | – |
+| Tool changer | tool drop detection (usermod) | `TDD_START`/`TDD_STOP` | not checked | – |
+| Moonraker | power devices, WLED | `machine.device_power.on/off`, `machine.wled.on/off` | `locked_while_printing` per device | yes |
+| Moonraker | job queue | `server.job_queue.pause/start` | `server.job_queue.status` | not checked |
+
+**Read only, no switch.** Endstops and probes: `query_endstops.last_query` and `probe.last_query` fill only after
+`QUERY_ENDSTOPS` and `QUERY_PROBE`, nothing is pushed; Happy Hare's selector and touch endstops are no objects. Fits a
+"check sensors" view, not a switch. Moonraker `[sensor]` (measurements, for example over MQTT) and its `td1` component
+(TD-1 colour and TD of loaded filament). Spoolman has no switches; a spool has `archived` and `location`, and since
+0.27 a tag scan relay passes scans of readers (such as nfc2klipper) on to its clients; the reader list is not kept.
+moonraker-obico identifies itself as agent `Obico`, registers the remote method `obico_remote_event` and keeps its
+printer id in the database namespace `obico`; failure detection is set on the Obico server; nothing to switch locally
+was found (`moonraker_conn.py`, `app.py`).
+
+### Rules
+
+- A switch only where the status reports its state; otherwise at most an action button (crash detection).
+- No state of our own: Mainsail, macros and `PRINT_START` switch the same functions, and the status shows it at once.
+- No lock while printing (Mainsail has none either); switching a sensor off mid-print is a normal case.
+- The place tells the meaning, not a description: a switch carries the name of what it switches, nothing more. The
+  owner's effect matters for the core (what to offer where), not as text on the screen.
+- Feature request #249 (filament sensor switches) is the first step of this: Klipper's own sensors.
+
 ## Screens (draft for package D, 2026-11-11)
 
 Sketches before code; Frank's decisions of 2026-11-11 are marked, rejected variants named in one line. Content area
