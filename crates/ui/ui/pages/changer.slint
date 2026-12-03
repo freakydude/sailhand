@@ -144,7 +144,7 @@ component ServiceTab inherits VerticalLayout {
 
     if Printer.has-afc: AfcServiceTab {
         vertical-stretch: 1;
-        action-width: root.column - Theme.padding;
+        column: root.column;
     }
     // Beside the tool changer the MMU keeps compact tiles at their own height; the rest goes below the card.
     if Printer.has-mmu: MmuServiceTab {

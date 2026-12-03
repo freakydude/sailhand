@@ -176,6 +176,9 @@ impl MmuView {
         printer.set_has_afc(service.is_some());
         printer.set_afc_error(service.as_ref().is_some_and(|service| service.error));
         printer.set_afc_quiet_mode(service.as_ref().is_some_and(|service| service.quiet_mode));
+        let virtual_bypass = service.as_ref().and_then(|service| service.virtual_bypass);
+        printer.set_afc_has_bypass(virtual_bypass.is_some());
+        printer.set_afc_bypass(virtual_bypass.unwrap_or(false));
         printer.set_afc_state(service.as_ref().map_or("", |service| service.state.as_str()).into());
         let returns = service.map_or_else(Vec::new, |service| {
             service

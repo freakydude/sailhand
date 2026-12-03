@@ -24,7 +24,13 @@ const BUFFER_PREFIX: &str = "AFC_buffer ";
 /// Section prefixes of lanes in `configfile.settings` (lowercased like every section there).
 const LANE_SECTIONS: [&str; 2] = ["afc_stepper ", "afc_lane "];
 const HUB_SECTION: &str = "afc_hub ";
-const AFC_FIELDS: [&str; 5] = ["current_load", "current_state", "error_state", "quiet_mode", "lanes"];
+const AFC_FIELDS: [&str; 6] = ["current_load", "current_state", "error_state", "quiet_mode", "bypass_state", "lanes"];
+/// The virtual bypass switch AFC creates without a hardware `bypass` sensor (`AFC.py` L447-452, `AFC_utils.py` L42-90):
+/// a Klipper filament switch without a section of its own. With `enable_sensors_in_gui: False` its object is renamed
+/// with a leading underscore (L82-86); the G-code name stays `virtual_bypass`.
+pub const VIRTUAL_BYPASS: &str = "virtual_bypass";
+pub const VIRTUAL_BYPASS_OBJECT: &str = "filament_switch_sensor virtual_bypass";
+const HIDDEN_VIRTUAL_BYPASS_OBJECT: &str = "_filament_switch_sensor virtual_bypass";
 const LANE_FIELDS: [&str; 15] = [
     "unit",
     "extruder",
@@ -59,6 +65,10 @@ pub struct AfcStatus {
     pub error: bool,
     /// Quiet mode is on (`quiet_mode` of the status, always present; `AFC.py` L2553).
     pub quiet_mode: bool,
+    /// The virtual bypass switch: `Some(state)` where AFC has it, with `state` the `bypass_state` of the status
+    /// (`AFC.py` L2552; AFC switches it off itself while a lane is loaded, L863-866); `None` without it, also with a
+    /// hardware `bypass` sensor.
+    pub virtual_bypass: Option<bool>,
     /// The lane loaded into the toolhead (`current_load`).
     pub current_load: Option<String>,
     /// The lanes in the order of `AFC.lanes`.
@@ -174,12 +184,20 @@ pub struct AfcHead {
 
 pub(super) fn subscribe(subscription: &mut Subscription) {
     subscription.add(AFC_OBJECT, Some(&AFC_FIELDS));
+    subscription.add(HIDDEN_VIRTUAL_BYPASS_OBJECT, Some(&["enabled"]));
     for prefix in LANE_PREFIXES {
         subscription.add_each(prefix, Some(&LANE_FIELDS));
     }
     subscription.add_each(EXTRUDER_PREFIX, Some(&EXTRUDER_FIELDS));
     subscription.add_each(HUB_PREFIX, Some(&HUB_FIELDS));
     subscription.add_each(BUFFER_PREFIX, Some(&BUFFER_FIELDS));
+}
+
+/// The object of the virtual bypass is there, under either name; a visible one with a section of its own is a
+/// hardware sensor that merely carries the name.
+fn has_virtual_bypass(store: &ObjectStore, settings: &Value) -> bool {
+    store.object(HIDDEN_VIRTUAL_BYPASS_OBJECT).is_some()
+        || (store.object(VIRTUAL_BYPASS_OBJECT).is_some() && section(settings, "", VIRTUAL_BYPASS_OBJECT).is_none())
 }
 
 pub(super) fn read_afc(store: &ObjectStore) -> Option<AfcStatus> {
@@ -198,6 +216,7 @@ pub(super) fn read_afc(store: &ObjectStore) -> Option<AfcStatus> {
         state: text(afc, "current_state").to_owned(),
         error: flag(afc, "error_state"),
         quiet_mode: flag(afc, "quiet_mode"),
+        virtual_bypass: has_virtual_bypass(store, settings).then(|| flag(afc, "bypass_state")),
         current_load: Some(text(afc, "current_load")).filter(|lane| !lane.is_empty()).map(str::to_owned),
         hubs: distinct(lanes.iter().filter_map(|lane| lane.hub.as_deref()))
             .map(|hub| read_hub(store, settings, hub))
@@ -625,6 +644,25 @@ mod tests {
         assert_eq!(afc.lanes[0].extruder, "extruder");
         assert!(!afc.lanes[2].filled);
         assert!(afc.heads.is_empty() && !afc.several_units);
+    }
+
+    /// The virtual bypass is there under either object name and reports `bypass_state`; a section of its own (a
+    /// hardware sensor) or no object at all means none.
+    #[test]
+    fn reads_the_virtual_bypass_under_either_name() {
+        let read = |objects: Value| {
+            let mut status = json!({ "AFC": { "bypass_state": true, "lanes": [] }, "configfile": { "settings": {} } });
+            status.as_object_mut().unwrap().extend(objects.as_object().unwrap().clone());
+            read_afc(&store(status)).unwrap().virtual_bypass
+        };
+        let switch = json!({ "enabled": true });
+
+        assert_eq!(read(json!({ "filament_switch_sensor virtual_bypass": switch })), Some(true));
+        assert_eq!(read(json!({ "_filament_switch_sensor virtual_bypass": switch })), Some(true));
+        assert_eq!(read(json!({})), None);
+        let hardware = json!({ "filament_switch_sensor virtual_bypass": switch,
+                               "configfile": { "settings": { "filament_switch_sensor virtual_bypass": {} } } });
+        assert_eq!(read(hardware), None);
     }
 
     /// AFC's tool changer after `templates/AFC_Hardware_U1.cfg`: each `AFC_extruder` with `toolchanger_unit` is a head

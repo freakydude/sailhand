@@ -136,7 +136,59 @@ fn afc_changer(session: &mut Session) -> Result<(), String> {
 
     session.window.global::<Navigation>().set_changer_tab(ChangerTab::Service);
     session.show_page(Page::Changer, "afc-changer-service")?;
+    afc_switches(session)?;
     afc_error(session)
+}
+
+/// The switches of the Service tab end to end (the callback the tap calls, the command, the fake's echo, the state the
+/// page shows): quiet mode, then the virtual bypass, which AFC refuses while a lane is loaded. Leaves both off and the
+/// lane in use loaded again.
+fn afc_switches(session: &mut Session) -> Result<(), String> {
+    let quiet = |session: &Session| session.window.global::<Printer>().get_afc_quiet_mode();
+    session.window.global::<Actions>().invoke_afc_set_quiet_mode(true);
+    session.wait_until("quiet mode on", |snapshot| snapshot.status.afc.as_ref().is_some_and(|afc| afc.quiet_mode))?;
+    session.pump(Duration::from_millis(300));
+    if !quiet(session) {
+        return Err("the Service tab should show quiet mode on".into());
+    }
+    session.show_page(Page::Changer, "afc-changer-service-quiet")?;
+
+    // A lane is loaded: AFC switches the bypass back off and the page keeps showing it off.
+    let loaded = session.presenter.snapshot().status.afc.and_then(|afc| afc.current_load);
+    session.window.global::<Actions>().invoke_afc_set_bypass(true);
+    session.settle_replies(Duration::from_secs(1));
+    session.pump(Duration::from_millis(300));
+    if session.window.global::<Printer>().get_afc_bypass() {
+        return Err("AFC refuses the bypass with a lane loaded, the page should show it off".into());
+    }
+    session.show_page(Page::Changer, "afc-changer-service-bypass-refused")?;
+
+    if let Some(lane) = &loaded {
+        session.service.send(Command::UnloadLane { lane: LaneId::Afc(lane.clone()) });
+        session.wait_until("nothing loaded", |snapshot| {
+            snapshot.status.afc.as_ref().is_some_and(|afc| afc.current_load.is_none())
+        })?;
+    }
+    session.window.global::<Actions>().invoke_afc_set_bypass(true);
+    session.wait_until("bypass on", |snapshot| {
+        snapshot.status.afc.as_ref().is_some_and(|afc| afc.virtual_bypass == Some(true))
+    })?;
+    session.pump(Duration::from_millis(300));
+    if !session.window.global::<Printer>().get_afc_bypass() {
+        return Err("the Service tab should show the bypass on".into());
+    }
+    session.show_page(Page::Changer, "afc-changer-service-bypass")?;
+
+    session.window.global::<Actions>().invoke_afc_set_bypass(false);
+    session.window.global::<Actions>().invoke_afc_set_quiet_mode(false);
+    session.wait_until("both switches off", |snapshot| {
+        snapshot.status.afc.as_ref().is_some_and(|afc| !afc.quiet_mode && afc.virtual_bypass == Some(false))
+    })?;
+    session.pump(Duration::from_millis(300));
+    if let Some(lane) = &loaded {
+        change_tool(session, lane)?;
+    }
+    Ok(())
 }
 
 /// The tile row of a lane on the Gates tab.

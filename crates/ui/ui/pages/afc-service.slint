@@ -52,27 +52,22 @@ export component AfcServiceTab inherits VerticalLayout {
     padding: Theme.padding;
     spacing: Theme.spacing;
 
-    // Width of the buttons on the right, the same as in the other cards of the Service tab.
-    in property <length> action-width: 168px;
+    // Width of one of the four columns of the Service tab; the buttons in a card take off the card's padding.
+    in property <length> column: 176px;
+    property <length> action-width: root.column - Theme.padding;
     property <bool> error: Printer.afc-error;
 
-    Card {
-        vertical-stretch: 0;
-        title: @tr("AFC");
-        icon: Icons.mmu-maintenance;
+    // State and switches in one row of the grid, so the list below shows four lanes without scrolling.
+    HorizontalLayout {
+        height: Theme.touch;
+        spacing: Theme.spacing;
         // The place a message about an AFC error leads to.
         Rectangle {
-            height: Theme.touch;
-            // Placed, not laid out: its padding follows the list below, whose size depends on this card.
+            background: Theme.surface;
+            border-radius: Theme.radius;
             HorizontalLayout {
-                x: 0;
-                y: 0;
-                width: parent.width;
-                height: parent.height;
                 spacing: Theme.spacing;
-                padding-left: Theme.spacing;
-                // Ends where the rows of the list below end, which leave room for its scroll bar.
-                padding-right: self.width - returns.row-width;
+                padding-left: Theme.dialog-padding;
                 IconLabel {
                     horizontal-stretch: 1;
                     icon: root.error ? Icons.state-error : Printer.afc-state == "Idle" ? Icons.ui-check : Icons.ui-info;
@@ -91,10 +86,16 @@ export component AfcServiceTab inherits VerticalLayout {
             Highlight { place: Place.afc-service; }
         }
         ToggleRow {
-            height: Theme.row-height-small;
+            width: root.column;
             text: @tr("Quiet mode");
             checked: Printer.afc-quiet-mode;
             toggled => { Actions.afc-set-quiet-mode(!Printer.afc-quiet-mode); }
+        }
+        if Printer.afc-has-bypass: ToggleRow {
+            width: root.column;
+            text: @tr("Bypass");
+            checked: Printer.afc-bypass;
+            toggled => { Actions.afc-set-bypass(!Printer.afc-bypass); }
         }
     }
     Card {

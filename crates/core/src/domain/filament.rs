@@ -2,7 +2,7 @@
 //! than to Happy Hare.
 
 use super::load_path;
-use crate::sources::afc::{AfcSensorSite, AfcStatus};
+use crate::sources::afc::{self, AfcSensorSite, AfcStatus};
 use crate::sources::happy_hare::is_shown_by_mmu;
 use crate::sources::klipper::{FilamentSensor, SensorOwner};
 use crate::sources::macro_conventions::FilamentMacros;
@@ -28,21 +28,23 @@ pub fn handling(sources: &Sources, status: &PrinterStatus) -> FilamentHandling {
 
 /// The filament sensors of the printer itself: every sensor that has a section of its own in Klipper's configuration,
 /// whatever its name. Of the others, the ones Happy Hare (while in charge) and AFC create belong to their load paths
-/// (`load_path`, [`path_sensor_groups`]); the rest stay, and so do Happy Hare's toolhead sensors that no head can claim.
+/// (`load_path`, [`path_sensor_groups`]) and AFC's virtual switches belong to its Service tab; the rest stay, and so do
+/// Happy Hare's toolhead sensors that no head can claim.
 pub fn printer_sensors(status: &PrinterStatus) -> impl Iterator<Item = &FilamentSensor> {
     status
         .filament_sensors
         .iter()
         .filter(move |sensor| sensor.owner == SensorOwner::Klipper || plugin_site(status, sensor).is_none())
-        .filter(move |sensor| !is_afc_quiet_mode_sensor(status, sensor))
+        .filter(move |sensor| !is_afc_virtual_switch(status, sensor))
 }
 
-/// The name of the virtual sensor AFC creates for quiet mode (`show_quiet_mode`, `AFC.py` L455-458 at 5ea84ea). It has
-/// no section of its own and mirrors `quiet_mode`, which AFC's Service tab switches, so it is not a filament sensor.
-const AFC_QUIET_MODE_SENSOR: &str = "quiet_mode";
+/// The virtual switches AFC creates without a section of its own: `quiet_mode` (`show_quiet_mode`, `AFC.py` L455-458
+/// at 5ea84ea) mirrors `quiet_mode` and `virtual_bypass` (L447-452) is the bypass; AFC's Service tab switches both, so
+/// they are no filament sensors.
+const AFC_VIRTUAL_SWITCHES: [&str; 2] = ["quiet_mode", afc::VIRTUAL_BYPASS];
 
-fn is_afc_quiet_mode_sensor(status: &PrinterStatus, sensor: &FilamentSensor) -> bool {
-    status.afc.is_some() && sensor.owner == SensorOwner::Plugin && sensor.name() == AFC_QUIET_MODE_SENSOR
+fn is_afc_virtual_switch(status: &PrinterStatus, sensor: &FilamentSensor) -> bool {
+    status.afc.is_some() && sensor.owner == SensorOwner::Plugin && AFC_VIRTUAL_SWITCHES.contains(&sensor.name())
 }
 
 /// Where a plugin's sensor sits, which decides the card it is listed on.
@@ -243,11 +245,12 @@ mod tests {
         assert_eq!(left, ["filament_switch_sensor lane1_runout"]);
     }
 
-    /// AFC's virtual `quiet_mode` sensor lives on AFC's Service tab; a sensor of that name without AFC stays, and so do
-    /// AFC's other virtual sensors.
+    /// AFC's virtual `quiet_mode` and `virtual_bypass` sensors live on AFC's Service tab; sensors of those names
+    /// without AFC stay, and so does a hardware `bypass` sensor (a section of its own).
     #[test]
-    fn afcs_quiet_mode_is_no_filament_sensor() {
-        let sensors = ["quiet_mode", "virtual_bypass"].map(plugin_sensor).to_vec();
+    fn afcs_virtual_switches_are_no_filament_sensors() {
+        let mut sensors = ["quiet_mode", "virtual_bypass", "bypass"].map(plugin_sensor).to_vec();
+        sensors[2].owner = SensorOwner::Klipper;
         let with_afc = PrinterStatus {
             afc: Some(AfcStatus::default()),
             filament_sensors: sensors.clone(),
@@ -255,8 +258,8 @@ mod tests {
         };
         let without_afc = PrinterStatus { filament_sensors: sensors, ..PrinterStatus::default() };
 
-        assert_eq!(names(&with_afc), ["filament_switch_sensor virtual_bypass"]);
-        assert_eq!(names(&without_afc).len(), 2);
+        assert_eq!(names(&with_afc), ["filament_switch_sensor bypass"]);
+        assert_eq!(names(&without_afc).len(), 3);
     }
 
     fn plugin_sensor(name: &str) -> FilamentSensor {

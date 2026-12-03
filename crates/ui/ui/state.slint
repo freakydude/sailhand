@@ -221,6 +221,9 @@ export global Printer {
     in property <string> afc-state;
     // AFC's quiet mode (slower, quieter moves), switched on the Service tab.
     in property <bool> afc-quiet-mode;
+    // AFC has its virtual bypass switch; `afc-bypass` is its state (AFC's `bypass_state`), shown on the Service tab.
+    in property <bool> afc-has-bypass;
+    in property <bool> afc-bypass;
     in property <[AfcHubReturnItem]> afc-hub-returns;
     in property <[AfcToolItem]> afc-tools;
     // The Gates tab has tiles: the gates of Happy Hare or the lanes of AFC (then only the tabs Gates and Extruder).

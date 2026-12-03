@@ -100,6 +100,7 @@ pub fn command_name(command: &Command) -> String {
         Command::ResetToolMap => "Reset Tool Map".to_owned(),
         Command::AfcResetFailure => "AFC Reset Failure".to_owned(),
         Command::AfcQuietMode { .. } => "AFC Quiet Mode".to_owned(),
+        Command::AfcBypass { .. } => "AFC Bypass".to_owned(),
         Command::AfcResetLane { .. } => "AFC Reset Lane".to_owned(),
         Command::SetActiveSpool { .. } => "Set Active Spool".to_owned(),
         Command::AssignToolSpool { .. } => "Assign Tool Spool".to_owned(),

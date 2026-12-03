@@ -349,7 +349,7 @@ fn sensor_names(printer: &Printer) -> Vec<String> {
         // `toolhead_runout` belongs to the voron base of the AFC profiles, not to AFC.
         .filter(|name| name != "toolhead_runout")
         // AFC's virtual quiet-mode sensor is not a switch of the load path (see `afc_has_a_virtual_quiet_mode_sensor...`).
-        .filter(|name| name != "quiet_mode")
+        .filter(|name| name != "quiet_mode" && name != "virtual_bypass")
         .collect();
     sensors.sort();
     sensors
@@ -541,4 +541,24 @@ fn the_afc_tool_changer_has_no_switch_sensors_because_the_u1_template_has_no_pin
 
     assert!(sensor_names(&printer).is_empty());
     assert!(!names(&printer).iter().any(|name| name.starts_with("AFC_buffer")));
+}
+
+/// Without a hardware `bypass` sensor AFC creates the virtual `filament_switch_sensor virtual_bypass` (`AFC.py`
+/// L447-452), which `SET_FILAMENT_SENSOR` switches; AFC refuses it while a lane is loaded (L863-866).
+#[test]
+fn afc_has_a_virtual_bypass_switch_without_a_section_of_its_own() {
+    let mut printer = with(MachineProfile::afc());
+    assert!(names(&printer).contains(&"filament_switch_sensor virtual_bypass".to_owned()));
+    assert!(settings(&printer).get("filament_switch_sensor virtual_bypass").is_none());
+
+    // lane2 is loaded at the start.
+    run(&mut printer, "SET_FILAMENT_SENSOR SENSOR=virtual_bypass ENABLE=1").unwrap();
+    assert_eq!(printer.status()["AFC"]["bypass_state"], false);
+
+    run(&mut printer, "TOOL_UNLOAD").unwrap();
+    run(&mut printer, "SET_FILAMENT_SENSOR SENSOR=virtual_bypass ENABLE=1").unwrap();
+    assert_eq!(printer.status()["AFC"]["bypass_state"], true);
+    assert_eq!(printer.status()["filament_switch_sensor virtual_bypass"]["enabled"], true);
+    run(&mut printer, "SET_FILAMENT_SENSOR SENSOR=virtual_bypass ENABLE=0").unwrap();
+    assert_eq!(printer.status()["AFC"]["bypass_state"], false);
 }

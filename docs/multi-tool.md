@@ -369,6 +369,7 @@ one-sided).
 | AFC | buffer | `ENABLE_BUFFER BUFFER= LANE=`, `DISABLE_BUFFER BUFFER=` | `enabled` of `AFC_buffer <name>` (AFC itself switches it with the lane) | – |
 | AFC | eSpooler assist | `ENABLE_`/`DISABLE_ESPOOLER_ASSIST LANE=` | none (internal `enable_assist`) | – |
 | AFC | quiet mode | `AFC_QUIET_MODE ENABLE=` | `AFC.quiet_mode`; also the virtual `filament_switch_sensor quiet_mode` | AFC › Service |
+| AFC | virtual bypass (only without a hardware `bypass` sensor) | `SET_FILAMENT_SENSOR SENSOR=virtual_bypass ENABLE=`; AFC switches it off again while a lane is loaded | `AFC.bypass_state` (kept over a restart) | AFC › Service |
 | Tool changer | crash detection | `START_`/`STOP_TOOL_PROBE_CRASH_DETECTION` | none (`crash_detection_active` is internal) | – |
 | Tool changer | tool drop detection (usermod) | `TDD_START`/`TDD_STOP` | none (only in a fork, armed state internal) | – |
 | Moonraker | power devices, WLED | `machine.device_power.on/off`, `machine.wled.on/off` | `locked_while_printing` per device | yes |
@@ -376,8 +377,8 @@ one-sided).
 
 Checked on 2026-12-03 against the same commits; tool drop detection only in Contomo/klipper-toolchanger-hard 854e96b
 (not found upstream). AFC's virtual switches `quiet_mode` and `virtual_bypass` (`AFC.py` L447-458, created as
-`filament_switch_sensor` without a section of their own) are no sensors: quiet mode lives on AFC › Service and leaves
-the sensor lists; the virtual bypass is still listed as a sensor (open).
+`filament_switch_sensor` without a section of their own) are no sensors: both live on AFC › Service and leave the
+sensor lists. A hardware `filament_switch_sensor bypass` stays a sensor.
 
 **Read only, no switch.** Endstops and probes: `query_endstops.last_query` and `probe.last_query` fill only after
 `QUERY_ENDSTOPS` and `QUERY_PROBE`, nothing is pushed; Happy Hare's selector and touch endstops are no objects. Fits a

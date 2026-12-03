@@ -739,6 +739,12 @@ impl Printer {
     /// `SET_FILAMENT_SENSOR` is a mux command keyed by the name after the kind; an unknown name is an error (the
     /// wording follows `gcode.py` `_cmd_mux` and is assumed).
     fn set_filament_sensor(&mut self, name: &str, enabled: bool) -> Result<(), CommandError> {
+        if name == crate::afc::VIRTUAL_BYPASS
+            && let Some(afc) = self.afc.as_mut()
+        {
+            afc.set_virtual_bypass(enabled);
+            return Ok(());
+        }
         let object = self
             .object_names()
             .into_iter()

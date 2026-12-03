@@ -352,6 +352,10 @@ pub enum Command {
     AfcQuietMode {
         enabled: bool,
     },
+    /// Switches AFC's virtual bypass (`SET_FILAMENT_SENSOR SENSOR=virtual_bypass`); AFC refuses it while a lane is loaded.
+    AfcBypass {
+        enabled: bool,
+    },
     /// Pulls the filament of an AFC lane back out of the hub (`AFC_LANE_RESET`).
     AfcResetLane {
         lane: String,
@@ -521,6 +525,7 @@ impl Command {
             | Self::ResetToolMap
             | Self::AfcResetFailure
             | Self::AfcQuietMode { .. }
+            | Self::AfcBypass { .. }
             | Self::AfcResetLane { .. }
             | Self::AssignToolSpool { .. } => return None,
         };

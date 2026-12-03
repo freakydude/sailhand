@@ -739,6 +739,10 @@ fn a_lane_command_becomes_the_g_code_of_its_source() {
     assert_eq!(resolve(Command::AfcResetFailure), gcode("RESET_FAILURE"));
     assert_eq!(resolve(Command::AfcQuietMode { enabled: true }), gcode("AFC_QUIET_MODE ENABLE=1"));
     assert_eq!(resolve(Command::AfcQuietMode { enabled: false }), gcode("AFC_QUIET_MODE ENABLE=0"));
+    assert_eq!(
+        resolve(Command::AfcBypass { enabled: true }),
+        Ok(vec![Command::SetFilamentSensor { sensor: "filament_switch_sensor virtual_bypass".into(), enabled: true }])
+    );
     assert_eq!(resolve(Command::AfcResetLane { lane: "lane2".into() }), gcode("AFC_LANE_RESET LANE=lane2"));
     assert!(Command::AfcResetLane { lane: "lane2".into() }.moves_machine());
     assert!(!Command::MapToolToLane { tool: 0, lane: afc() }.moves_machine());

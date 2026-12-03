@@ -163,6 +163,8 @@ export global Sample {
         Printer.has-lanes = true;
         Printer.afc-state = "Idle";
         Printer.afc-quiet-mode = false;
+        Printer.afc-has-bypass = true;
+        Printer.afc-bypass = false;
         Printer.mmu-gates = [
             { title: "lane1", index: -1, availability: "available", name: "Red PLA", material: "PLA", colors: { first: #e03131, count: 1 }, has-color: true, tools: "T0", group: -1, selected: true, temperature: 210, spool-id: -1, entry-sensor: "detected", exit-sensor: "detected", sets-filament: true, can-pick-spool: false, can-refresh-spool: false },
             { title: "lane2", index: -1, availability: "available", name: "Green PETG", material: "PETG", colors: { first: #37b24d, count: 1 }, has-color: true, tools: "T1", group: -1, selected: false, temperature: 240, spool-id: -1, sets-filament: true, can-pick-spool: false, can-refresh-spool: false },

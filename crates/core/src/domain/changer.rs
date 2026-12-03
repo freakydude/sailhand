@@ -14,6 +14,9 @@ pub struct AfcService {
     pub error: bool,
     /// Quiet mode is on (`quiet_mode`); "Quiet mode" sends `AFC_QUIET_MODE ENABLE=`.
     pub quiet_mode: bool,
+    /// The virtual bypass switch, where AFC has one: `Some(state)` from `bypass_state`; "Bypass" sends
+    /// `SET_FILAMENT_SENSOR SENSOR=virtual_bypass ENABLE=`. A hardware `bypass` sensor is a filament sensor instead.
+    pub virtual_bypass: Option<bool>,
     /// The lanes "Back to hub" (`AFC_LANE_RESET`) can pull back, each with why not right now.
     pub hub_returns: Vec<HubReturn>,
 }
@@ -36,6 +39,7 @@ pub fn afc_service(status: &PrinterStatus) -> Option<AfcService> {
         state: afc.state.clone(),
         error: afc.error,
         quiet_mode: afc.quiet_mode,
+        virtual_bypass: afc.virtual_bypass,
         hub_returns: afc.hub_returns(),
     })
 }
@@ -65,6 +69,7 @@ mod tests {
                 state: "Error".into(),
                 error: true,
                 quiet_mode: true,
+                virtual_bypass: Some(false),
                 current_load: current_load.map(str::to_owned),
                 lanes: vec![
                     lane("lane2", Some(1), Some("Turtle_1"), Some(true)),
@@ -124,5 +129,6 @@ mod tests {
         assert!(service.error);
         assert_eq!(service.state, "Error");
         assert!(service.quiet_mode);
+        assert_eq!(service.virtual_bypass, Some(false));
     }
 }

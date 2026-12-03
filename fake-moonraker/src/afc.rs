@@ -25,7 +25,8 @@ const STATUS_LED_IN_TOOL: &str = "#0000ff";
 const STATUS_LED_READY: &str = "#00cc00";
 const STATUS_LED_NOT_READY: &str = "#ff0000";
 
-/// A log error (`AFC_error(msg, pause=False)`) reaches the console like Klipper's `respond_raw("!! ...")`; assumed.
+/// A log error reaches the console as `!! <message>` (`AFC_logger.py` L134-148 at 5ea84ea: `error` sends
+/// `"!! {}".format(message)`).
 const ERROR_PREFIX: &str = "!! ";
 
 /// A lane loaded without Spoolman data: `AFC_spool._set_values` logs "Defaulting weight to 1000 upon load" and takes
@@ -66,6 +67,8 @@ const BUFFER_STATE_ADVANCING: &str = "Advancing";
 /// The Klipper object of the switches of AFC (`AFC_utils.py` L55): `enable_sensors_in_gui: True` as in
 /// `config/AFC.cfg` L15 shows them; with `False` the object is called `_filament_switch_sensor <name>` (L82-84).
 const SWITCH_SENSOR: &str = "filament_switch_sensor";
+/// The G-code name of AFC's virtual bypass switch (`AFC.py` L447-452).
+pub const VIRTUAL_BYPASS: &str = "virtual_bypass";
 
 /// Spoolman spools on the lanes at the start: the red PLA, the black ABS (the spool Moonraker has active at its start)
 /// and the blue PLA.
@@ -239,6 +242,9 @@ pub struct Afc {
     error: bool,
     /// `AFC.quiet_mode`, off at the start; `AFC_QUIET_MODE ENABLE=` switches it (`AFC.py` L937-958).
     quiet_mode: bool,
+    /// `sensor_enabled` of the virtual bypass switch, which AFC creates without a hardware `bypass` sensor (`AFC.py`
+    /// L447-452); `SET_FILAMENT_SENSOR SENSOR=virtual_bypass ENABLE=` switches it, and `bypass_state` follows.
+    virtual_bypass: bool,
     /// Moonraker has the `spoolman` component, so AFC knows its server (`AFC.spoolman`, `AFC_utils.py` L444-454);
     /// without it `SET_SPOOL_ID` does nothing and AFC never sets the active spool.
     spoolman: bool,
@@ -336,6 +342,7 @@ impl Afc {
             buffer: None,
             error: false,
             quiet_mode: false,
+            virtual_bypass: false,
             spoolman,
             active_spool_events: Vec::new(),
             console: Vec::new(),
@@ -369,6 +376,21 @@ impl Afc {
         let head = self.shuttle?;
         let name = self.heads[head].lane_loaded.as_deref()?;
         self.lane_index(name)
+    }
+
+    /// `SET_FILAMENT_SENSOR SENSOR=virtual_bypass ENABLE=`. The command itself succeeds; enabled while a lane is loaded,
+    /// AFC switches it back off at its next status and logs an error (`get_bypass_state`, `AFC.py` L863-866).
+    pub fn set_virtual_bypass(&mut self, enabled: bool) {
+        match self.current().filter(|_| enabled) {
+            Some(lane) => {
+                self.virtual_bypass = false;
+                self.console.push(format!(
+                    "{ERROR_PREFIX}Cannot set virtual bypass, {} is currently loaded.",
+                    self.lanes[lane].name
+                ));
+            }
+            None => self.virtual_bypass = enabled,
+        }
     }
 
     /// The console lines of the last commands, oldest first.
@@ -716,6 +738,13 @@ impl Afc {
             format!("{SWITCH_SENSOR} quiet_mode"),
             json!({ "enabled": self.quiet_mode, "filament_detected": self.quiet_mode }),
         );
+        // Without a hardware `bypass` sensor AFC creates the virtual `filament_switch_sensor virtual_bypass` (L447-452,
+        // `AFC_utils.py` L42-90), likewise without a section of its own; `get_bypass_state` mirrors the switch into
+        // `filament_present` (L849-880).
+        objects.insert(
+            format!("{SWITCH_SENSOR} {VIRTUAL_BYPASS}"),
+            json!({ "enabled": self.virtual_bypass, "filament_detected": self.virtual_bypass }),
+        );
         match self.layout {
             AfcLayout::BoxTurtle => {
                 objects.insert(format!("AFC_hub {BOX_TURTLE_UNIT}"), self.hub_json());
@@ -834,7 +863,7 @@ impl Afc {
             "td1_present": false,
             "lane_data_enabled": false,
             "error_state": self.error,
-            "bypass_state": false,
+            "bypass_state": self.virtual_bypass,
             "quiet_mode": self.quiet_mode,
             "position_saved": false,
             "units": [format!("{unit_type} {unit_name}")],
@@ -1250,6 +1279,27 @@ mod tests {
             run(&mut afc, AfcCommand::QuietMode { enabled: Some(false) }).unwrap();
             assert_eq!(quiet(&afc).0, json!(false));
         }
+    }
+
+    #[test]
+    fn the_virtual_bypass_is_switched_and_refused_while_a_lane_is_loaded() {
+        let mut afc = box_turtle();
+        let bypass = |afc: &Afc| {
+            let status = afc.status();
+            (status["AFC"]["bypass_state"].clone(), status["filament_switch_sensor virtual_bypass"]["enabled"].clone())
+        };
+        assert_eq!(bypass(&afc), (json!(false), json!(false)));
+
+        // The Box Turtle starts with lane2 loaded.
+        afc.set_virtual_bypass(true);
+        assert_eq!(afc.take_console(), ["!! Cannot set virtual bypass, lane2 is currently loaded."]);
+        assert_eq!(bypass(&afc), (json!(false), json!(false)));
+
+        run(&mut afc, AfcCommand::ToolUnload { lane: None }).unwrap();
+        afc.set_virtual_bypass(true);
+        assert_eq!(bypass(&afc), (json!(true), json!(true)));
+        afc.set_virtual_bypass(false);
+        assert_eq!(bypass(&afc), (json!(false), json!(false)));
     }
 
     #[test]
