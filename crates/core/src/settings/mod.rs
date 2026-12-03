@@ -41,7 +41,8 @@ pub struct Settings {
     pub hide_temperature_reports: bool,
     /// Logs the program's own debug messages as well (for a bug report); `RUST_LOG` overrides it.
     pub verbose_log: bool,
-    /// Rotation of picture and touch in degrees (0, 90, 180 or 270, clockwise); only the framebuffer fallback uses it.
+    /// Rotation of picture and touch in degrees (0, 90, 180 or 270, clockwise). The framebuffer fallback turns both
+    /// itself; under cage the installer turns the output and the touch from this value.
     pub rotation: u16,
     /// Records the flow of each print in its own file (`record_flow`); only ever read from the file, written when set.
     pub record_flow: bool,

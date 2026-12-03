@@ -50,9 +50,10 @@ installer checks glibc, architecture and packages first and stops with a message
 | `-m <url>`                | Moonraker address                                                         |
 | `-d <folder>`             | `printer_data` folder. The default is `~/printer_data`.                   |
 | `-c stable\|beta`         | [Update channel](#updates-and-channels). The default is `stable`.         |
+| `-r 0\|90\|180\|270`      | [Turn the display](#turning-the-display) clockwise.                       |
 
 Run again, the installer keeps the Moonraker address and the `printer_data` folder of the existing installation
-unless they are given.
+unless they are given. In a terminal it asks for the rotation, Enter keeps the current one.
 
 The installer:
 
@@ -88,6 +89,26 @@ cd sailhand-setup && ./install.sh -m http://127.0.0.1:7125
 
 The options are the same as above. The folder `sailhand-setup` can be deleted afterwards.
 
+## Turning the display
+
+For a display mounted upside down (180) or a panel that is upright by nature (90 or 270), run the installer again
+with the rotation clockwise, or answer its question:
+
+```bash
+~/sailhand/install.sh -r 180
+```
+
+It stores the value as `rotation` in `sailhand.conf` and turns picture and touch together:
+
+- Under `cage` the compositor turns the picture: cage 0.1.4 (Bookworm) with its option `-r`, newer versions through
+  `wlr-randr`, which the installer adds then. The touch is turned by a libinput matrix in
+  `/etc/udev/rules.d/71-sailhand-touch-rotation.rules`. Sailhand keeps drawing on the GPU.
+- In the [framebuffer fallback](#framebuffer-fallback) Sailhand turns both itself.
+
+Updates through Moonraker keep the rotation. The `.deb` and the Arch package do not turn the display yet. The kernel
+option `video=…,rotate=` and `display_rotate` in `config.txt` do not help: the first turns only the text console,
+the second does not work with the KMS driver of current Raspberry Pi OS.
+
 ## Framebuffer fallback
 
 `cage` needs a DRM/KMS device (`/dev/dri/card*`). Small displays with only a framebuffer driver (SPI, fbtft, e.g.
@@ -95,13 +116,9 @@ The options are the same as above. The folder `sailhand-setup` can be deleted af
 `/dev/fbN` with software rendering, and the text console is detached from the framebuffer while it runs. HDMI and DSI
 displays use `cage`.
 
-Leave the display driver at `rotate=0` and set the rotation in `sailhand.conf` instead. Sailhand then turns picture
-and touch together:
-
-```ini
-[sailhand]
-rotation: 90    # 0, 90, 180 or 270, clockwise
-```
+Leave the display driver at `rotate=0` and [turn the display](#turning-the-display) with Sailhand instead, so that
+picture and touch turn together. Here `rotation` in `sailhand.conf` can also be changed by hand; restart Sailhand
+afterwards.
 
 ### Calibrating the touch panel
 
