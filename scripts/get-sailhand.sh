@@ -14,11 +14,11 @@ REPO="freakydude/sailhand"
 
 channel="stable"
 arguments=("$@")
-while getopts "m:d:c:" option; do
+while getopts "m:d:c:r:" option; do
   case $option in
     c) channel=$OPTARG ;;
-    m | d) ;;
-    *) echo "usage: $0 [-c stable|beta] [-m moonraker-url] [-d printer_data]"; exit 2 ;;
+    m | d | r) ;;
+    *) echo "usage: $0 [-c stable|beta] [-m moonraker-url] [-d printer_data] [-r 0|90|180|270]"; exit 2 ;;
   esac
 done
 

@@ -123,6 +123,12 @@ export global Actions {
     callback afc-reset-lane(string);
     callback map-tool-to-lane(int, int);
     callback mmu-set-endless-spool(bool);
+    // Switches sync feedback of the active unit on or off.
+    callback mmu-set-sync-feedback(bool);
+    // Switches AFC's quiet mode on or off.
+    callback afc-set-quiet-mode(bool);
+    // Switches AFC's virtual bypass on or off.
+    callback afc-set-bypass(bool);
     // Moves a gate into an EndlessSpool group: (gate, group).
     callback mmu-set-endless-spool-group(int, int);
     callback run-gcode(string);

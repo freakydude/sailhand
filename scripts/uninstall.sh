@@ -18,7 +18,7 @@ done
 
 sudo systemctl disable --now "$NAME.service" || true
 sudo rm -f "/etc/systemd/system/$NAME.service" "/etc/polkit-1/rules.d/50-$NAME.rules" \
-  "/etc/udev/rules.d/70-$NAME-backlight.rules"
+  "/etc/udev/rules.d/70-$NAME-backlight.rules" "/etc/udev/rules.d/71-$NAME-touch-rotation.rules"
 sudo rm -rf "/etc/$NAME"
 sudo systemctl daemon-reload
 sudo udevadm control --reload-rules || true

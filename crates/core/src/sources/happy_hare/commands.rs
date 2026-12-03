@@ -85,6 +85,12 @@ pub fn endless_spool(enabled: bool) -> String {
     format!("MMU_ENDLESS_SPOOL ENABLE={}", u8::from(enabled))
 }
 
+/// Switches sync feedback of the active unit on or off (`MMU_SYNC_FEEDBACK ENABLE=<0|1>`, without `UNIT` it applies to
+/// the active unit, `extras/mmu/commands/mmu_sync_feedback.py` L18-60 at 8ca5987).
+pub fn sync_feedback(enabled: bool) -> String {
+    format!("MMU_SYNC_FEEDBACK ENABLE={}", u8::from(enabled))
+}
+
 /// The EndlessSpool group of every gate; Happy Hare takes only the complete list (`GROUPS=`, one value per gate).
 pub fn endless_spool_groups(groups: &[u32]) -> String {
     let groups: Vec<String> = groups.iter().map(u32::to_string).collect();

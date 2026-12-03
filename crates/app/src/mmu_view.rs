@@ -175,6 +175,10 @@ impl MmuView {
         let service = changer::afc_service(status);
         printer.set_has_afc(service.is_some());
         printer.set_afc_error(service.as_ref().is_some_and(|service| service.error));
+        printer.set_afc_quiet_mode(service.as_ref().is_some_and(|service| service.quiet_mode));
+        let virtual_bypass = service.as_ref().and_then(|service| service.virtual_bypass);
+        printer.set_afc_has_bypass(virtual_bypass.is_some());
+        printer.set_afc_bypass(virtual_bypass.unwrap_or(false));
         printer.set_afc_state(service.as_ref().map_or("", |service| service.state.as_str()).into());
         let returns = service.map_or_else(Vec::new, |service| {
             service
@@ -575,6 +579,7 @@ fn show_state(printer: &Printer, mmu: &MmuStatus) {
     printer.set_mmu_servo(view::mmu_servo(mmu.servo).into());
     printer.set_mmu_has_buffer(mmu.sync_feedback.is_some());
     let feedback = mmu.sync_feedback.unwrap_or_default();
+    printer.set_mmu_sync_feedback(feedback.enabled);
     printer.set_mmu_buffer_state(view::mmu_buffer_state(feedback.state).into());
     printer.set_mmu_buffer_bias(feedback.bias as f32);
     printer.set_mmu_buffer_sides(view::mmu_buffer_sides(feedback.sides).into());

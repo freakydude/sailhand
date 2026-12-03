@@ -50,6 +50,9 @@ pub enum BufferSides {
 /// Buffer of the gear stepper: `bias` runs from -1 (tension) over 0 (neutral) to +1 (compressed).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct SyncFeedback {
+    /// The user's big switch of the active unit (`sync_feedback_enabled`, `unit/mmu_sync_feedback.py` L399-422 at
+    /// 8ca5987); [`Self::state`] reads `Disabled` while it is off.
+    pub enabled: bool,
     pub state: SyncFeedbackState,
     pub bias: f64,
     pub sides: BufferSides,
@@ -227,7 +230,12 @@ pub(super) fn read_sync_feedback(mmu: &Value, sensors: &[MmuSensor]) -> Option<S
         .and_then(Value::as_f64)
         .or_else(|| mmu.get("sync_feedback_bias_raw").and_then(Value::as_f64))
         .unwrap_or_default();
-    Some(SyncFeedback { state: SyncFeedbackState::parse(state), bias: bias.clamp(-1.0, 1.0), sides: sides(sensors) })
+    Some(SyncFeedback {
+        enabled: flag(mmu, "sync_feedback_enabled"),
+        state: SyncFeedbackState::parse(state),
+        bias: bias.clamp(-1.0, 1.0),
+        sides: sides(sensors),
+    })
 }
 
 /// A proportional sensor measures both sides (and adds virtual switches for them); else the fitted switches say.

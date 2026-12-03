@@ -254,7 +254,7 @@ fn write_general(before: Option<&Settings>, after: &Settings, body: &mut Documen
     ];
     let changed: Vec<_> =
         options.into_iter().filter(|(_, value)| before.is_none_or(|before| value(before) != value(after))).collect();
-    // Rotation (framebuffer fallback only), the flow recording and the update channel: written when set, never as a
+    // Rotation, the flow recording and the update channel: written when set, never as a
     // hint in a new file.
     let rotation_before = before.map_or(Settings::default().rotation, |before| before.rotation);
     let record_before = before.map_or(Settings::default().record_flow, |before| before.record_flow);

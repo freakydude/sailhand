@@ -27,6 +27,9 @@ pub(super) fn parse(name: &str, args: &[&str]) -> Result<Option<Command>, Comman
             enabled: named_index(args, "ENABLE")?.map(|value| value != 0),
             groups: named_text(args, "GROUPS").map(|groups| parse_groups(&groups)).transpose()?,
         })),
+        "MMU_SYNC_FEEDBACK" => {
+            Ok(Command::Mmu(MmuCommand::SyncFeedback { enabled: named_index(args, "ENABLE")?.map(|value| value != 0) }))
+        }
         "MMU_CHANGE_TOOL" => Ok(Command::Mmu(MmuCommand::ChangeTool { tool: required_index(args, "TOOL")? })),
         "MMU_LOAD" => Ok(Command::Mmu(MmuCommand::Load)),
         "MMU_UNLOAD" => Ok(Command::Mmu(MmuCommand::Unload)),

@@ -5,8 +5,10 @@
 # itself can install later releases.
 #
 # Run inside the unpacked folder: ./install.sh [-m <moonraker-url>] [-d <printer_data>] [-c stable|beta]
+#   [-r 0|90|180|270]
 # Running it again (also as ~/sailhand/install.sh) brings the setup outside the program folder up to date, which
-# Moonraker's updates do not touch; without -m and -d it keeps the values of the existing installation.
+# Moonraker's updates do not touch; without -m and -d it keeps the values of the existing installation. -r turns
+# picture and touch clockwise; without it the script asks in a terminal and otherwise keeps `rotation` of the settings.
 # Young software: use it with care and at your own risk (see the README).
 
 set -euo pipefail
@@ -17,25 +19,32 @@ INSTALL_DIR="$HOME/$NAME"
 SERVICE_FILE="/etc/systemd/system/$NAME.service"
 POLKIT_RULE="50-sailhand.rules"
 UDEV_RULE="70-sailhand-backlight.rules"
+TOUCH_ROTATION_RULE="/etc/udev/rules.d/71-sailhand-touch-rotation.rules"
 SETUP_MARKER="/etc/$NAME/setup-version"
 MOONRAKER=""
 DATA_DIR=""
 CHANNEL="stable"
+ROTATION=""
 # glibc of the build container (.github/workflows/build.yml); systems that also have cage and seatd.
 MIN_GLIBC="2.35"
 SUPPORTED_SYSTEMS="Debian 12 or 13, Raspberry Pi OS Bookworm or newer, Ubuntu or Armbian 22.04 or newer"
 
-while getopts "m:d:c:" option; do
+while getopts "m:d:c:r:" option; do
   case $option in
     m) MOONRAKER=$OPTARG ;;
     d) DATA_DIR=$OPTARG ;;
     c) CHANNEL=$OPTARG ;;
-    *) echo "usage: $0 [-m moonraker-url] [-d printer_data] [-c stable|beta]"; exit 2 ;;
+    r) ROTATION=$OPTARG ;;
+    *) echo "usage: $0 [-m moonraker-url] [-d printer_data] [-c stable|beta] [-r 0|90|180|270]"; exit 2 ;;
   esac
 done
 case $CHANNEL in
   stable | beta) ;;
   *) echo "channel must be stable or beta"; exit 2 ;;
+esac
+case $ROTATION in
+  "" | 0 | 90 | 180 | 270) ;;
+  *) echo "rotation must be 0, 90, 180 or 270"; exit 2 ;;
 esac
 
 # The value of an option in the existing service, e.g. `previous_option moonraker`; empty without one.
@@ -55,8 +64,59 @@ if [ -z "$DATA_DIR" ]; then
 fi
 MOONRAKER=${MOONRAKER:-http://127.0.0.1:7125}
 DATA_DIR=${DATA_DIR:-$HOME/printer_data}
+# Settings live next to the Klipper configs, so they can be edited in Mainsail or Fluidd and backups of printer_data
+# include them. The program creates the file with the defaults at its first start.
+SETTINGS_FILE="$DATA_DIR/config/sailhand.conf"
+# cage needs a DRM/KMS device. Without one (only a framebuffer driver such as fbtft) the fallback draws straight to
+# the framebuffer.
+FRAMEBUFFER_ONLY=""
+if ! compgen -G "/dev/dri/card*" > /dev/null && compgen -G "/dev/fb[0-9]*" > /dev/null; then
+  FRAMEBUFFER_ONLY="yes"
+fi
 
 report() { echo -e "\n###### $1"; }
+
+ROTATION_OPTION='^rotation[[:space:]]*[:=]'
+# `rotation` of the settings file; 0 without the file or the option.
+saved_rotation() {
+  grep -sE "$ROTATION_OPTION" "$SETTINGS_FILE" | head -n 1 | grep -oE '[0-9]+' || echo 0
+}
+# Sets `rotation` in the settings file and leaves the rest of it as it is. A new [sailhand] section goes to the top:
+# below the SAVE_CONFIG block at the end every line must start with `#*#`.
+save_rotation() {
+  if grep -qsE "$ROTATION_OPTION" "$SETTINGS_FILE"; then
+    sed -i -E "s/$ROTATION_OPTION.*/rotation: $ROTATION/" "$SETTINGS_FILE"
+  elif [ "$ROTATION" = 0 ]; then
+    return 0
+  elif grep -qs '^\[sailhand\]' "$SETTINGS_FILE"; then
+    sed -i "/^\[sailhand\]/a rotation: $ROTATION" "$SETTINGS_FILE"
+  elif [ -s "$SETTINGS_FILE" ]; then
+    sed -i "1i [sailhand]\nrotation: $ROTATION\n" "$SETTINGS_FILE"
+  else
+    mkdir -p "$(dirname "$SETTINGS_FILE")"
+    printf '[sailhand]\nrotation: %s\n' "$ROTATION" > "$SETTINGS_FILE"
+  fi
+}
+# The Wayland output transform for a clockwise rotation. Wayland counts counter-clockwise: wlroots turns the touch of
+# an output with transform 90 to (1 - y, x) (types/wlr_cursor.c, apply_output_transform), which is clockwise 270 in
+# the framebuffer fallback (crates/app/src/framebuffer/rotation.rs).
+wayland_transform() {
+  echo $(((360 - $1) % 360))
+}
+# libinput's calibration matrix that turns the touch with the picture. wlroots turns only touch devices mapped to an
+# output, and cage maps them only by udev's WL_OUTPUT, which wlroots 0.16 and later ignore (cage issue 243).
+touch_rotation_matrix() {
+  case $1 in
+    90) echo "0 1 0 -1 0 1" ;;
+    180) echo "-1 0 1 0 -1 1" ;;
+    270) echo "0 -1 1 1 0 0" ;;
+  esac
+}
+# True when cage turns its output by itself (-r, up to 0.1.4 as in Bookworm); later versions take the transform from
+# a client such as wlr-randr instead.
+cage_rotates_by_itself() {
+  grep -q "Rotate the output" <<< "$(/usr/bin/cage -h 2>&1 || true)"
+}
 
 if [ "$EUID" -eq 0 ]; then
   echo "Run as normal user; sudo is used where needed."
@@ -125,8 +185,20 @@ for file in "$NAME" release_info.json system-dependencies.json; do
   fi
 done
 
+if [ -z "$ROTATION" ]; then
+  ROTATION=$(saved_rotation)
+  if [ -t 0 ]; then
+    read -r -p "Turn the display clockwise by 0, 90, 180 or 270 degrees [$ROTATION]: " answer
+    ROTATION=${answer:-$ROTATION}
+  fi
+  case $ROTATION in
+    0 | 90 | 180 | 270) ;;
+    *) echo "rotation must be 0, 90, 180 or 270"; exit 2 ;;
+  esac
+fi
+
 report "Checking the system"
-echo "Moonraker: $MOONRAKER, printer_data: $DATA_DIR"
+echo "Moonraker: $MOONRAKER, printer_data: $DATA_DIR, rotation: $ROTATION degrees clockwise"
 glibc=$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{print $2}')
 if [ -n "$glibc" ] && ! printf '%s\n%s\n' "$MIN_GLIBC" "$glibc" | sort -V -C; then
   echo "This system has glibc $glibc; Sailhand needs $MIN_GLIBC or newer: $SUPPORTED_SYSTEMS."
@@ -158,6 +230,9 @@ if [ ${#missing[@]} -gt 0 ]; then
   exit 1
 fi
 sudo apt-get install -y "${packages[@]}"
+if [ -z "$FRAMEBUFFER_ONLY" ] && [ "$ROTATION" != 0 ] && ! cage_rotates_by_itself; then
+  sudo apt-get install -y wlr-randr
+fi
 sudo usermod -aG video,input,render "$USER" || true
 # Monitors on DDC/CI (brightness through ddcutil, if installed) need access to /dev/i2c-*.
 if getent group i2c > /dev/null; then
@@ -183,6 +258,24 @@ else
   echo "udev rules directory not found; Sailhand will not offer brightness and standby."
 fi
 
+report "Turning the display by $ROTATION degrees clockwise"
+save_rotation
+# The framebuffer fallback turns picture and touch itself; under cage the compositor turns the picture (service below)
+# and libinput the touch.
+if [ -z "$FRAMEBUFFER_ONLY" ] && [ "$ROTATION" != 0 ]; then
+  touchscreen='ACTION=="add|change", KERNEL=="event*", ENV{ID_INPUT_TOUCHSCREEN}=="1"'
+  printf '%s, ENV{LIBINPUT_CALIBRATION_MATRIX}="%s"\n' "$touchscreen" "$(touch_rotation_matrix "$ROTATION")" |
+    sudo tee "$TOUCH_ROTATION_RULE" > /dev/null
+  if [ -f /etc/udev/rules.d/99-touch-calibration.rules ]; then
+    echo "Note: /etc/udev/rules.d/99-touch-calibration.rules sets the touch matrix too and wins over the rotation;"
+    echo "remove it if taps land turned."
+  fi
+else
+  sudo rm -f "$TOUCH_ROTATION_RULE"
+fi
+sudo udevadm control --reload-rules || true
+sudo udevadm trigger --subsystem-match=input --action=change || true
+
 report "Installing to $INSTALL_DIR"
 if [ "$SOURCE_DIR" != "$INSTALL_DIR" ]; then
   mkdir -p "$INSTALL_DIR"
@@ -193,19 +286,25 @@ fi
 chmod 0755 "$INSTALL_DIR/$NAME" "$INSTALL_DIR/install.sh" "$INSTALL_DIR/uninstall.sh"
 
 report "Creating $SERVICE_FILE"
-# Settings live next to the Klipper configs, so they can be edited in Mainsail or Fluidd and backups of printer_data
-# include them. The program creates the file with the defaults at its first start.
-SETTINGS_FILE="$DATA_DIR/config/sailhand.conf"
 USER_ID=$(id -u)
 ARGUMENTS="--moonraker $MOONRAKER --settings $SETTINGS_FILE --logfile $DATA_DIR/logs/sailhand.log"
+PROGRAM="$INSTALL_DIR/$NAME --fullscreen $ARGUMENTS"
+transform=$(wayland_transform "$ROTATION")
 # -d: no client-side frame, otherwise winit keeps room for its title bar after leaving fullscreen (black bar).
-START="/usr/bin/cage -d -s -- $INSTALL_DIR/$NAME --fullscreen $ARGUMENTS"
+if [ "$ROTATION" = 0 ]; then
+  START="/usr/bin/cage -d -s -- $PROGRAM"
+elif cage_rotates_by_itself; then
+  # Each -r turns by one Wayland step of 90 degrees.
+  START="/usr/bin/cage -d -s $(printf -- '-r %.0s' $(seq $((transform / 90))))-- $PROGRAM"
+else
+  # Through sh: the script lies in the program folder, which Moonraker's updates replace.
+  START="/usr/bin/cage -d -s -- /bin/sh $INSTALL_DIR/rotate-output.sh $transform $PROGRAM"
+fi
 CONSOLE_LINES=""
 FRAMEBUFFER_HINT=""
-# cage needs a DRM/KMS device. Without one (only a framebuffer driver such as fbtft) the fallback draws straight to
-# the framebuffer. The text console would draw into it as well, so it is detached from the framebuffer while the
+# The text console would draw into the framebuffer as well, so it is detached from the framebuffer while the
 # service runs (as root: `+`); systemd turns `$$` into `$`.
-if ! compgen -G "/dev/dri/card*" > /dev/null && compgen -G "/dev/fb[0-9]*" > /dev/null; then
+if [ -n "$FRAMEBUFFER_ONLY" ]; then
   echo "No DRM/KMS device, only a framebuffer: using the framebuffer fallback without cage."
   FRAMEBUFFER_HINT="Taps land off target (common on resistive SPI displays)? Calibrate: sudo bash $INSTALL_DIR/touch-calibrate.sh"
   START="$INSTALL_DIR/$NAME --framebuffer $ARGUMENTS"

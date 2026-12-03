@@ -353,23 +353,32 @@ one-sided).
 
 | Source | Function | Command | Status field | Sailhand |
 |---|---|---|---|---|
-| Klipper | filament width sensor (hall) | `ENABLE_`/`DISABLE_FILAMENT_WIDTH_SENSOR` | `is_active` | – |
-| Klipper | filament width sensor (tsl1401cl) | same | not checked | – |
-| Klipper | Z thermal adjust | `SET_Z_THERMAL_ADJUST ENABLE=` | `enabled` | – |
-| Klipper | drift compensation of `temperature_probe` | `TEMPERATURE_PROBE_ENABLE` | not checked | – |
+| Klipper | filament width sensor (hall) | `ENABLE_`/`DISABLE_FILAMENT_WIDTH_SENSOR` | `is_active` (starts from `enable`, default off) | – |
+| Klipper | filament width sensor (tsl1401cl) | same | none (no `get_status`) | – |
+| Klipper | Z thermal adjust | `SET_Z_THERMAL_ADJUST ENABLE=` | `enabled` (on again after a restart) | – |
+| Klipper | drift compensation of `temperature_probe` | `TEMPERATURE_PROBE_ENABLE PROBE=<name> ENABLE=` (on fails without a calibration) | `compensation_enabled` (0/1 or bool) | – |
+| Klipper | output pins (`output_pin`, `pwm_tool`, `pwm_cycle_time`) | `SET_PIN PIN=<name> VALUE=<0..scale>`; digital pins take 0 or 1 | `value` (0 to 1) | – |
 | Klipper | stepper motors | `SET_STEPPER_ENABLE`, `M84` | – | – |
-| Happy Hare | the whole MMU | `MMU ENABLE=` | `mmu.enabled` | read |
+| Happy Hare | the whole MMU | `MMU ENABLE=` (on again after a restart) | `mmu.enabled` | read |
 | Happy Hare | endless spool | `MMU_ENDLESS_SPOOL ENABLE=` (kept) | `endless_spool_enabled` | yes |
 | Happy Hare | FlowGuard | `MMU_FLOWGUARD ENABLE=` | `flowguard.enabled` | shown |
-| Happy Hare | sync feedback | `MMU_SYNC_FEEDBACK ENABLE=` | `sync_feedback_enabled` | – |
-| Happy Hare | MMU LEDs | `MMU_LED ENABLE=` | `enabled` of the unit's LEDs | – |
-| Happy Hare | `MMU_FAN`, `MMU_NFC` | `ENABLE=` | not checked | – |
-| AFC | buffer, eSpooler assist | `ENABLE_`/`DISABLE_BUFFER`, `…_ESPOOLER_ASSIST` | not checked | – |
-| AFC | quiet mode | `AFC_QUIET_MODE ENABLE=` | not checked | – |
+| Happy Hare | sync feedback of the active unit | `MMU_SYNC_FEEDBACK ENABLE=` | `sync_feedback_enabled` (`None` without a buffer) | MMU › Service |
+| Happy Hare | MMU LEDs | `MMU_LED [UNIT=] ENABLE=` | `enabled` of `mmu_leds <unit>` (may be a string from the config) | – |
+| Happy Hare | fan control | `MMU_FAN [UNIT=] ENABLE=` | `mmu.fans[i].enabled` | – |
+| Happy Hare | NFC readers | `MMU_NFC [UNIT=] [SHARED=1\|GATE=] ENABLE=` | `mmu.nfc[i].shared.enabled`, `….gates[<gate>].enabled` | – |
+| AFC | buffer | `ENABLE_BUFFER BUFFER= LANE=`, `DISABLE_BUFFER BUFFER=` | `enabled` of `AFC_buffer <name>` (AFC itself switches it with the lane) | – |
+| AFC | eSpooler assist | `ENABLE_`/`DISABLE_ESPOOLER_ASSIST LANE=` | none (internal `enable_assist`) | – |
+| AFC | quiet mode | `AFC_QUIET_MODE ENABLE=` | `AFC.quiet_mode`; also the virtual `filament_switch_sensor quiet_mode` | AFC › Service |
+| AFC | virtual bypass (only without a hardware `bypass` sensor) | `SET_FILAMENT_SENSOR SENSOR=virtual_bypass ENABLE=`; AFC switches it off again while a lane is loaded | `AFC.bypass_state` (kept over a restart) | AFC › Service |
 | Tool changer | crash detection | `START_`/`STOP_TOOL_PROBE_CRASH_DETECTION` | none (`crash_detection_active` is internal) | – |
-| Tool changer | tool drop detection (usermod) | `TDD_START`/`TDD_STOP` | not checked | – |
+| Tool changer | tool drop detection (usermod) | `TDD_START`/`TDD_STOP` | none (only in a fork, armed state internal) | – |
 | Moonraker | power devices, WLED | `machine.device_power.on/off`, `machine.wled.on/off` | `locked_while_printing` per device | yes |
-| Moonraker | job queue | `server.job_queue.pause/start` | `server.job_queue.status` | not checked |
+| Moonraker | job queue | `server.job_queue.pause/start` | `queue_state` (`ready`, `loading`, `starting`, `paused`) | – |
+
+Checked on 2026-12-03 against the same commits; tool drop detection only in Contomo/klipper-toolchanger-hard 854e96b
+(not found upstream). AFC's virtual switches `quiet_mode` and `virtual_bypass` (`AFC.py` L447-458, created as
+`filament_switch_sensor` without a section of their own) are no sensors: both live on AFC › Service and leave the
+sensor lists. A hardware `filament_switch_sensor bypass` stays a sensor.
 
 **Read only, no switch.** Endstops and probes: `query_endstops.last_query` and `probe.last_query` fill only after
 `QUERY_ENDSTOPS` and `QUERY_PROBE`, nothing is pushed; Happy Hare's selector and touch endstops are no objects. Fits a

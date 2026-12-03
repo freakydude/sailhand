@@ -219,6 +219,11 @@ export global Printer {
     in property <bool> has-afc;
     in property <bool> afc-error;
     in property <string> afc-state;
+    // AFC's quiet mode (slower, quieter moves), switched on the Service tab.
+    in property <bool> afc-quiet-mode;
+    // AFC has its virtual bypass switch; `afc-bypass` is its state (AFC's `bypass_state`), shown on the Service tab.
+    in property <bool> afc-has-bypass;
+    in property <bool> afc-bypass;
     in property <[AfcHubReturnItem]> afc-hub-returns;
     in property <[AfcToolItem]> afc-tools;
     // The Gates tab has tiles: the gates of Happy Hare or the lanes of AFC (then only the tabs Gates and Extruder).
@@ -254,6 +259,8 @@ export global Printer {
     // Position of the selector servo: up, down, move or unknown; empty when the selector has no servo.
     in property <string> mmu-servo;
     in property <bool> mmu-has-buffer;
+    // The user's switch for sync feedback (the buffer is only listed with it); the Service tab shows it with a buffer.
+    in property <bool> mmu-sync-feedback;
     // compressed | neutral | tension | inactive | disabled
     in property <string> mmu-buffer-state;
     // -1 (tension) over 0 (neutral) to +1 (compressed).

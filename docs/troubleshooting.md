@@ -52,10 +52,11 @@ The layout is made for 800x480 and scaled in fullscreen. Set the scale by hand w
 
 ## Touch is rotated or off target
 
-- Framebuffer fallback (SPI displays): leave the driver at `rotate=0` and set `rotation` in `[sailhand]`; see
-  [Framebuffer fallback](install.md#framebuffer-fallback).
+- Picture and touch upside down or on their side: [turn the display](install.md#turning-the-display) with the
+  installer. On SPI displays leave the driver at `rotate=0`.
 - Taps land beside the finger on a resistive panel: [calibrate the touch panel](install.md#calibrating-the-touch-panel).
-- Under `cage` Sailhand has no touch rotation; rotate the display in the system. Please report your display in a
+- Picture turned but taps land turned: a touch calibration in `/etc/udev/rules.d/99-touch-calibration.rules` sets
+  the same libinput matrix and wins. Please report your display in a
   [hardware support issue](https://github.com/freakydude/sailhand/issues/new/choose).
 
 ## A function is missing

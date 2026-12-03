@@ -119,6 +119,8 @@ pub struct HappyHare {
     /// EndlessSpool (`endless_spool_enabled`, off as in Happy Hare's default) and the group of each gate.
     endless_spool: bool,
     endless_spool_groups: Vec<u32>,
+    /// The user's switch for sync feedback (`sync_feedback_enabled`), on as in Happy Hare's default.
+    sync_feedback: bool,
     gate_status: Vec<i32>,
     /// Spoolman spool of each gate.
     gate_spool: Vec<Option<u32>>,
@@ -326,6 +328,7 @@ impl HappyHare {
             tool_to_gate: (0..gates).collect(),
             endless_spool: false,
             endless_spool_groups: (0..gates as u32).collect(),
+            sync_feedback: true,
             gate_status,
             gate_spool,
             gate_filament,
@@ -445,6 +448,10 @@ impl HappyHare {
                 Ok(())
             }
             MmuCommand::EndlessSpool { enabled, groups } => self.set_endless_spool(enabled, groups),
+            MmuCommand::SyncFeedback { enabled } => {
+                self.sync_feedback = enabled.unwrap_or(self.sync_feedback);
+                Ok(())
+            }
             MmuCommand::FakeFilament { position, direction } => {
                 self.held_position = Some(position);
                 self.direction = direction;
@@ -1061,8 +1068,10 @@ impl HappyHare {
             flowguard["encoder_mode"] = json!(true);
         }
         json!({
-            "sync_feedback_enabled": 1,
-            "sync_feedback_state": buffer.state,
+            "sync_feedback_enabled": u8::from(self.sync_feedback),
+            // `unavailable` and `disabled` are the strings of `get_sync_feedback_string` (`unit/mmu_sync_feedback.py`
+            // L399-422 at 8ca5987); switched off the state reads `disabled`.
+            "sync_feedback_state": if self.sync_feedback { buffer.state } else { "disabled" },
             "sync_feedback_bias_raw": buffer.bias,
             "sync_feedback_bias_modelled": buffer.bias,
             "sync_feedback_flow_rate": buffer.flow_rate,
@@ -1497,6 +1506,31 @@ mod tests {
         let status = mmu(&hare);
         assert_eq!(status["endless_spool_enabled"], 1);
         assert_eq!(status["endless_spool_groups"], json!([0, 0, 1]));
+    }
+
+    #[test]
+    fn sync_feedback_can_be_switched_and_then_reads_disabled() {
+        let mut hare = HappyHare::new(4, SpoolmanMode::Off).with_feedback(BufferKind::Proportional, false);
+        let state = |hare: &HappyHare| {
+            let status = hare.status("standby")["mmu"].clone();
+            (status["sync_feedback_enabled"].clone(), status["sync_feedback_state"].clone())
+        };
+        assert_eq!(state(&hare), (json!(1), json!("inactive")));
+
+        hare.apply(MmuCommand::SyncFeedback { enabled: Some(false) }, IDLE).unwrap();
+        assert_eq!(state(&hare), (json!(0), json!("disabled")));
+
+        hare.apply(MmuCommand::SyncFeedback { enabled: Some(true) }, IDLE).unwrap();
+        assert_eq!(state(&hare), (json!(1), json!("inactive")));
+    }
+
+    #[test]
+    fn without_a_buffer_the_switch_of_sync_feedback_stays_null() {
+        let mut hare = HappyHare::new(4, SpoolmanMode::Off).with_feedback(BufferKind::None, false);
+        hare.apply(MmuCommand::SyncFeedback { enabled: Some(false) }, IDLE).unwrap();
+
+        let status = hare.status("standby")["mmu"].clone();
+        assert!(status["sync_feedback_enabled"].is_null() && status["sync_feedback_state"].is_null());
     }
 
     #[test]
