@@ -60,6 +60,7 @@ impl Command {
             Self::SetLaneTemperature { lane, temperature } => lanes::set_temperature(status, lane, temperature)?,
             Self::MapToolToLane { tool, lane } => lanes::map_tool(status, tool, lane)?,
             Self::ResetToolMap => lanes::reset_tool_map(status)?,
+            Self::AfcQuietMode { enabled } => vec![lanes::afc_quiet_mode(status, enabled)?],
             Self::AfcResetFailure => vec![lanes::afc_reset_failure(status)?],
             Self::AfcResetLane { lane } => vec![lanes::afc_reset_lane(status, &lane)?],
             Self::AssignToolSpool { tool, spool_id } => assign_tool_spool(sources, status, tool, spool_id)?,

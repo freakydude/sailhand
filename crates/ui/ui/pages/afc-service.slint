@@ -8,11 +8,12 @@ import { Actions, Confirm, Place, Printer, Severity } from "../state.slint";
 import { StateIcons } from "../state-icons.slint";
 import { AfcHubReturnItem } from "../structs.slint";
 import { Highlight } from "../components/jump.slint";
-import { ButtonKind, Card, IconButton, IconLabel, ScrollList } from "../components/controls.slint";
+import { ButtonKind, Card, IconButton, IconLabel, ScrollList, ToggleRow } from "../components/controls.slint";
 
 // A lane with its button; the reason it is locked stands below its name.
 component HubReturnRow inherits Rectangle {
     in property <AfcHubReturnItem> item;
+    in property <length> action-width;
 
     HorizontalLayout {
         spacing: Theme.spacing;
@@ -34,7 +35,7 @@ component HubReturnRow inherits Rectangle {
             }
         }
         IconButton {
-            width: 168px;
+            width: root.action-width;
             icon: Icons.mmu-unload;
             icon-size: Theme.icon-small;
             text: @tr("Back to hub");
@@ -51,6 +52,8 @@ export component AfcServiceTab inherits VerticalLayout {
     padding: Theme.padding;
     spacing: Theme.spacing;
 
+    // Width of the buttons on the right, the same as in the other cards of the Service tab.
+    in property <length> action-width: 168px;
     property <bool> error: Printer.afc-error;
 
     Card {
@@ -60,10 +63,16 @@ export component AfcServiceTab inherits VerticalLayout {
         // The place a message about an AFC error leads to.
         Rectangle {
             height: Theme.touch;
+            // Placed, not laid out: its padding follows the list below, whose size depends on this card.
             HorizontalLayout {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
                 spacing: Theme.spacing;
                 padding-left: Theme.spacing;
-                padding-right: Theme.spacing;
+                // Ends where the rows of the list below end, which leave room for its scroll bar.
+                padding-right: self.width - returns.row-width;
                 IconLabel {
                     horizontal-stretch: 1;
                     icon: root.error ? Icons.state-error : Printer.afc-state == "Idle" ? Icons.ui-check : Icons.ui-info;
@@ -71,7 +80,7 @@ export component AfcServiceTab inherits VerticalLayout {
                     text: Printer.afc-state == "" ? "-" : Printer.afc-state;
                 }
                 if root.error: IconButton {
-                    width: 168px;
+                    width: root.action-width;
                     icon: Icons.mmu-recover;
                     text: @tr("Clear error");
                     horizontal: true;
@@ -80,6 +89,12 @@ export component AfcServiceTab inherits VerticalLayout {
                 }
             }
             Highlight { place: Place.afc-service; }
+        }
+        ToggleRow {
+            height: Theme.row-height-small;
+            text: @tr("Quiet mode");
+            checked: Printer.afc-quiet-mode;
+            toggled => { Actions.afc-set-quiet-mode(!Printer.afc-quiet-mode); }
         }
     }
     Card {
@@ -96,6 +111,7 @@ export component AfcServiceTab inherits VerticalLayout {
                 width: returns.row-width;
                 height: Theme.touch;
                 item: item;
+                action-width: root.action-width;
             }
         }
     }

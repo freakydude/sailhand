@@ -114,6 +114,11 @@ pub(super) fn afc_reset_failure(status: &PrinterStatus) -> Result<Command, Comma
     Ok(gcode(afc::RESET_FAILURE.to_owned()))
 }
 
+pub(super) fn afc_quiet_mode(status: &PrinterStatus, enabled: bool) -> Result<Command, CommandError> {
+    status.afc.as_ref().ok_or(CommandError::NoAfc)?;
+    Ok(gcode(afc::quiet_mode(enabled)))
+}
+
 pub(super) fn afc_reset_lane(status: &PrinterStatus, name: &str) -> Result<Command, CommandError> {
     Ok(gcode(afc::reset_lane(afc_lane(status, name)?)))
 }

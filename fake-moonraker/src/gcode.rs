@@ -220,6 +220,9 @@ pub enum AfcCommand {
     ResetMapping,
     /// `RESET_FAILURE` (`AFC_error.py` L58, L172-195).
     ResetFailure,
+    /// `AFC_QUIET_MODE [ENABLE=] [SPEED=]` (`AFC.py` L937-958 at 5ea84ea); a missing `ENABLE` keeps the state, and the
+    /// fake has no speed.
+    QuietMode { enabled: Option<bool> },
     /// `AFC_LANE_RESET LANE= [DISTANCE=]` (`AFC_functions.py` L178, L1640-1735); the fake does not move a distance.
     LaneReset { lane: Option<String> },
     /// `AFC_UNSELECT_TOOL` (`AFC_Toolchanger.py` L51-52, L153-190); only AFC's tool changer has it.
@@ -317,6 +320,10 @@ pub enum MmuCommand {
         enabled: Option<bool>,
         groups: Option<Vec<u32>>,
     },
+    /// `MMU_SYNC_FEEDBACK ENABLE=`: the user's switch for sync feedback; a missing parameter keeps the value.
+    SyncFeedback {
+        enabled: Option<bool>,
+    },
     /// `MMU_GATE_MAP GATE= SPOOLID= MATERIAL= COLOR= TEMP=`: the Spoolman spool of a gate (a negative id for none)
     /// and what Happy Hare keeps of its filament; a missing parameter keeps the value.
     GateMap {
@@ -390,6 +397,7 @@ impl MmuCommand {
             MmuCommand::SelectBypass => "MMU_SELECT_BYPASS",
             MmuCommand::MapTool { .. } | MmuCommand::ResetToolMap => "MMU_TTG_MAP",
             MmuCommand::EndlessSpool { .. } => "MMU_ENDLESS_SPOOL",
+            MmuCommand::SyncFeedback { .. } => "MMU_SYNC_FEEDBACK",
             MmuCommand::FakeTangle { .. } => "FAKE_MMU_TANGLE",
             MmuCommand::FakeFilament { .. } => "FAKE_MMU_FILAMENT",
         }
@@ -692,6 +700,18 @@ mod tests {
             ]
         );
         assert!(parse_script("MMU_ENDLESS_SPOOL GROUPS=0,-1").is_err());
+    }
+
+    #[test]
+    fn parses_mmu_sync_feedback() {
+        assert_eq!(
+            parse_script("MMU_SYNC_FEEDBACK ENABLE=0\nMMU_SYNC_FEEDBACK ENABLE=1\nMMU_SYNC_FEEDBACK").unwrap(),
+            vec![
+                Command::Mmu(MmuCommand::SyncFeedback { enabled: Some(false) }),
+                Command::Mmu(MmuCommand::SyncFeedback { enabled: Some(true) }),
+                Command::Mmu(MmuCommand::SyncFeedback { enabled: None }),
+            ]
+        );
     }
 
     #[test]

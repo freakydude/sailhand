@@ -3,7 +3,7 @@
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Actions, Confirm, Printer } from "../state.slint";
-import { ButtonKind, IconButton } from "../components/controls.slint";
+import { ButtonKind, IconButton, ToggleRow } from "../components/controls.slint";
 import { GateCheck } from "mmu-dialogs.slint";
 
 export component MmuServiceTab inherits Rectangle {
@@ -11,6 +11,9 @@ export component MmuServiceTab inherits Rectangle {
     // another card shares the tab (the tool changer's), so both fit.
     in property <bool> compact;
     property <length> tile-icon: root.compact ? Theme.icon-large : 40px;
+    // Width of one of the four columns both rows share (set by the Service tab, so other cards line up with it): a
+    // button sized by its text would put the edges of the rows apart.
+    in property <length> column;
 
     VerticalLayout {
         padding: Theme.padding;
@@ -27,6 +30,7 @@ export component MmuServiceTab inherits Rectangle {
             spacing: Theme.spacing;
             vertical-stretch: root.compact ? 0 : 1;
             IconButton {
+                width: root.column;
                 horizontal: root.compact;
                 icon-size: root.tile-icon;
                 icon: Icons.mmu-home;
@@ -37,6 +41,7 @@ export component MmuServiceTab inherits Rectangle {
                 clicked => { Actions.mmu-home(); }
             }
             IconButton {
+                width: root.column;
                 horizontal: root.compact;
                 icon-size: root.tile-icon;
                 icon: Icons.mmu-recover;
@@ -45,6 +50,7 @@ export component MmuServiceTab inherits Rectangle {
                 clicked => { Actions.mmu-recover(); }
             }
             IconButton {
+                width: root.column;
                 horizontal: root.compact;
                 icon-size: root.tile-icon;
                 icon: Icons.ui-unlock;
@@ -53,6 +59,7 @@ export component MmuServiceTab inherits Rectangle {
                 clicked => { Actions.mmu-unlock(); }
             }
             IconButton {
+                width: root.column;
                 horizontal: root.compact;
                 icon-size: root.tile-icon;
                 icon: Icons.motion-steppers-off;
@@ -70,7 +77,6 @@ export component MmuServiceTab inherits Rectangle {
             IconButton {
                 horizontal: root.compact;
                 icon-size: root.tile-icon;
-                horizontal-stretch: 2;
                 icon: Icons.mmu-check-gate;
                 text: @tr("Check all gates");
                 enabled: !Printer.motion-locked;
@@ -83,6 +89,7 @@ export component MmuServiceTab inherits Rectangle {
                 }
             }
             if Printer.mmu-servo != "": IconButton {
+                width: root.column;
                 horizontal: root.compact;
                 icon-size: root.tile-icon;
                 icon: Icons.mmu-servo-up;
@@ -92,6 +99,7 @@ export component MmuServiceTab inherits Rectangle {
                 clicked => { Actions.mmu-servo-up(); }
             }
             if Printer.mmu-servo != "": IconButton {
+                width: root.column;
                 horizontal: root.compact;
                 icon-size: root.tile-icon;
                 icon: Icons.mmu-servo-down;
@@ -100,6 +108,14 @@ export component MmuServiceTab inherits Rectangle {
                 enabled: !Printer.motion-locked;
                 clicked => { Actions.mmu-servo-down(); }
             }
+        }
+
+        // Switching it during a print is normal, so it is not locked.
+        if Printer.mmu-has-buffer: ToggleRow {
+            height: Theme.row-height-small;
+            text: @tr("Sync feedback");
+            checked: Printer.mmu-sync-feedback;
+            toggled => { Actions.mmu-set-sync-feedback(!Printer.mmu-sync-feedback); }
         }
     }
 }

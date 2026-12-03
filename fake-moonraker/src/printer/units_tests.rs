@@ -348,6 +348,8 @@ fn sensor_names(printer: &Printer) -> Vec<String> {
         .filter_map(|name| name.strip_prefix("filament_switch_sensor ").map(str::to_owned))
         // `toolhead_runout` belongs to the voron base of the AFC profiles, not to AFC.
         .filter(|name| name != "toolhead_runout")
+        // AFC's virtual quiet-mode sensor is not a switch of the load path (see `afc_has_a_virtual_quiet_mode_sensor...`).
+        .filter(|name| name != "quiet_mode")
         .collect();
     sensors.sort();
     sensors
@@ -504,6 +506,21 @@ fn afc_sensors_and_buffer_follow_the_tool_change() {
     assert_eq!(detected(&printer, "extruder_tool_end"), true);
     assert_eq!(detected(&printer, "lane3_prep"), true);
     assert_eq!(detected(&printer, "lane4_prep"), false);
+}
+
+/// `show_quiet_mode: True` (default, `AFC.py` L230) makes AFC create a virtual `filament_switch_sensor quiet_mode`
+/// (L455-458) that has no section of its own in the configuration.
+#[test]
+fn afc_has_a_virtual_quiet_mode_sensor_without_a_section_of_its_own() {
+    for profile in [MachineProfile::afc(), MachineProfile::afc_toolchanger()] {
+        let mut printer = with(profile);
+        assert!(names(&printer).contains(&"filament_switch_sensor quiet_mode".to_owned()));
+        assert!(settings(&printer).get("filament_switch_sensor quiet_mode").is_none());
+
+        run(&mut printer, "AFC_QUIET_MODE ENABLE=1").unwrap();
+        assert_eq!(printer.status()["AFC"]["quiet_mode"], true);
+        assert_eq!(printer.status()["filament_switch_sensor quiet_mode"]["enabled"], true);
+    }
 }
 
 #[test]

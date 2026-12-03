@@ -24,7 +24,7 @@ const BUFFER_PREFIX: &str = "AFC_buffer ";
 /// Section prefixes of lanes in `configfile.settings` (lowercased like every section there).
 const LANE_SECTIONS: [&str; 2] = ["afc_stepper ", "afc_lane "];
 const HUB_SECTION: &str = "afc_hub ";
-const AFC_FIELDS: [&str; 4] = ["current_load", "current_state", "error_state", "lanes"];
+const AFC_FIELDS: [&str; 5] = ["current_load", "current_state", "error_state", "quiet_mode", "lanes"];
 const LANE_FIELDS: [&str; 15] = [
     "unit",
     "extruder",
@@ -57,6 +57,8 @@ pub struct AfcStatus {
     /// `current_state`: `Idle`, `Loading`, `ToolSwap`, … (`AFC.py` L57).
     pub state: String,
     pub error: bool,
+    /// Quiet mode is on (`quiet_mode` of the status, always present; `AFC.py` L2553).
+    pub quiet_mode: bool,
     /// The lane loaded into the toolhead (`current_load`).
     pub current_load: Option<String>,
     /// The lanes in the order of `AFC.lanes`.
@@ -195,6 +197,7 @@ pub(super) fn read_afc(store: &ObjectStore) -> Option<AfcStatus> {
     Some(AfcStatus {
         state: text(afc, "current_state").to_owned(),
         error: flag(afc, "error_state"),
+        quiet_mode: flag(afc, "quiet_mode"),
         current_load: Some(text(afc, "current_load")).filter(|lane| !lane.is_empty()).map(str::to_owned),
         hubs: distinct(lanes.iter().filter_map(|lane| lane.hub.as_deref()))
             .map(|hub| read_hub(store, settings, hub))
@@ -527,6 +530,11 @@ pub const RESET_TOOL_MAP: &str = "RESET_AFC_MAPPING RUNOUT=no";
 /// Clears the error state and sets AFC idle; no resume (`RESET_FAILURE`, `AFC_error.py` L172-195).
 pub const RESET_FAILURE: &str = "RESET_FAILURE";
 
+/// Switches quiet mode on or off and keeps its speed (`AFC_QUIET_MODE ENABLE=<0|1>`, `AFC.py` L937-958 at 5ea84ea).
+pub fn quiet_mode(enabled: bool) -> String {
+    format!("AFC_QUIET_MODE ENABLE={}", u8::from(enabled))
+}
+
 /// Pulls the filament of `lane` back until the hub is clear (`AFC_LANE_RESET`, `AFC_functions.py` L1640-1750).
 pub fn reset_lane(lane: &str) -> String {
     format!("AFC_LANE_RESET LANE={lane}")
@@ -597,7 +605,7 @@ mod tests {
         };
         let store = store(json!({
             "AFC": { "current_load": "lane2", "current_state": "Idle", "error_state": false,
-                     "lanes": ["lane1", "lane2", "lane3", "lane4"] },
+                     "quiet_mode": true, "lanes": ["lane1", "lane2", "lane3", "lane4"] },
             "AFC_stepper lane1": lane("T0", json!(3), "#FF0000"),
             "AFC_stepper lane2": lane("T1", json!(null), ""),
             "AFC_stepper lane3": { "unit": "Turtle_1", "extruder": "extruder", "map": null, "spool_id": null,
@@ -610,6 +618,7 @@ mod tests {
         let afc = read_afc(&store).unwrap();
 
         assert_eq!(afc.current_load.as_deref(), Some("lane2"));
+        assert!(afc.quiet_mode);
         assert_eq!(afc.lanes.iter().map(|lane| lane.name.as_str()).collect::<Vec<_>>(), ["lane1", "lane2", "lane3"]);
         assert_eq!(afc.lanes.iter().map(|lane| lane.tool).collect::<Vec<_>>(), [Some(0), Some(1), None]);
         assert_eq!((afc.lanes[0].spool_id, afc.lanes[0].color), (Some(3), Some([255, 0, 0, 255])));

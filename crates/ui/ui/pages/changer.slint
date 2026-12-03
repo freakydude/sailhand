@@ -51,6 +51,8 @@ component SensorsTab inherits Rectangle {
 component ToolchangerCard inherits Card {
     title: @tr("Tool changer");
     icon: Icons.nav-changer;
+    // Width of the column of actions on the right.
+    in property <length> action-width: 160px;
 
     property <string> status: Printer.changer-status;
     property <Severity> severity: root.status == "error" ? Severity.error : root.status == "uninitialized" ? Severity.attention : root.status == "ready" ? Severity.neutral : Severity.info;
@@ -109,7 +111,7 @@ component ToolchangerCard inherits Card {
             }
         }
         VerticalLayout {
-            width: 160px;
+            width: root.action-width;
             spacing: Theme.spacing;
             IconButton {
                 icon: Icons.ui-refresh;
@@ -137,13 +139,18 @@ component ToolchangerCard inherits Card {
 
 // The cards of every changer the printer has, in the order MMU, AFC, tool changer.
 component ServiceTab inherits VerticalLayout {
+    // One grid of four columns for the buttons of every card, so their edges line up from card to card.
+    property <length> column: (self.width - 2 * Theme.padding - 3 * Theme.spacing) / 4;
+
     if Printer.has-afc: AfcServiceTab {
         vertical-stretch: 1;
+        action-width: root.column - Theme.padding;
     }
     // Beside the tool changer the MMU keeps compact tiles at their own height; the rest goes below the card.
     if Printer.has-mmu: MmuServiceTab {
         vertical-stretch: Printer.has-toolchanger ? 0 : 1;
         compact: Printer.has-toolchanger;
+        column: root.column;
     }
     if Printer.has-toolchanger: VerticalLayout {
         alignment: start;
@@ -152,6 +159,8 @@ component ServiceTab inherits VerticalLayout {
         padding-top: Printer.has-mmu || Printer.has-afc ? 0px : Theme.padding;
         ToolchangerCard {
             vertical-stretch: 0;
+            // The card's own padding comes off, so its buttons start where the last column above does.
+            action-width: root.column - Theme.padding;
             max-height: 160px;
         }
     }

@@ -395,6 +395,8 @@ fn bypass_tool_map_and_endless_spool_are_happy_hare_gcode() {
     assert_eq!(script(Command::MmuMapTool { tool: 3, gate: 1 }), "MMU_TTG_MAP TOOL=3 GATE=1");
     assert_eq!(script(Command::MmuResetToolMap), "MMU_TTG_MAP RESET=1");
     assert_eq!(script(Command::MmuEndlessSpool { enabled: true }), "MMU_ENDLESS_SPOOL ENABLE=1");
+    assert_eq!(script(Command::MmuSyncFeedback { enabled: true }), "MMU_SYNC_FEEDBACK ENABLE=1");
+    assert_eq!(script(Command::MmuSyncFeedback { enabled: false }), "MMU_SYNC_FEEDBACK ENABLE=0");
 }
 
 #[test]
@@ -735,6 +737,8 @@ fn a_lane_command_becomes_the_g_code_of_its_source() {
     );
     assert_eq!(resolve(Command::MapToolToLane { tool: 0, lane: LaneId::Bypass }), Err(CommandError::NotForBypass));
     assert_eq!(resolve(Command::AfcResetFailure), gcode("RESET_FAILURE"));
+    assert_eq!(resolve(Command::AfcQuietMode { enabled: true }), gcode("AFC_QUIET_MODE ENABLE=1"));
+    assert_eq!(resolve(Command::AfcQuietMode { enabled: false }), gcode("AFC_QUIET_MODE ENABLE=0"));
     assert_eq!(resolve(Command::AfcResetLane { lane: "lane2".into() }), gcode("AFC_LANE_RESET LANE=lane2"));
     assert!(Command::AfcResetLane { lane: "lane2".into() }.moves_machine());
     assert!(!Command::MapToolToLane { tool: 0, lane: afc() }.moves_machine());

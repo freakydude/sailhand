@@ -237,6 +237,8 @@ pub struct Afc {
     /// `AFC.error_state`; `current_state` is `Error` while it is set and `Idle` otherwise (`set_error_state`,
     /// `AFC_error.py` L154-160).
     error: bool,
+    /// `AFC.quiet_mode`, off at the start; `AFC_QUIET_MODE ENABLE=` switches it (`AFC.py` L937-958).
+    quiet_mode: bool,
     /// Moonraker has the `spoolman` component, so AFC knows its server (`AFC.spoolman`, `AFC_utils.py` L444-454);
     /// without it `SET_SPOOL_ID` does nothing and AFC never sets the active spool.
     spoolman: bool,
@@ -333,6 +335,7 @@ impl Afc {
             shuttle,
             buffer: None,
             error: false,
+            quiet_mode: false,
             spoolman,
             active_spool_events: Vec::new(),
             console: Vec::new(),
@@ -442,6 +445,10 @@ impl Afc {
             }
             AfcCommand::ResetFailure => {
                 self.error = false;
+                Ok(())
+            }
+            AfcCommand::QuietMode { enabled } => {
+                self.quiet_mode = enabled.unwrap_or(self.quiet_mode);
                 Ok(())
             }
             AfcCommand::LaneReset { lane } => self.lane_reset(lane.as_deref()),
@@ -702,6 +709,13 @@ impl Afc {
             objects
                 .insert(format!("{SWITCH_SENSOR} {name}"), json!({ "enabled": true, "filament_detected": detected }));
         }
+        // With `show_quiet_mode: True` (default, `AFC.py` L230) AFC creates a virtual `filament_switch_sensor
+        // quiet_mode` (L455-458, `AFC_utils.py` L42-90) that mirrors quiet mode (L821-847). It has no section of its
+        // own in the configuration.
+        objects.insert(
+            format!("{SWITCH_SENSOR} quiet_mode"),
+            json!({ "enabled": self.quiet_mode, "filament_detected": self.quiet_mode }),
+        );
         match self.layout {
             AfcLayout::BoxTurtle => {
                 objects.insert(format!("AFC_hub {BOX_TURTLE_UNIT}"), self.hub_json());
@@ -821,7 +835,7 @@ impl Afc {
             "lane_data_enabled": false,
             "error_state": self.error,
             "bypass_state": false,
-            "quiet_mode": false,
+            "quiet_mode": self.quiet_mode,
             "position_saved": false,
             "units": [format!("{unit_type} {unit_name}")],
             "lanes": self.lane_names(),
@@ -1215,6 +1229,27 @@ mod tests {
             (afc.status()["AFC"]["error_state"].clone(), afc.status()["AFC"]["current_state"].clone()),
             (json!(false), json!("Idle"))
         );
+    }
+
+    #[test]
+    fn quiet_mode_is_switched_and_mirrored_by_its_virtual_sensor() {
+        for mut afc in [box_turtle(), Afc::new(AfcLayout::Toolchanger, true)] {
+            let quiet = |afc: &Afc| {
+                let status = afc.status();
+                let sensor = &status["filament_switch_sensor quiet_mode"];
+                (status["AFC"]["quiet_mode"].clone(), sensor["enabled"].clone(), sensor["filament_detected"].clone())
+            };
+            assert_eq!(quiet(&afc), (json!(false), json!(false), json!(false)));
+
+            run(&mut afc, AfcCommand::QuietMode { enabled: Some(true) }).unwrap();
+            assert_eq!(quiet(&afc), (json!(true), json!(true), json!(true)));
+
+            run(&mut afc, AfcCommand::QuietMode { enabled: None }).unwrap();
+            assert_eq!(quiet(&afc).0, json!(true));
+
+            run(&mut afc, AfcCommand::QuietMode { enabled: Some(false) }).unwrap();
+            assert_eq!(quiet(&afc).0, json!(false));
+        }
     }
 
     #[test]

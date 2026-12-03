@@ -241,6 +241,11 @@ fn bind_mmu(actions: &Actions, service: &PrinterService) {
     actions.on_mmu_set_endless_spool(with(service, |service, enabled: bool| {
         service.send(Command::MmuEndlessSpool { enabled })
     }));
+    actions.on_mmu_set_sync_feedback(with(service, |service, enabled: bool| {
+        service.send(Command::MmuSyncFeedback { enabled })
+    }));
+    actions
+        .on_afc_set_quiet_mode(with(service, |service, enabled: bool| service.send(Command::AfcQuietMode { enabled })));
     let group_service = service.clone();
     actions.on_mmu_set_endless_spool_group(move |gate, group| {
         if let (Ok(gate), Ok(group)) = (usize::try_from(gate), u32::try_from(group)) {

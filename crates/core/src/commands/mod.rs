@@ -285,6 +285,10 @@ pub enum Command {
     MmuEndlessSpool {
         enabled: bool,
     },
+    /// Switches sync feedback of the active unit on or off.
+    MmuSyncFeedback {
+        enabled: bool,
+    },
     /// Moves a gate into an EndlessSpool group; the other gates keep theirs.
     SetEndlessSpoolGroup {
         gate: usize,
@@ -344,6 +348,10 @@ pub enum Command {
     ResetToolMap,
     /// Clears AFC's error state (`RESET_FAILURE`); moves nothing and does not resume.
     AfcResetFailure,
+    /// Switches AFC's quiet mode on or off; its speed stays.
+    AfcQuietMode {
+        enabled: bool,
+    },
     /// Pulls the filament of an AFC lane back out of the hub (`AFC_LANE_RESET`).
     AfcResetLane {
         lane: String,
@@ -466,6 +474,7 @@ impl Command {
             Self::MmuMapTool { tool, gate } => run_gcode(mmu::map_tool(*tool, *gate)),
             Self::MmuResetToolMap => run_gcode(mmu::RESET_TOOL_MAP),
             Self::MmuEndlessSpool { enabled } => run_gcode(mmu::endless_spool(*enabled)),
+            Self::MmuSyncFeedback { enabled } => run_gcode(mmu::sync_feedback(*enabled)),
             // Moonraker's components
             Self::SetActiveSpool { spool_id } => spoolman::set_active_spool(*spool_id),
             Self::MeasureSpool { spool_id, weight } => spoolman::measure_spool(*spool_id, *weight),
@@ -511,6 +520,7 @@ impl Command {
             | Self::MapToolToLane { .. }
             | Self::ResetToolMap
             | Self::AfcResetFailure
+            | Self::AfcQuietMode { .. }
             | Self::AfcResetLane { .. }
             | Self::AssignToolSpool { .. } => return None,
         };

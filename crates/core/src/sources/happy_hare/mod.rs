@@ -430,7 +430,12 @@ mod tests {
         );
         assert_eq!(
             mmu.sync_feedback,
-            Some(SyncFeedback { state: SyncFeedbackState::Inactive, bias: -1.0, sides: BufferSides::Both })
+            Some(SyncFeedback {
+                enabled: true,
+                state: SyncFeedbackState::Inactive,
+                bias: -1.0,
+                sides: BufferSides::Both
+            })
         );
         let flowguard = mmu.flowguard.unwrap();
         assert!(flowguard.enabled && !flowguard.active);
@@ -571,6 +576,17 @@ mod tests {
         assert_eq!(state("something else").state, SyncFeedbackState::Disabled);
         assert_eq!(state("neutral").bias, 0.4);
         assert_eq!(read_mmu(&store(json!({ "mmu": { "sync_feedback_state": null } }))).unwrap().sync_feedback, None);
+    }
+
+    #[test]
+    fn the_big_switch_of_sync_feedback_is_a_bool_or_a_number() {
+        let enabled = |value: Value| {
+            let mmu = json!({ "mmu": { "sync_feedback_state": "neutral", "sync_feedback_enabled": value } });
+            read_mmu(&store(mmu)).unwrap().sync_feedback.unwrap().enabled
+        };
+
+        assert!(enabled(json!(1)) && enabled(json!(true)));
+        assert!(!enabled(json!(0)) && !enabled(json!(false)) && !enabled(Value::Null));
     }
 
     #[test]
