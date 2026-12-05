@@ -7,6 +7,7 @@ use sailhand_core::{Command, ConnectionState, Query};
 use slint::ComponentHandle;
 use std::time::Duration;
 
+mod accent;
 mod bed_mesh_dense;
 mod calibrate;
 mod console;

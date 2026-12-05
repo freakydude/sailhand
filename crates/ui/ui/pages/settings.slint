@@ -5,8 +5,8 @@
 
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { Actions, Backlight, ChoiceItem, Confirm, Navigation, Network, Page, Printer, PrinterChoice, SettingsSection, Severity, UiSettings } from "../state.slint";
-import { ButtonKind, Card, IconButton, ScrollList, ToggleRow } from "../components/controls.slint";
+import { AccentClash, Actions, Backlight, ChoiceItem, Confirm, Navigation, Network, Page, Printer, PrinterChoice, SettingsSection, Severity, UiSettings } from "../state.slint";
+import { ButtonKind, Card, IconButton, ScrollList, ToggleRow, TouchSlider } from "../components/controls.slint";
 import { SystemTabs } from "../components/system-tabs.slint";
 import { StateIcons } from "../state-icons.slint";
 import { NetworkSection, WifiConnectDialogs } from "network.slint";
@@ -101,6 +101,84 @@ component SectionRow inherits Rectangle {
         border-width: root.selected ? 2px : 0px;
         border-color: Theme.accent;
     }
+}
+
+// The accent colour: seven presets and a hue slider whose track shows the colour wheel.
+component AccentRow inherits VerticalLayout {
+    spacing: Theme.spacing-tight;
+
+    Text { text: @tr("Accent colour"); color: Theme.muted; font-size: Theme.font-small; overflow: elide; }
+
+    HorizontalLayout {
+        spacing: Theme.spacing;
+        for preset[index] in UiSettings.accent-presets: Rectangle {
+            min-height: Theme.row-height-small;
+            horizontal-stretch: 1;
+            border-radius: Theme.radius;
+            background: preset.color;
+            border-width: index == UiSettings.accent-preset ? 3px : 0px;
+            border-color: Theme.foreground;
+            accessible-role: button;
+            accessible-label: preset.name;
+
+            TouchArea {
+                clicked => {
+                    UiSettings.accent-preset = index;
+                    UiSettings.accent-preset-chosen(index);
+                }
+            }
+        }
+    }
+
+    TouchSlider {
+        maximum: 359;
+        step: 1;
+        value: UiSettings.accent-hue;
+        show-fill: false;
+        knob-in-accent: true;
+        track-brush: @linear-gradient(90deg,
+            UiSettings.accent-hue-track[0] 0%, UiSettings.accent-hue-track[1] 8.333%,
+            UiSettings.accent-hue-track[2] 16.667%, UiSettings.accent-hue-track[3] 25%,
+            UiSettings.accent-hue-track[4] 33.333%, UiSettings.accent-hue-track[5] 41.667%,
+            UiSettings.accent-hue-track[6] 50%, UiSettings.accent-hue-track[7] 58.333%,
+            UiSettings.accent-hue-track[8] 66.667%, UiSettings.accent-hue-track[9] 75%,
+            UiSettings.accent-hue-track[10] 83.333%, UiSettings.accent-hue-track[11] 91.667%,
+            UiSettings.accent-hue-track[12] 100%);
+        dragging(hue) => { UiSettings.accent-hue-dragged(hue); }
+        changed(hue) => {
+            UiSettings.accent-preset = -1;
+            UiSettings.accent-hue = hue;
+            UiSettings.accent-hue-chosen(hue);
+        }
+    }
+
+    if UiSettings.accent-clash != AccentClash.none: HorizontalLayout {
+        spacing: Theme.spacing-tight;
+        Image {
+            source: StateIcons.severity-icon(Severity.info);
+            colorize: Theme.muted;
+            width: Theme.icon-small;
+            height: Theme.icon-small;
+        }
+        Text {
+            overflow: elide;
+            text: UiSettings.accent-clash == AccentClash.error ? @tr("Close to the error colour")
+                : UiSettings.accent-clash == AccentClash.warning ? @tr("Close to the warning colour")
+                : UiSettings.accent-clash == AccentClash.success ? @tr("Close to the success colour")
+                : @tr("Close to the info colour");
+            color: Theme.muted;
+            font-size: Theme.font-small;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// The colours of the screen; own section, as the display card has no room left where the backlight is controlled.
+component ColoursCard inherits Card {
+    title: @tr("Colours");
+    icon: Icons.system-palette;
+
+    AccentRow { }
 }
 
 component DisplayCard inherits Card {
@@ -432,22 +510,21 @@ export component SettingsPage inherits Rectangle {
     property <length> sections-width: 148px;
     property <length> adapters-width: 216px;
 
-    property <bool> has-display: UiSettings.fullscreen-available || UiSettings.keep-screen-on-available
-        || Backlight.available;
     property <bool> has-access: Printer.login-user != "" || Printer.api-key || Printer.trusted-certificate != "";
     property <bool> has-logs: UiSettings.log-export-available;
     property <bool> has-macros: Printer.macro-items.length > 0;
     property <bool> network-shown: Navigation.page == Page.network;
     // The chosen section, or the first one with content when it has none (e.g. after logging out).
-    property <SettingsSection> shown: Navigation.settings-section == SettingsSection.display && root.has-display
+    property <SettingsSection> shown: Navigation.settings-section == SettingsSection.display
             ? SettingsSection.display
+        : Navigation.settings-section == SettingsSection.colours ? SettingsSection.colours
         : Navigation.settings-section == SettingsSection.status-bar && UiSettings.status-bar-choices-available
             ? SettingsSection.status-bar
         : Navigation.settings-section == SettingsSection.access && root.has-access ? SettingsSection.access
         : Navigation.settings-section == SettingsSection.logs && root.has-logs ? SettingsSection.logs
         : Navigation.settings-section == SettingsSection.macros && root.has-macros ? SettingsSection.macros
         : Navigation.settings-section == SettingsSection.about ? SettingsSection.about
-        : root.has-display ? SettingsSection.display : SettingsSection.about;
+        : SettingsSection.display;
 
     function open(section: SettingsSection) {
         Navigation.settings-section = section;
@@ -465,11 +542,17 @@ export component SettingsPage inherits Rectangle {
 
             Card {
                 width: root.sections-width;
-                if root.has-display: SectionRow {
+                SectionRow {
                     icon: Icons.system-brightness;
                     text: @tr("Display");
                     selected: !root.network-shown && root.shown == SettingsSection.display;
                     clicked => { root.open(SettingsSection.display); }
+                }
+                SectionRow {
+                    icon: Icons.system-palette;
+                    text: @tr("Colours");
+                    selected: !root.network-shown && root.shown == SettingsSection.colours;
+                    clicked => { root.open(SettingsSection.colours); }
                 }
                 SectionRow {
                     icon: Icons.system-network;
@@ -524,6 +607,7 @@ export component SettingsPage inherits Rectangle {
             if !root.network-shown: VerticalLayout {
                 horizontal-stretch: 1;
                 if root.shown == SettingsSection.display: DisplayCard { vertical-stretch: 0; }
+                if root.shown == SettingsSection.colours: ColoursCard { vertical-stretch: 0; }
                 if root.shown == SettingsSection.status-bar: StatusBarCard { vertical-stretch: 1; }
                 if root.shown == SettingsSection.access: AccessCard { vertical-stretch: 0; }
                 if root.shown == SettingsSection.logs: LogsCard { vertical-stretch: 0; }

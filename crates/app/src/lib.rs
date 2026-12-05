@@ -5,6 +5,7 @@
 
 pub use sailhand_ui::*;
 
+mod accent;
 pub mod actions;
 #[cfg(target_os = "android")]
 pub mod android;

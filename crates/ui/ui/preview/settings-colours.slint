@@ -1,0 +1,13 @@
+// Preview: the Display section of the Settings page. Open in the Slint preview or render with scripts/ui-preview.sh.
+
+import { AppWindow } from "../app.slint";
+import { Navigation, Page, SettingsSection } from "../state.slint";
+import { Sample } from "sample.slint";
+
+export component SettingsColoursPreview inherits AppWindow {
+    init => {
+        Sample.ready-printer();
+        Navigation.settings-section = SettingsSection.colours;
+        Navigation.page = Page.settings;
+    }
+}

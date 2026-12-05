@@ -132,6 +132,10 @@ General settings.
 #   always fullscreen.
 #keep_screen_on: True
 #   Keep the screen on while Sailhand runs (Android only).
+#accent: cyan
+#   Accent colour of the screen: red, orange, yellow, green, cyan,
+#   blue or magenta, or a hue from 0 to 359 (degrees on the colour
+#   wheel). Settings → Colours offers the same.
 #hide_temperature_reports: True
 #   Hide the temperature reports Klipper sends while waiting for a
 #   heater from the console.

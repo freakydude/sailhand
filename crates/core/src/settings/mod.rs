@@ -1,9 +1,11 @@
 //! User settings: what the screen offers and what belongs to each saved printer. They live in a file in the dialect of
 //! Klipper's `printer.cfg` ([`file_format`]), so they read and edit like the other files in `printer_data/config`.
 
+mod accent;
 mod file_format;
 mod store;
 
+pub use accent::{Accent, AccentPreset, MAX_HUE_DEGREES};
 pub use store::{SettingsError, SettingsFile, SettingsStore};
 
 use crate::app_update::UpdateChannel;
@@ -31,6 +33,8 @@ pub struct Settings {
     pub fullscreen: bool,
     /// Android: the screen stays on while Sailhand is in front, like a touch screen at the printer.
     pub keep_screen_on: bool,
+    /// The accent colour of the screen: a preset or an own hue.
+    pub accent: Accent,
     pub steps: Steps,
     /// The step sizes the UI offers; edited in the settings file only. Missing keys mean the defaults.
     #[serde(skip_serializing_if = "StepChoices::is_empty")]
@@ -218,6 +222,7 @@ impl Default for Settings {
             printers: Vec::new(),
             fullscreen: false,
             keep_screen_on: true,
+            accent: Accent::default(),
             steps: Steps::default(),
             step_choices: StepChoices::default(),
             temperature_presets: vec![

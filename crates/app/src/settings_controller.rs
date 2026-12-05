@@ -1,15 +1,20 @@
 //! Connects `UiSettings` with the settings file and applies changes immediately.
 
+use crate::accent::{self, Rgb, Signal};
 use crate::actions::slint_decimal;
 use crate::items::float_model;
 use crate::network_controller::NetworkController;
 use crate::presenter::{DisplayChoices, Presenter};
-use crate::{AppWindow, Backlight, ChoiceItem, PresetItem, UiSettings};
+use crate::{
+    AccentClash, AccentPreset as AccentSwatch, AppWindow, Backlight, ChoiceItem, PresetItem, Theme, UiSettings,
+};
 use sailhand_core::Snapshot;
 use sailhand_core::app_update::UpdateChannel;
 use sailhand_core::backlight::{BacklightService, BacklightSettings, usable_brightness};
 use sailhand_core::domain::{chamber, light};
-use sailhand_core::settings::{MAX_SHOWN_PRESETS, SavedPrinter, Settings, SettingsFile, TemperaturePreset};
+use sailhand_core::settings::{
+    Accent, AccentPreset, MAX_SHOWN_PRESETS, SavedPrinter, Settings, SettingsFile, TemperaturePreset,
+};
 use sailhand_core::sources::PrinterStatus;
 use sailhand_core::sources::klipper::moves::DRIVE_INTERVAL;
 use sailhand_core::step_choices::{StepLists, mirrored_row, nearest_step};
@@ -120,6 +125,8 @@ impl SettingsController {
         ui.set_fullscreen_available(cfg!(not(target_os = "android")));
         ui.set_keep_screen_on_available(cfg!(target_os = "android"));
         ui.set_keep_screen_on(settings.keep_screen_on);
+        show_accent_choices(&ui);
+        show_accent(window, settings.accent);
         ui.set_log_export_available(cfg!(target_os = "android"));
         ui.set_hide_temperature_reports(settings.hide_temperature_reports);
         ui.set_move_step(settings.steps.move_mm as f32);
@@ -168,6 +175,26 @@ impl SettingsController {
         ui.on_fullscreen_toggled(move |fullscreen| {
             if let Some(controller) = controller.upgrade() {
                 controller.change_fullscreen(fullscreen);
+            }
+        });
+        let controller = Rc::downgrade(self);
+        ui.on_accent_preset_chosen(move |index| {
+            if let (Some(controller), Some(preset)) =
+                (controller.upgrade(), usize::try_from(index).ok().and_then(|index| AccentPreset::ALL.get(index)))
+            {
+                controller.choose_accent(Accent::Preset(*preset));
+            }
+        });
+        let window_handle = window.as_weak();
+        ui.on_accent_hue_dragged(move |degrees| {
+            if let Some(window) = window_handle.upgrade() {
+                show_accent(&window, hue_accent(degrees));
+            }
+        });
+        let controller = Rc::downgrade(self);
+        ui.on_accent_hue_chosen(move |degrees| {
+            if let Some(controller) = controller.upgrade() {
+                controller.choose_accent(hue_accent(degrees));
             }
         });
         let controller = Rc::downgrade(self);
@@ -375,6 +402,13 @@ impl SettingsController {
         self.presenter.set_hidden_macros(hidden);
     }
 
+    fn choose_accent(&self, accent: Accent) {
+        if let Some(window) = self.window.upgrade() {
+            show_accent(&window, accent);
+        }
+        self.update(|settings| settings.accent = accent);
+    }
+
     fn update(&self, change: impl FnOnce(&mut Settings)) {
         let mut settings = self.settings.borrow_mut();
         change(&mut settings);
@@ -456,4 +490,58 @@ fn show_step_lists(ui: &UiSettings<'_>, lists: &StepLists) {
     ui.set_extrude_speed(nearest_step(&lists.extrude_speed, slint_decimal(ui.get_extrude_speed())) as f32);
     let drive_speeds: Vec<f64> = ui.get_drive_speeds().iter().map(slint_decimal).collect();
     ui.set_drive_speed(nearest_step(&drive_speeds, slint_decimal(ui.get_drive_speed())) as f32);
+}
+
+/// The slider's value as an own hue; it runs from 0 to 359.
+fn hue_accent(degrees: f32) -> Accent {
+    Accent::Hue(degrees.round().clamp(0.0, f32::from(sailhand_core::settings::MAX_HUE_DEGREES)) as u16)
+}
+
+/// The offered accents and the colours of the slider track; they never change.
+fn show_accent_choices(ui: &UiSettings<'_>) {
+    let swatches = AccentPreset::ALL.map(|preset| AccentSwatch {
+        name: preset_name(preset).into(),
+        color: slint_color(accent::preset_color(preset)),
+    });
+    ui.set_accent_presets(ModelRc::from(swatches.as_slice()));
+    ui.set_accent_hue_track(ModelRc::from(accent::hue_track().map(slint_color).as_slice()));
+}
+
+/// Colours the theme after the accent and shows the choice in the settings.
+fn show_accent(window: &AppWindow, accent: Accent) {
+    let colors = accent::colors(accent);
+    let theme = window.global::<Theme>();
+    theme.set_accent(slint_color(colors.accent));
+    theme.set_accent_pressed(slint_color(colors.pressed));
+    theme.set_on_accent(slint_color(colors.on_accent));
+    let ui = window.global::<UiSettings>();
+    let chosen = match accent {
+        Accent::Preset(preset) => AccentPreset::ALL.iter().position(|offered| *offered == preset),
+        Accent::Hue(_) => None,
+    };
+    ui.set_accent_preset(chosen.map_or(-1, |index| index as i32));
+    ui.set_accent_hue(accent::hue_degrees(accent) as f32);
+    ui.set_accent_clash(match accent::clash(accent) {
+        None => AccentClash::None,
+        Some(Signal::Error) => AccentClash::Error,
+        Some(Signal::Warning) => AccentClash::Warning,
+        Some(Signal::Success) => AccentClash::Success,
+        Some(Signal::Info) => AccentClash::Info,
+    });
+}
+
+fn preset_name(preset: AccentPreset) -> &'static str {
+    match preset {
+        AccentPreset::Red => "Red",
+        AccentPreset::Orange => "Orange",
+        AccentPreset::Yellow => "Yellow",
+        AccentPreset::Green => "Green",
+        AccentPreset::Cyan => "Cyan",
+        AccentPreset::Blue => "Blue",
+        AccentPreset::Magenta => "Magenta",
+    }
+}
+
+fn slint_color([red, green, blue]: Rgb) -> slint::Color {
+    slint::Color::from_rgb_u8(red, green, blue)
 }

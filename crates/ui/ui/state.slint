@@ -424,6 +424,8 @@ export global Printer {
     // Status bar: the event it shows for a while over its whole width (first line of a message), the fault that
     // stands (a chip until its state ends), the unread errors and informations, and the flyout list in up to three
     // sections ("Now": standing faults, "New", "Earlier").
+    // Time of day for the status bar, HH:MM.
+    in property <string> clock;
     in property <string> status-message;
     in property <Severity> status-message-severity;
     in property <bool> status-message-visible;
@@ -460,7 +462,27 @@ export global Printer {
     out property <bool> homed-xy: homed-x && homed-y;
 }
 
+// Which signal colour the chosen accent is close to; the settings show a small hint then.
+export enum AccentClash { none, error, warning, success, info }
+
+// One offered accent colour.
+export struct AccentPreset { name: string, color: color }
+
 export global UiSettings {
+    // The accent colours on offer, the chosen one (-1: an own hue from the slider) and the hue slider.
+    in property <[AccentPreset]> accent-presets;
+    in-out property <int> accent-preset: -1;
+    // Degrees 0-359, slider position.
+    in-out property <float> accent-hue: 205;
+    // 13 colours at 0°, 30°, ... 360° for the slider track.
+    in property <[color]> accent-hue-track;
+    in property <AccentClash> accent-clash;
+    // Tap on a swatch: Rust saves and recolours.
+    callback accent-preset-chosen(int);
+    // While the finger moves: live recolour, not saved.
+    callback accent-hue-dragged(float);
+    // Finger released: saved.
+    callback accent-hue-chosen(float);
     in-out property <string> moonraker;
     in-out property <bool> fullscreen;
     // An Android app always fills the screen; it offers to keep the screen on instead.
@@ -691,7 +713,7 @@ export enum HeatTab { heaters, fans, sensors }
 
 // Sections of the Settings tab; Network is `Page.network` (it is watched while shown), the others live on
 // `Page.settings`. A section without content falls back to the first one that has some.
-export enum SettingsSection { display, status-bar, access, logs, macros, about }
+export enum SettingsSection { display, colours, status-bar, access, logs, macros, about }
 
 export global Navigation {
     in-out property <Page> page: Page.print;
