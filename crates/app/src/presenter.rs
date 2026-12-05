@@ -1195,8 +1195,8 @@ impl Presenter {
     fn store_history(&self, history: PrintHistory) {
         {
             let mut cache = self.cache.borrow_mut();
-            cache.files.catalog.store_history(history.last_prints, history.last_started);
-            cache.newest_job = history.newest;
+            cache.newest_job = history.newest.clone();
+            cache.files.catalog.store_history(history);
         }
         self.show_file_rows();
         self.ask_for_missing_details();

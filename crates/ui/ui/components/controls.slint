@@ -745,6 +745,8 @@ export component IconLabel inherits HorizontalLayout {
     in property <image> icon;
     in property <string> text;
     in property <color> color: Theme.foreground;
+    // A meaning shown only by the symbol (a result, a fault) while the text stays plain.
+    in property <color> icon-color: root.color;
     in property <length> font-size: Theme.font-normal;
     in property <length> icon-size: Theme.icon-small;
     spacing: root.icon-size <= Theme.icon-compact ? Theme.spacing-small : Theme.spacing;
@@ -752,7 +754,7 @@ export component IconLabel inherits HorizontalLayout {
     Image {
         cross-axis-self-alignment: center;
         source: root.icon;
-        colorize: root.color;
+        colorize: root.icon-color;
         width: root.icon-size;
         height: root.icon-size;
     }

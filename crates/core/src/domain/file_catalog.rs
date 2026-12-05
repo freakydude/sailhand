@@ -1,8 +1,11 @@
 //! The file list with what is known about each file from three sources: its metadata (Moonraker's file manager), its
-//! last completed print (Moonraker's job history) and the spool that print used (Spoolman).
+//! last completed and last ended print (Moonraker's job history) and the spool that print used (Spoolman).
+//!
+//! The history names a job by its file name only. A file changed after a job started (sliced again, uploaded under the
+//! same name) is another file, so that job and older ones say nothing about it.
 
 use crate::sources::moonraker_server::files::{FileEntry, FileMetadata};
-use crate::sources::moonraker_server::history::LastPrint;
+use crate::sources::moonraker_server::history::{EndedJob, JobOutcome, LastPrint, PrintHistory};
 use crate::sources::spoolman::Spool;
 use std::collections::{HashMap, HashSet};
 
@@ -15,8 +18,10 @@ pub struct FileInfo<'a> {
     pub entry: &'a FileEntry,
     pub metadata: Option<&'a FileMetadata>,
     pub last_print: Option<&'a LastPrint>,
-    /// When the file was uploaded or last started, whichever is later (Unix seconds); the list is sorted by it.
-    pub latest: f64,
+    /// How the newest ended print of the file went; `None` if none is known.
+    pub last_outcome: Option<JobOutcome>,
+    /// When that print ended, else when the file was uploaded (Unix seconds).
+    pub date: f64,
     /// The one spool the last print used, if Spoolman is known to have it.
     pub spool: Option<&'a Spool>,
 }
@@ -30,6 +35,7 @@ pub struct FileCatalog {
     last_prints: HashMap<String, LastPrint>,
     /// When each file was last started (Unix seconds); with the upload time it orders the list.
     last_started: HashMap<String, f64>,
+    last_ended: HashMap<String, EndedJob>,
     /// Files whose details were asked for since the last file list.
     requested: HashSet<String>,
     spools: HashMap<u32, Spool>,
@@ -56,8 +62,8 @@ impl FileCatalog {
         changed
     }
 
-    /// Newest first: a file counts as new when it was uploaded or last printed, whichever came later, so a file
-    /// printed again is found at the top.
+    /// Newest first: a file counts as new when it was uploaded, last started or last ended, whichever came last, so a
+    /// file printed again is found at the top.
     fn sort(&mut self) {
         let mut entries = std::mem::take(&mut self.entries);
         entries.sort_by(|left, right| {
@@ -66,9 +72,25 @@ impl FileCatalog {
         self.entries = entries;
     }
 
-    /// When the file was uploaded or last started, whichever is later.
+    /// When the file was uploaded, last started or last ended, whichever is latest.
     fn latest(&self, entry: &FileEntry) -> f64 {
-        self.last_started.get(&entry.path).map_or(entry.modified, |start| start.max(entry.modified))
+        let started = self.last_started.get(&entry.path).copied().unwrap_or(f64::MIN);
+        self.date(entry).max(started)
+    }
+
+    /// When the newest ended print of the file ended, else when the file was uploaded.
+    fn date(&self, entry: &FileEntry) -> f64 {
+        self.last_ended(entry).map_or(entry.modified, |job| job.end_time)
+    }
+
+    fn last_ended(&self, entry: &FileEntry) -> Option<&EndedJob> {
+        self.last_ended.get(&entry.path).filter(|job| is_of_version(job.start_time, Some(entry.modified)))
+    }
+
+    /// When the file was last changed, as far as the list or its metadata tell.
+    fn modified(&self, path: &str) -> Option<f64> {
+        let listed = self.entries.iter().find(|entry| entry.path == path).map(|entry| entry.modified);
+        listed.or_else(|| self.metadata(path).map(|metadata| metadata.modified))
     }
 
     pub fn entries(&self) -> &[FileEntry] {
@@ -94,9 +116,10 @@ impl FileCatalog {
     }
 
     /// Takes what the job history tells about the files; a file printed recently moves up.
-    pub fn store_history(&mut self, last_prints: HashMap<String, LastPrint>, last_started: HashMap<String, f64>) {
-        self.last_prints = last_prints;
-        self.last_started = last_started;
+    pub fn store_history(&mut self, history: PrintHistory) {
+        self.last_prints = history.last_prints;
+        self.last_started = history.last_started;
+        self.last_ended = history.last_ended;
         self.sort();
     }
 
@@ -109,8 +132,13 @@ impl FileCatalog {
         self.metadata.get(path)
     }
 
+    /// The last completed print of the file as it is now.
     pub fn last_print(&self, path: &str) -> Option<&LastPrint> {
-        self.last_prints.get(path)
+        self.last_print_of(path, self.modified(path))
+    }
+
+    fn last_print_of(&self, path: &str, modified: Option<f64>) -> Option<&LastPrint> {
+        self.last_prints.get(path).filter(|last_print| is_of_version(last_print.start_time, modified))
     }
 
     pub fn spool(&self, id: u32) -> Option<&Spool> {
@@ -122,12 +150,24 @@ impl FileCatalog {
     }
 
     pub fn info<'a>(&'a self, entry: &'a FileEntry) -> FileInfo<'a> {
-        let last_print = self.last_print(&entry.path);
+        let last_print = self.last_print_of(&entry.path, Some(entry.modified));
         let spool = last_print
             .filter(|last_print| last_print.spool_ids.len() == 1)
             .and_then(|last_print| self.spools.get(&last_print.spool_ids[0]));
-        FileInfo { entry, metadata: self.metadata(&entry.path), last_print, latest: self.latest(entry), spool }
+        FileInfo {
+            entry,
+            metadata: self.metadata(&entry.path),
+            last_print,
+            last_outcome: self.last_ended(entry).map(|job| job.outcome),
+            date: self.date(entry),
+            spool,
+        }
     }
+}
+
+/// Whether a job that started at `start_time` printed the file as it is now; without a known change time it did.
+fn is_of_version(start_time: f64, modified: Option<f64>) -> bool {
+    modified.is_none_or(|modified| start_time >= modified)
 }
 
 #[cfg(test)]
@@ -142,13 +182,22 @@ mod tests {
         FileMetadata { filename: path.to_owned(), estimated_time: Some(60.0), ..FileMetadata::default() }
     }
 
+    fn last_prints<const N: usize>(prints: [(&str, LastPrint); N]) -> PrintHistory {
+        let last_prints = prints.into_iter().map(|(path, print)| (path.to_owned(), print)).collect();
+        PrintHistory { last_prints, ..PrintHistory::default() }
+    }
+
+    fn ended(start_time: f64, end_time: f64, outcome: JobOutcome) -> EndedJob {
+        EndedJob { start_time, end_time, outcome }
+    }
+
     #[test]
     fn the_catalog_joins_entry_metadata_and_last_print_of_a_file() {
         let mut catalog = FileCatalog::default();
         catalog.set_entries(vec![entry("a.gcode"), entry("b.gcode")]);
         catalog.store_metadata(metadata("a.gcode"));
-        let last_print = LastPrint { print_duration: 5.0, filament_used: 1.0, ..LastPrint::default() };
-        catalog.store_history(HashMap::from([("a.gcode".to_owned(), last_print)]), HashMap::new());
+        let last_print = LastPrint { start_time: 2.0, print_duration: 5.0, filament_used: 1.0, ..LastPrint::default() };
+        catalog.store_history(last_prints([("a.gcode", last_print)]));
 
         let a = catalog.info(&catalog.entries()[0]);
         let b = catalog.info(&catalog.entries()[1]);
@@ -180,11 +229,8 @@ mod tests {
     fn the_spool_of_the_last_print_is_known_only_for_a_print_with_one_spool() {
         let mut catalog = FileCatalog::default();
         catalog.set_entries(vec![entry("a.gcode"), entry("b.gcode")]);
-        let last_prints = HashMap::from([
-            ("a.gcode".to_owned(), LastPrint { print_duration: 5.0, filament_used: 1.0, spool_ids: vec![18] }),
-            ("b.gcode".to_owned(), LastPrint { print_duration: 5.0, filament_used: 1.0, spool_ids: vec![18, 21] }),
-        ]);
-        catalog.store_history(last_prints, HashMap::new());
+        let printed = |spool_ids: Vec<u32>| LastPrint { start_time: 2.0, spool_ids, ..LastPrint::default() };
+        catalog.store_history(last_prints([("a.gcode", printed(vec![18])), ("b.gcode", printed(vec![18, 21]))]));
         catalog.store_spools([Spool { id: 18, ..Spool::default() }]);
 
         assert_eq!(catalog.info(&catalog.entries()[0]).spool.map(|spool| spool.id), Some(18));
@@ -224,15 +270,15 @@ mod tests {
             uploaded("old.gcode", 100.0),
         ]);
 
-        catalog.store_history(
-            HashMap::new(),
-            HashMap::from([("old.gcode".to_owned(), 400.0), ("mid.gcode".to_owned(), 150.0)]),
-        );
+        catalog.store_history(PrintHistory {
+            last_started: HashMap::from([("old.gcode".to_owned(), 400.0), ("mid.gcode".to_owned(), 150.0)]),
+            ..PrintHistory::default()
+        });
 
         let order: Vec<&str> = catalog.entries().iter().map(|entry| entry.path.as_str()).collect();
         assert_eq!(order, ["old.gcode", "new.gcode", "mid.gcode"]);
-        assert_eq!(catalog.info(&catalog.entries()[0]).latest, 400.0);
-        assert_eq!(catalog.info(&catalog.entries()[2]).latest, 200.0, "an older start does not count");
+        assert_eq!(catalog.latest(&catalog.entries()[0]), 400.0);
+        assert_eq!(catalog.latest(&catalog.entries()[2]), 200.0, "an older start does not count");
         catalog.set_entries(vec![
             uploaded("mid.gcode", 200.0),
             uploaded("old.gcode", 100.0),
@@ -240,5 +286,67 @@ mod tests {
         ]);
         let order: Vec<&str> = catalog.entries().iter().map(|entry| entry.path.as_str()).collect();
         assert_eq!(order, ["newest.gcode", "old.gcode", "mid.gcode"]);
+    }
+
+    #[test]
+    fn a_file_shows_when_and_how_its_newest_print_ended() {
+        let mut catalog = FileCatalog::default();
+        let uploaded = |path: &str, modified: f64| FileEntry { modified, ..entry(path) };
+        catalog.set_entries(vec![uploaded("cancelled.gcode", 300.0), uploaded("failed.gcode", 200.0)]);
+        catalog.store_history(PrintHistory {
+            last_ended: HashMap::from([
+                ("failed.gcode".to_owned(), ended(400.0, 500.0, JobOutcome::Failed)),
+                ("cancelled.gcode".to_owned(), ended(310.0, 320.0, JobOutcome::Cancelled)),
+            ]),
+            ..PrintHistory::default()
+        });
+
+        let infos: Vec<(&str, Option<JobOutcome>, f64)> = catalog
+            .entries()
+            .iter()
+            .map(|entry| catalog.info(entry))
+            .map(|info| (info.entry.path.as_str(), info.last_outcome, info.date))
+            .collect();
+        assert_eq!(
+            infos,
+            [
+                ("failed.gcode", Some(JobOutcome::Failed), 500.0),
+                ("cancelled.gcode", Some(JobOutcome::Cancelled), 320.0),
+            ]
+        );
+    }
+
+    #[test]
+    fn prints_of_a_file_before_it_changed_say_nothing_about_it() {
+        let mut catalog = FileCatalog::default();
+        let sliced_again = FileEntry { modified: 1000.0, ..entry("a.gcode") };
+        catalog.set_entries(vec![sliced_again, entry("b.gcode")]);
+        let printed = LastPrint { start_time: 500.0, print_duration: 5.0, ..LastPrint::default() };
+        catalog.store_history(PrintHistory {
+            last_ended: HashMap::from([
+                ("a.gcode".to_owned(), ended(500.0, 600.0, JobOutcome::Completed)),
+                ("b.gcode".to_owned(), ended(500.0, 600.0, JobOutcome::Completed)),
+            ]),
+            ..last_prints([("a.gcode", printed.clone()), ("b.gcode", printed)])
+        });
+
+        let a = catalog.info(&catalog.entries()[0]);
+        assert_eq!((a.last_print, a.last_outcome, a.date), (None, None, 1000.0));
+        assert_eq!(catalog.last_print("a.gcode"), None);
+        let b = catalog.info(&catalog.entries()[1]);
+        assert_eq!((b.last_print.is_some(), b.last_outcome, b.date), (true, Some(JobOutcome::Completed), 600.0));
+        assert!(catalog.last_print("b.gcode").is_some());
+    }
+
+    #[test]
+    fn the_last_print_of_a_file_outside_the_list_checks_its_metadata() {
+        let mut catalog = FileCatalog::default();
+        catalog.store_metadata(FileMetadata { modified: 1000.0, ..metadata("running.gcode") });
+        catalog.store_history(last_prints([(
+            "running.gcode",
+            LastPrint { start_time: 500.0, print_duration: 5.0, ..LastPrint::default() },
+        )]));
+
+        assert_eq!(catalog.last_print("running.gcode"), None);
     }
 }

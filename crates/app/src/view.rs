@@ -19,7 +19,7 @@ use sailhand_core::sources::klipper::tuning::TuningRange;
 use sailhand_core::sources::klipper::{FanKind, Heater, PrintJob, PrintState, label};
 use sailhand_core::sources::mainsail_config::{self, PlannedLayerPause};
 use sailhand_core::sources::moonraker_server::files::FileMetadata;
-use sailhand_core::sources::moonraker_server::history::{FinishedJob, LastPrint};
+use sailhand_core::sources::moonraker_server::history::{FinishedJob, JobOutcome, LastPrint};
 use sailhand_core::sources::spoolman::Spool;
 use sailhand_core::{Provenance, Sourced};
 
@@ -343,8 +343,10 @@ pub fn shared_tools_text(tools: &[usize]) -> String {
 /// What a row of the file list shows; an empty text is a fact the file does not have.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct FileFacts {
-    /// When the file was uploaded or last started, whichever is later.
+    /// When the newest print of the file ended, else when the file was uploaded.
     pub date: String,
+    /// How that print ended; `None` for the upload.
+    pub last_outcome: Option<JobOutcome>,
     /// The slicer's materials of the tools the print uses, each once (`PLA, PETG`).
     pub material: String,
     pub weight: String,
@@ -358,7 +360,8 @@ pub struct FileFacts {
 /// The facts of a file for its row. Values of the last completed print win over what the slicer predicted;
 /// predictions are marked with `~`. The temperatures are the slicer's settings, not predictions.
 pub fn file_facts(info: &FileInfo) -> FileFacts {
-    let mut facts = FileFacts { date: format::unix_date(info.latest), ..FileFacts::default() };
+    let mut facts =
+        FileFacts { date: format::unix_date(info.date), last_outcome: info.last_outcome, ..FileFacts::default() };
     if let Some(metadata) = info.metadata {
         facts.material = file_materials(metadata);
         facts.weight = estimates::filament_weight_grams(metadata, info.last_print, info.spool)
@@ -919,7 +922,9 @@ mod tests {
 
     fn facts_of(metadata: Option<&FileMetadata>, last_print: Option<&LastPrint>) -> FileFacts {
         let entry = FileEntry { path: "a.gcode".into(), modified: 1_700_000_000.0, size: 100 };
-        file_facts(&FileInfo { entry: &entry, metadata, last_print, latest: entry.modified, spool: None })
+        let info =
+            FileInfo { entry: &entry, metadata, last_print, last_outcome: None, date: entry.modified, spool: None };
+        file_facts(&info)
     }
 
     fn slicer_settings() -> FileMetadata {
@@ -946,6 +951,7 @@ mod tests {
                 extruder_temperature: "215°".into(),
                 bed_temperature: "60°".into(),
                 chamber_temperature: "45°".into(),
+                last_outcome: None,
             }
         );
     }

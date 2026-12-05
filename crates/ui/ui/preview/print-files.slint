@@ -5,6 +5,7 @@
 import { AppWindow } from "../app.slint";
 import { Navigation, Page, Printer } from "../state.slint";
 import { Sample } from "sample.slint";
+import { FileEvent } from "../structs.slint";
 
 export component PrintFilesPreview inherits AppWindow {
     init => {
@@ -18,7 +19,8 @@ export component PrintFilesPreview inherits AppWindow {
                 path: "benchy.gcode",
                 marked: true,
                 name: "benchy",
-                date: "17.11.2023 06:46",
+                date: "17.11.2023 08:53",
+                event: FileEvent.completed,
                 material: "PLA",
                 weight: "52 g",
                 nozzle: "0.4",
@@ -44,6 +46,7 @@ export component PrintFilesPreview inherits AppWindow {
                 path: "calibration_cube_with_a_rather_long_name.gcode",
                 name: "calibration_cube_with_a_rather_long_name",
                 date: "14.11.2023 23:13",
+                event: FileEvent.cancelled,
                 material: "ABS",
                 weight: "11 g",
                 nozzle: "0.4",
@@ -56,6 +59,7 @@ export component PrintFilesPreview inherits AppWindow {
                 marked: true,
                 name: "multicolor",
                 date: "12.11.2023 09:30",
+                event: FileEvent.failed,
                 material: "PLA, PETG, ABS, TPU",
                 weight: "84 g",
                 nozzle: "0.4",

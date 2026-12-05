@@ -251,7 +251,8 @@ impl Catalog {
         Value::Array(self.files.iter().map(GcodeFile::list_entry).collect())
     }
 
-    /// Job history, newest first: a completed job for every printed file, and a newer cancelled one for the benchy.
+    /// Job history, newest first: a completed job for every printed file, a newer cancelled one for the benchy and a
+    /// failed one for the long job (Klipper shut down), older than the benchy's so the newest job stays cancelled.
     pub fn history(&self) -> Value {
         let completed = self.files.iter().filter_map(|file| {
             let duration = file.last_print_duration?;
@@ -279,7 +280,18 @@ impl Catalog {
             "filament_used": 1_400.0,
             "exists": true,
         });
-        let jobs: Vec<Value> = std::iter::once(cancelled).chain(completed).collect();
+        let failed = json!({
+            "job_id": "0000FE",
+            "filename": "long_job.gcode",
+            "status": "klippy_shutdown",
+            "start_time": 1_700_150_000.0,
+            "end_time": 1_700_150_900.0,
+            "print_duration": 840.0,
+            "total_duration": 900.0,
+            "filament_used": 2_100.0,
+            "exists": true,
+        });
+        let jobs: Vec<Value> = [cancelled, failed].into_iter().chain(completed).collect();
         json!({ "count": jobs.len(), "jobs": jobs })
     }
 
@@ -330,12 +342,13 @@ mod tests {
     }
 
     #[test]
-    fn history_lists_completed_jobs_after_the_newest_cancelled_one() {
+    fn history_lists_completed_jobs_after_the_newest_cancelled_and_a_failed_one() {
         let history = Catalog::demo().history();
 
-        assert_eq!(history["count"], 3);
+        assert_eq!(history["count"], 4);
         assert_eq!(history["jobs"][0]["status"], "cancelled");
-        assert_eq!(history["jobs"][1]["status"], "completed");
+        assert_eq!(history["jobs"][1]["status"], "klippy_shutdown");
+        assert_eq!(history["jobs"][2]["status"], "completed");
     }
 
     #[test]

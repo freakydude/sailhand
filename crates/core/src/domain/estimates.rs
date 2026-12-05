@@ -207,7 +207,8 @@ mod tests {
 
     #[test]
     fn the_weight_of_the_last_print_follows_the_spool_it_used() {
-        let last_print = LastPrint { print_duration: 3300.0, filament_used: 10_000.0, spool_ids: vec![18] };
+        let last_print =
+            LastPrint { print_duration: 3300.0, filament_used: 10_000.0, spool_ids: vec![18], ..LastPrint::default() };
         let spool = Spool { id: 18, diameter: Some(1.75), density: Some(1.04), ..Spool::default() };
 
         let weight = filament_weight_grams(&metadata(), Some(&last_print), Some(&spool)).unwrap();
@@ -219,7 +220,8 @@ mod tests {
 
     #[test]
     fn a_spool_without_density_leaves_the_scaled_slicer_weight() {
-        let last_print = LastPrint { print_duration: 3300.0, filament_used: 9_000.0, spool_ids: vec![18] };
+        let last_print =
+            LastPrint { print_duration: 3300.0, filament_used: 9_000.0, spool_ids: vec![18], ..LastPrint::default() };
         let bare = Spool { id: 18, ..Spool::default() };
 
         let weight = filament_weight_grams(&metadata(), Some(&last_print), Some(&bare)).unwrap();
