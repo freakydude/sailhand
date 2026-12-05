@@ -1,5 +1,6 @@
 //! Every page in standby: the file list, the prepared job, the pages with their tabs and the MMU dialogs.
 
+use super::accent::accent_choices;
 use super::mmu::{mmu_bypass, mmu_gate, mmu_service, mmu_tools_and_groups};
 use super::prompt::macro_prompt;
 use super::sensors::{klipper_sensors, mmu_sensors};
@@ -107,6 +108,9 @@ pub(super) fn pages(session: &mut Session) -> Result<(), String> {
         }
         if page == Page::Temperature {
             heat_tabs(session)?;
+        }
+        if page == Page::Settings {
+            accent_choices(session)?;
         }
         let has_tuning = session.presenter.snapshot().sources.klipper.tuning.get(TuningKey::MaxAccel).is_some();
         if page == Page::Motion {

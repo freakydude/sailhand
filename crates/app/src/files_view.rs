@@ -1,9 +1,10 @@
 //! The file list: the files of the printer with their facts and thumbnails, and the files marked in the list.
 
 use crate::items::replace_rows;
-use crate::{FileItem, Printer, format, view};
+use crate::{FileEvent, FileItem, Printer, format, view};
 use sailhand_core::domain::file_catalog::FileCatalog;
 use sailhand_core::sources::moonraker_server::files::FileEntry;
+use sailhand_core::sources::moonraker_server::history::JobOutcome;
 use slint::{Image, Model, ModelRc, SharedString, VecModel};
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
@@ -49,6 +50,7 @@ impl FileState {
             path: file.path.as_str().into(),
             name: format::job_name(&file.path).into(),
             date: facts.date.into(),
+            event: file_event(facts.last_outcome),
             material: facts.material.into(),
             weight: facts.weight.into(),
             nozzle: facts.nozzle.into(),
@@ -60,6 +62,16 @@ impl FileState {
             has_thumbnail: thumbnail.is_some(),
             marked: self.marked.contains(&file.path),
         }
+    }
+}
+
+/// What the date of a row tells: the upload, or how the newest print ended.
+fn file_event(outcome: Option<JobOutcome>) -> FileEvent {
+    match outcome {
+        None => FileEvent::Uploaded,
+        Some(JobOutcome::Completed) => FileEvent::Completed,
+        Some(JobOutcome::Cancelled) => FileEvent::Cancelled,
+        Some(JobOutcome::Failed) => FileEvent::Failed,
     }
 }
 

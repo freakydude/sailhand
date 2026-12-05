@@ -4,6 +4,7 @@ import { Theme } from "../theme.slint";
 import { Units } from "../units.slint";
 import { StateIcons } from "../state-icons.slint";
 import { Severity } from "../structs.slint";
+import { Icons } from "../icons.slint";
 
 // Small explanatory text in the muted colour.
 export component Note inherits Text {
@@ -66,6 +67,17 @@ export component IconButton inherits Rectangle {
     touch := TouchArea {
         enabled: root.enabled;
         clicked => { root.clicked(); }
+    }
+
+    // Beside the green border a shape marks `done`, as the accent can be green as well. Placed by x/y, so the
+    // content does not move.
+    if root.done && root.kind == ButtonKind.normal: Image {
+        source: Icons.ui-check;
+        colorize: StateIcons.severity-color(Severity.fine);
+        width: Theme.icon-compact;
+        height: Theme.icon-compact;
+        x: root.width - self.width - Theme.spacing-tight;
+        y: Theme.spacing-tight;
     }
 
     if !root.horizontal: VerticalLayout {
@@ -642,7 +654,15 @@ export component TouchSlider inherits Rectangle {
     in property <bool> enabled: true;
     // Value under the finger while dragging, afterwards until the printer reports back.
     out property <float> shown: slider-touch.pressed || root.waiting ? root.dragged : root.value;
+    // Brush of the track behind the fill.
+    in property <brush> track-brush: Theme.surface-raised;
+    // Draw the accent fill from the left; off for a slider that picks a position on a scale of colours.
+    in property <bool> show-fill: true;
+    // The knob always shows the accent, with a border, so it displays the chosen colour.
+    in property <bool> knob-in-accent: false;
     callback changed(float);
+    // The value under the finger on pointer down and on every move; `changed` follows on release.
+    callback dragging(float);
 
     property <float> dragged;
     property <bool> waiting;
@@ -665,10 +685,10 @@ export component TouchSlider inherits Rectangle {
         width: root.width - root.knob;
         height: 8px;
         border-radius: Theme.radius-small;
-        background: Theme.surface-raised;
+        background: root.track-brush;
     }
 
-    Rectangle {
+    if root.show-fill: Rectangle {
         x: root.knob / 2;
         y: (root.height - self.height) / 2;
         width: (root.width - root.knob) * root.ratio;
@@ -683,7 +703,9 @@ export component TouchSlider inherits Rectangle {
         width: root.knob;
         height: root.knob;
         border-radius: root.knob / 2;
-        background: !root.enabled ? Theme.surface-active : slider-touch.pressed ? Theme.accent : Theme.foreground;
+        background: root.knob-in-accent ? Theme.accent : !root.enabled ? Theme.surface-active : slider-touch.pressed ? Theme.accent : Theme.foreground;
+        border-width: root.knob-in-accent ? 3px : 0px;
+        border-color: Theme.foreground;
     }
 
     slider-touch := TouchArea {
@@ -691,6 +713,7 @@ export component TouchSlider inherits Rectangle {
         pointer-event(event) => {
             if (event.kind == PointerEventKind.down) {
                 root.dragged = root.value-at(self.mouse-x);
+                root.dragging(root.dragged);
             }
             if (event.kind == PointerEventKind.up) {
                 root.dragged = root.value-at(self.mouse-x);
@@ -698,7 +721,10 @@ export component TouchSlider inherits Rectangle {
                 root.changed(root.dragged);
             }
         }
-        moved => { root.dragged = root.value-at(self.mouse-x); }
+        moved => {
+            root.dragged = root.value-at(self.mouse-x);
+            root.dragging(root.dragged);
+        }
     }
 
     Timer {
@@ -745,6 +771,8 @@ export component IconLabel inherits HorizontalLayout {
     in property <image> icon;
     in property <string> text;
     in property <color> color: Theme.foreground;
+    // A meaning shown only by the symbol (a result, a fault) while the text stays plain.
+    in property <color> icon-color: root.color;
     in property <length> font-size: Theme.font-normal;
     in property <length> icon-size: Theme.icon-small;
     spacing: root.icon-size <= Theme.icon-compact ? Theme.spacing-small : Theme.spacing;
@@ -752,7 +780,7 @@ export component IconLabel inherits HorizontalLayout {
     Image {
         cross-axis-self-alignment: center;
         source: root.icon;
-        colorize: root.color;
+        colorize: root.icon-color;
         width: root.icon-size;
         height: root.icon-size;
     }

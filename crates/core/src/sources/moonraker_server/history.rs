@@ -1,4 +1,5 @@
-//! Moonraker's `history` component: the jobs printed so far, the last completed print per file and the newest job.
+//! Moonraker's `history` component: the jobs printed so far, the last completed and the last ended print per file and
+//! the newest job.
 
 use crate::moonraker::Call;
 use serde::Deserialize;
@@ -8,6 +9,9 @@ use std::collections::HashMap;
 /// What the last completed print of a file measured, from the Moonraker job history.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct LastPrint {
+    /// When the print started (Unix seconds); a file changed after it is another file (see
+    /// [`crate::domain::file_catalog`]).
+    pub start_time: f64,
     /// Seconds spent printing, without paused and idle time.
     pub print_duration: f64,
     /// Filament length in millimeters.
@@ -22,6 +26,37 @@ struct AuxiliaryEntry {
     name: String,
     #[serde(default)]
     value: Value,
+}
+
+/// How a job ended. Moonraker's `completed` and `cancelled` are what they say; every other outcome is a failure
+/// (`error`, `klippy_shutdown`, `klippy_disconnect`, `server_exit`, `interrupted`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JobOutcome {
+    Completed,
+    Cancelled,
+    Failed,
+}
+
+impl JobOutcome {
+    /// The outcome of an ended job's status; `in_progress` has none.
+    pub fn of(status: &str) -> Option<Self> {
+        match status {
+            "in_progress" => None,
+            "completed" => Some(Self::Completed),
+            "cancelled" => Some(Self::Cancelled),
+            _ => Some(Self::Failed),
+        }
+    }
+}
+
+/// The newest ended job of a file: when it ran and how it ended.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EndedJob {
+    /// Unix seconds.
+    pub start_time: f64,
+    /// Unix seconds.
+    pub end_time: f64,
+    pub outcome: JobOutcome,
 }
 
 /// The newest job of the history once it has ended, for the end of the print the print page shows (see
@@ -43,12 +78,20 @@ pub struct FinishedJob {
     pub spool_ids: Vec<u32>,
 }
 
+impl FinishedJob {
+    pub fn outcome(&self) -> JobOutcome {
+        JobOutcome::of(&self.status).unwrap_or(JobOutcome::Failed)
+    }
+}
+
 /// The job history as far as the UI uses it.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct PrintHistory {
     pub last_prints: HashMap<String, LastPrint>,
     /// When each file was last started, whatever became of that print; Unix seconds.
     pub last_started: HashMap<String, f64>,
+    /// The newest ended job of each file, whatever its outcome.
+    pub last_ended: HashMap<String, EndedJob>,
     pub newest: Option<FinishedJob>,
 }
 
@@ -66,6 +109,7 @@ pub fn parse_print_history(result: &Value) -> PrintHistory {
     PrintHistory {
         last_prints: last_completed_prints(&jobs),
         last_started: last_starts(&jobs),
+        last_ended: last_ended_jobs(&jobs),
         newest: jobs.first().and_then(HistoryJob::finished),
     }
 }
@@ -102,8 +146,12 @@ impl HistoryJob {
     }
 
     /// A job that is still running has no end time yet (`null`).
+    fn end_time(&self) -> Option<f64> {
+        self.end_time.filter(|_| JobOutcome::of(&self.status).is_some())
+    }
+
     fn finished(&self) -> Option<FinishedJob> {
-        let end_time = self.end_time.filter(|_| self.status != "in_progress")?;
+        let end_time = self.end_time()?;
         Some(FinishedJob {
             filename: self.filename.clone(),
             status: self.status.clone(),
@@ -122,6 +170,7 @@ fn last_completed_prints(jobs: &[HistoryJob]) -> HashMap<String, LastPrint> {
     let mut last_prints = HashMap::new();
     for job in jobs.iter().filter(|job| job.status == "completed" && job.print_duration > 0.0) {
         last_prints.entry(job.filename.clone()).or_insert(LastPrint {
+            start_time: job.start_time.unwrap_or_default(),
             print_duration: job.print_duration,
             filament_used: job.filament_used,
             spool_ids: job.spool_ids(),
@@ -139,6 +188,20 @@ fn last_starts(jobs: &[HistoryJob]) -> HashMap<String, f64> {
         }
     }
     starts
+}
+
+/// The newest ended job per file, also one that was cancelled or failed.
+fn last_ended_jobs(jobs: &[HistoryJob]) -> HashMap<String, EndedJob> {
+    let mut ended = HashMap::new();
+    for job in jobs {
+        let (Some(start_time), Some(end_time), Some(outcome)) =
+            (job.start_time, job.end_time(), JobOutcome::of(&job.status))
+        else {
+            continue;
+        };
+        ended.entry(job.filename.clone()).or_insert(EndedJob { start_time, end_time, outcome });
+    }
+    ended
 }
 
 #[cfg(test)]
@@ -229,5 +292,24 @@ mod tests {
 
         assert_eq!(history.last_started.get("a.gcode"), Some(&300.0));
         assert_eq!(history.last_started.get("b.gcode"), Some(&200.0));
+    }
+
+    #[test]
+    fn the_newest_ended_job_of_each_file_tells_how_it_ended() {
+        let history = parse_print_history(&json!({ "jobs": [
+            { "filename": "a.gcode", "status": "in_progress", "start_time": 500.0, "end_time": null },
+            { "filename": "a.gcode", "status": "cancelled", "start_time": 300.0, "end_time": 350.0 },
+            { "filename": "b.gcode", "status": "klippy_shutdown", "start_time": 200.0, "end_time": 250.0 },
+            { "filename": "a.gcode", "status": "completed", "start_time": 100.0, "end_time": 150.0 },
+            { "filename": "c.gcode", "status": "completed", "start_time": 50.0, "end_time": 90.0 },
+        ] }));
+
+        let ended = |path: &str| history.last_ended.get(path).copied();
+        assert_eq!(
+            ended("a.gcode"),
+            Some(EndedJob { start_time: 300.0, end_time: 350.0, outcome: JobOutcome::Cancelled })
+        );
+        assert_eq!(ended("b.gcode").map(|job| job.outcome), Some(JobOutcome::Failed));
+        assert_eq!(ended("c.gcode").map(|job| job.outcome), Some(JobOutcome::Completed));
     }
 }

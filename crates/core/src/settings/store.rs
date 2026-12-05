@@ -192,7 +192,7 @@ mod tests {
     use super::*;
     use crate::app_update::UpdateChannel;
     use crate::moonraker::Endpoint;
-    use crate::settings::{DEFAULT_MOONRAKER, SavedPrinter, Steps};
+    use crate::settings::{Accent, AccentPreset, DEFAULT_MOONRAKER, SavedPrinter, Steps};
 
     /// The example of `docs/configuration.md`: three printers, the first in use.
     const THREE_PRINTERS: &str = "# Sailhand settings
@@ -509,6 +509,28 @@ off_when_idle_minutes: 5
         assert_eq!(store.load().unwrap().update_channel, Some(UpdateChannel::Beta));
 
         let (_dir, store) = store_with("[sailhand]\nupdate_channel: nightly\n");
+        assert!(matches!(store.load(), Err(SettingsError::Format { .. })));
+    }
+
+    #[test]
+    fn the_accent_is_cyan_until_chosen_and_then_written_as_preset_or_hue() {
+        let (_dir, store) = temporary_store();
+        let created = store.load_or_create().unwrap();
+        assert_eq!(created.accent, Accent::Preset(AccentPreset::Cyan));
+        assert!(!file_text(&store).contains("accent"));
+
+        let mut orange = created.clone();
+        orange.accent = Accent::Preset(AccentPreset::Orange);
+        store.save_changes(&created, &orange).unwrap();
+        assert!(file_text(&store).contains("accent: orange"));
+
+        let mut own_hue = orange.clone();
+        own_hue.accent = Accent::Hue(285);
+        store.save_changes(&orange, &own_hue).unwrap();
+        assert!(file_text(&store).contains("accent: 285"));
+        assert_eq!(store.load().unwrap().accent, Accent::Hue(285));
+
+        let (_dir, store) = store_with("[sailhand]\naccent: 400\n");
         assert!(matches!(store.load(), Err(SettingsError::Format { .. })));
     }
 

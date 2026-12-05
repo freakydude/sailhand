@@ -2,7 +2,7 @@
 //! `print_stats` joined with the newest job of Moonraker's history.
 
 use crate::sources::klipper::{PrintJob, PrintState};
-use crate::sources::moonraker_server::history::FinishedJob;
+use crate::sources::moonraker_server::history::{FinishedJob, JobOutcome};
 
 /// How Klipper lost a job, from Moonraker's history: afterwards `print_stats` starts anew without it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,12 +63,13 @@ pub fn shown_job(job: &PrintJob, previous: Option<&PrintJob>, newest: Option<&Fi
 /// When `job` ended, if the newest history entry is that job: the same file and an outcome that matches its state.
 /// Every outcome besides completed and cancelled is a failure (shutdown, disconnect, server exit).
 pub fn ended_at(job: &PrintJob, newest: &FinishedJob) -> Option<f64> {
-    let matches = match job.state {
-        PrintState::Complete => newest.status == "completed",
-        PrintState::Cancelled => newest.status == "cancelled",
-        PrintState::Error => !matches!(newest.status.as_str(), "completed" | "cancelled" | "in_progress"),
-        _ => false,
+    let outcome = match job.state {
+        PrintState::Complete => JobOutcome::Completed,
+        PrintState::Cancelled => JobOutcome::Cancelled,
+        PrintState::Error => JobOutcome::Failed,
+        _ => return None,
     };
+    let matches = newest.outcome() == outcome;
     (matches && newest.filename == job.filename).then_some(newest.end_time)
 }
 

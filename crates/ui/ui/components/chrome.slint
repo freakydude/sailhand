@@ -164,6 +164,9 @@ export component StatusBar inherits Rectangle {
     // this far above the bottom edge of the bar with round corners, like the entries of the navigation at its right
     // edge (Frank 2026-11-28). The touch areas reach down to the edge.
     property <length> inset: Theme.spacing-small;
+    // The emergency stop fills the top right corner of the screen: full height, flush with the right edge, round only
+    // towards the bar (Frank 2026-12-05).
+    property <length> stop-width: 72px;
 
     height: Theme.status-bar-height;
     background: Theme.surface;
@@ -179,7 +182,7 @@ export component StatusBar inherits Rectangle {
 
     HorizontalLayout {
         padding-left: Theme.spacing-small;
-        padding-right: Theme.spacing-tight;
+        padding-right: root.stop-width + Theme.spacing-large;
         // Everything in the bar centres on the grounds, also the readings without one.
         padding-bottom: root.inset;
         spacing: Theme.spacing-large;
@@ -286,6 +289,15 @@ export component StatusBar inherits Rectangle {
                     }
                 }
 
+                // The time of day; it gives way to a message like the printer's name.
+                if !Printer.status-message-visible && Printer.clock != "": Text {
+                    text: Printer.clock;
+                    color: Theme.muted;
+                    font-size: Theme.font-normal;
+                    vertical-alignment: center;
+                    // no-elide: always five characters (HH:MM)
+                }
+
                 // Which printer this is, when there is a choice; it stays while activities come and go.
                 if !Printer.status-message-visible && PrinterChoice.several-saved && PrinterChoice.active-name != "": Text {
                     max-width: root.printer-name-max-width;
@@ -353,26 +365,28 @@ export component StatusBar inherits Rectangle {
                 height: Theme.icon-large;
             }
         }
-        Rectangle {
-            width: 64px;
-            border-bottom-left-radius: Theme.radius;
-            border-bottom-right-radius: Theme.radius;
-            background: stop-touch.pressed ? Theme.danger-fill-pressed : Theme.danger-fill;
-            accessible-role: button;
-            accessible-label: @tr("Emergency stop");
-            stop-touch := TouchArea {
-                height: parent.height + root.inset;
-                clicked => {
-                    Dialogs.dismiss();
-                    Confirm.ask(@tr("Emergency stop"), @tr("Stops all motors and heaters immediately. Klipper must be restarted afterwards."), "emergency-stop", "", true);
-                }
+    }
+
+    Rectangle {
+        x: root.width - self.width;
+        y: 0;
+        width: root.stop-width;
+        height: root.height;
+        border-bottom-left-radius: Theme.radius;
+        background: stop-touch.pressed ? Theme.danger-fill-pressed : Theme.danger-fill;
+        accessible-role: button;
+        accessible-label: @tr("Emergency stop");
+        stop-touch := TouchArea {
+            clicked => {
+                Dialogs.dismiss();
+                Confirm.ask(@tr("Emergency stop"), @tr("Stops all motors and heaters immediately. Klipper must be restarted afterwards."), "emergency-stop", "", true);
             }
-            Image {
-                source: Icons.system-emergency-stop;
-                colorize: Theme.foreground;
-                width: Theme.icon;
-                height: Theme.icon;
-            }
+        }
+        Image {
+            source: Icons.system-emergency-stop;
+            colorize: Theme.foreground;
+            width: Theme.icon;
+            height: Theme.icon;
         }
     }
 }

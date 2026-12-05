@@ -1,0 +1,16 @@
+// Preview: Motion > Axes in Buttons mode with a green accent (done and checked must differ). Open in the Slint preview or render with scripts/ui-preview.sh.
+
+import { AppWindow } from "../app.slint";
+import { MotionTab, Navigation, Page } from "../state.slint";
+import { Sample } from "sample.slint";
+import { Theme } from "../theme.slint";
+
+export component MotionAxesGreenPreview inherits AppWindow {
+    init => {
+        Sample.ready-printer();
+        Theme.accent = #5ecb43;
+        Theme.accent-pressed = #41b021;
+        Navigation.page = Page.motion;
+        Navigation.motion-tab = MotionTab.axes;
+    }
+}

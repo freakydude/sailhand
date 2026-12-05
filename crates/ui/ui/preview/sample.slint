@@ -17,8 +17,22 @@ export global Sample {
         colors: { first: #4dabf7, count: 1, longitudinal: false },
     };
 
+    // The accent colours of Settings > Display.
+    public function accent() {
+        UiSettings.accent-presets = [
+            { name: "Red", color: #ff655a }, { name: "Orange", color: #fd7e14 }, { name: "Yellow", color: #edd200 },
+            { name: "Green", color: #5ecb43 }, { name: "Cyan", color: #00c8d8 }, { name: "Blue", color: #5097ff },
+            { name: "Magenta", color: #e65fde },
+        ];
+        UiSettings.accent-preset = 4;
+        UiSettings.accent-hue = 205;
+        UiSettings.accent-hue-track = [#fe6da2, #ff7764, #f28800, #cba100, #9ab500, #31c565, #00c1aa, #00bbd2, #23b1ff, #85a1ff, #b88bff, #e477dd, #fe6da2];
+    }
+
     // Connected Voron-like printer, homed, nozzle and bed at temperature, no job.
     public function ready-printer() {
+        self.accent();
+        Printer.clock = "14:32";
         Printer.connection = "connected";
         Printer.spool-at-extruder = true;
         Printer.klippy-state = "ready";

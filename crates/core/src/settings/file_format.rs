@@ -1,7 +1,7 @@
 //! Where each setting stands in the settings file: above the SAVE_CONFIG line what people set (on the screen or by
 //! hand), below it what Sailhand keeps for itself (printer in use, last chosen steps, what it saw of each printer).
 
-use super::{SavedPrinter, Settings, Steps, TemperaturePreset};
+use super::{Accent, SavedPrinter, Settings, Steps, TemperaturePreset};
 use crate::app_update::UpdateChannel;
 use crate::backlight::BacklightSettings;
 use crate::klipper_ini::value::{self, ListLayout};
@@ -21,6 +21,7 @@ const SELECTED_STEPS: &str = "selected_steps";
 mod key {
     pub(super) const FULLSCREEN: &str = "fullscreen";
     pub(super) const KEEP_SCREEN_ON: &str = "keep_screen_on";
+    pub(super) const ACCENT: &str = "accent";
     pub(super) const HIDE_TEMPERATURE_REPORTS: &str = "hide_temperature_reports";
     pub(super) const VERBOSE_LOG: &str = "verbose_log";
     pub(super) const ROTATION: &str = "rotation";
@@ -48,9 +49,10 @@ mod key {
     pub(super) const KNOWN_MACROS: &str = "known_macros";
 }
 
-const GENERAL_KEYS: [&str; 7] = [
+const GENERAL_KEYS: [&str; 8] = [
     key::FULLSCREEN,
     key::KEEP_SCREEN_ON,
+    key::ACCENT,
     key::HIDE_TEMPERATURE_REPORTS,
     key::VERBOSE_LOG,
     key::ROTATION,
@@ -126,6 +128,10 @@ fn rotation(key: &'static str) -> Field<u16> {
 
 fn update_channel(key: &'static str) -> Field<UpdateChannel> {
     Field { key, parse: str::parse, format: |channel| channel.to_string() }
+}
+
+fn accent(key: &'static str) -> Field<Accent> {
+    Field { key, parse: str::parse, format: |accent| accent.to_string() }
 }
 
 fn numbers(key: &'static str) -> Field<Vec<f64>> {
@@ -236,6 +242,7 @@ fn read_general(section: &Section, settings: &mut Settings) -> Result<(), String
     let defaults = Settings::default();
     settings.fullscreen = flag(key::FULLSCREEN).read(section)?.unwrap_or(defaults.fullscreen);
     settings.keep_screen_on = flag(key::KEEP_SCREEN_ON).read(section)?.unwrap_or(defaults.keep_screen_on);
+    settings.accent = accent(key::ACCENT).read(section)?.unwrap_or(defaults.accent);
     settings.hide_temperature_reports =
         flag(key::HIDE_TEMPERATURE_REPORTS).read(section)?.unwrap_or(defaults.hide_temperature_reports);
     settings.verbose_log = flag(key::VERBOSE_LOG).read(section)?.unwrap_or(defaults.verbose_log);
@@ -254,12 +261,14 @@ fn write_general(before: Option<&Settings>, after: &Settings, body: &mut Documen
     ];
     let changed: Vec<_> =
         options.into_iter().filter(|(_, value)| before.is_none_or(|before| value(before) != value(after))).collect();
-    // Rotation, the flow recording and the update channel: written when set, never as a
+    // Accent, rotation, the flow recording and the update channel: written when set, never as a
     // hint in a new file.
+    let accent_before = before.map_or(Settings::default().accent, |before| before.accent);
     let rotation_before = before.map_or(Settings::default().rotation, |before| before.rotation);
     let record_before = before.map_or(Settings::default().record_flow, |before| before.record_flow);
     let channel_before = before.and_then(|before| before.update_channel);
     if changed.is_empty()
+        && accent_before == after.accent
         && rotation_before == after.rotation
         && record_before == after.record_flow
         && channel_before == after.update_channel
@@ -270,6 +279,7 @@ fn write_general(before: Option<&Settings>, after: &Settings, body: &mut Documen
     for (key, value) in changed {
         flag(key).write(section, &value(after));
     }
+    write_if_changed(section, accent(key::ACCENT), Some(&accent_before), Some(&after.accent));
     write_if_changed(section, rotation(key::ROTATION), Some(&rotation_before), Some(&after.rotation));
     write_if_changed(section, flag(key::RECORD_FLOW), Some(&record_before), Some(&after.record_flow));
     let channel = update_channel(key::UPDATE_CHANNEL);

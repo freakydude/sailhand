@@ -608,6 +608,7 @@ impl Presenter {
         let Some(window) = self.window.upgrade() else { return };
         let printer = window.global::<Printer>();
         let now = Local::now();
+        printer.set_clock(format::clock(now).into());
         let cache = self.cache.borrow();
         let status = &cache.snapshot.status;
         let shown = job_end::shown_job(&status.job, status.previous_job.as_deref(), cache.newest_job.as_ref());
@@ -1195,8 +1196,8 @@ impl Presenter {
     fn store_history(&self, history: PrintHistory) {
         {
             let mut cache = self.cache.borrow_mut();
-            cache.files.catalog.store_history(history.last_prints, history.last_started);
-            cache.newest_job = history.newest;
+            cache.newest_job = history.newest.clone();
+            cache.files.catalog.store_history(history);
         }
         self.show_file_rows();
         self.ask_for_missing_details();

@@ -1,0 +1,19 @@
+// Preview: the Display section with a red accent close to the error colour (shows the hint).
+
+import { AppWindow } from "../app.slint";
+import { AccentClash, Navigation, Page, SettingsSection, UiSettings } from "../state.slint";
+import { Theme } from "../theme.slint";
+import { Sample } from "sample.slint";
+
+export component SettingsColoursRedPreview inherits AppWindow {
+    init => {
+        Sample.ready-printer();
+        Theme.accent = #ff655a;
+        Theme.accent-pressed = #e14841;
+        UiSettings.accent-preset = 0;
+        UiSettings.accent-hue = 27;
+        UiSettings.accent-clash = AccentClash.error;
+        Navigation.settings-section = SettingsSection.colours;
+        Navigation.page = Page.settings;
+    }
+}

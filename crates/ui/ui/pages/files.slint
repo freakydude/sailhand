@@ -5,6 +5,8 @@ import { Icons } from "../icons.slint";
 import { Actions, Confirm, Navigation, Printer } from "../state.slint";
 import { ButtonKind, IconButton, IconLabel, ScrollList } from "../components/controls.slint";
 import { Thumbnail } from "../components/thumbnail.slint";
+import { FileEvent, Severity } from "../structs.slint";
+import { StateIcons } from "../state-icons.slint";
 
 // A fact of a file keeps its whole width; only the material gives way (see FileRow).
 component FileChip inherits IconLabel {
@@ -16,8 +18,9 @@ component FileChip inherits IconLabel {
 
 component FileRow inherits Rectangle {
     in property <string> name;
-    // Uploaded or last started, whichever is later; the list is sorted by it.
+    // Uploaded or the end of the newest print, whichever is later; the list is sorted by it.
     in property <string> date;
+    in property <FileEvent> event;
     in property <string> material;
     in property <string> weight;
     in property <string> nozzle;
@@ -67,13 +70,15 @@ component FileRow inherits Rectangle {
                     text: @tr("Prepared");
                     color: Theme.foreground;
                 }
-                Text {
-                    overflow: elide;
+                FileChip {
+                    icon: root.event == FileEvent.completed ? Icons.state-complete
+                        : root.event == FileEvent.cancelled ? Icons.state-cancelled
+                        : root.event == FileEvent.failed ? Icons.state-error
+                        : Icons.file-upload;
                     text: root.date;
-                    color: Theme.muted;
-                    font-size: Theme.font-small;
-                    horizontal-alignment: right;
-                    vertical-alignment: center;
+                    icon-color: StateIcons.severity-color(root.event == FileEvent.completed ? Severity.fine
+                        : root.event == FileEvent.failed ? Severity.error
+                        : Severity.calm);
                 }
             }
             HorizontalLayout {
@@ -147,6 +152,7 @@ export component FileBrowser inherits Rectangle {
                 width: list.row-width;
                 name: file.name;
                 date: file.date;
+                event: file.event;
                 material: file.material;
                 weight: file.weight;
                 nozzle: file.nozzle;

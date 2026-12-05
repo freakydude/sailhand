@@ -19,10 +19,12 @@ export global Theme {
     out property <color> foreground: #f1f3f5;
     out property <color> muted: #a8b2bc;
     // Operation: confirming buttons, the selection, what is switched on or running.
-    out property <color> accent: #fd7e14;
-    out property <color> accent-pressed: #e8590c;
-    // Text and icons on an accent fill: dark, as white on the bright orange is hard to read.
-    out property <color> on-accent: #121417;
+    // The user selects the accent; the app sets these three at runtime.
+    in property <color> accent: #00c8d8;
+    in property <color> accent-pressed: #00abb9;
+    // Text and icons on an accent fill are dark; the app picks the partner with more contrast (dark wins for every
+    // offered accent).
+    in property <color> on-accent: #121417;
     // Errors and danger as text, icons and outlines: a light red that stays readable on the dark grounds.
     out property <color> danger: #ff6b6b;
     // Danger as a filled area (emergency stop, dangerous confirmations, error badge), with `foreground` on it.
@@ -32,8 +34,8 @@ export global Theme {
     // for what is switched on or running (that is `accent`). As light as `danger`, so it stays readable on
     // `surface-active`.
     out property <color> success: #51cf66;
-    // A deviation that deserves attention, never an error. Yellower than the accent (contrast between the two 1.60:1),
-    // so a warning never reads as "on" (Frank 2026-11-26); 9.9:1 on `surface`, 8.4:1 on `surface-raised`.
+    // A deviation that deserves attention, never an error. The accent is user-selectable and can come close to this
+    // colour, so a warning must stay distinguishable from it by shape too (icon), not by colour alone (Frank 2026-11-26); 9.9:1 on `surface`, 8.4:1 on `surface-raised`.
     out property <color> warning: #fcc419;
     // Neutral information: messages, Klipper starting up, secondary chart lines.
     out property <color> info: #4dabf7;
