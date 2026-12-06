@@ -86,6 +86,7 @@ impl Session<'_> {
             let error = match error {
                 CallError::Rpc(rpc) => CommandError::Rejected(rpc.message),
                 CallError::Closed => CommandError::ConnectionClosed,
+                timed_out @ CallError::TimedOut => CommandError::Rejected(timed_out.to_string()),
             };
             log::info!("{method} failed: {error}");
             let _ = events.send(Event::CommandFailed { command, error });
@@ -203,6 +204,7 @@ impl MacroRunAnswer {
         let error = error.map(|error| match error {
             CallError::Rpc(rpc) => rpc.message.clone(),
             CallError::Closed => CommandError::ConnectionClosed.to_string(),
+            CallError::TimedOut => error.to_string(),
         });
         let answer = RunAnswer { id: self.id, error, time: unix_now() };
         let unsent = if closed { Some(answer) } else { self.answers.send(answer).err().map(|unsent| unsent.0) };

@@ -89,9 +89,12 @@ fn update_info(name: &str, info: &Value) -> UpdateInfo {
     }
     let version = text("version");
     let remote_version = text("remote_version");
-    let commits_behind = info.get("commits_behind_count").and_then(Value::as_u64).unwrap_or_default();
-    let newer =
-        (!remote_version.is_empty() && remote_version != "?" && remote_version != version) || commits_behind > 0;
+    // A git repository counts the commits it lacks; its version may differ from upstream's because it is ahead
+    // (a local commit, another branch). Releases (web clients, zips) have no count, only the two versions.
+    let newer = match info.get("commits_behind_count").and_then(Value::as_u64) {
+        Some(commits_behind) => commits_behind > 0,
+        None => !remote_version.is_empty() && remote_version != "?" && remote_version != version,
+    };
     UpdateInfo {
         name: name.to_owned(),
         version,
@@ -119,6 +122,18 @@ mod tests {
         assert_eq!(updates[0].pending, 4);
         assert!(updates[1].has_update());
         assert!(!updates[2].has_update());
+    }
+
+    #[test]
+    fn a_git_repository_ahead_of_upstream_has_no_update() {
+        let updates = parse_update_status(&json!({ "version_info": {
+            "klipper": { "version": "v0.12.0-9", "remote_version": "v0.12.0-5", "commits_behind_count": 0 },
+            "moonraker": { "version": "v0.9.3-1", "remote_version": "v0.9.3-4", "commits_behind_count": 3 },
+            "mainsail": { "version": "v2.12.0", "remote_version": "v2.13.0" }
+        }}));
+
+        let pending: Vec<bool> = updates.iter().map(UpdateInfo::has_update).collect();
+        assert_eq!(pending, [false, true, true]);
     }
 
     #[test]

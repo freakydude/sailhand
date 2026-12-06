@@ -279,10 +279,9 @@ pub fn spool_remaining(spool: &Spool) -> String {
 }
 
 /// The spool as a preset on the temperature page, for example `ABS+  240/120`.
-pub fn spool_preset_text(spool: &Spool) -> Option<String> {
-    let nozzle = spool.extruder_temp?;
+pub fn spool_preset_text(spool: &Spool, nozzle: f64) -> String {
     let bed = spool.bed_temp.map_or_else(String::new, |bed| format!("/{bed:.0}"));
-    Some(format!("{}  {nozzle:.0}{bed}", spool.material))
+    format!("{}  {nozzle:.0}{bed}", spool.material)
 }
 
 /// The key of a verdict for the UI (`ToolMatchItem.verdict`): "fits", "differs", "gate-empty", "no-gate" or "".

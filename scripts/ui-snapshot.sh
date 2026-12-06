@@ -50,9 +50,15 @@ fake_arguments=(--port "$port" --time-scale 20 --profile "$profile" "${extra_fak
 if [[ ,$scenes, == *,login,* ]]; then
     fake_arguments+=(--auth test:secret)
 fi
-"${CARGO_TARGET_DIR:-target}"/debug/fake-moonraker "${fake_arguments[@]}" > /dev/null 2>&1 &
+# Its output is shown only when something fails: a fake that dies or refuses explains the failed scenes.
+fake_log=$(mktemp)
+"${CARGO_TARGET_DIR:-target}"/debug/fake-moonraker "${fake_arguments[@]}" > "$fake_log" 2>&1 &
 fake=$!
-trap 'kill "$fake" 2>/dev/null || true' EXIT
+trap 'kill "$fake" 2>/dev/null || true; rm -f "$fake_log"' EXIT
+show_fake_log() {
+    echo "--- fake-moonraker, last lines:" >&2
+    tail -n 30 "$fake_log" >&2
+}
 
 for _ in $(seq 50); do
     if (echo > "/dev/tcp/127.0.0.1/$port") 2> /dev/null; then
@@ -60,6 +66,11 @@ for _ in $(seq 50); do
     fi
     sleep 0.1
 done
+if ! kill -0 "$fake" 2>/dev/null; then
+    echo "fake-moonraker did not start" >&2
+    show_fake_log
+    exit 1
+fi
 
 arguments=(--moonraker "http://127.0.0.1:$port" --out "$out_dir" --size "$size" ${fit_flag[@]+"${fit_flag[@]}"})
 if [[ -n $scenes ]]; then
@@ -68,4 +79,7 @@ fi
 if [[ " ${extra_fake_arguments[*]} " == *" --long-names "* ]]; then
     arguments+=(--keep-going)
 fi
-"${CARGO_TARGET_DIR:-target}"/debug/ui-snapshot "${arguments[@]}"
+if ! "${CARGO_TARGET_DIR:-target}"/debug/ui-snapshot "${arguments[@]}"; then
+    show_fake_log
+    exit 1
+fi

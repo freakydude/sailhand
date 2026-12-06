@@ -53,8 +53,13 @@ pub fn printer_list(saved: &[SavedPrinter], active: &str, state: &DiscoveryState
             entries.push(found_entry(found));
         }
     }
-    match entries.iter_mut().find(|entry| entry.address == active) {
-        Some(entry) => entry.active = true,
+    // A saved printer in use that zeroconf finds at a new address (same uuid) stays one entry, at the address in use.
+    let in_use = saved.iter().position(|printer| printer.address == active);
+    match in_use.or_else(|| entries.iter().position(|entry| entry.address == active)) {
+        Some(index) => {
+            entries[index].active = true;
+            active.clone_into(&mut entries[index].address);
+        }
         None => entries.push(unsaved_active_entry(active)),
     }
     entries.sort_by_cached_key(|entry| (group(entry), entry.name.to_lowercase()));
@@ -179,6 +184,18 @@ mod tests {
         assert_eq!((voron.address.as_str(), voron.saved), ("http://10.0.0.7:7125", true));
         assert_eq!(voron.reachability, Reachability::Reachable);
         assert_eq!(list.len(), 2);
+    }
+
+    #[test]
+    fn the_printer_in_use_found_at_a_new_address_is_listed_once_at_the_address_in_use() {
+        let saved = [saved("voron", "http://10.0.0.6:7125", Some("v"))];
+        let state = DiscoveryState { found: vec![found("voron", "http://10.0.0.7:7125", "v")], ..Default::default() };
+
+        let list = printer_list(&saved, "http://10.0.0.6:7125", &state);
+
+        assert_eq!(list.len(), 1);
+        assert!(list[0].active && list[0].saved);
+        assert_eq!(list[0].address, "http://10.0.0.6:7125");
     }
 
     #[test]

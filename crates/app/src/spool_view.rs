@@ -27,8 +27,8 @@ impl SpoolView {
         printer.set_spools(ModelRc::from(self.rows.clone()));
     }
 
-    /// The spool in use and Spoolman's state.
-    pub fn show_active(&self, printer: &Printer, spoolman: &SpoolmanLine, active: Option<&Spool>) {
+    /// The spool in use and Spoolman's state; `nozzle` is its temperature as its lane takes it.
+    pub fn show_active(&self, printer: &Printer, spoolman: &SpoolmanLine, active: Option<&Spool>, nozzle: Option<f64>) {
         printer.set_has_spoolman(spoolman.configured);
         printer.set_spoolman_offline(spoolman.offline);
         printer.set_spoolman_pending(spoolman.pending_reports as i32);
@@ -39,7 +39,7 @@ impl SpoolView {
         printer.set_spool_weight(active.map(view::spool_remaining).unwrap_or_default().into());
         printer.set_spool_colors(active.map(spool_colors).unwrap_or_default());
         printer.set_spool_low(active.is_some_and(Spool::is_low));
-        let preset = active.and_then(view::spool_preset_text);
+        let preset = active.zip(nozzle).map(|(spool, nozzle)| view::spool_preset_text(spool, nozzle));
         printer.set_has_spool_preset(preset.is_some());
         printer.set_spool_preset_text(preset.unwrap_or_default().into());
     }

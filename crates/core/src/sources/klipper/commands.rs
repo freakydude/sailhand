@@ -1,7 +1,7 @@
 //! What Klipper is told: its methods behind Moonraker's `printer.*` and its own G-code. G-code of the plugins and
 //! macros reaches Klipper through [`run_gcode`] as well.
 
-use super::moves::{MOVE_SPEED_XY, PlannedMove};
+use super::moves::PlannedMove;
 use super::{BED_HEATER, EddyTap, FanKind, NOZZLE_HEATER, TestZ, instance};
 use crate::moonraker::Call;
 use serde_json::json;
@@ -74,11 +74,6 @@ pub fn home(x: bool, y: bool, z: bool) -> String {
         .filter_map(|(selected, letter)| selected.then_some(letter))
         .collect();
     format!("G28 {}", axes.join(" "))
-}
-
-/// An absolute move in X and Y at the speed of the manual moves; Z stays where it is.
-pub fn move_xy(x: f64, y: f64) -> String {
-    format!("G90\nG1 X{} Y{} F{}", number(x), number(y), number(MOVE_SPEED_XY * SECONDS_PER_MINUTE))
 }
 
 /// Moves to G-code coordinates and leaves the positioning mode (G90/G91) and the feed rate as they were, like
@@ -260,11 +255,6 @@ mod tests {
         assert_eq!(home(true, true, true), "G28");
         assert_eq!(home(false, false, true), "G28 Z");
         assert_eq!(home(false, false, false), "G28");
-    }
-
-    #[test]
-    fn a_move_in_xy_leaves_z_alone() {
-        assert_eq!(move_xy(175.0, 145.5), "G90\nG1 X175 Y145.5 F6000");
     }
 
     #[test]

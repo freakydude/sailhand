@@ -182,6 +182,9 @@ pub enum NetworkError {
     NotFound(String),
     #[error("could not connect to '{0}' (wrong password or weak signal?)")]
     ConnectFailed(String),
+    /// NetworkManager may still get there; nothing is deleted or switched back.
+    #[error("'{0}' is not connected yet; NetworkManager keeps trying")]
+    StillConnecting(String),
     #[error("NetworkManager: {0}")]
     Backend(String),
 }

@@ -86,12 +86,19 @@ pub fn temperature_hint(target: f64, recommended: Option<f64>) -> Option<f64> {
     (target > 0.0 && (target - recommended).abs() > TEMPERATURE_TOLERANCE).then_some(recommended)
 }
 
-/// Heats to what the spool recommends; `None` without a nozzle temperature. The bed keeps its target if Spoolman has
-/// no temperature for it.
-pub fn preset(spool: &Spool, status: &PrinterStatus) -> Option<Command> {
-    let extruder = spool.extruder_temp?;
-    let bed = spool.bed_temp.or_else(|| status.heater(BED_HEATER).map(|heater| heater.target)).unwrap_or(0.0);
-    Some(Command::ApplyPreset { extruder, bed })
+/// The nozzle temperature of the spool in use as its lane takes it ([`lane_filament::spool_temperature`]), so the
+/// preset heats to what the temperature hint expects.
+pub fn active_spool_temperature(lanes: &[Lane], status: &PrinterStatus) -> Option<f64> {
+    let lane = lanes.iter().find(|lane| lane.active)?;
+    lane_filament::spool_temperature(lane, lane.spool.as_ref()?, status)
+}
+
+/// Heats to what the spool in use recommends; `None` without a nozzle temperature. The bed keeps its target if
+/// Spoolman has no temperature for it.
+pub fn preset(lanes: &[Lane], status: &PrinterStatus) -> Option<Command> {
+    let extruder = active_spool_temperature(lanes, status)?;
+    let bed = active_spool(lanes)?.bed_temp.or_else(|| status.heater(BED_HEATER).map(|heater| heater.target));
+    Some(Command::ApplyPreset { extruder, bed: bed.unwrap_or(0.0) })
 }
 
 /// The spools for the picker: those that sit in a lane first, then the most recently used.
@@ -271,20 +278,33 @@ mod tests {
     fn the_preset_heats_to_the_spool_and_the_bed_keeps_its_target_without_a_bed_temperature() {
         let bed = Heater { object: BED_HEATER.into(), target: 55.0, ..Heater::default() };
         let with_bed = PrinterStatus { heaters: vec![bed], ..PrinterStatus::default() };
-        let spool = |extruder, bed| Spool { extruder_temp: extruder, bed_temp: bed, ..Spool::default() };
+        let spool = |extruder, bed| Spool { id: 5, extruder_temp: extruder, bed_temp: bed, ..Spool::default() };
+        let preset_of =
+            |spool: Spool, status: &PrinterStatus| preset(&lanes(status, &state_with(&[spool], Some(5))), status);
 
         assert_eq!(
-            preset(&spool(Some(240.0), Some(100.0)), &with_bed),
+            preset_of(spool(Some(240.0), Some(100.0)), &with_bed),
             Some(Command::ApplyPreset { extruder: 240.0, bed: 100.0 })
         );
         assert_eq!(
-            preset(&spool(Some(240.0), None), &with_bed),
+            preset_of(spool(Some(240.0), None), &with_bed),
             Some(Command::ApplyPreset { extruder: 240.0, bed: 55.0 })
         );
         assert_eq!(
-            preset(&spool(Some(240.0), None), &without_mmu()),
+            preset_of(spool(Some(240.0), None), &without_mmu()),
             Some(Command::ApplyPreset { extruder: 240.0, bed: 0.0 })
         );
-        assert_eq!(preset(&spool(None, Some(100.0)), &with_bed), None);
+        assert_eq!(preset_of(spool(None, Some(100.0)), &with_bed), None);
+    }
+
+    #[test]
+    fn the_preset_heats_a_gate_of_happy_hare_to_its_raised_temperature() {
+        let mut status = mmu_with(&[Some(5)], 0, &[0]);
+        status.mmu.as_mut().unwrap().default_extruder_temp = 220.0;
+        let spool = Spool { id: 5, extruder_temp: Some(200.0), bed_temp: Some(60.0), ..Spool::default() };
+        let lanes = lanes(&status, &state_with(&[spool], Some(5)));
+
+        assert_eq!(active_spool_temperature(&lanes, &status), Some(220.0));
+        assert_eq!(preset(&lanes, &status), Some(Command::ApplyPreset { extruder: 220.0, bed: 60.0 }));
     }
 }

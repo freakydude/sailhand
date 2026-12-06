@@ -279,6 +279,10 @@ impl NetworkManager {
         let (created, active) =
             self.manager.add_and_activate_connection(connection_settings(&profile), &device, &access_point).await?;
         let result = self.wait_for_activation(&active, ssid).await;
+        if let Err(NetworkError::StillConnecting(_)) = result {
+            // Still activating: neither a wrong password nor a working profile yet, so all profiles stay as they are.
+            return result;
+        }
         // The profiles saved before give way only to one that works: a mistyped password must not cost the network.
         let (obsolete, earlier) = if result.is_ok() { (existing, None) } else { (Vec::new(), existing.first()) };
         for saved in obsolete {
@@ -348,9 +352,21 @@ impl NetworkManager {
     }
 
     async fn access_points(&self, wireless: &WirelessProxy<'_>) -> Result<Vec<AccessPoint>, NetworkError> {
+        Ok(self.readable_access_points(wireless).await?.into_iter().map(|(_, point)| point).collect())
+    }
+
+    /// The access points with their paths; one that vanishes between the list and its properties (out of range,
+    /// replaced by a scan) is left out instead of failing the whole page.
+    async fn readable_access_points(
+        &self,
+        wireless: &WirelessProxy<'_>,
+    ) -> Result<Vec<(OwnedObjectPath, AccessPoint)>, NetworkError> {
         let mut points = Vec::new();
         for path in wireless.get_all_access_points().await? {
-            points.push(self.access_point(&path).await?);
+            match self.access_point(&path).await {
+                Ok(point) => points.push((path, point)),
+                Err(error) => log::debug!("access point {} skipped: {error}", path.as_str()),
+            }
         }
         Ok(points)
     }
@@ -370,8 +386,7 @@ impl NetworkManager {
         ssid: &str,
     ) -> Result<Option<(Security, OwnedObjectPath)>, NetworkError> {
         let mut best: Option<(u8, Security, OwnedObjectPath)> = None;
-        for path in wireless.get_all_access_points().await? {
-            let point = self.access_point(&path).await?;
+        for (path, point) in self.readable_access_points(wireless).await? {
             if point.ssid == ssid && best.as_ref().is_none_or(|(signal, _, _)| point.signal > *signal) {
                 best = Some((point.signal, point.security, path));
             }
@@ -473,7 +488,7 @@ impl NetworkManager {
                 Ok(_) => tokio::time::sleep(ACTIVATION_POLL).await,
             }
         }
-        Err(failed())
+        Err(NetworkError::StillConnecting(ssid.to_owned()))
     }
 }
 

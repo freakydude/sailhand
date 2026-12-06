@@ -28,7 +28,7 @@ impl Command {
             Self::ApplyZOffset => calibration::apply_z_offset(setup),
             Self::CalibrateZ => calibration::calibrate_z(setup)?,
             Self::CalibrateEddyDriveCurrent => calibration::eddy_drive_current(setup)?,
-            Self::MoveToBedCentre { over } => calibration::move_to_bed_centre(status, over)?,
+            Self::MoveToBedCentre { over } => calibration::move_to_bed_centre(setup, status, over)?,
             Self::TestZ { .. } | Self::ScrewAdjusted | Self::AcceptCalibration | Self::AbortCalibration => {
                 calibration::within_mode(self, mode)
             }

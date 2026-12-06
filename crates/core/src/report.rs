@@ -78,8 +78,9 @@ pub struct ReportRequest {
 pub enum ReportError {
     #[error(transparent)]
     Endpoint(#[from] InvalidEndpoint),
-    #[error("cannot connect to {url}: {reason}")]
-    Connect { url: String, reason: String },
+    /// Without the address: the message may end up next to the report in an issue.
+    #[error("cannot connect to the printer: {0}")]
+    Connect(String),
     #[error("Moonraker does not let this display in: {0}")]
     Access(String),
     #[error("cannot write {path}: {source}")]
@@ -109,7 +110,7 @@ pub async fn collect(
     sailhand: Value,
 ) -> Result<Value, ReportError> {
     let url = endpoint.websocket_url();
-    let connect_failed = |reason: String| ReportError::Connect { url: url.clone(), reason };
+    let connect_failed = ReportError::Connect;
     let tls = Tls::new(credentials.trusted_certificate(endpoint));
     let (connection, _notifications) = tokio::time::timeout(CALL_TIMEOUT, Connection::open(&url, &tls))
         .await

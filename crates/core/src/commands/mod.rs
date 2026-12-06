@@ -189,11 +189,6 @@ pub enum Command {
     MoveToBedCentre {
         over: CentreOf,
     },
-    /// Absolute move in X and Y.
-    MoveXy {
-        x: f64,
-        y: f64,
-    },
     /// One step of the tap calibration; `Verify` sets `tap_threshold`.
     EddyTapCalibrate {
         step: EddyTap,
@@ -448,7 +443,6 @@ impl Command {
             Self::EddyCalibrate { chip } => run_gcode(klipper::eddy_calibrate(chip)?),
             Self::EddyDriveCurrent { chip } => run_gcode(klipper::eddy_drive_current(chip)?),
             Self::EddyTapCalibrate { step } => run_gcode(klipper::eddy_tap(*step)),
-            Self::MoveXy { x, y } => run_gcode(klipper::move_xy(*x, *y)),
             Self::TestZ { step } => run_gcode(klipper::test_z(*step)),
             Self::AcceptCalibration => run_gcode(klipper::ACCEPT),
             Self::ScrewAdjusted => run_gcode(klipper::ADJUSTED),
@@ -588,7 +582,6 @@ impl Command {
                 | Self::EddyDriveCurrent { .. }
                 | Self::EddyTapCalibrate { .. }
                 | Self::MoveToBedCentre { .. }
-                | Self::MoveXy { .. }
                 | Self::CalibrateBedMesh
                 | Self::LoadBedMesh { .. }
                 | Self::ClearBedMesh
@@ -620,7 +613,6 @@ impl Command {
                 | Self::EddyDriveCurrent { .. }
                 | Self::EddyTapCalibrate { .. }
                 | Self::MoveToBedCentre { .. }
-                | Self::MoveXy { .. }
                 | Self::PickUpHead { .. }
                 | Self::RunTool { .. }
                 | Self::DropHead

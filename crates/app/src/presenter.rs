@@ -20,9 +20,9 @@ use crate::sensors_view::PathSensorsView;
 use crate::spool_view::{SpoolView, SpoolmanLine};
 use crate::status_view::StatusView;
 use crate::{
-    AppWindow, Backlight, FanItem, FilamentSensorItem, HeadItem, HeaterItem, HostInterfaceItem, LedEffectItem, LedItem,
-    Navigation, Network, Page, PowerItem, Printer, RoutinesTab, SensorItem, ToolMatchItem, TuningItem, UiSettings,
-    UpdateItem,
+    AppWindow, AxisEntryItem, Backlight, FanItem, FilamentSensorItem, HeadItem, HeaterItem, HostInterfaceItem,
+    LedEffectItem, LedItem, Navigation, Network, Page, PowerItem, Printer, RoutinesTab, SensorItem, ToolMatchItem,
+    TuningItem, UiSettings, UpdateItem,
 };
 use crate::{axes_view, bed_map, format, thumbnail, view};
 use chrono::Local;
@@ -108,6 +108,8 @@ pub struct Presenter {
     extrude_choices: RefCell<Vec<f64>>,
     extrude_lengths: RefCell<(Vec<f64>, f64)>,
     filament_sensors: Rc<VecModel<FilamentSensorItem>>,
+    axis_entries: Rc<VecModel<AxisEntryItem>>,
+    prepared_hints: Rc<VecModel<SharedString>>,
     path_sensors: PathSensorsView,
     print_objects: ObjectsView,
     calibration: CalibrationView,
@@ -149,6 +151,8 @@ impl Presenter {
             extrude_choices: RefCell::new(DEFAULT_EXTRUDE_MM.to_vec()),
             extrude_lengths: RefCell::default(),
             filament_sensors: Rc::default(),
+            axis_entries: Rc::default(),
+            prepared_hints: Rc::default(),
             path_sensors: PathSensorsView::default(),
             print_objects: ObjectsView::default(),
             calibration: CalibrationView::default(),
@@ -178,6 +182,8 @@ impl Presenter {
         printer.set_led_effects(ModelRc::from(presenter.led_effects.clone()));
         printer.set_tuning(ModelRc::from(presenter.tuning.clone()));
         printer.set_filament_sensors(ModelRc::from(presenter.filament_sensors.clone()));
+        printer.set_axis_entries(ModelRc::from(presenter.axis_entries.clone()));
+        printer.set_prepared_hints(ModelRc::from(presenter.prepared_hints.clone()));
         presenter.path_sensors.bind(&printer);
         presenter.print_objects.bind(&printer);
         presenter.calibration.bind(&printer);
@@ -389,7 +395,7 @@ impl Presenter {
         printer.set_homed_y(motion.homed.y);
         printer.set_homed_z(motion.homed.z);
         printer.set_axes_area(axes_view::axes_area(motion, &status.job));
-        printer.set_axis_entries(ModelRc::new(VecModel::from(axes_view::axis_entries(motion))));
+        replace_rows(&self.axis_entries, axes_view::axis_entries(motion));
         printer.set_z_offset(motion.homing_origin[2] as f32);
         printer.set_has_thermal_z(motion.thermal_z_adjust.is_some());
         printer.set_thermal_z(motion.thermal_z_adjust.unwrap_or_default() as f32);
@@ -523,7 +529,8 @@ impl Presenter {
             offline: self.spoolman_offline(snapshot),
             pending_reports: self.cache.borrow().spoolman.pending_reports,
         };
-        self.spools.show_active(printer, &spoolman, active_spool);
+        let nozzle = spools::active_spool_temperature(lanes, status);
+        self.spools.show_active(printer, &spoolman, active_spool, nozzle);
         printer.set_spool_tool(spool_tool(lanes));
         printer.set_spool_target(spool_in_use_target(lanes).into());
         self.show_heads(printer, snapshot, lanes, &heads);
@@ -862,9 +869,7 @@ impl Presenter {
             });
             (path, row, view::prepared_hints(&hints))
         };
-        printer.set_prepared_hints(ModelRc::from(Rc::new(VecModel::from(
-            hints.lines.into_iter().map(SharedString::from).collect::<Vec<_>>(),
-        ))));
+        replace_rows(&self.prepared_hints, hints.lines.into_iter().map(SharedString::from).collect());
         printer.set_prepared_nozzle_differs(hints.nozzle_differs);
         printer.set_prepared_temperature_differs(hints.temperature_differs);
         self.mmu.show_prepared_tools(if path.is_empty() { &[] } else { matches }, status, lanes);
@@ -1064,7 +1069,7 @@ impl Presenter {
     pub fn apply_spool_preset(&self) {
         let snapshot = self.snapshot();
         let lanes = self.lanes(&snapshot);
-        if let Some(preset) = spools::active_spool(&lanes).and_then(|spool| spools::preset(spool, &snapshot.status)) {
+        if let Some(preset) = spools::preset(&lanes, &snapshot.status) {
             self.send_preset(preset, &snapshot);
         }
     }
