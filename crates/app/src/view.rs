@@ -278,10 +278,10 @@ pub fn spool_remaining(spool: &Spool) -> String {
     spool.remaining_weight.map(format::filament_weight).unwrap_or_default()
 }
 
-/// The spool as a preset on the temperature page, for example `ABS+  240/120`.
-pub fn spool_preset_text(spool: &Spool, nozzle: f64) -> String {
+/// The temperatures of the spool preset on the temperature page, for example `240/120`.
+pub fn spool_preset_temperatures(spool: &Spool, nozzle: f64) -> String {
     let bed = spool.bed_temp.map_or_else(String::new, |bed| format!("/{bed:.0}"));
-    format!("{}  {nozzle:.0}{bed}", spool.material)
+    format!("{nozzle:.0}{bed}")
 }
 
 /// The key of a verdict for the UI (`ToolMatchItem.verdict`): "fits", "differs", "gate-empty", "no-gate" or "".

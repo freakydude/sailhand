@@ -6,8 +6,8 @@ use super::flow_record::{FlowRecorder, FlowRecording, HeaderFacts};
 use super::queries::{SessionQueries, update_status_events};
 use super::trail;
 use super::{
-    ACCESS_CHECK_INTERVAL, Access, CLIENT_NAME, Event, KLIPPY_POLL_INTERVAL, Outputs, PARALLEL_FILE_DETAILS, Query,
-    RECONNECT_DELAY, Request, SPOOLMAN_POLL_INTERVAL, SessionEnd, WLED_POLL_INTERVAL,
+    ACCESS_CHECK_INTERVAL, Access, CLIENT_NAME, EmergencyLine, Event, KLIPPY_POLL_INTERVAL, Outputs,
+    PARALLEL_FILE_DETAILS, Query, RECONNECT_DELAY, Request, SPOOLMAN_POLL_INTERVAL, SessionEnd, WLED_POLL_INTERVAL,
 };
 use crate::commands::CommandError;
 use crate::credentials::{Credential, CredentialStore};
@@ -36,6 +36,7 @@ pub(super) async fn run(
     recording: Option<FlowRecording>,
     mut requests: mpsc::UnboundedReceiver<Request>,
     outputs: Outputs,
+    emergency: EmergencyLine,
 ) {
     // The last failure of connecting or of the handshake, logged once (`report_once`).
     let mut reported_failure: Option<String> = None;
@@ -57,7 +58,7 @@ pub(super) async fn run(
                     recording.clone(),
                 );
                 let queues = AnswerQueues { wled: wled_answers_rx, runs: run_answers_rx };
-                session.run(notifications, queues, &mut requests, &mut reported_failure).await
+                session.run(notifications, queues, &mut requests, &mut reported_failure, &emergency).await
             }
             Err(OpenError::Untrusted(certificate)) => {
                 reported_failure = None;
@@ -387,6 +388,7 @@ impl<'a> Session<'a> {
         mut answers: AnswerQueues,
         requests: &mut mpsc::UnboundedReceiver<Request>,
         reported_failure: &mut Option<String>,
+        emergency: &EmergencyLine,
     ) -> SessionEnd {
         let handshake_failed = |reported: &mut Option<String>, error: String| {
             report_once(reported, error, |error| log::warn!("Moonraker handshake failed: {error}"));
@@ -402,6 +404,8 @@ impl<'a> Session<'a> {
             }
             Err(error) => return handshake_failed(reported_failure, error.to_string()),
         }
+        // Once Moonraker lets this connection in; closed again when this returns, whichever way the session ends.
+        let _emergency_line = emergency.open(&self.connection);
         if let Err(error) = self.refresh_klippy().await {
             return handshake_failed(reported_failure, error.to_string());
         }

@@ -255,12 +255,14 @@ component HeatersTab inherits Rectangle {
                 // The spool in use, if Spoolman knows its temperatures: heats to them.
                 if Printer.has-spool-preset: IconButton {
                     icon: Icons.filament-spool;
-                    text: Printer.spool-preset-text;
+                    text: Printer.spool-preset-material;
+                    value: Printer.spool-preset-temperatures;
                     clicked => { Actions.apply-spool-preset(); }
                 }
                 for preset[index] in UiSettings.presets: IconButton {
                     icon: Icons.thermal-preset;
-                    text: preset.name + "  " + round(preset.extruder) + "/" + round(preset.bed);
+                    text: preset.name;
+                    value: round(preset.extruder) + "/" + round(preset.bed);
                     clicked => { Actions.apply-preset(index); }
                 }
                 IconButton {

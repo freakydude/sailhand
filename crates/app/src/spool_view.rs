@@ -39,9 +39,11 @@ impl SpoolView {
         printer.set_spool_weight(active.map(view::spool_remaining).unwrap_or_default().into());
         printer.set_spool_colors(active.map(spool_colors).unwrap_or_default());
         printer.set_spool_low(active.is_some_and(Spool::is_low));
-        let preset = active.zip(nozzle).map(|(spool, nozzle)| view::spool_preset_text(spool, nozzle));
+        let preset = active.zip(nozzle);
         printer.set_has_spool_preset(preset.is_some());
-        printer.set_spool_preset_text(preset.unwrap_or_default().into());
+        printer.set_spool_preset_material(preset.map(|(spool, _)| spool.material.as_str()).unwrap_or_default().into());
+        let temperatures = preset.map(|(spool, nozzle)| view::spool_preset_temperatures(spool, nozzle));
+        printer.set_spool_preset_temperatures(temperatures.unwrap_or_default().into());
     }
 
     /// The picker's rows; the list is no longer loading.

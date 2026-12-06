@@ -101,7 +101,7 @@ impl Input {
                 vec![WindowEvent::PointerMoved { position: self.position }]
             }
             Event::Touch(TouchEvent::Up(up)) if self.finger == Some(up.seat_slot()) => self.lift(),
-            Event::Touch(TouchEvent::Cancel(cancel)) if self.finger == Some(cancel.seat_slot()) => self.lift(),
+            Event::Touch(TouchEvent::Cancel(cancel)) if self.finger == Some(cancel.seat_slot()) => self.cancel(),
             Event::Pointer(PointerEvent::MotionAbsolute(motion)) => {
                 self.position =
                     place(motion.absolute_x_transformed(size.width), motion.absolute_y_transformed(size.height));
@@ -134,6 +134,14 @@ impl Input {
             WindowEvent::PointerReleased { position: self.position, button: PointerEventButton::Left },
             WindowEvent::PointerExited,
         ]
+    }
+
+    /// The system takes the touch back (libinput `TOUCH_CANCEL`): the pointer only leaves, so nothing is clicked. A
+    /// TouchArea drops its press on `Exit` without `clicked` (i-slint-core 1.19.1 `items/input_items.rs`
+    /// `MouseEvent::Exit`; checked with a minimal Slint demo 2026-12-06).
+    fn cancel(&mut self) -> Vec<WindowEvent> {
+        self.finger = None;
+        vec![WindowEvent::PointerExited]
     }
 }
 

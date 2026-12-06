@@ -83,11 +83,7 @@ impl Session<'_> {
         let running_events = self.outputs.events.clone();
         let events = self.outputs.events.clone();
         let failed = move |error: CallError| {
-            let error = match error {
-                CallError::Rpc(rpc) => CommandError::Rejected(rpc.message),
-                CallError::Closed => CommandError::ConnectionClosed,
-                timed_out @ CallError::TimedOut => CommandError::Rejected(timed_out.to_string()),
-            };
+            let error = command_error(error);
             log::info!("{method} failed: {error}");
             let _ = events.send(Event::CommandFailed { command, error });
         };
@@ -141,6 +137,15 @@ impl Session<'_> {
     fn refuse(&self, command: Command, error: CommandError) {
         log::debug!("command {command:?} refused: {error}");
         self.outputs.event(Event::CommandFailed { command, error });
+    }
+}
+
+/// Why a call that went out failed, as a command reports it.
+pub(super) fn command_error(error: CallError) -> CommandError {
+    match error {
+        CallError::Rpc(rpc) => CommandError::Rejected(rpc.message),
+        CallError::Closed => CommandError::ConnectionClosed,
+        timed_out @ CallError::TimedOut => CommandError::Rejected(timed_out.to_string()),
     }
 }
 

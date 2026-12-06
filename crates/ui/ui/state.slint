@@ -393,7 +393,9 @@ export global Printer {
     in property <bool> spool-low;
     // Heating to what the spool in use recommends.
     in property <bool> has-spool-preset;
-    in property <string> spool-preset-text;
+    in property <string> spool-preset-material;
+    // Nozzle and, if Spoolman knows it, bed: `240/80`.
+    in property <string> spool-preset-temperatures;
     in property <[SpoolItem]> spools;
     in property <bool> spools-loading;
     in property <[FileItem]> files;

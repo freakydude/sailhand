@@ -28,6 +28,9 @@ export enum ButtonKind { normal, accent, danger }
 export component IconButton inherits Rectangle {
     in property <image> icon;
     in property <string> text;
+    // A number beside `text` (above it without `horizontal`), never shortened: only `text` gives way when room is
+    // short, so `PETG-CF15 Carb…  240/80` keeps what the button does.
+    in property <string> value;
     in property <bool> enabled: true;
     in property <bool> checked;
     // What the button does has taken effect and is fine (homed, levelled): marked like `checked`, but in `success`,
@@ -87,13 +90,31 @@ export component IconButton inherits Rectangle {
             min-width: root.icon-size;
             height: root.icon-size;
         }
-        if root.text != "": Text {
+        if root.text != "" && root.value == "": Text {
             text: root.text;
             color: root.content;
             font-size: root.has-icon ? Theme.font-small : Theme.font-normal;
             font-weight: root.has-icon ? 400 : 600;
             horizontal-alignment: center;
             overflow: elide;
+        }
+        if root.value != "": HorizontalLayout {
+            alignment: center;
+            if root.text != "": Text {
+                text: root.text;
+                color: root.content;
+                font-size: root.has-icon ? Theme.font-small : Theme.font-normal;
+                font-weight: root.has-icon ? 400 : 600;
+                overflow: elide;
+            }
+            Text {
+                overflow: elide;
+                text: (root.text != "" ? "  " : "") + root.value;
+                min-width: self.preferred-width;
+                color: root.content;
+                font-size: root.has-icon ? Theme.font-small : Theme.font-normal;
+                font-weight: root.has-icon ? 400 : 600;
+            }
         }
     }
 
