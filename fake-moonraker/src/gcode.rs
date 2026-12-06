@@ -213,11 +213,13 @@ pub enum AfcCommand {
     SetMaterial { lane: Option<String>, material: Option<String> },
     /// `AFC_SET_SPOOL_TEMP LANE= EXTRUDER_TEMP=` (`AFC_spool.py` L120-150, main 2026-11); `BED_TEMP` is not used.
     SetSpoolTemp { lane: Option<String>, extruder_temp: Option<String> },
-    /// `SET_MAP LANE= MAP=` (L148).
+    /// `SET_MAP LANE= MAP=` (`AFC_spool.py` L1036-1075).
     SetMap { lane: Option<String>, map: Option<String> },
-    /// `RESET_AFC_MAPPING [RUNOUT=]` (`AFC_spool.py` L44, L527-566); the fake has no runout lanes, so `RUNOUT` does
-    /// nothing.
-    ResetMapping,
+    /// `AFC_RESET_MAPPING [RUNOUT=]` (`AFC_spool.py` L138, L1893-1976; renamed from `RESET_AFC_MAPPING`, CHANGELOG.md
+    /// 2026-08-15); the fake has no runout lanes, so `RUNOUT` only changes the log line.
+    ResetMapping { runout: Option<String> },
+    /// `PREP` (`AFC_prep.py` L40-41, registered without help text, so it is not in `printer.gcode.help`).
+    Prep,
     /// `RESET_FAILURE` (`AFC_error.py` L58, L172-195).
     ResetFailure,
     /// `AFC_QUIET_MODE [ENABLE=] [SPEED=]` (`AFC.py` L937-958 at 5ea84ea); a missing `ENABLE` keeps the state, and the

@@ -7,8 +7,11 @@ fn run(printer: &mut Printer, script: &str) -> Result<(), CommandError> {
     parse_script(script)?.into_iter().try_for_each(|command| printer.apply(command))
 }
 
+/// The printer a while after the start: AFC has run PREP (its `afc_welcome` runs after 2 s).
 fn with(profile: MachineProfile) -> Printer {
-    Printer::with_profile(1.0, profile)
+    let mut printer = Printer::with_profile(1.0, profile);
+    printer.advance(std::time::Duration::from_secs(3));
+    printer
 }
 
 fn homed(profile: MachineProfile) -> Printer {
@@ -204,7 +207,8 @@ fn afc_reports_the_box_turtle_with_lane_two_in_the_toolhead() {
     assert_eq!(lane["hub"], "Turtle_1");
     assert_eq!(lane["extruder"], "extruder");
     assert_eq!(lane["lane"], 2);
-    assert_eq!(lane["map"], "T1");
+    assert_eq!(lane["map"], json!(["T1"]));
+    assert_eq!(lane["current_map"], "T1");
     assert_eq!(lane["tool_loaded"], true);
     assert_eq!(lane["status"], "Tooled");
     assert_eq!(lane["filament_status"], "In Tool");
@@ -271,6 +275,22 @@ fn set_spool_id_takes_the_filament_of_the_spool() {
     assert_eq!(status["AFC_stepper lane1"]["color"], "#FF0000");
 }
 
+#[test]
+fn afc_maps_nothing_before_prep_and_the_lanes_in_order_after_it() {
+    for profile in [MachineProfile::afc(), MachineProfile::afc_toolchanger()] {
+        let mut printer = Printer::with_profile(1.0, profile);
+        let lane = if profile == MachineProfile::afc() { "AFC_stepper lane1" } else { "AFC_lane e0" };
+        assert_eq!(printer.status()["AFC"]["maps"], json!([]));
+        assert_eq!(printer.status()[lane]["map"], json!([]));
+        assert_eq!(printer.status()[lane]["current_map"], "");
+
+        printer.advance(std::time::Duration::from_secs(3));
+
+        assert_eq!(printer.status()["AFC"]["maps"], json!(["T0", "T1", "T2", "T3"]));
+        assert_eq!(printer.status()[lane]["map"], json!(["T0"]));
+    }
+}
+
 // AFC on a tool changer
 
 #[test]
@@ -310,7 +330,8 @@ fn afc_toolchanger_starts_with_head_one_on_the_shuttle() {
     assert_eq!(lane["unit"], "Tools");
     assert_eq!(lane["hub"], "direct");
     assert_eq!(lane["extruder"], "e1");
-    assert_eq!(lane["map"], "T1");
+    assert_eq!(lane["map"], json!(["T1"]));
+    assert_eq!(lane["current_map"], "T1");
     assert_eq!(status["AFC_lane e3"]["prep"], false);
     assert_eq!(status["AFC_Toolchanger Tools"]["lanes"], json!(["e0", "e1", "e2", "e3"]));
 }

@@ -63,7 +63,7 @@ impl Command {
             Self::SetLaneFilament { lane, material, color } => lanes::set_filament(status, lane, material, color)?,
             Self::SetLaneTemperature { lane, temperature } => lanes::set_temperature(status, lane, temperature)?,
             Self::MapToolToLane { tool, lane } => lanes::map_tool(status, tool, lane)?,
-            Self::ResetToolMap => lanes::reset_tool_map(status)?,
+            Self::ResetToolMap => lanes::reset_tool_map(setup, status)?,
             Self::AfcQuietMode { enabled } => vec![lanes::afc_quiet_mode(status, enabled)?],
             Self::AfcBypass { enabled } => vec![lanes::afc_bypass(status, enabled)?],
             Self::AfcResetFailure => vec![lanes::afc_reset_failure(status)?],
@@ -87,7 +87,7 @@ fn assign_tool_spool(
     tool: usize,
     spool_id: Option<u32>,
 ) -> Result<Vec<Command>, CommandError> {
-    let afc_lane = status.afc.iter().flat_map(|afc| &afc.lanes).find(|lane| lane.tool == Some(tool));
+    let afc_lane = status.afc.as_ref().and_then(|afc| afc.lane_of_tool(tool));
     if let Some(lane) = afc_lane {
         return Ok(vec![Command::RunGcode { script: afc::assign_spool(&lane.name, spool_id) }]);
     }

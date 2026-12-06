@@ -65,7 +65,7 @@ pub fn active_spool_of_extruder<'a>(lanes: &'a [Lane], extruder: &str) -> Option
 /// The lane `tool` prints from outside Happy Hare's gates: the AFC lane mapped to it, else its direct feed (the head of
 /// a tool changer, or tool 0 without MMU). AFC's map comes first, since it registers the `T<n>` commands.
 pub fn tool_lane(lanes: &[Lane], tool: usize) -> Option<&Lane> {
-    let mut of_tool = lanes.iter().filter(|lane| lane.gate.is_none() && lane.tool == Some(tool));
+    let mut of_tool = lanes.iter().filter(|lane| lane.gate.is_none() && lane.has_tool(tool));
     of_tool.clone().find(|lane| lane.name.is_some()).or_else(|| of_tool.next())
 }
 
@@ -218,7 +218,7 @@ mod tests {
             unit_name: None,
             head: None,
             extruder: extruder.into(),
-            tool: None,
+            tools: Vec::new(),
             spool_id: Some(id),
             gate_holds_spool: false,
             spool_by_tool: false,

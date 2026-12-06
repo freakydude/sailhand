@@ -41,7 +41,7 @@ pub fn file_extruders(matches: &[ToolMatch], lanes: &[Lane]) -> FileExtruders {
     for found in matches {
         let lane = lanes.iter().find(|lane| match found.gate {
             Some(gate) => lane.gate == Some(gate),
-            None => lane.tool == Some(found.request.tool),
+            None => lane.has_tool(found.request.tool),
         });
         let extruder = lane.map_or(NOZZLE_HEATER, |lane| lane.extruder.as_str());
         if found.request.tool == 0 {

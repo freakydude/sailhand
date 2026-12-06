@@ -1058,6 +1058,12 @@ async fn commands_fail_while_moonraker_wants_a_login() {
 /// Head, gate or AFC lane, unit, extruder and whether it is in use, for each lane of the tree.
 type LaneSummary = (Option<String>, Option<usize>, Option<String>, Option<String>, String, bool);
 
+/// AFC gives its lanes their `T<n>` only in `PREP`, 2 s after the start (`config/AFC.cfg` L122-128, main dd4adc8);
+/// true without AFC.
+fn afc_prepared(snapshot: &Snapshot) -> bool {
+    snapshot.status.afc.as_ref().is_none_or(|afc| afc.lanes.iter().all(|lane| !lane.tools.is_empty()))
+}
+
 async fn tree_of(profile: MachineProfile, lanes: usize) -> (Vec<LaneSummary>, Snapshot) {
     let endpoint = start_fake_with(profile).await;
     let (_service, mut channels) =
@@ -1071,6 +1077,7 @@ async fn tree_of(profile: MachineProfile, lanes: usize) -> (Vec<LaneSummary>, Sn
                 .filter(|lane| lane.gate.is_some() || lane.name.is_some())
                 .count()
                 == lanes
+            && afc_prepared(snapshot)
     };
     let snapshot = wait_for(&mut channels, has_lanes).await;
     let summary = snapshot

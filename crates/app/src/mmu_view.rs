@@ -520,7 +520,7 @@ fn lane_item(status: &PrinterStatus, lane: &Lane, name: &str) -> MmuGateItem {
         title: name.into(),
         index: -1,
         availability: if lane.empty { "empty" } else { "available" }.into(),
-        tools: lane.tool.map(|tool| view::gate_tools_text(&[tool])).unwrap_or_default().into(),
+        tools: view::gate_tools_text(&lane.tools).into(),
         file_verdict: "".into(),
         group: -1,
         selected: lane.active,
@@ -648,7 +648,7 @@ mod tests {
             unit_name: None,
             head: None,
             extruder: "extruder".into(),
-            tool: Some(1),
+            tools: vec![1],
             spool_id: None,
             gate_holds_spool: false,
             spool_by_tool: false,
@@ -702,6 +702,16 @@ mod tests {
             (-1, "T1".into(), "PLA".into())
         );
         assert_eq!(loaded_lane(&status, &lanes), Some(LaneId::Afc("lane2".into())));
+    }
+
+    /// AFC's multiple mapping: a lane shows all its tools, like a gate of Happy Hare.
+    #[test]
+    fn an_afc_lane_with_several_tools_shows_them_all() {
+        let status = afc_status();
+        let lanes = [Lane { tools: vec![0, 3], ..tile("lane1", false) }, tile("lane2", true)];
+        let tiles = tile_lanes(&status, &lanes);
+        let items = tile_items(&status, &tiles, &[], &[], &no_notice());
+        assert_eq!(items[0].tools.to_string(), "T0 T3");
     }
 
     #[test]

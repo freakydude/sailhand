@@ -21,7 +21,7 @@ pub struct AfcService {
     pub hub_returns: Vec<HubReturn>,
 }
 
-/// The tools of AFC with their lanes for the Tools tab (`SET_MAP`, `RESET_AFC_MAPPING`); empty without AFC or while
+/// The tools of AFC with their lanes for the Tools tab (`SET_MAP`, `AFC_RESET_MAPPING`); empty without AFC or while
 /// Happy Hare has the say, whose own tool map the tab shows then (the same rule as [`Command::ResetToolMap`]).
 ///
 /// [`Command::ResetToolMap`]: crate::Command::ResetToolMap
@@ -54,7 +54,7 @@ mod tests {
         AfcLane {
             name: name.into(),
             unit: "Turtle_1".into(),
-            tool,
+            tools: tool.into_iter().collect(),
             hub: hub.map(str::to_owned),
             load,
             ..AfcLane::default()
