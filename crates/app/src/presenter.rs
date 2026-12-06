@@ -518,7 +518,7 @@ impl Presenter {
     fn show_filament(&self, printer: &Printer, snapshot: &Snapshot, lanes: &[Lane], active_spool: Option<&Spool>) {
         let status = &snapshot.status;
         let sensors: Vec<FilamentSensorItem> = filament::printer_sensors(status).map(filament_sensor_item).collect();
-        printer.set_filament_sensor_runout(sensors.iter().any(|sensor| sensor.enabled && !sensor.detected));
+        printer.set_filament_sensor_runout(filament::printer_runout(status));
         replace_rows(&self.filament_sensors, sensors);
         self.path_sensors.show(&filament::path_sensor_groups(status));
         self.cache.borrow_mut().prepared.follow_job(&status.job);
@@ -1270,16 +1270,8 @@ fn is_other_printer(shown: &str, arrived: &str) -> bool {
     !shown.is_empty() && shown != arrived
 }
 
-/// The spool a job used, for the weight of its filament: the one spool the history records for an ended job, else
-/// the spool of a printer with one lane.
 fn job_spool<'a>(cache: &'a Cache, job: &PrintJob) -> Option<&'a Spool> {
-    match cache.newest_job.as_ref().filter(|newest| job_end::ended_at(job, newest).is_some()) {
-        Some(newest) => match newest.spool_ids.as_slice() {
-            [id] => cache.files.catalog.spool(*id),
-            _ => None,
-        },
-        None => cache.single_lane_spool.as_ref(),
-    }
+    job_end::job_spool(job, cache.newest_job.as_ref(), &cache.files.catalog, cache.single_lane_spool.as_ref())
 }
 
 /// What the banner of a paused or failed job states and where the print stands; empty without one.

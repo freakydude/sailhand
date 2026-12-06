@@ -31,6 +31,11 @@ impl FilamentSensor {
     pub fn name(&self) -> &str {
         self.object.split_once(' ').map_or(&self.object, |(_, name)| name)
     }
+
+    /// Switched on and without filament: Klipper's runout (a sensor switched off reports nothing).
+    pub fn reports_runout(&self) -> bool {
+        self.enabled && !self.detected
+    }
 }
 
 pub(super) fn is_filament_sensor(kind: &str) -> bool {

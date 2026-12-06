@@ -82,7 +82,12 @@ impl Session<'_> {
         let spool_events = self.outputs.events.clone();
         let running_events = self.outputs.events.clone();
         let events = self.outputs.events.clone();
+        let left_on_purpose = self.left_on_purpose.clone();
         let failed = move |error: CallError| {
+            if matches!(error, CallError::Closed) && left_on_purpose.load(Ordering::SeqCst) {
+                log::debug!("{method} cut off: the session was left on purpose");
+                return;
+            }
             let error = command_error(error);
             log::info!("{method} failed: {error}");
             let _ = events.send(Event::CommandFailed { command, error });

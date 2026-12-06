@@ -752,6 +752,32 @@ async fn updates_and_power_devices_arrive_after_each_connection() {
     host_lists_arrive(&mut channels).await;
 }
 
+/// A command still waiting for its answer when another printer is chosen fails with the old connection; that is no
+/// news for the printer chosen next, so it is not reported.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_cut_off_by_choosing_another_printer_is_not_reported() {
+    let first = start_fake().await;
+    let second = start_fake().await;
+    let (service, mut channels) = start_service(first, CredentialStore::in_memory());
+    wait_for(&mut channels, ready).await;
+    // The fake answers a dwell only after it (in real time), so the command is still waiting at the switch.
+    service.send(Command::RunGcode { script: "G4 P30000".into() });
+    next_event(&mut channels, |event| matches!(event, Event::ConsoleLine(_))).await;
+
+    service.connect_to(second.clone());
+    wait_for(&mut channels, |snapshot| snapshot.endpoint == second.display() && ready(snapshot)).await;
+
+    let reported = timeout(Duration::from_millis(500), async {
+        loop {
+            if let Some(Event::CommandFailed { command, error }) = channels.events.recv().await {
+                return (command, error);
+            }
+        }
+    })
+    .await;
+    assert!(reported.is_err(), "reported after the switch: {reported:?}");
+}
+
 /// Waits for the updates and the power devices, in whatever order they come.
 async fn host_lists_arrive(channels: &mut ServiceChannels) {
     let (mut updates, mut power) = (false, false);

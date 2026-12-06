@@ -69,7 +69,7 @@ pub fn interruption_with_notice(status: &PrinterStatus, notice: &[String]) -> Op
             status
                 .filament_sensors
                 .iter()
-                .filter(|sensor| sensor.enabled && !sensor.detected)
+                .filter(|sensor| sensor.reports_runout())
                 .map(|sensor| InterruptionFact::SensorEmpty { label: sensor.label.clone() }),
         ),
     }

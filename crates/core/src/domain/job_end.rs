@@ -1,8 +1,10 @@
 //! The end of a job: when the job Klipper shows ended, and the job Klipper lost in a shutdown or restart. Klipper's
 //! `print_stats` joined with the newest job of Moonraker's history.
 
+use crate::domain::file_catalog::FileCatalog;
 use crate::sources::klipper::{PrintJob, PrintState};
 use crate::sources::moonraker_server::history::{FinishedJob, JobOutcome};
+use crate::sources::spoolman::Spool;
 
 /// How Klipper lost a job, from Moonraker's history: afterwards `print_stats` starts anew without it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,6 +75,23 @@ pub fn ended_at(job: &PrintJob, newest: &FinishedJob) -> Option<f64> {
     (matches && newest.filename == job.filename).then_some(newest.end_time)
 }
 
+/// The spool a job used, for the weight of its filament: the one spool the history records for an ended job (none if
+/// it records several), else `single_lane`, the spool of a printer with one lane.
+pub fn job_spool<'a>(
+    job: &PrintJob,
+    newest: Option<&FinishedJob>,
+    catalog: &'a FileCatalog,
+    single_lane: Option<&'a Spool>,
+) -> Option<&'a Spool> {
+    match newest.filter(|newest| ended_at(job, newest).is_some()) {
+        Some(newest) => match newest.spool_ids.as_slice() {
+            [id] => catalog.spool(*id),
+            _ => None,
+        },
+        None => single_lane,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -101,6 +120,23 @@ mod tests {
         let newest = finished("a.gcode", "klippy_shutdown");
 
         assert_eq!(ended_at(&job(PrintState::Error, "a.gcode"), &newest), Some(5.0));
+    }
+
+    #[test]
+    fn an_ended_job_weighs_with_the_one_spool_of_its_history_else_with_the_single_lane() {
+        use crate::sources::spoolman::test_spool;
+        let mut catalog = FileCatalog::default();
+        catalog.store_spools([test_spool(7, "PLA", 500.0, [0; 3])]);
+        let lane = test_spool(9, "PETG", 300.0, [0; 3]);
+        let one = FinishedJob { spool_ids: vec![7], ..finished("a.gcode", "completed") };
+        let two = FinishedJob { spool_ids: vec![7, 8], ..finished("a.gcode", "completed") };
+        let ended = job(PrintState::Complete, "a.gcode");
+        let id = |spool: Option<&Spool>| spool.map(|spool| spool.id);
+
+        assert_eq!(id(job_spool(&ended, Some(&one), &catalog, Some(&lane))), Some(7));
+        assert_eq!(id(job_spool(&ended, Some(&two), &catalog, Some(&lane))), None, "several spools: none");
+        assert_eq!(id(job_spool(&job(PrintState::Printing, "a.gcode"), Some(&one), &catalog, Some(&lane))), Some(9));
+        assert_eq!(id(job_spool(&ended, None, &catalog, Some(&lane))), Some(9));
     }
 
     #[test]

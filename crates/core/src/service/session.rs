@@ -27,6 +27,7 @@ use crate::sources::spoolman;
 use crate::sources::{ObjectStore, PrinterStatus, Sources};
 use serde_json::{Value, json};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::{Semaphore, mpsc};
 
@@ -332,6 +333,9 @@ pub(super) struct Session<'a> {
     pub(super) run_answers: mpsc::UnboundedSender<RunAnswer>,
     /// Writes the flow of the print to a file of its own, when the setting asks for it.
     flow: FlowRecorder,
+    /// Set once the session ends because another printer was chosen or the service stops: the commands still waiting
+    /// for an answer then fail with a closed connection, which is no news for the printer chosen next.
+    pub(super) left_on_purpose: Arc<AtomicBool>,
 }
 
 /// What the session learns about a print over time and must keep across reconnects to the same printer: the height a
@@ -379,6 +383,7 @@ impl<'a> Session<'a> {
             wled_answers: answers.wled,
             run_answers: answers.runs,
             flow: FlowRecorder::new(recording),
+            left_on_purpose: Arc::default(),
         }
     }
 
@@ -428,8 +433,10 @@ impl<'a> Session<'a> {
                     None => return SessionEnd::ConnectionLost,
                 },
                 request = requests.recv() => match request {
-                    None => return SessionEnd::Shutdown,
-                    Some(Request::Connect(endpoint)) if endpoint != self.endpoint => return SessionEnd::SwitchTo(endpoint),
+                    None => return self.leave(SessionEnd::Shutdown),
+                    Some(Request::Connect(endpoint)) if endpoint != self.endpoint => {
+                        return self.leave(SessionEnd::SwitchTo(endpoint));
+                    }
                     Some(Request::Connect(_)) => {}
                     Some(Request::Reconnect) => return SessionEnd::SwitchTo(self.endpoint.clone()),
                     Some(Request::Command(command)) => self.execute(command),
@@ -459,6 +466,12 @@ impl<'a> Session<'a> {
                 }
             }
         }
+    }
+
+    /// Ends the session on purpose: see [`Session::left_on_purpose`].
+    fn leave(&self, end: SessionEnd) -> SessionEnd {
+        self.left_on_purpose.store(true, Ordering::SeqCst);
+        end
     }
 
     /// The answer of a macro run, after the responses that came before it: the connection hands responses to the

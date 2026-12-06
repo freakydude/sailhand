@@ -464,7 +464,7 @@ export component PrintPage inherits Rectangle {
             }
             if !Printer.is-printing && !root.prepared && root.has-job: ActionTile {
                 icon: root.finished ? Icons.print-repeat : Icons.print-start;
-                text: root.finished ? @tr("Reprint") : @tr("Start");
+                text: root.finished ? @tr("Reprint") : @tr("Print");
                 kind: ButtonKind.accent;
                 clicked => { Confirm.ask-to-start(Printer.job-name, Printer.filename, Actions.start-tools(Printer.filename)); }
             }

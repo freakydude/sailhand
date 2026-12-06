@@ -38,6 +38,11 @@ pub fn printer_sensors(status: &PrinterStatus) -> impl Iterator<Item = &Filament
         .filter(move |sensor| !is_afc_virtual_switch(status, sensor))
 }
 
+/// One of the printer's own filament sensors reports a runout.
+pub fn printer_runout(status: &PrinterStatus) -> bool {
+    printer_sensors(status).any(FilamentSensor::reports_runout)
+}
+
 /// The virtual switches AFC creates without a section of its own: `quiet_mode` (`show_quiet_mode`, `AFC.py` L455-458
 /// at 5ea84ea) mirrors `quiet_mode` and `virtual_bypass` (L447-452) is the bypass; AFC's Service tab switches both, so
 /// they are no filament sensors.
