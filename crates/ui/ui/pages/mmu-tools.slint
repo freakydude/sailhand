@@ -10,7 +10,7 @@ import { Actions, Confirm, FilamentTab, MmuDialogs, MmuGateItem, Navigation, Pag
 import { BarColors } from "../structs.slint";
 import { ButtonKind, IconButton, ScrollList, ToggleRow } from "../components/controls.slint";
 import { FilamentCompare } from "../components/filament-compare.slint";
-import { FilamentColors, FilamentSwatch, FilamentText } from "../components/filament-swatch.slint";
+import { FilamentColors, FilamentEdge, FilamentText } from "../components/filament-swatch.slint";
 import { DialogHeader, DialogPanel, DialogTitle, Scrim } from "../components/dialog.slint";
 import { SlotTile, VerdictIcon } from "../components/mmu-tiles.slint";
 
@@ -37,10 +37,9 @@ export component FilamentHalf inherits Rectangle {
     HorizontalLayout {
         padding-right: Theme.padding;
         spacing: Theme.spacing;
-        FilamentSwatch {
-            width: root.edge-width;
-            left-edge: true;
-            radius: Theme.radius-small;
+        FilamentEdge {
+            edge: root.edge-width;
+            frame-radius: Theme.radius-small;
             ground: Theme.surface;
             gap-color: touch.pressed ? Theme.surface-active : Theme.surface-raised;
             colors: root.colors;
@@ -232,10 +231,7 @@ component GroupRow inherits Rectangle {
     HorizontalLayout {
         padding-right: Theme.padding;
         spacing: Theme.spacing;
-        FilamentSwatch {
-            width: 36px;
-            left-edge: true;
-            radius: Theme.radius;
+        FilamentEdge {
             colors: !self.empty ? FilamentColors.generic(root.gate.colors) : root.gate.colors;
             empty: root.gate.availability != "available" && root.gate.availability != "buffered";
             gap-color: touch.pressed ? Theme.surface-active : Theme.surface-raised;
@@ -387,11 +383,10 @@ export component FilamentLine inherits Rectangle {
         padding: root.selected ? 2px : 0px;
         padding-right: Theme.padding;
         spacing: Theme.spacing;
-        FilamentSwatch {
-            // Narrower by the inset, so that its right edge stays where the other lines have it.
-            width: root.selected ? 44px - 2px : 44px;
-            left-edge: true;
-            radius: root.selected ? Theme.radius-small - 2px : Theme.radius-small;
+        FilamentEdge {
+            edge: 44px;
+            frame-radius: Theme.radius-small;
+            inset: root.selected ? 2px : 0px;
             ground: root.selected ? self.gap-color : Theme.surface;
             gap-color: touch.pressed ? Theme.surface-active : Theme.surface-raised;
             colors: root.colors;

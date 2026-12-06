@@ -261,3 +261,16 @@ export component FilamentText inherits VerticalLayout {
         Rectangle { horizontal-stretch: 1; }
     }
 }
+
+// The left edge of a card, tile or row: a `FilamentSwatch` over the full height with the rounded left corners of its
+// frame (`frame-radius`). Inside a chosen frame `inset` makes it narrower and rounder by the border, so that its right
+// edge stays where the other lines have it (feedback_color_swatch_size).
+export component FilamentEdge inherits FilamentSwatch {
+    in property <length> edge: Theme.edge-wide;
+    in property <length> frame-radius: Theme.radius;
+    in property <length> inset: 0px;
+
+    width: root.edge - root.inset;
+    left-edge: true;
+    radius: root.frame-radius - root.inset;
+}

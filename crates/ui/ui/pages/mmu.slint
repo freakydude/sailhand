@@ -7,7 +7,7 @@ import { Icons } from "../icons.slint";
 import { Actions, MmuDialogs, MmuGateItem, MmuGatePage, MmuPageRange, Navigation, Printer, Severity } from "../state.slint";
 import { StateIcons } from "../state-icons.slint";
 import { ButtonKind, Card, IconButton, IconLabel, TextWithValue } from "../components/controls.slint";
-import { FilamentColors, FilamentSwatch } from "../components/filament-swatch.slint";
+import { FilamentColors, FilamentEdge } from "../components/filament-swatch.slint";
 import { FilamentPath } from "../components/filament-path.slint";
 import { BypassTile, FlowGuardInstrument, GateTile, MmuTexts, SlotTile } from "../components/mmu-tiles.slint";
 import { FilamentSensorLabel } from "../components/sensor-grid.slint";
@@ -207,14 +207,12 @@ export component MmuStrip inherits Rectangle {
     border-radius: Theme.radius;
     property <bool> recovering: Printer.print-state == "paused" && (Printer.mmu-paused || Printer.mmu-locked);
     // The colour of the spool in use is the left edge of the card over its full height.
-    property <length> edge-width: 16px;
-    FilamentSwatch {
+    property <length> edge-width: Theme.edge-narrow;
+    FilamentEdge {
         x: 0px;
         y: 0px;
-        width: root.edge-width;
+        edge: root.edge-width;
         height: root.height;
-        left-edge: true;
-        radius: Theme.radius;
         colors: FilamentColors.generic(Printer.spool-colors);
         empty: !Printer.has-spool;
         gap-color: Theme.surface;

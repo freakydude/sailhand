@@ -6,7 +6,7 @@
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { AccentClash, Actions, Backlight, ChoiceItem, Confirm, Navigation, Network, Page, Printer, PrinterChoice, SettingsSection, Severity, UiSettings } from "../state.slint";
-import { ButtonKind, Card, IconButton, ScrollList, ToggleRow, TouchSlider } from "../components/controls.slint";
+import { ButtonKind, Card, IconButton, ListRow, ScrollList, ToggleRow, TouchSlider } from "../components/controls.slint";
 import { SystemTabs } from "../components/system-tabs.slint";
 import { StateIcons } from "../state-icons.slint";
 import { NetworkSection, WifiConnectDialogs } from "network.slint";
@@ -53,22 +53,16 @@ component ChannelRow inherits VerticalLayout {
 }
 
 // One entry of the section list; the chosen one has the accent border like the adapters of the network.
-component SectionRow inherits Rectangle {
+component SectionRow inherits ListRow {
     in property <image> icon;
     in property <string> text;
     in property <bool> selected;
     // Something in the section needs a look, e.g. an update.
     in property <bool> attention;
-    callback clicked;
-    height: Theme.row-height-small;
-    border-radius: Theme.radius;
-    background: row-touch.pressed ? Theme.surface-active : Theme.surface-raised;
-    accessible-role: button;
+    tappable: true;
+    active: root.selected;
     accessible-label: root.text;
 
-    row-touch := TouchArea {
-        clicked => { root.clicked(); }
-    }
     HorizontalLayout {
         padding-left: Theme.padding;
         padding-right: Theme.padding;
@@ -95,11 +89,6 @@ component SectionRow inherits Rectangle {
             width: Theme.icon-compact;
             height: Theme.icon-compact;
         }
-    }
-    Rectangle {
-        border-radius: Theme.radius;
-        border-width: root.selected ? 2px : 0px;
-        border-color: Theme.accent;
     }
 }
 

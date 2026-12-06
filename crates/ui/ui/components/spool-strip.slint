@@ -7,7 +7,7 @@ import { Icons } from "../icons.slint";
 import { Highlight } from "jump.slint";
 import { HeadItem, Place, Printer, SpoolPicker, Severity } from "../state.slint";
 import { TextWithValue } from "controls.slint";
-import { FilamentColors, FilamentSwatch } from "filament-swatch.slint";
+import { FilamentColors, FilamentEdge } from "filament-swatch.slint";
 
 export component SpoolStrip inherits Rectangle {
     // The head whose spool the strip shows; `for-head` false shows the spool in use.
@@ -18,7 +18,7 @@ export component SpoolStrip inherits Rectangle {
 
     property <bool> has-spool: root.for-head ? root.head.has-spool : Printer.has-spool;
     // The width of the colour edge.
-    property <length> edge-width: 36px;
+    property <length> edge-width: Theme.edge-wide;
     property <bool> can-pick: !root.for-head || root.head.can-pick-spool;
 
     height: Theme.row-height-small;
@@ -31,10 +31,8 @@ export component SpoolStrip inherits Rectangle {
         padding-right: Theme.spacing-medium;
         spacing: Theme.spacing;
         // The colour is the left edge of the strip over its full height.
-        FilamentSwatch {
-            width: root.edge-width;
-            left-edge: true;
-            radius: Theme.radius;
+        FilamentEdge {
+            edge: root.edge-width;
             colors: FilamentColors.generic(root.for-head ? root.head.spool-colors : Printer.spool-colors);
             // Without a spool the same empty swatch as an empty gate: stripes, no colour.
             empty: !root.has-spool;

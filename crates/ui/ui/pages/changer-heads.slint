@@ -9,7 +9,7 @@ import { Icons } from "../icons.slint";
 import { Actions, HeadItem, Printer, Severity } from "../state.slint";
 import { StateIcons } from "../state-icons.slint";
 import { IconButton, ScrollList } from "../components/controls.slint";
-import { FilamentSwatch } from "../components/filament-swatch.slint";
+import { FilamentEdge } from "../components/filament-swatch.slint";
 
 component HeadRow inherits Rectangle {
     in property <HeadItem> head;
@@ -29,10 +29,8 @@ component HeadRow inherits Rectangle {
     HorizontalLayout {
         padding-right: Theme.spacing-medium;
         spacing: Theme.spacing-large;
-        FilamentSwatch {
-            width: 16px;
-            left-edge: true;
-            radius: Theme.radius;
+        FilamentEdge {
+            edge: Theme.edge-narrow;
             gap-color: Theme.surface;
             ground: Theme.background;
             empty: !root.head.has-spool;

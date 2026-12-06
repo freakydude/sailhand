@@ -7,7 +7,7 @@ import { StateIcons } from "../state-icons.slint";
 import { Icons } from "../icons.slint";
 import { BarColors, Severity } from "../structs.slint";
 import { SpoolPicker } from "../state.slint";
-import { FilamentColors, FilamentSwatch } from "filament-swatch.slint";
+import { FilamentColors, FilamentEdge } from "filament-swatch.slint";
 
 export component ActiveSpoolNotice inherits Rectangle {
     // The title of Moonraker's active spool; empty for none.
@@ -17,7 +17,7 @@ export component ActiveSpoolNotice inherits Rectangle {
     in property <color> ground: Theme.background;
 
     // The width of the colour edge.
-    property <length> edge-width: 36px;
+    property <length> edge-width: Theme.edge-wide;
     // The background of the row; the field's stripes follow it.
     property <color> surface: touch.pressed ? Theme.surface-active : StateIcons.severity-tint(Severity.attention);
 
@@ -36,10 +36,8 @@ export component ActiveSpoolNotice inherits Rectangle {
         padding-right: Theme.spacing;
         spacing: Theme.spacing;
         // The colour is the left edge of the row over its full height.
-        FilamentSwatch {
-            width: root.edge-width;
-            left-edge: true;
-            radius: Theme.radius;
+        FilamentEdge {
+            edge: root.edge-width;
             colors: FilamentColors.generic(root.colors);
             empty: root.title == "";
             gap-color: root.surface;

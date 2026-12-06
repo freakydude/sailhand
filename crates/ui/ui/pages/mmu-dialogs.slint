@@ -7,7 +7,7 @@ import { Icons } from "../icons.slint";
 import { Actions, Confirm, HeadItem, MmuDialogs, MmuGateItem, Printer, SpoolPicker, Severity } from "../state.slint";
 import { IconButton, IconLabel, TextWithValue } from "../components/controls.slint";
 import { ActiveSpoolNotice } from "../components/active-spool-notice.slint";
-import { FilamentColors, FilamentSwatch } from "../components/filament-swatch.slint";
+import { FilamentColors, FilamentEdge, FilamentSwatch } from "../components/filament-swatch.slint";
 import { DialogHeader, DialogPanel, Scrim } from "../components/dialog.slint";
 import { GateAvailabilityLabel, MmuTexts } from "../components/mmu-tiles.slint";
 import { NumberEntryDialog } from "../components/entry-dialogs.slint";
@@ -30,7 +30,8 @@ global GateFilaments {
     ];
 }
 
-component ColorSwatch inherits Rectangle {
+// A colour to choose from the palette: the colour field in a frame that turns accent when chosen.
+component ColorChoice inherits Rectangle {
     in property <color> swatch;
     in property <bool> checked;
     callback clicked;
@@ -118,10 +119,7 @@ export component GateDialog inherits Scrim {
                             padding-right: root.item.can-pick-spool ? Theme.padding : 0px;
                             spacing: Theme.spacing;
                             // With a button the colour is its left edge over the full height; without, a small chip.
-                            if root.item.can-pick-spool: FilamentSwatch {
-                                width: 36px;
-                                left-edge: true;
-                                radius: Theme.radius;
+                            if root.item.can-pick-spool: FilamentEdge {
                                 colors: root.item.availability == "available" || root.item.availability == "buffered" ? FilamentColors.generic(root.item.colors) : root.item.colors;
                                 empty: root.item.availability == "empty";
                                 gap-color: pick-touch.pressed ? Theme.surface-active : Theme.surface-raised;
@@ -190,10 +188,7 @@ export component GateDialog inherits Scrim {
                     HorizontalLayout {
                         padding-right: Theme.padding;
                         spacing: Theme.spacing;
-                        FilamentSwatch {
-                            width: 36px;
-                            left-edge: true;
-                            radius: Theme.radius;
+                        FilamentEdge {
                             colors: FilamentColors.generic(root.item.spool-colors);
                             gap-color: take-touch.pressed ? Theme.surface-active : Theme.surface-raised;
                             ground: Theme.surface;
@@ -376,7 +371,7 @@ export component GateDialog inherits Scrim {
             }
             if root.sets-filament: HorizontalLayout {
                 spacing: Theme.spacing;
-                for swatch in GateFilaments.colors: ColorSwatch {
+                for swatch in GateFilaments.colors: ColorChoice {
                     horizontal-stretch: 1;
                     swatch: swatch;
                     checked: root.item.has-color && root.item.colors.first == swatch;

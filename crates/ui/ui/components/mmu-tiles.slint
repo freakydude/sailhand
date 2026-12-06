@@ -7,7 +7,7 @@ import { Icons } from "../icons.slint";
 import { MmuGateItem, Printer, Severity } from "../state.slint";
 import { StateIcons } from "../state-icons.slint";
 import { IconLabel } from "controls.slint";
-import { FilamentColors, FilamentSwatch } from "filament-swatch.slint";
+import { FilamentColors, FilamentEdge } from "filament-swatch.slint";
 
 // Texts of the buffer and FlowGuard and the colour of FlowGuard, shared by the Gates tab and the strip on the print page.
 export global MmuTexts {
@@ -76,7 +76,7 @@ export component VerdictIcon inherits Image {
     colorize: StateIcons.severity-color(root.verdict == "fits" ? Severity.fine : Severity.attention);
 }
 
-// A gate or a lane of AFC as a tile: the colour of the filament as the left edge over the full height (`FilamentSwatch`), beside it the
+// A gate or a lane of AFC as a tile: the colour of the filament as the left edge over the full height (`FilamentEdge`), beside it the
 // gate (or lane) and the tools that take its filament, the material (smaller in steps when long, never cut) with the nozzle
 // temperature it loads at, the name or spool and
 // what is left of it, and whether the gate has filament.
@@ -98,11 +98,9 @@ export component GateTile inherits SlotTile {
 
     HorizontalLayout {
         spacing: Theme.spacing;
-        FilamentSwatch {
-            // Narrower by the inset, so that its right edge stays where the other tiles have it.
-            width: root.selected ? 16px - 3px : 16px;
-            left-edge: true;
-            radius: root.selected ? Theme.radius - 3px : Theme.radius;
+        FilamentEdge {
+            edge: Theme.edge-narrow;
+            inset: root.selected ? 3px : 0px;
             colors: root.has-filament ? FilamentColors.generic(root.gate.colors) : root.gate.colors;
             empty: !root.has-filament;
             gap-color: root.pressed ? Theme.surface-active : Theme.surface-raised;

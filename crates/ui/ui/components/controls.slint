@@ -809,15 +809,20 @@ export component IconLabel inherits HorizontalLayout {
     }
 }
 
-// A row with an icon, a name and its value, "Off", a slider and "100%": the dimmer of a light or of the display. The
-// callbacks do the work; `value-text` may use `shown`, the value under the finger.
+// A row with an icon, a name and its value, "Off", a slider and "100%": the dimmer of a light or of the display and the
+// speed of a fan. The callbacks do the work; `value-text` may use `shown`, the value under the finger. `value-trail`
+// stands after it, never shortened. Without `controllable` (Klipper switches the fan itself) the row only shows how
+// fast it runs: a bar and "Auto" instead of buttons and slider.
 export component SliderRow inherits Rectangle {
     in property <image> icon;
     in property <color> icon-color;
     in property <string> label;
     in property <string> value-text;
+    in property <string> value-trail;
+    in property <color> value-color: Theme.foreground;
     in property <float> value;
     in property <float> minimum: 0;
+    in property <bool> controllable: true;
     out property <float> shown: slider.shown;
     callback off-clicked;
     callback full-clicked;
@@ -841,30 +846,51 @@ export component SliderRow inherits Rectangle {
             alignment: center;
             width: 170px;
             Text { text: root.label; color: Theme.muted; font-size: Theme.font-small; overflow: elide; }
-            Text {
-                overflow: elide;
+            TextWithValue {
                 text: root.value-text;
-                color: Theme.foreground;
+                value: root.value-trail;
+                separator: "  ·  ";
+                color: root.value-color;
                 font-size: Theme.font-normal;
                 font-weight: 600;
             }
         }
-        IconButton {
+        if root.controllable: IconButton {
             width: Theme.button-narrow;
             text: @tr("Off");
             clicked => { root.off-clicked(); }
         }
-        slider := TouchSlider {
-            cross-axis-self-alignment: center;
+        // The slider and the bar of an automatic fan share the place; the hidden one gives up its room.
+        Rectangle {
             horizontal-stretch: 1;
-            minimum: root.minimum;
-            value: root.value;
-            changed(level) => { root.changed(level); }
+            slider := TouchSlider {
+                y: (parent.height - self.height) / 2;
+                width: parent.width;
+                visible: root.controllable;
+                minimum: root.minimum;
+                value: root.value;
+                changed(level) => { root.changed(level); }
+            }
+            if !root.controllable: ProgressBar {
+                y: (parent.height - self.height) / 2;
+                width: parent.width;
+                progress: root.value / 100;
+                bar-color: Theme.accent;
+            }
         }
-        IconButton {
+        if root.controllable: IconButton {
             width: Theme.button-narrow;
             text: Units.percent(100);
             clicked => { root.full-clicked(); }
+        }
+        if !root.controllable: Text {
+            overflow: elide;
+            width: 64px;
+            text: @tr("Auto");
+            color: Theme.muted;
+            font-size: Theme.font-small;
+            horizontal-alignment: center;
+            vertical-alignment: center;
         }
     }
 }
