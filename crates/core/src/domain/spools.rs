@@ -46,6 +46,17 @@ fn nozzle_lane<'a>(lanes: &'a [Lane], extruder: &str) -> Option<&'a Lane> {
     }
 }
 
+/// The spool is picked at the extruder (Moonraker's active spool) and not in the lanes: without a changer, or with
+/// Happy Hare in `off`. A gate of Happy Hare and a lane of AFC keep spools of their own, and so does a tool whose macro
+/// declares `spool_id`: its tool change sets the active spool, so a spool picked at the extruder would not last.
+pub fn spool_at_extruder(status: &PrinterStatus, lanes: &[Lane]) -> bool {
+    let lanes_keep_spools = match status.happy_hare() {
+        Some(mmu) => mmu.spoolman.spools_at_gates(),
+        None => status.afc.is_some(),
+    };
+    !lanes_keep_spools && !lanes.iter().any(|lane| lane.spool_by_tool)
+}
+
 /// The spool of the lane in use at the nozzle of `extruder`; none for an extruder that is not feeding.
 pub fn active_spool_of_extruder<'a>(lanes: &'a [Lane], extruder: &str) -> Option<&'a Spool> {
     lanes.iter().find(|lane| lane.active && lane.extruder == extruder).and_then(|lane| lane.spool.as_ref())
@@ -101,6 +112,8 @@ mod tests {
     use crate::sources::happy_hare::{MmuGate, MmuStatus, SpoolmanMode};
     use crate::sources::klipper::Heater;
     use crate::sources::spoolman::test_spool;
+    use crate::sources::tool_macros::ToolSpool;
+    use crate::sources::toolchanger::{ToolHead, ToolchangerStatus};
 
     fn state_with(spools: &[Spool], active: Option<u32>) -> SpoolmanState {
         SpoolmanState {
@@ -172,6 +185,21 @@ mod tests {
 
         assert_eq!(lanes.len(), 1);
         assert_eq!((lanes[0].gate, lanes[0].spool_id), (None, Some(5)));
+    }
+
+    #[test]
+    fn tools_that_keep_their_spool_take_the_pick_from_the_extruder() {
+        let head =
+            ToolHead { name: "T0".into(), number: Some(0), extruder: Some("extruder".into()), ..ToolHead::default() };
+        let mut status = PrinterStatus {
+            toolchanger: Some(ToolchangerStatus { heads: vec![head], ..ToolchangerStatus::default() }),
+            ..PrinterStatus::default()
+        };
+        let lanes = |status: &PrinterStatus| MachineTree::build(status).lanes(&SpoolmanState::default());
+        assert!(spool_at_extruder(&status, &lanes(&status)), "the tool macro declares no spool_id");
+
+        status.tool_spools = vec![ToolSpool { tool: 0, macro_name: "T0".into(), spool_id: None, active: false }];
+        assert!(!spool_at_extruder(&status, &lanes(&status)));
     }
 
     #[test]

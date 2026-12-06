@@ -38,7 +38,7 @@ impl Command {
             Self::StepHeater { heater, step } => heating::step(status, &heater, step)?,
             Self::PidCalibrate { heater, target } => heating::pid_calibrate(status, heater, target)?,
             Self::StepTuning { key, direction } => heating::step_tuning(status, key, direction)?,
-            Self::ResetTuning { key } => heating::reset_tuning(setup, key)?,
+            Self::ResetTuning { key } => heating::reset_tuning(setup, status, key)?,
             Self::SetLight { led, level } => vec![lighting::light(setup, status, &led, level)],
             Self::ToggleLight { light } => lighting::toggle(sources, status, &light)?,
             Self::LoadFilament => filament::load(sources, status)?,

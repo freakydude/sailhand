@@ -18,7 +18,7 @@ use sailhand_core::domain::lane_filament::{self, SpoolDifference, lane_filament 
 use sailhand_core::domain::load_path::{self, BufferSide, LoadPath, PathScope};
 use sailhand_core::domain::machine_tree::LaneId;
 use sailhand_core::domain::machine_tree::SpoolHolder;
-use sailhand_core::domain::spools::{FilamentColors, Lane};
+use sailhand_core::domain::spools::{self, FilamentColors, Lane};
 use sailhand_core::sources::PrinterStatus;
 use sailhand_core::sources::afc::HubReturnBlock;
 use sailhand_core::sources::happy_hare::{self, LoadedFilament, MmuStatus, PathSensor};
@@ -58,15 +58,6 @@ pub struct SpoolContext {
     pub spoolman_configured: bool,
     /// The spool Moonraker books on, where it is not the one of the lane in use.
     pub active: ActiveSpoolNote,
-}
-
-/// The spool is picked at the extruder (the strip on the Filament and print pages) and not in the lanes: without a
-/// changer, or with Happy Hare in `off`. A gate of Happy Hare and a lane of AFC keep spools of their own.
-pub fn spool_at_extruder(status: &PrinterStatus) -> bool {
-    match status.happy_hare() {
-        Some(mmu) => !mmu.spoolman.spools_at_gates(),
-        None => status.afc.is_none(),
-    }
 }
 
 impl MmuView {
@@ -114,7 +105,7 @@ impl MmuView {
     ) {
         let in_charge = status.happy_hare();
         printer.set_has_mmu(in_charge.is_some());
-        printer.set_spool_at_extruder(spool_at_extruder(status));
+        printer.set_spool_at_extruder(spools::spool_at_extruder(status, lanes));
         printer.set_mmu_unsupported(status.mmu.as_ref().is_some_and(MmuStatus::is_too_old));
         let tiles = tile_lanes(status, lanes);
         printer.set_has_lanes(in_charge.is_some() || !tiles.is_empty());
@@ -913,11 +904,12 @@ mod tests {
     #[test]
     fn the_spool_is_picked_at_the_extruder_without_a_changer_or_with_happy_hare_off() {
         use happy_hare::SpoolmanMode::{Off, Pull, Push, Readonly};
-        assert!(spool_at_extruder(&PrinterStatus::default()));
-        assert!(spool_at_extruder(&happy_hare(Off)));
-        assert!(!spool_at_extruder(&happy_hare(Push)));
-        assert!(!spool_at_extruder(&happy_hare(Pull)));
-        assert!(!spool_at_extruder(&happy_hare(Readonly)));
-        assert!(!spool_at_extruder(&afc_status()));
+        let at_extruder = |status: &PrinterStatus| spools::spool_at_extruder(status, &[]);
+        assert!(at_extruder(&PrinterStatus::default()));
+        assert!(at_extruder(&happy_hare(Off)));
+        assert!(!at_extruder(&happy_hare(Push)));
+        assert!(!at_extruder(&happy_hare(Pull)));
+        assert!(!at_extruder(&happy_hare(Readonly)));
+        assert!(!at_extruder(&afc_status()));
     }
 }

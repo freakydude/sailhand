@@ -1,15 +1,17 @@
-# Multi-tool printers (design draft)
+# Multi-tool printers (design)
 
-Draft, 2026-11-10. Nothing of this is implemented yet. Object and field names were read from the sources' code
-(main branches of that day), see [What each source reports](#what-each-source-reports).
+Design since 2026-11-10, condensed 2026-12-06 into the current state: what is decided and built, why, the facts it
+rests on, and what is open. Steps 1 to 3 and the screen packages D, D2, D7 and D8 are built, see
+[Status](#status). Object and field names were read from the sources' code (main branches of 2026-11-10 and later),
+see [What each source reports](#what-each-source-reports).
 
 ## Goal
 
 A printer can bring more than one filament to the bed in many ways: a filament changer (MMU) in front of one
 extruder, several extruders into one nozzle, two nozzles on one head, heads to swap (tool changer), nozzles
-to swap under one fixed head (Bondtech INDX), several carriages (IDEX), and combinations of these. Sailhand shows and controls all of them with **one model**: a tree
-that is assembled from what the detection finds. Screens, hints before a print (`filament_match`) and commands work
-against the tree only and never ask which plugin is behind it.
+to swap under one fixed head (Bondtech INDX), several carriages (IDEX), and combinations of these. Sailhand shows and
+controls all of them with **one model**: a tree that is assembled from what the detection finds. Screens, hints before
+a print (`filament_match`) and commands work against the tree only and never ask which plugin is behind it.
 
 Principles:
 
@@ -144,26 +146,15 @@ paths** at once; screens and hints must allow that (a list of active lanes, not 
 
 ## Assembly
 
-```mermaid
-flowchart LR
-    detect["Sources::detect<br/>(objects.list, configfile)"] --> fragments["fragments per source<br/>(facts it knows)"]
-    fragments --> build["domain: build the tree<br/>join by extruder name,<br/>fill pass-through levels"]
-    build --> tree["MachineTree<br/>(structure + indices)"]
-    status["PrinterStatus<br/>per update"] --> fill["fill state<br/>(active, temperatures, spools)"]
-    tree --> fill
-    fill --> users["UI, filament_match,<br/>commands"]
-```
-
 - Each source module contributes a **fragment** at detection: the nodes and links it knows, keyed by Klipper names
   (`klipper/`: nozzles, `extruder_stepper`s, carriages; `happy_hare/`: units and gates with their extruder;
-  `afc/` (new): units, lanes, maybe heads; `toolchanger/` (new, covers viesturz and KTC-easy): heads with their
-  extruder; `ktc/` (new, if worth it).
-- `domain/machine_tree.rs` (new) joins the fragments: nodes that name the same extruder attach to it (one nozzle as a rule,
-  several swappable nozzles with INDX), missing
-  levels become pass-through nodes, the `Tn` map is chosen by the rule above. It knows no plugin, only fragments.
+  `afc/`: units, lanes, heads; `toolchanger/`, covers viesturz and KTC-easy: heads with their extruder).
+- `domain/machine_tree.rs` joins the fragments: nodes that name the same extruder attach to it (one nozzle as a rule,
+  several swappable nozzles with INDX), missing levels become pass-through nodes, the `Tn` map is chosen by the rule
+  above. It knows no plugin, only fragments.
 - The tree keeps, per node, where its state lives (object name and field), so filling it per update is a walk over
   prepared indices without searching by name.
-- `domain/spools.rs` keeps `Lane` and gets its parent nozzle; `lanes()` becomes the lanes of the tree.
+- `domain/spools.rs` keeps `Lane` and gets its parent nozzle; `lanes()` is the lanes of the tree.
   `filament_match` compares `Tn` through the map; temperatures are compared at the extruder of the lane's nozzle.
 
 ## What each source reports
@@ -222,8 +213,8 @@ The tree only says what is there; commands stay with the source that carries the
   several extruders define it as a macro. Sailhand never builds a tool change itself.
 - **Lower-level actions** are offered only where a source supports them: select or load a gate (Happy Hare, AFC
   `CHANGE_TOOL LANE=`), pick up or drop a head (tool changer `SELECT_TOOL T=<n>` and `UNSELECT_TOOL`, the latter
-  only if configured; KTC `KTC_T<n>`), set the carriage mode (`SET_DUAL_CARRIAGE`). Each one is a node action that the source provides, so the UI shows a button only on nodes
-  that have one.
+  only if configured; KTC `KTC_T<n>`), set the carriage mode (`SET_DUAL_CARRIAGE`). Each one is a node action that
+  the source provides, so the UI shows a button only on nodes that have one.
 - What happens inside these commands (docking, offsets, purging, parking) is the macro's business and is not
   modelled.
 
@@ -239,39 +230,28 @@ never needed for setups the detection covers:
    `LOAD_FILAMENT` (`macro_conventions.rs`). That is the hook for experiments and new hardware that no source knows
    yet. Names and parameters to be defined once a real case needs them.
 
-## Order of work
+## Status
 
-1. **Tree with today's setups** (Happy Hare, single spool): refactoring only, screens unchanged. This proves the
-   pass-through levels. Scope:
-   - `domain/machine_tree.rs`: the types of the tree, the fragment of each source and the join, with pass-through
-     carriage, head and nozzle; Happy Hare contributes units (`mmu_machine.unit_<n>`: `first_gate`, `num_gates`)
-     and gates, Klipper the extruders, Spoolman the spools of the lanes.
-   - The structure is built at detection and travels in the `Snapshot`; the state is filled per update in the core,
-     so the presenter no longer derives the lanes again for each area.
-   - `Lane` gets its place in the tree (unit, nozzle); `spools::lanes` and `filament_match` read from the tree. Gates
-     are looked up by their index, not by their position in a list.
-   - Tests: the tree of each `fake-moonraker` profile (basic, voron, happy-hare, ercf) equals today's lanes; the
-     snapshot scenes stay pixel-identical.
-2. **Tool changer** (viesturz and KTC-easy share the objects): heads with one lane each; Spoolman per head
-   through `spool_id` on the tool macros (see above). Screens unchanged apart from labels: the spool list names the
-   head of a lane, the comparison before a print checks each tool against its head; a view of the heads follows
-   later.
+Built:
+
+1. **Tree with today's setups** (Happy Hare, single spool): `domain/machine_tree.rs`, structure built at detection,
+   state filled per update, `Lane` with its place in the tree, gates looked up by index.
+2. **Tool changer** (viesturz and KTC-easy): heads with one lane each; Spoolman per head through `spool_id` on the
+   tool macros (see above).
 3. **Combinations**: AFC (with its tool changer unit) and Happy Hare v4 with several units; the unit as a label.
    Lanes of every source attach to the nozzle of their extruder, so a unit on the extruder of a head feeds that head.
-   An AFC lane takes its spool through its tool (`SET_SPOOL_ID LANE=`) and counts as empty without filament. In the
-   gate view and its dialogs a gate is looked up by its index, not its position.
+   An AFC lane takes its spool through its tool (`SET_SPOOL_ID LANE=`) and counts as empty without filament.
+Screens: packages D (D1, D3 to D6), D2, D7 and D8 below.
+
+Open:
+
 4. **IDEX**: carriages, copy and mirror as two active paths.
 5. **Two nozzles on one head, several extruders into one nozzle**: rare, generic Klipper objects only.
 
 Each step needs a matching profile in `fake-moonraker` (tool changer, AFC, IDEX) so that screens can be tested
 without the hardware. Its objects, fields, commands and error texts come from the projects' sources, since there is
-no hardware to compare with.
-
-Technical steps and new screens land separately: a step changes existing screens only where its data arrives
-differently (labels, hints). New views and controls for multi-tool printers (a view of the heads, switching tools,
-units as groups) follow as their own change after the technical steps they need, so each technical change can be
-tested on its own first. Planned order: steps 1 and 2, step 3, then the screens for heads and units, then steps 4
-and 5.
+no hardware to compare with. Technical steps and new screens land separately, so each technical change can be tested
+on its own first.
 
 ## Sensors, fans and drivers (decided 2026-11-11)
 
@@ -410,19 +390,18 @@ was found (`moonraker_conn.py`, `app.py`).
 - **Filament sensors live where they sit physically**, in the tree and its load path, and can be switched there.
   ERCF with one head under Happy Hare v4: `mmu_entry_N` (pre-gate) and `mmu_exit_N` at their lane, the shared exit
   (`mmu_shared_exit`) and the encoder once at the unit, the sync feedback sensors once in its bowden (`BufferSide` in
-`load_path.rs`), `extruder` (before the gears) and
-  `toolhead` (after them) at the head. AFC alike: prep and load at the lane, the hub at the unit, `tool_start` and
-  `tool_end` at the head. Klipper's own sensors state no place: Filament/Extruder with one head, the Sensors tab of
-  the Changer page with several.
+  `load_path.rs`), `extruder` (before the gears) and `toolhead` (after them) at the head. AFC alike: prep and load at
+  the lane, the hub at the unit, `tool_start` and `tool_end` at the head. Klipper's own sensors state no place:
+  Filament/Extruder with one head, the Sensors tab of the Changer page with several.
 - **System › Machine is the catch-all**, for what has no better home (power devices, output pins of unknown purpose,
   sensors tied to nothing). Question each entry there again whenever we learn more about it.
 - **App settings** (full screen, screen on, shown macros) are no printer functions and stay in Settings.
 
-## Screens (draft for package D, 2026-11-11)
+## Screens
 
-Sketches before code; Frank's decisions of 2026-11-11 are marked, rejected variants named in one line. Content area
-right of the navigation: about 724 x 436 px. A printer with one nozzle and no head level looks exactly as today;
-everything below appears only when the tree has more than one head or more than one unit.
+Content area right of the navigation: about 724 x 436 px. A printer with one nozzle and no head level looks exactly as
+today; everything below appears only when the tree has more than one head or more than one unit. Each screen package
+is labelled D1 to D8 (D1 to D6 are package D); code comments cite these labels.
 
 ### Facts the screens rely on
 
@@ -463,75 +442,125 @@ Happy Hare v4 `mmu_unit.py`, `mmu_controller.py`; Klipper `extruder.py`, `heater
 - **Heating a nozzle that is not active.** `SET_HEATER_TEMPERATURE HEATER=extruder1 TARGET=…` (or `M104 T1 S…`,
   which does not change the active extruder).
 
-### D1 Filament page: a selector per level (decided 2026-11-11; head row superseded by D7 on 2026-11-12)
+### D1 Filament page: tabs and the hint line (decided 2026-11-11; in part superseded by D7 and D8)
 
-**Every level with more than one node gets a selector, below it today's view of the chosen path.** (D7 keeps the
-principle and turns the head row into a chip with a picker; the machine tabs move to the Changer page.) Rejected: a tab
-"Heads" beside Gates and Extruder (heads as one more topic instead of a level), a strip of heads above the Extruder
-view, a head dialog. Today's Extruder view is the tree reduced to one path (one head, one nozzle, one lane), so it
-stays the leaf view at every size. A level with one node shows no selector; one head and one lane look exactly as
-today.
+D1's idea was a selector per level above today's view of the chosen path; D7 (2026-11-12) turned the head row into a chip with a
+picker and D8 (2026-12-06) dropped both for the lists of D8 below. What stays from D1:
 
-```text
-One head, one lane (today, unchanged: no selector, no tabs)
- │ ┌▌Fake Black ABS                  ◎ ┐ ┌  Load  ┐
- │ ┌ ▽ Nozzle  24.0 / 0 °C             ┐ ┌ Unload ┐
- │ ┌ Retract ┐ ┌ Extrude ┐ …
-
-Four heads, no MMU: the heads are the tabs
- │  ▌T0 24°   [▌T1 190°]   ╎T2 24°   ▌T3 150°
- │ ┌▌Blue PETG · 905 g               ◎ ┐ ┌  Load  ┐
- │ ┌ ▽ Nozzle T1  190 / 190 °C         ┐ ┌ Unload ┐
- │ ┌ Retract ┐ ┌ Extrude ┐ …            ┌ ⏏ Drop ┐
-   (viewing T2, not mounted: extruding disabled, hint "T2 is not mounted",
-    top right "▶ Select T2")
-
-One head with Happy Hare (today, unchanged): Gates | Extruder ┊ Tools | Service;
-   several units on the same nozzle are grouped in Gates (D6)
-
-Heads with a unit of their own (rare): heads and machine tabs above, the path tabs of the chosen head below
- │  ▌T0 24°  [▌T1 190°]  ▌T2 24°  ▌T3 150°  ┊  Tools   Service
- │  [Gates]   Extruder
- │  Tradrack · on T1                                        Gates 4–7
- │ ‹ ┌Gate 4┐ ┌Gate 5┐ ┌Gate 6┐ ┌Gate 7┐ ┌Bypass┐ ›
-```
-
-**Two kinds of tabs.** Today's four tabs are of two kinds, and the levels sort them:
-
-| Kind | Tabs | Where |
-| --- | --- | --- |
-| Views of the chosen path | Gates (the lanes of the chosen nozzle), Extruder (the nozzle itself) | under the chosen head |
-| Views of the machine | Tools (the `Tn` map, it spans all heads), Service (the filament changer as a whole) | beside the heads, after a gap |
-
-- A tab exists only where it has content: Gates only with more than one lane on the nozzle, Tools only where the
-  map can be changed (Happy Hare; for a tool changer without MMU `Tn` is the head number, nothing to change),
-  Service only with a filament changer. The tool changer gets no Service tab: its few actions sit on the head view.
-- **Fit:** four to five heads, gates or tools fit without paging; from six on the row pages with chevrons left and
-  right, like the gate tiles today. A head tab shows a colour edge, `T<n>` with the nozzle temperature at its right
-  and, only where the section name is not `T<n>` itself, the name small and muted below (elided; about 98 px).
-  A head without a number shows its name instead. Every other screen (status bar, Thermal "Extruder1 T1", "Spool for
-  T1", "T2 is not mounted", "Select T2") uses `T<n>` only. Five heads plus Tools and Service page already; check
-  with the longest names in the fake.
-
-**Head view.**
-
-- Choosing a head only changes what the page shows; the page opens on the mounted head.
-- Top right on a head that is not mounted: "Select T2" (accent). A head with one lane sends its `T<n>`; a head with a
-  unit of its own has several `T<n>` and gets "Pick up" with `SELECT_TOOL TOOL=<object>` (viesturz, KTC-easy). AFC's
-  changer has no bare pick-up, so no button there (lanes are selected in Gates). Extruding stays disabled with the
-  hint "T2 is not mounted".
-- On the mounted head: "Drop" (`UNSELECT_TOOL`, AFC `AFC_UNSELECT_TOOL`), only where the command exists.
-- "Mounted" (success icon) at the head tab only with detection; no word for absent (the normal case).
-- Deviations of the changer replace nothing on the page, they are one hint line under the tabs, with the button that
+- A tab exists only where it has content; a level with one node shows no selector; one head and one lane look exactly
+  as today.
+- **Hint line** (in the tab row, `ChangerHint` in `changer-hint.slint`), only on deviation, with the one button that
   helps: `uninitialized` → "Not initialized" (info) + "Initialize", only where a change would fail (`initialize_on`
-  is not `first-use`; with `first-use` the next selection initialises by itself and nothing is said); `error` → "Tool changer error, see console"
-  (danger) + "Recover" (`INITIALIZE_TOOLCHANGER RECOVER=1`, with confirmation); selected ≠ detected → "T1 selected,
-  T2 detected" (warning), no button.
-- The spool card's ◎ opens the picker for this head's `T<n>` macro (D5). Heating a parked head: Thermal.
-- Select, Pick up, Drop, Initialize and Recover are disabled while a print runs (the page is locked then anyway), not
-  while it is paused (error recovery happens there, see the facts), and while the changer is not `ready` (or
-  `uninitialized` with `first-use`), with the reason as hint.
-- No overview of all heads at once: temperatures of all heads are on Thermal, the spools per tool on the print page.
+  is not `first-use`; with `first-use` the next selection initialises by itself and nothing is said); `error` → "Tool
+  changer error, see console" (danger) + "Recover" (`INITIALIZE_TOOLCHANGER RECOVER=1`, with confirmation); selected ≠
+  detected → "T1 selected, T2 detected" (warning), no button; for AFC "AFC error" + "Clear error". The buttons send the
+  same intents as Changer › Service.
+- Head actions (Select, Pick up, Drop, Initialize, Recover) are disabled while a print runs (the page is locked then
+  anyway), not while it is paused (error recovery happens there, see the facts), and while the changer is not `ready`
+  (or `uninitialized` with `first-use`), with the reason as hint.
+- Every screen outside Changer › Heads (status bar, Thermal "Extruder1 T1", "Spool for T1", "T1 is not mounted",
+  "Select T1") names a head by `T<n>` only; the section name appears only on its own row, small and muted, and only
+  where it is not `T<n>` itself. A head without a number shows its name instead.
+- The spool card's ◎ opens the picker for the head's `T<n>` macro (D5). Heating a parked head: Thermal. No overview of
+  all heads at once on the Filament page: temperatures of all heads are on Thermal, the spools per tool on the print
+  page.
+
+Rejected: a tab "Heads" beside Gates and Extruder (heads as one more topic instead of a level), a strip of heads above
+the Extruder view, a head dialog.
+
+### D2 Units, lanes and the load path (package D2, 2026-11-11)
+
+Same hardware, same screen: a BoxTurtle under Happy Hare and under AFC is one unit with a drive per lane, a hub and a
+buffer, and looks the same. The sources differ in names, not in what they measure.
+
+**Facts the model relies on.** Measuring points from the spool to the nozzle (read from the source on 2026-11-11:
+Happy Hare `main` 4.2.0, AFC of 2026-08):
+
+| Point | Happy Hare | AFC |
+| --- | --- | --- |
+| Entry (spool → lane) | `mmu_entry_<gate>` | `<lane>_prep`, `AFC_lane.prep` |
+| Lane exit | `mmu_exit_<gate>` | `<lane>_load`, `AFC_lane.load` |
+| Hub | `[<unit>:]mmu_shared_exit` | `<hub>_Hub`, `AFC_hub.state` (none with `hub: direct`) |
+| Buffer | `[<buffer>:]filament_tension` / `filament_compression`, `<buffer>:filament_proportional` | `<buffer>_expanded` / `_compressed`, `AFC_buffer.state` |
+| Extruder entry | `[<toolhead>:]extruder` | `<extruder>_tool_start`, `AFC_extruder.tool_start_status` |
+| After the extruder gears | `[<toolhead>:]toolhead` | `<extruder>_tool_end`, `AFC_extruder.tool_end_status` |
+| Encoder | `[<encoder>:]encoder` | – |
+
+- Every point is optional in both. A point that is not fitted is not drawn.
+- **Ties are stated.** AFC names the effective `unit`, `hub`, `buffer` and `extruder` in every lane's status, and the
+  extruder sensors sit on the `AFC_extruder`. Happy Hare names the owner as the prefix of the sensor object (unit,
+  buffer, encoder or toolhead, dropped with a single unit), and the unit names its `toolhead`, `buffer`, `encoder`
+  and `extruder_name` in `configfile.config`. So every MMU or AFC sensor belongs to exactly one unit, lane or head.
+- **Position.** Happy Hare reports the position of the loaded filament along the path (`filament_pos`, eleven
+  steps). AFC reports it coarser per lane: at the hub (`loaded_to_hub`), in the tool (`tool_loaded`), plus the lane
+  `status` while it moves. The card shows what the source says, no interpolation for AFC.
+- **Buffer direction.** AFC's sensor objects say `expanded` (state `Advancing`) and `compressed` (`Trailing`); they
+  map to Happy Hare's tension and compression.
+
+**Model in the core.**
+
+Types: `Unit` (name, source, lanes, hub, buffer, encoder), `Lane` with entry and exit points, a head path per
+extruder (extruder entry, after gears), `LoadPath` (the chain for one lane with the position on it and the
+direction) and `Point` (`Free | Triggered | Disabled`).
+
+- `domain/load_path.rs` builds the chain for a lane from the tree: lane → unit → head. Both sources fill the same
+  structs; the UI draws one card. `LoadPath::parts` lists what is drawn in the order the filament passes it (fitted
+  sensors, hub, encoder, buffer, gears, nozzle, and one stretch of tube between two points with its fill), so the UI
+  holds no rule about positions.
+- Sensors owned by the filament changer leave the printer's sensor list. What is left (a runout sensor of the
+  printer) belongs to the machine.
+- Lane actions are one set of intents that the core resolves per source, like the existing commands:
+
+| Intent | Happy Hare | AFC |
+|---|---|---|
+| Load lane | `MMU_SELECT GATE=` + `MMU_LOAD` | `CHANGE_TOOL LANE=` |
+| Unload | `MMU_UNLOAD` | `TOOL_UNLOAD LANE=` |
+| Eject lane (not while printing) | `MMU_EJECT GATE=` | `LANE_UNLOAD LANE=` |
+| Assign spool | `MMU_GATE_MAP GATE= SPOOLID=` | `SET_SPOOL_ID LANE= SPOOL_ID=` |
+| Material, colour | `MMU_GATE_MAP GATE= MATERIAL= COLOR=` | `SET_MATERIAL LANE= MATERIAL=`, `SET_COLOR LANE= COLOR=` |
+
+**Screens.**
+
+- **Gates tab with AFC** (decided 2026-11-11): lanes as tiles, one page per unit (D6), the same tile and dialog as a
+  Happy Hare gate with all intents above (Load, Unload, Eject, spool, material and colour). Happy Hare-only rows
+  (tool map, EndlessSpool, Check gate, Preload) are not shown for AFC.
+- **Load path card** (decided 2026-11-11): below the tiles, the chain of the lane whose tile was tapped last, through
+  its unit to its head; until a tile is tapped, the loaded lane. A lane that is not loaded shows its own points
+  (entry, exit) and the shared ones (hub, buffer, head) as they are, with no filament drawn past its exit. Rejected:
+  always the loaded lane (hides the sensors of the other lanes).
+- **Head tab** (Filament): the head's part of the chain (extruder entry, after gears, nozzle) instead of all filament
+  sensors of the machine.
+- **Machine sensors** (no tie, decided 2026-11-11): with several heads on Changer › Sensors (first decided as System
+  only); with one head on the Extruder view. Rejected: on every head's view as "Printer" (repeats per head, ties
+  nothing).
+- **Happy Hare without a gate** (after a restart, before homing; decided 2026-11-11): the card shows what Happy Hare
+  still reports in `mmu.sensors` (hub, extruder entry, after the gears), labelled "No gate", with no lane of its own.
+  The filament is drawn only past the hub, since the lane it came from is not known.
+- **Dark filament** (decided 2026-11-11): a colour field whose colours are all too dark to stand out from the dark
+  surfaces (relative luminance under 0.2, below 3:1 to `surface-raised`, WCAG 1.4.11) gets a light frame
+  (`Theme.muted`) instead of the grey one. It lives in `FilamentSwatch`, so card, tiles and spool strip agree.
+
+**Tool map and service of AFC** (decided 2026-11-11, after D2; core, commands and screens done with D7). Read from AFC
+`main` on 2026-11-11:
+
+| Command | What it does | Moves | In a print |
+| --- | --- | --- | --- |
+| `SET_MAP LANE= MAP=T<n>` | swaps: the lane gets `T<n>`, the lane that had it gets the lane's old tool (`AFC_spool.py` L147-185) | no | allowed (AFC uses it on a runout) |
+| `RESET_AFC_MAPPING RUNOUT=no` | the map of the configuration; `RUNOUT=no` keeps the runout lanes (L527-566) | no | allowed |
+| `RESET_FAILURE` | clears `error_state`, AFC idle; no resume (`AFC_error.py` L172-195) | no | allowed |
+| `AFC_LANE_RESET LANE=` | pulls the lane's filament back until the hub is clear (`AFC_functions.py` L1640-1750) | yes | not refused by AFC; refused here |
+
+- **Scope:** the Tools tab maps tools to lanes for both sources through one intent (`MapToolToLane`, `ResetToolMap`;
+  Happy Hare: `MMU_TTG_MAP`, AFC: `SET_MAP`, `RESET_AFC_MAPPING RUNOUT=no`). Service of AFC: "Clear error"
+  (`AfcResetFailure`) while `AFC.error_state` is set, and per lane "Back to hub" (`AfcResetLane`), not while
+  printing. The button is also disabled while a lane is loaded in the head. That is a deliberate exception to "hints,
+  not locks": AFC prints "unload or check sensor before resetting lane" but lacks the `return`
+  (`AFC_functions.py` L1690-1692 at 5ea84ea) and pulls the filament anyway. We treat it as an AFC bug, not as behaviour
+  to build on; marked `AFC-BUG-WORKAROUND` in the core, to be removed when AFC fixes it
+  (AFCProject/AFC-Klipper-Add-On#903).
+- **Left out:** `AFC_RESET` (only opens a Mainsail prompt with `AFC_LANE_RESET` per lane), `AFC_RECOVER_LANE`,
+  `SET_LANE_LOADED`, `UNSET_LANE_LOADED`, `AFC_CALIBRATION` (their names depend on `show_macros`, and they are last
+  resorts: the console is the way), runout lanes (`SET_RUNOUT`), buffer settings, tests, statistics, encoder details.
 
 ### D3 Status bar: the nozzle of the selected head (decided 2026-11-11: A)
 
@@ -541,18 +570,19 @@ Heads with a unit of their own (rare): heads and machine tabs above, the path ta
 | B | `▽ 190°/190°` of the selected head, no name | `▽ –` |
 | C | as today, always `extruder` | as today |
 
-A has a place for IDEX later (`T0 190° · T1 190°`). Tap opens Thermal as today. Without heads it is unchanged. The
-nozzle is the selected head's (`tool_number`); without a head level `toolhead.extruder`.
+A has a place for IDEX later (`T0 190° · T1 190°`). Tap opens Thermal as today. The nozzle is the selected head's
+(`tool_number`). Without swappable heads the status bar uses `toolhead.extruder` and looks unchanged (implemented
+2026-12-06 in `MachineTree::selected_extruder`).
 
 ### D4 Presets and the spool in use heat the selected head (core rule)
 
-- `ApplyPreset` targets the nozzle of the selected head (or `toolhead.extruder`) instead of the fixed `extruder`; the
-  rule lives in `commands/resolve/heating.rs`. The spool button at the top of the presets heats with the spool of
-  that head.
+- `ApplyPreset` targets the nozzle of the selected head instead of the fixed `extruder`; the rule lives in
+  `commands/resolve/heating.rs`. Without swappable heads it uses `toolhead.extruder` (implemented 2026-12-06 in
+  `MachineTree::selected_extruder`). The spool button at the top of the presets heats with the spool of that head.
 - **No head selected (decided 2026-11-11: a):** only the bed heats and an info message says "No head selected,
   nozzle not heated". Rejected: all nozzles heat; presets disabled.
-- Heating a parked head goes through its Thermal row; no tappable spool hint in the Thermal
-  rows (it would be smaller than `Theme.touch`).
+- Heating a parked head goes through its Thermal row; no tappable spool hint in the Thermal rows (it would be smaller
+  than `Theme.touch`).
 
 ### D5 Names on existing screens
 
@@ -571,278 +601,72 @@ opens on the unit of the loaded gate (`mmu.unit`, AFC: the unit of `current_load
 is its last tile (it follows the unit that reports it, whichever head that is on; without unit information it is the
 last unit's).
 
-```text
- │   [Gates]     Extruder      Tools      Service
- │  Tradrack · on T1                                        Gates 4–7
- │ ‹ ┌Gate 4┐ ┌Gate 5┐ ┌Gate 6┐ ┌Gate 7┐ ┌Bypass┐ ›
- │   │ PLA  │ │ PETG │ │ ABS  │ │ PLA  │ │  ∩   │
- │   └──────┘ └──────┘ └──────┘ └──────┘ └──────┘
- │  ┌ Filament path ───────────────────────────────────────────┐
-```
-
 Rejected: unit chips above the tiles (one more row), the unit name only in the tile (no visible boundary).
 
-### Not in this package
+Not in package D: tool offsets and their calibration, part fans per head beyond the Thermal fan row, IDEX and the
+stages after it, an overview of heads on the print page. README wording about tool changers and AFC: Frank decides.
 
-Tool offsets and their calibration, part fans per head (`tool.fan`), IDEX and the stages after it, an overview of
-heads on the print page. README wording about tool changers and AFC: Frank decides after D.
-
-## Units, lanes and the load path (draft for package D2, 2026-11-11)
-
-Same hardware, same screen: a BoxTurtle under Happy Hare and under AFC is one unit with a drive per lane, a hub and a
-buffer, and looks the same. The sources differ in names, not in what they measure.
-
-### Facts the model relies on
-
-Measuring points from the spool to the nozzle (read from the source on 2026-11-11: Happy Hare `main` 4.2.0, AFC
-of 2026-08):
-
-| Point | Happy Hare | AFC |
-| --- | --- | --- |
-| Entry (spool → lane) | `mmu_entry_<gate>` | `<lane>_prep`, `AFC_lane.prep` |
-| Lane exit | `mmu_exit_<gate>` | `<lane>_load`, `AFC_lane.load` |
-| Hub | `[<unit>:]mmu_shared_exit` | `<hub>_Hub`, `AFC_hub.state` (none with `hub: direct`) |
-| Buffer | `[<buffer>:]filament_tension` / `filament_compression`, `<buffer>:filament_proportional` | `<buffer>_expanded` / `_compressed`, `AFC_buffer.state` |
-| Extruder entry | `[<toolhead>:]extruder` | `<extruder>_tool_start`, `AFC_extruder.tool_start_status` |
-| After the extruder gears | `[<toolhead>:]toolhead` | `<extruder>_tool_end`, `AFC_extruder.tool_end_status` |
-| Encoder | `[<encoder>:]encoder` | – |
-
-- Every point is optional in both. A point that is not fitted is not drawn (as today).
-- **Ties are stated.** AFC names the effective `unit`, `hub`, `buffer` and `extruder` in every lane's status, and the
-  extruder sensors sit on the `AFC_extruder`. Happy Hare names the owner as the prefix of the sensor object (unit,
-  buffer, encoder or toolhead, dropped with a single unit), and the unit names its `toolhead`, `buffer`, `encoder`
-  and `extruder_name` in `configfile.config`. So every MMU or AFC sensor belongs to exactly one unit, lane or head.
-- **Position.** Happy Hare reports the position of the loaded filament along the path (`filament_pos`, eleven
-  steps). AFC reports it coarser per lane: at the hub (`loaded_to_hub`), in the tool (`tool_loaded`), plus the lane
-  `status` while it moves. The card shows what the source says, no interpolation for AFC.
-- **Buffer direction.** AFC's sensor objects say `expanded` (state `Advancing`) and `compressed` (`Trailing`); they
-  map to Happy Hare's tension and compression.
-
-### Model in the core
-
-```text
-Unit      name, source (Happy Hare | AFC), lanes, hub: Point?, buffer: Buffer?, encoder: Point?
-Lane      (as today) + entry: Point?, exit: Point?, hub and buffer of its unit or its own (AFC per lane)
-Head path per extruder: entry: Point?, after_gears: Point?
-LoadPath  the chain for one lane: entry, exit, hub, bowden (with buffer), extruder entry, after gears, nozzle,
-          plus the position on it and the direction
-Point     Free | Triggered | Disabled
-```
-
-- `domain/load_path.rs` builds the chain for a lane from the tree: lane → unit → head. Both sources fill the same
-  structs; the UI draws one card. `FilamentPath` of Happy Hare becomes one of its inputs.
-  `LoadPath::parts` lists what is drawn in the order the filament passes it (fitted sensors, hub, encoder, buffer,
-  gears, nozzle, and one stretch of tube between two points with its fill), so the UI holds no rule about positions.
-- Sensors owned by the filament changer leave the printer's sensor list (today only Happy Hare's do). What is left
-  (a runout sensor of the printer) belongs to the machine.
-- Lane actions become one set of intents that the core resolves per source, like the existing commands:
-
-| Intent | Happy Hare | AFC |
-| --- | --- | --- |
-| Load lane | `MMU_SELECT GATE=` + `MMU_LOAD` | `CHANGE_TOOL LANE=` |
-| Unload | `MMU_UNLOAD` | `TOOL_UNLOAD LANE=` |
-| Eject lane (not while printing) | `MMU_EJECT GATE=` | `LANE_UNLOAD LANE=` |
-| Assign spool | `MMU_GATE_MAP GATE= SPOOLID=` | `SET_SPOOL_ID LANE= SPOOL_ID=` |
-| Material, colour | `MMU_GATE_MAP GATE= MATERIAL= COLOR=` | `SET_MATERIAL LANE= MATERIAL=`, `SET_COLOR LANE= COLOR=` |
-
-### Screens
-
-- **Gates tab with AFC:** lanes as tiles, one page per unit (D6), the same tile and dialog as a Happy Hare gate with
-  all intents above (Load, Unload, Eject, spool, material and colour; decided 2026-11-11). Happy Hare-only rows
-  (tool map, EndlessSpool, Check gate, Preload) are not shown for AFC.
-- **Load path card** (decided 2026-11-11): below the tiles as today, the chain of the lane whose tile was tapped
-  last, through its unit to its head; until a tile is tapped, the loaded lane. A lane that is not loaded shows its
-  own points (entry, exit) and the shared ones (hub, buffer, head) as they are, with no filament drawn past its
-  exit. Rejected: always the loaded lane (hides the sensors of the other lanes).
-- **Extruder view of a head:** the head's part of the chain (extruder entry, after gears, nozzle) instead of all
-  filament sensors of the machine.
-- **Machine sensors** (no tie, decided 2026-11-11): with several heads on System only; with one head on the
-  Extruder view as today. Rejected: on every head's view as "Printer" (repeats per head, ties nothing).
-
-- **Happy Hare without a gate** (after a restart, before homing; decided 2026-11-11): the card shows what Happy Hare
-  still reports in `mmu.sensors` (hub, extruder entry, after the gears), labelled "No gate", with no lane of its own.
-  The filament is drawn only past the hub, since the lane it came from is not known.
-- **Dark filament** (decided 2026-11-11): a colour field whose colours are all too dark to stand out from the dark
-  surfaces (relative luminance under 0.2, below 3:1 to `surface-raised`, WCAG 1.4.11) gets a light frame
-  (`Theme.muted`) instead of the grey one. It lives in `FilamentSwatch`, so card, tiles and spool strip agree.
-
-### Tool map and service of AFC (decided 2026-11-11, after D2)
-
-Read from AFC `main` on 2026-11-11:
-
-| Command | What it does | Moves | In a print |
-| --- | --- | --- | --- |
-| `SET_MAP LANE= MAP=T<n>` | swaps: the lane gets `T<n>`, the lane that had it gets the lane's old tool (`AFC_spool.py` L147-185) | no | allowed (AFC uses it on a runout) |
-| `RESET_AFC_MAPPING RUNOUT=no` | the map of the configuration; `RUNOUT=no` keeps the runout lanes (L527-566) | no | allowed |
-| `RESET_FAILURE` | clears `error_state`, AFC idle; no resume (`AFC_error.py` L172-195) | no | allowed |
-| `AFC_LANE_RESET LANE=` | pulls the lane's filament back until the hub is clear (`AFC_functions.py` L1640-1750) | yes | not refused by AFC; refused here |
-
-- **Scope:** the Tools tab maps tools to lanes for both sources through one intent (`MapToolToLane`, `ResetToolMap`;
-  Happy Hare: `MMU_TTG_MAP`, AFC: `SET_MAP`, `RESET_AFC_MAPPING RUNOUT=no`). Service of AFC: "Clear error"
-  (`AfcResetFailure`) while `AFC.error_state` is set, and per lane "Back to hub" (`AfcResetLane`), not while
-  printing. Core, commands and screens are done (D7, 2026-11-12). The button is also disabled while a lane is loaded in
-  the head. That is a deliberate exception to "hints, not locks": AFC prints "unload or check sensor before resetting
-  lane" but lacks the `return` (`AFC_functions.py` L1690-1692 at 5ea84ea) and pulls the filament anyway. We treat it as an
-  AFC bug, not as behaviour to build on; marked `AFC-BUG-WORKAROUND` in the core, to be removed when AFC fixes it (AFCProject/AFC-Klipper-Add-On#903).
-- **Left out:** `AFC_RESET` (only opens a Mainsail prompt with `AFC_LANE_RESET` per lane), `AFC_RECOVER_LANE`,
-  `SET_LANE_LOADED`, `UNSET_LANE_LOADED`, `AFC_CALIBRATION` (their names depend on `show_macros`, and they are last
-  resorts: the console is the way), runout lanes (`SET_RUNOUT`), buffer settings, tests, statistics, encoder details.
-
-## Changer page and head picker (decided 2026-11-12, package D7)
+### D7 Changer page (decided 2026-11-12, package D7)
 
 Built D1 showed the Filament page at its fullest (tool changer with an MMU per head): a row of heads with the
-machine tabs, a second row of path tabs, then the gates, about 100 px of 436 px for selectors. IDEX would add a
-third level. The cause is two kinds of content on one page, and levels of the tree stacked as rows. D7 fixes both and
-supersedes the parts of D1 and D2 named below.
-
-### Principle
+machine tabs, a second row of path tabs, then the gates, about 100 px of 436 px for selectors. The cause was two kinds
+of content on one page, and levels of the tree stacked as rows. D7 moved the machine content to its own page; D8 later
+replaced its head chip and picker.
 
 - **Filament is the path of one head**, the everyday work: what sits where, load, unload, extrude. One tab row at
-  most. Object choice (which head) is a chip in that row, not a row of its own.
+  most.
 - **Changer is the machine**: the filament or tool changer as a whole, its map, its service and its untied sensors.
   Configuration and diagnosis sit one level below operation (overview → operation → detail → diagnosis).
 - **Per-object actions on the object, machine actions on the machine.** A head's actions (Select, Pick up, Drop)
   live with the head; the changer's (Initialize, Recover, Home, Clear error) live on Changer. A hint line on
-  Filament brings the one button that helps when something deviates, as D1 already does.
+  Filament brings the one button that helps when something deviates (D1).
 - Everything appears only where it has content: a printer with one head and one lane looks exactly as today, the
   Changer entry exists only when at least one of its tabs has content.
-
-### Navigation
-
-Print, Motion, Thermal, Filament, **Changer**, System (Tune moved to Motion, see below). The entries stretch; six leave about 62 px each, above
-`Theme.touch`. "Changer" covers Happy Hare, AFC and tool changers alike; "MMU" and "Tools" each fit only a part.
-`Page.changer` in `Navigation`, the item in `chrome.slint` under the same `enabled` rule as Filament.
-
-### Filament page
-
-```text
-Tool changer with an MMU per head
- │ [Gates]  Extruder                                  ▌T1 190° ✓ ▾
- │ Tradrack · on T1                                      Gates 4–7
- │ ‹ ┌Gate 4┐ ┌Gate 5┐ ┌Gate 6┐ ┌Gate 7┐ ┌Bypass┐ ›
- │  ○──────○──⚙──○──▽  Filament path            0.0 mm    Unload
- │  FlowGuard ready    Flow 100 %                        [ Home ]
-
-Tool changer without MMU
- │                                                    ▌T2 24° ▾
- │ ┌▌Blue PETG · 905 g               ◎ ┐ ┌  Load  ┐
- │ ┌ ▽ Nozzle T2  24 / 0 °C            ┐ ┌ Unload ┐   (hint "T2 is not mounted", extruding disabled)
- │ ┌ Retract ┐ ┌ Extrude ┐ …
-
-One head, one lane: unchanged (no row, no chip)
-One head with Happy Hare: [Gates] Extruder, no chip
-```
-
-- **Head chip**, right end of the tab row (or alone at the top right where there are no path tabs): colour edge of
-  the spool, `T<n>` (a head without a number: its name, elided at about 98 px), nozzle temperature, check where the
-  detection found it on the carriage, a chevron. Height of the tab row; width at most 160 px. The chip replaces the
-  head tabs of D1 and the "Select T2" button of the head view. Tap opens the picker.
-- The tabs Tools, Service and Sensors leave the page (to Changer). `FilamentTab` keeps `gates` and `extruder`; the
-  `tab` derivation in `filament.slint` loses its machine cases.
-- **Hint line** under the tab row as in D1, only on deviation: "Not initialized" + Initialize (only where a change
-  would fail), "Tool changer error, see console" + Recover (with confirmation), "T1 selected, T2 detected" without a
-  button; for AFC "AFC error" + Clear error. The buttons send the same intents as the Service tab of Changer.
-- **Home of the MMU** (bottom right of Gates): accent only while `mmu.is_homed` is false, otherwise a normal
-  button. Accent marks the main action; a homed MMU has none there.
-- Units stay pages inside Gates (D6). Gates tiles get their full height back (the compact variant of D1 goes).
-
-### Head picker
-
-Superseded by D8 (2026-12-06): the rows and their button rules move to Changer › Heads; the overlay, the chip and the
-viewed head go.
-
-An overlay list over the Filament page (`Dialog` of `dialog.slint`, closes on ✕ or a tap beside it), title
-"Heads". One row per head, `Theme.touch` high, scrolling from about six rows:
-
-```text
- ▌ T0  extruder            24°  ✓ mounted                [ Drop ]
- ▌ T1  extruder1          190°                       [ Select ]
- ╎ T2  extruder2           24°   no spool             [ Select ]
- ▌ T3  extruder3          150°                      [ Pick up ]
-```
-
-- Columns: colour edge of the spool (dotted without a spool), `T<n>`, section name muted (only where it is not
-  `T<n>`), nozzle temperature, state text ("mounted" with success icon only with detection; nothing for absent), one
-  button.
-- The button: "Select" (`T<n>` of a head with one lane), "Pick up" (`SELECT_TOOL TOOL=<object>` where the head has
-  several `T<n>`), "Drop" on the mounted head (`UNSELECT_TOOL`; AFC `AFC_UNSELECT_TOOL`, only if `gcode.help` lists
-  it and the heads come from AFC); none where the command does not exist (AFC's changer has no bare pick-up). Disabled with the reason as hint while a print runs (the page is
-  locked then), while the changer is not `ready` (or `uninitialized` with `first-use`), not while paused.
-- Tapping the row (not the button) chooses the head for viewing and closes the picker; the page opens on the
-  mounted head as before. Viewing a head never moves the printer.
-- IDEX later: group captions per carriage ("Left carriage", "Right carriage" from `dual_carriage`), two heads
-  mounted at once in copy and mirror; the chip then reads `T0+T1`. No new row on the page.
-- Initialize and Recover are not in the picker (machine actions, see Changer); D1's head view with them is
-  superseded.
-
-### Changer page
-
-Tabs as `TabBar`, each only with content; the page as a whole only with at least one tab:
-
-| Tab | Content | Exists when |
-| --- | --- | --- |
-| **Heads** | added by D8: one row per head with Select / Pick up / Drop | more than one head |
-| **Tools** | today's Tools tab: `T<n>` → lane map, EndlessSpool, Reset (`MapToolToLane`, `ResetToolMap`) | Happy Hare, or AFC (`SET_MAP` exists per lane, also for AFC's own changer: `AFC_spool.py` L54-59); not for a tool changer alone (`T<n>` is the head, nothing to change) |
-| **Service** | Happy Hare: today's Service tab (Home, Motors off, Recover, Unlock, …). AFC: state card with "Clear error" while `error_state`, and "Back to hub" per lane, locked while a lane is loaded in the head ("Unload lane2 first") and offered only for lanes with filament at the load switch and with a hub (`AFC_functions.py` L1685-1692, AFC-Klipper-Add-On 5ea84ea); the Filament page shows "AFC error" with "Clear error" in the tab row. Tool changer: one state card (`status`, `initialize_on`, selected and detected head) with Initialize (`INITIALIZE_TOOLCHANGER`) and Recover (`INITIALIZE_TOOLCHANGER RECOVER=1`, confirmation). Several changers: one card each, in the order MMU, tool changer | any changer |
-| **Sensors** | today's Sensors tab of the Filament page with its warning dot on the tab | untied filament sensors on a printer with several heads |
-
-- The dot on Sensors (a switched-on sensor without filament) also shows on the Changer entry of the navigation,
-  small, top right, like the unread-error counter; it is the only way a runout on an untied sensor reaches the eye
-  without opening the page. Same rule as today (`enabled && !detected`).
-- Service lists the changer's state card first, then the commands, so the reason for a disabled command is visible
-  above it.
-- Two tabs named "Sensors" exist (Thermal: temperature sensors; Changer: filament sensors). Kept: different parents
-  make them unambiguous, and "Filament sensors" does not fit the tab. Rename to "Filament" only if it confuses in use.
+- **Navigation:** Print, Motion, Thermal, Filament, **Changer**, System. The entries stretch; six leave about 62 px
+  each, above `Theme.touch`. "Changer" covers Happy Hare, AFC and tool changers alike; "MMU" and "Tools" each fit only
+  a part. `Page.changer` in `Navigation`, the item in `chrome.slint` under the same `enabled` rule as Filament.
+- **Home of the MMU** (bottom right of Gates): accent only while `mmu.is_homed` is false, otherwise a normal button.
+  Accent marks the main action; a homed MMU has none there.
+- Gate tiles have their full height (no compact variant). `FilamentTab` has `gates` and `extruder` only (the head tab,
+  see D8).
+- The dot on Sensors (a switched-on sensor without filament, rule `enabled && !detected`) also shows on the Changer
+  entry of the navigation, small, top right, like the unread-error counter; it is the only way a runout on an untied
+  sensor reaches the eye without opening the page.
 - During a print the Changer page stays reachable (Tools and the AFC map are allowed while printing); the commands
   that move keep today's locks.
+- Two tabs named "Sensors" exist (Thermal: temperature sensors; Changer: filament sensors). Kept: different parents
+  make them unambiguous, and "Filament sensors" does not fit the tab. Rename to "Filament" only if it confuses in use.
+- **IDEX modes on Motion, not Changer** (package C): copy, mirror and single carriage are kinematics
+  (`dual_carriage`), not a tool change. A card or tab beside Calibrate; Changer keeps its meaning (D8 says to weigh
+  this again).
+- **Tune Basics = Z offset, speed factor, flow factor; Expert = pressure advance, smooth time, velocities and the
+  rest.** Basics fills the page that is half empty today, Expert scrolls less. The part fan is not on Tune: Tune is a
+  tab of the Motion page, and the fan of the mounted head is the first row of Thermal › Fans (tie `tool.fan` as decided
+  under "Sensors, fans and drivers", read in `sources/toolchanger.rs` into the head in the tree; no guess: a head that
+  states no fan shows none; only without a head level is `fan` the fan).
+- `print-prepared`: the tap on a tool chip opens Changer › Tools with the dialog.
+- `voron` and `basic` profiles stay pixel-identical on Filament and show no Changer entry.
 
-### Other pages, decided with D7
+Changer tabs as `TabBar`, in this order, each only with content; the page as a whole only with at least one tab:
 
-- **IDEX modes on Move, not Changer** (package C): copy, mirror and single carriage are kinematics
-  (`dual_carriage`), not a tool change. A card or tab beside Calibrate; Changer keeps its meaning. Which head sits on
-  which carriage stays an open question below.
-- **Tune Basics = Z offset, speed factor, flow factor, part cooling fan; Expert = pressure advance, smooth time,
-  velocities and the rest.** The fan stays on Thermal too (that is its home); Basics shows the fan of the selected
-  head's nozzle where fans are per head, else `fan`. Basics fills the page that is half empty today, Expert scrolls
-  less. The tie is `tool.fan` as decided under "Sensors, fans and drivers", read in
-  `sources/toolchanger.rs` into the head in the tree and shown by the presenter. No guess: a head that states no fan shows none in Basics; only without a head level is `fan` the fan.
-  Superseded: Tune is now a tab of the Motion page and the part fan left it; the fan of the mounted head is the first row of Thermal › Fans.
+| Tab | Content | Exists when |
+|---|---|---|
+| **Heads** | added by D8, see there | more than one head |
+| **Tools** | `T<n>` → lane map, EndlessSpool, Reset (`MapToolToLane`, `ResetToolMap`) | Happy Hare, or AFC (`SET_MAP` exists per lane, also for AFC's own changer: `AFC_spool.py` L54-59); not for a tool changer alone (`T<n>` is the head, nothing to change) |
+| **Service** | Happy Hare: Home, Motors off, Recover, Unlock, …. AFC: state card with "Clear error" while `error_state`, and "Back to hub" per lane, locked while a lane is loaded in the head ("Unload lane2 first") and offered only for lanes with filament at the load switch and with a hub (`AFC_functions.py` L1685-1692, AFC-Klipper-Add-On 5ea84ea); the Filament page shows "AFC error" with "Clear error" in the tab row. Tool changer: one state card (`status`, `initialize_on`, selected and detected head) with Initialize (`INITIALIZE_TOOLCHANGER`) and Recover (`INITIALIZE_TOOLCHANGER RECOVER=1`, confirmation). Several changers: one card each, in the order MMU, tool changer. The state card comes first, then the commands, so the reason for a disabled command is visible above it | any changer |
+| **Sensors** | the filament sensors with the warning dot on the tab | untied filament sensors on a printer with several heads |
 
-### Code
+**Deviations from the draft** (found while building D7; the code is the truth where it differs):
 
-- `pages/changer.slint`: new page from `mmu-tools.slint`, `mmu-service.slint` and the `SensorsTab` of
-  `filament.slint`, plus the tool changer's state card; the dialogs of Tools (`ToolDialog`, `ToolGateDialog`,
-  `EndlessSpoolDialog`) move with it. `filament.slint` keeps Gates, Extruder, the hint line, the chip and the picker.
-- `components/head-tabs.slint` becomes `head-chip.slint` (chip) and `head-picker.slint` (overlay); `HeadTabs`
-  goes. `Navigation.filament-tab` keeps `gates`/`extruder`; a new `Navigation.changer-tab`.
-- Core: no new facts; `Printer.heads`, the changer state and the sensors are there since D1/D2. The fan of the
-  selected head for Tune Basics needs the nozzle → fan link from the tree (`tool.fan` of viesturz; else `fan`).
-- `print-prepared`: the tap on a tool chip opens Changer › Tools with the dialog (was Filament › Tools).
-- Snapshot scenes: `filament` (chip, picker open), `changer-tools`, `changer-service`, `changer-sensors` for the
-  profiles `toolchanger`, `toolchanger-required`, `toolchanger-mmu`, `happy-hare`, `afc`; `voron` and `basic` must
-  stay pixel-identical on Filament, and must not show a Changer entry.
-
-### Fit
-
-Filament with an MMU per head: one row of 44 px instead of about 100 px; the gates get the tile height of the
-single-head page. Chip 160 px plus two path tabs of 124 px leave room on 730 px. Picker rows: edge 6 px, `T<n>` 48
-px, name elided, temperature 56 px right-aligned, state text elided, button 124 px. Check with the longest names in
-the fakes (`toolchanger-required`).
-
-### Deviations from the draft
-
-Found while building D7; the code is the truth where it differs from the text above.
-
-- The hint line sits in the tab row (`ChangerHint` in `head-chip.slint`), not below it.
-- Picker buttons are normal buttons, not accent buttons; the accent marks the mounted head's `T<n>` and the frame of the
-  viewed head.
+- Picker buttons were normal buttons, not accent buttons (the picker is gone, D8; its rows are now on Changer ›
+  Heads).
 - "selected" means mounted without detection (`mounted` and not `detected`); "mounted" needs a detected head.
 - The Changer entry is `enabled: Printer.ready`, like Thermal.
 - The warning dot on the Changer entry shows only where the Sensors tab exists (`has-changer-sensors`).
-- Thermal › Fans lists the part fan of the mounted head first, not that of the head the Filament page shows
-  (`selected_part_fan` and `fans_part_fan_first` in `crates/app/src/items.rs`).
+- Thermal › Fans lists the part fan of the mounted head first (`selected_part_fan` and `fans_part_fan_first` in
+  `crates/app/src/items.rs`).
 
-### Rejected
+**Rejected:**
 
 - Keeping the head row and moving only the machine tabs: saves one tab, not the row that costs the space.
 - A tree rail at the left: takes the width the gate tiles need and grows again with IDEX.
@@ -851,19 +675,19 @@ Found while building D7; the code is the truth where it differs from the text ab
 - Machine tabs under System: System is the host; the changer is printer hardware, and the entry hides itself where
   there is none.
 
-### Supersedes
+(Supersedes D1's head tab row and head view with Initialize/Recover, and D2's Sensors tab on the Filament page, which
+moved to Changer, 2026-11-12.)
 
-D1's head tab row, its head view with Initialize/Recover, its rule "the tool changer gets no Service tab", the
-compact gate tiles; D2's Sensors tab on the Filament page (the tab itself stays, on Changer).
-
-## Heads, lanes and tools on screen (decided 2026-12-06, package D8)
+### D8 Heads, lanes and tools on screen (decided 2026-12-06, package D8)
 
 The first user with a tool changer alone (no MMU, no AFC; discussion #197) looked for the head change on the Changer
-page and found only a state card with Initialize and Recover. The change lives in the head picker on the Filament page,
-an overlay that also chooses which head the page shows and looks like nothing else in the app. D8 draws the line along
-the three terms of the tree and drops the chip and the picker.
+page and found only a state card with Initialize and Recover. The change lived in D7's head picker on the Filament
+page, an overlay that also chose which head the page showed and looked like nothing else in the app. D8 draws the line
+along the three terms of the tree and drops the chip and the picker (supersedes D7's head chip and head picker, its
+rule "viewing a head never moves the printer", `Navigation.filament-head`, the Filament tab "Extruder" and the
+per-head filter of Gates, 2026-12-06).
 
-### Terms
+**Terms.**
 
 - **Head**: the physical carrier with its nozzle; mounted or docked, picked up or dropped. "Head"/"Heads" on screen
   and `head` in the code. Where the nozzle is what gets swapped (INDX, also several INDX heads) the same rules apply to
@@ -880,15 +704,13 @@ the three terms of the tree and drops the chip and the picker.
   Not in: head rows (other than as their name), the filament path, the spool of a lane, EndlessSpool groups (groups of
   lanes), Service, the status bar (it shows the mounted head, unchanged).
 
-### Filament page: all lanes, the path of what is mounted
-
-**The first tab shows every lane of the machine; the head tab always shows what is mounted.** No chip, no picker, no
-"viewed head" that differs from the mounted one.
+**Filament page: all lanes, the path of what is mounted.** The first tab shows every lane of the machine; the head tab
+always shows what is mounted. No chip, no picker, no "viewed head" that differs from the mounted one.
 
 - **First tab**: the lanes of every unit and head as tiles, grouped as pages (D6): "ERCF · on T0", "Tradrack · on
-  T1", "Direct" for heads without a unit. It no longer filters by a head. Its label says what the tiles are: "Gates"
-  (Happy Hare only), "Lanes" (AFC, or kinds mixed), "Spools" (direct feeds only: a tool changer alone, several fixed
-  extruders). Exists with more than one lane in the machine.
+  T1", "Direct" for heads without a unit. Its label says what the tiles are: "Gates" (Happy Hare only), "Lanes" (AFC,
+  or kinds mixed), "Spools" (direct feeds only: a tool changer alone, several fixed extruders). Exists with more than
+  one lane in the machine.
 - **Head tab** (was "Extruder"; that word also names the gears in the filament path): nozzle, spool strip, extrude
   and retract, the filament path of the mounted head. Label "Head" with one head, else the mounted head's name ("T1"),
   so the tab itself tells what is mounted. One tab per mounted head: IDEX in copy or mirror has two
@@ -897,23 +719,25 @@ the three terms of the tree and drops the chip and the picker.
 - **Lane of a docked head**: what does not need the nozzle stays (spool, availability, check gate); what needs it
   (load into the nozzle, extrude) is disabled with the hint "T1 is not mounted" and a button "Pick up T1", the same
   intent as on Changer › Heads (a shortcut, not a second home). The core decides the lock.
-- The hint line of D1/D7 stays ("Not initialized", "Tool changer error", "T1 selected, T2 detected", "AFC error").
+- The hint line of D1 stays ("Not initialized", "Tool changer error", "T1 selected, T2 detected", "AFC error").
 
-### Changer page: Heads
-
-Tabs in this order, each only with content: **Heads**, Tools, Service, Sensors.
+**Changer page: Heads.** Tabs in this order, each only with content: **Heads**, Tools, Service, Sensors.
 
 - **Heads** exists with more than one head (the swapped level; INDX: "Nozzles", grouped per head; IDEX: grouped per
-  carriage; D7 placed the modes on Motion, to be weighed again now that the mounted heads decide the head tabs). One row per head, styled as the rows of Tools (not as an
-  overlay): colour edge of its spool (display only, the spool lives on the lane), name, nozzle temperature, state
-  ("mounted", "selected", docked shows nothing), one button: Select / Pick up / Drop with D7's rules and locks
-  (picker rules move here unchanged). Tapping a row opens the head's detail later (temperatures, KTC active and
-  standby, offsets read-only); the first step has only the rows.
-- **Tools** as today; with several heads each row also names the head the lane leads to. Its dialog gets "Run T3"
-  (the printer's own `T3`: head change, gate, load, whatever the macros do): the one place where one picks a tool in
-  the slicer's sense. A tool changer alone has no Tools tab: its map is fixed (`T<n>` = head).
+  carriage; D7 placed the modes on Motion, to be weighed again now that the mounted heads decide the head tabs). One
+  row per head, styled as the rows of Tools: colour edge of its spool (display only, the spool lives on the lane),
+  name, nozzle temperature, state ("mounted" with success icon only with detection, "selected", docked shows
+  nothing), one button: Select (`T<n>` of a head with one lane) / Pick up (`SELECT_TOOL TOOL=<object>` where the head
+  has several `T<n>`) / Drop on the mounted head (`UNSELECT_TOOL`; AFC `AFC_UNSELECT_TOOL`, only if `gcode.help`
+  lists it and the heads come from AFC); none where the command does not exist (AFC's changer has no bare pick-up).
+  The locks are those of D1 (print, changer not `ready`). IDEX later: group captions per carriage ("Left carriage",
+  "Right carriage" from `dual_carriage`), two heads mounted at once in copy and mirror. Tapping a row opens the head's
+  detail later (temperatures, KTC active and standby, offsets read-only); the first step has only the rows.
+- **Tools** as D7; with several heads each row also names the head the lane leads to. Its dialog has "Run T3" (the
+  printer's own `T3`: head change, gate, load, whatever the macros do): the one place where one picks a tool in the
+  slicer's sense. A tool changer alone has no Tools tab: its map is fixed (`T<n>` = head).
 
-### Combinations
+**Combinations.**
 
 | Setup | Filament | Changer |
 | --- | --- | --- |
@@ -927,10 +751,8 @@ Tabs in this order, each only with content: **Heads**, Tools, Service, Sensors.
 | IDEX | Lanes, T0, T1 (both while copy/mirror) | Heads per carriage, … |
 | INDX | Lanes, Nozzle | Nozzles, … |
 
-### Later: loading into a docked head (decided to do, not in the first step)
-
-Klipper allows it: any extruder heats, `ACTIVATE_EXTRUDER` switches the extruder without moving the head. Read in the
-sources (2026-12-06):
+**Later: loading into a docked head** (decided to do, not in the first step). Klipper allows it: any extruder heats,
+`ACTIVATE_EXTRUDER` switches the extruder without moving the head. Read in the sources (2026-12-06):
 
 - viesturz `klipper-toolchanger`: nothing blocks it; `SET_TOOL_TEMPERATURE` heats any tool; `ACTIVATE_EXTRUDER` is
   only called in `Tool.activate()`, which the next `SELECT_TOOL` runs if the extruder differs, so a manual switch is
@@ -945,7 +767,7 @@ So it needs an own sequence: heat the docked head (KTC: hold its state), switch 
 the mounted head's extruder; behind a capability check per plugin. Ask the first tester how they load a docked head
 today before building it.
 
-### Rejected
+**Rejected:**
 
 - The head list on both pages (a second home).
 - A Tools tab for a tool changer alone: its map is fixed, the content is the heads.
@@ -955,9 +777,7 @@ today before building it.
   control.
 - "Toolheads" as the word: familiar, but long and unlike the code; "Head" with `T<n>` as name is unambiguous.
 
-### Deviations
-
-Found while building D8 (2026-12-06); the code is the truth where it differs from the text above.
+**Deviations** (found while building D8, 2026-12-06; the code is the truth where it differs):
 
 - The head tab is `FilamentTab.extruder`; with two mounted heads (IDEX) the second is chosen by
   `Navigation.filament-head-tab`, an index into `Printer.mounted-heads`. Changer › Heads has its own place
@@ -977,13 +797,6 @@ Found while building D8 (2026-12-06); the code is the truth where it differs fro
   `mmu_unit <name>.extruder_name`, as `toolchanger-mmu` does; whether Happy Hare allows fewer units than extruders is
   an assumption there. The snapshot scene `pages` is not meant for it (a tap in the gate dialog assumes a mounted head).
 
-### Supersedes
-
-D7's head chip and head picker, its rule "viewing a head never moves the printer" (there is no viewing any more),
-`Navigation.filament-head`; the Filament tab "Extruder" (now the head tab) and the per-head filter of Gates; D7's
-"`Place.spools` opens Gates or Extruder" keeps working with the new tab names. Step 3 of "Order of work" ("the
-screens for heads and units") is this package.
-
 ## Open questions
 
 - **IDEX: which nozzle on which carriage.** Klipper's `[dual_carriage]` does not name an extruder; the link lives
@@ -998,3 +811,5 @@ screens for heads and units") is this package.
 - **Several extruders into one nozzle**: `extruder_stepper.motion_queue` shows which extruder a stepper is synced to
   right now, so the link is known while it is synced. Whether an unsynced stepper still counts as a lane of that
   nozzle (from its `extruder:` option in the configuration) is open.
+- Open from above: where IDEX modes live (Motion or Changer, D7/D8), combined temperature sensors, MCU per device,
+  loading into a docked head, the detail view of a head.

@@ -219,8 +219,18 @@ impl MachineTree {
     }
 
     /// The Klipper extruder of the nozzle in use: that of the mounted head of a tool changer (`None` while no head
-    /// is mounted or the mounted one has no nozzle), else that of the fixed head.
-    pub fn selected_extruder(&self) -> Option<&str> {
+    /// is mounted or the mounted one has no nozzle), else `active`, the extruder Klipper moves (`toolhead.extruder`;
+    /// `docs/multi-tool.md` D3, D4).
+    pub fn selected_extruder<'a>(&'a self, active: &'a str) -> Option<&'a str> {
+        if self.has_swappable_heads() { self.mounted_extruder() } else { Some(active) }
+    }
+
+    /// The printer has swappable heads but no mounted one with a nozzle, so no nozzle takes a target.
+    pub fn lacks_mounted_nozzle(&self) -> bool {
+        self.has_swappable_heads() && self.mounted_extruder().is_none()
+    }
+
+    fn mounted_extruder(&self) -> Option<&str> {
         self.selected_head().and_then(|head| head.nozzles.first()).map(|nozzle| nozzle.extruder.as_str())
     }
 
@@ -744,7 +754,7 @@ mod tests {
 
     #[test]
     fn the_selected_nozzle_is_that_of_the_mounted_head() {
-        assert_eq!(MachineTree::build(&toolchanger(1)).selected_extruder(), Some("extruder1"));
+        assert_eq!(MachineTree::build(&toolchanger(1)).selected_extruder("extruder"), Some("extruder1"));
     }
 
     #[test]
@@ -752,15 +762,17 @@ mod tests {
         let tree = MachineTree::build(&toolchanger(7));
 
         assert!(tree.has_swappable_heads());
-        assert_eq!(tree.selected_extruder(), None);
+        assert_eq!(tree.selected_extruder("extruder"), None);
     }
 
     #[test]
-    fn a_printer_without_heads_heats_the_extruder() {
-        let tree = MachineTree::build(&PrinterStatus::default());
+    fn a_printer_without_heads_heats_the_extruder_klipper_moves() {
+        let tree = MachineTree::build(&units_on_two_extruders());
 
         assert!(!tree.has_swappable_heads());
-        assert_eq!(tree.selected_extruder(), Some("extruder"));
+        assert_eq!(tree.carriages[0].heads[0].nozzles.len(), 2);
+        assert_eq!(tree.selected_extruder("extruder1"), Some("extruder1"));
+        assert_eq!(MachineTree::build(&PrinterStatus::default()).selected_extruder("extruder"), Some("extruder"));
     }
 
     #[test]

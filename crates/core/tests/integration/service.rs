@@ -895,7 +895,7 @@ async fn fans_lights_sensors_and_tuning_values_follow_the_printer() {
     assert_eq!(klipper.white_channel("neopixel chamber"), WhiteChannel::All);
     assert_eq!(klipper.white_channel("neopixel status"), WhiteChannel::None);
     assert!(snapshot.sources.led_effects.iter().any(|effect| effect == "led_effect rainbow"));
-    assert_eq!(klipper.tuning.get(TuningKey::MaxAccel), Some(3000.0));
+    assert_eq!(klipper.tuning.get(TuningKey::MaxAccel, "extruder"), Some(3000.0));
     assert!(
         snapshot
             .status

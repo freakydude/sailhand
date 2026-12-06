@@ -112,7 +112,8 @@ pub(super) fn pages(session: &mut Session) -> Result<(), String> {
         if page == Page::Settings {
             accent_choices(session)?;
         }
-        let has_tuning = session.presenter.snapshot().sources.klipper.tuning.get(TuningKey::MaxAccel).is_some();
+        let has_tuning =
+            session.presenter.snapshot().sources.klipper.tuning.get(TuningKey::MaxAccel, "extruder").is_some();
         if page == Page::Motion {
             session.window.global::<Navigation>().set_motion_tab(MotionTab::Tune);
             session.show_page(Page::Motion, "motion-tune")?;

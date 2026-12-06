@@ -41,7 +41,7 @@ use sailhand_core::domain::temperature_limits::{BarReading, HeaterWatch};
 use sailhand_core::domain::{chamber, estimates, light, pause};
 use sailhand_core::sources::PrinterStatus;
 use sailhand_core::sources::klipper::commands::{MeshNameProblem, mesh_name_problem};
-use sailhand_core::sources::klipper::{Axis, BED_HEATER, KlippyState, Leveling, NOZZLE_HEATER, moves, tuning};
+use sailhand_core::sources::klipper::{Axis, BED_HEATER, KlippyState, Leveling, moves, tuning};
 use sailhand_core::sources::klipper::{ExtruderState, Heater, PrintJob};
 use sailhand_core::sources::moonraker_server::files::{FileEntry, FileMetadata, ThumbnailImage};
 use sailhand_core::sources::moonraker_server::gcode_store::{ConsoleKind, ConsoleLine};
@@ -456,7 +456,7 @@ impl Presenter {
         let head_rows = heads::head_rows(&snapshot.tree, status, lanes);
         let head_nozzles = head_nozzles(&head_rows);
         let has_heads = !head_nozzles.is_empty();
-        let nozzle_heater = if has_heads { snapshot.tree.selected_extruder() } else { Some(NOZZLE_HEATER) };
+        let nozzle_heater = snapshot.tree.selected_extruder(status.extruder.active_name());
         let nozzle = nozzle_heater.and_then(|object| status.heater(object));
         printer.set_nozzle_head(selected_head(&head_rows).unwrap_or_default().into());
         printer.set_nozzle_selected(!has_heads || nozzle_heater.is_some());
@@ -858,7 +858,7 @@ impl Presenter {
             let row =
                 cache.files.catalog.position(&path).map(|index| cache.files.row(&cache.files.catalog.entries()[index]));
             let hints = cache.files.catalog.metadata(&path).map_or_else(Vec::new, |metadata| {
-                print_hints::print_hints(metadata, status, &print_hints::tool_extruders(matches, lanes))
+                print_hints::print_hints(metadata, status, &print_hints::file_extruders(matches, lanes))
             });
             (path, row, view::prepared_hints(&hints))
         };

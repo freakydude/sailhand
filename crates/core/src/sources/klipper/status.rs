@@ -111,7 +111,7 @@ impl KlipperParts {
                 object("gcode_move"),
                 object("z_thermal_adjust"),
             ),
-            extruder: read_extruder(object("extruder"), object("toolhead"), object("configfile").get("settings")),
+            extruder: read_extruder(store),
             heaters: read_heaters(store),
             sensors: read_sensors(store),
             fans: devices::read_fans(store),
