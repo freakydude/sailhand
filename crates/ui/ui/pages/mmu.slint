@@ -175,10 +175,12 @@ export component MmuGatesTab inherits Rectangle {
                     }
                     // Accent only while the MMU is not homed (most commands need it); a homed one has no main action here.
                     IconButton {
-                        icon: Icons.mmu-home;
+                        icon: Icons.motion-home;
                         text: @tr("Home");
                         kind: Printer.mmu-homed ? ButtonKind.normal : ButtonKind.accent;
                         enabled: !Printer.motion-locked;
+                        done: Printer.mmu-homed;
+                        done-icon: Icons.motion-home-done;
                         clicked => { Actions.mmu-home(); }
                     }
                     // Moving the filament waits for the end of the print.

@@ -4,7 +4,6 @@ import { Theme } from "../theme.slint";
 import { Units } from "../units.slint";
 import { StateIcons } from "../state-icons.slint";
 import { Severity } from "../structs.slint";
-import { Icons } from "../icons.slint";
 
 // Small explanatory text in the muted colour.
 export component Note inherits Text {
@@ -31,8 +30,11 @@ export component IconButton inherits Rectangle {
     in property <string> text;
     in property <bool> enabled: true;
     in property <bool> checked;
-    // What the button does has taken effect and is fine (homed, levelled): marked like `checked`, but in `success`.
+    // What the button does has taken effect and is fine (homed, levelled): marked like `checked`, but in `success`,
+    // and `done-icon` (the action's icon with a tick) in place of `icon`. The changed shape tells it apart from
+    // `checked`, as the accent can be green as well.
     in property <bool> done;
+    in property <image> done-icon;
     in property <ButtonKind> kind: ButtonKind.normal;
     in property <length> icon-size: Theme.icon;
     // Icon left of the text instead of above it.
@@ -47,6 +49,9 @@ export component IconButton inherits Rectangle {
     property <color> base: root.kind == ButtonKind.accent ? Theme.accent : root.kind == ButtonKind.danger ? Theme.danger-fill : root.marked ? Theme.surface-active : Theme.surface-raised;
     property <color> pressed: root.kind == ButtonKind.accent ? Theme.accent-pressed : root.kind == ButtonKind.danger ? Theme.danger-fill-pressed : Theme.surface-active;
     property <color> content: !root.enabled ? Theme.disabled-foreground : root.kind == ButtonKind.accent ? Theme.on-accent : Theme.foreground;
+    property <bool> shows-done: root.done && root.kind == ButtonKind.normal;
+    property <image> shown-icon: root.shows-done ? root.done-icon : root.icon;
+    property <color> icon-color: root.shows-done && root.enabled ? StateIcons.severity-color(Severity.fine) : root.content;
 
     min-width: Theme.touch;
     min-height: Theme.touch;
@@ -69,17 +74,6 @@ export component IconButton inherits Rectangle {
         clicked => { root.clicked(); }
     }
 
-    // Beside the green border a shape marks `done`, as the accent can be green as well. Placed by x/y, so the
-    // content does not move.
-    if root.done && root.kind == ButtonKind.normal: Image {
-        source: Icons.ui-check;
-        colorize: StateIcons.severity-color(Severity.fine);
-        width: Theme.icon-compact;
-        height: Theme.icon-compact;
-        x: root.width - self.width - Theme.spacing-tight;
-        y: Theme.spacing-tight;
-    }
-
     if !root.horizontal: VerticalLayout {
         padding: Theme.spacing-small;
         spacing: Theme.spacing-tight;
@@ -87,8 +81,8 @@ export component IconButton inherits Rectangle {
         // Fixed only along the column: a fixed width would cap the width of the column and so of the button.
         // `contain` draws the icon at its size, centred.
         if root.has-icon: Image {
-            source: root.icon;
-            colorize: root.content;
+            source: root.shown-icon;
+            colorize: root.icon-color;
             image-fit: contain;
             min-width: root.icon-size;
             height: root.icon-size;
@@ -110,8 +104,8 @@ export component IconButton inherits Rectangle {
         alignment: root.align-start ? LayoutAlignment.start : LayoutAlignment.center;
         // Fixed only along the row, so the icon does not cap the height of the button (see above).
         if root.has-icon: Image {
-            source: root.icon;
-            colorize: root.content;
+            source: root.shown-icon;
+            colorize: root.icon-color;
             image-fit: contain;
             width: root.icon-size;
             min-height: root.icon-size;

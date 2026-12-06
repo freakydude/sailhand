@@ -128,7 +128,7 @@ pub(super) fn mmu_bypass(session: &mut Session) -> Result<(), String> {
 }
 
 /// Dialog of a gate. In the 800x480 layout a tap on the tile of gate 2 opens it without moving the selector, and its
-/// button "Select" selects the gate and closes it. Without Spoolman (profile `ercf`) material and colour go to
+/// button "Select" selects the gate and keeps it open. Without Spoolman (profile `ercf`) material and colour go to
 /// Happy Hare's gate map and the dialog marks what Happy Hare reports back.
 pub(super) fn mmu_gate(session: &mut Session) -> Result<(), String> {
     let selected_gate = |session: &Session| session.presenter.snapshot().status.mmu.map_or(-1, |mmu| mmu.gate);
@@ -146,9 +146,11 @@ pub(super) fn mmu_gate(session: &mut Session) -> Result<(), String> {
         session.wait_until("gate 2 selected in its dialog", |snapshot| {
             snapshot.status.mmu.as_ref().is_some_and(|mmu| mmu.gate == 2)
         })?;
-        if session.window.global::<MmuDialogs>().get_gate_row() != -1 {
-            return Err("the gate dialog stays open after Select".into());
+        if session.window.global::<MmuDialogs>().get_gate_row() != 2 {
+            return Err("the gate dialog closes after Select, a next action would need it opened again".into());
         }
+        session.show_page(Page::Filament, "filament-mmu-gate-selected")?;
+        session.window.global::<MmuDialogs>().set_gate_row(-1);
     }
     gate_sensors(session)?;
     if session.window.global::<Printer>().get_has_spoolman() {

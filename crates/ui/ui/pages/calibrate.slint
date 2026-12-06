@@ -94,6 +94,7 @@ component LevelCard inherits Card {
         icon: Icons.motion-home;
         text: @tr("Home all");
         done: Printer.homed-xy && Printer.homed-z;
+        done-icon: Icons.motion-home-done;
         enabled: !Printer.position-locked;
         clicked => { Actions.home(true, true, true); }
     }
@@ -101,6 +102,7 @@ component LevelCard inherits Card {
         icon: Icons.calibration-gantry-level;
         text: Printer.can-quad-gantry-level ? @tr("QGL") : @tr("Z tilt");
         done: Printer.leveling-state == "applied";
+        done-icon: Icons.calibration-gantry-level-done;
         enabled: !Printer.position-locked;
         clicked => { Actions.level(); }
     }

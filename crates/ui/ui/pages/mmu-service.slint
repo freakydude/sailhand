@@ -33,11 +33,12 @@ export component MmuServiceTab inherits Rectangle {
                 width: root.column;
                 horizontal: root.compact;
                 icon-size: root.tile-icon;
-                icon: Icons.mmu-home;
+                icon: Icons.motion-home;
                 text: @tr("Home");
                 kind: Printer.mmu-homed ? ButtonKind.normal : ButtonKind.accent;
                 enabled: !Printer.motion-locked;
                 done: Printer.mmu-homed;
+                done-icon: Icons.motion-home-done;
                 clicked => { Actions.mmu-home(); }
             }
             IconButton {

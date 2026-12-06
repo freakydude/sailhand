@@ -197,7 +197,6 @@ export component AfcToolLaneDialog inherits Scrim {
                     enabled: !Printer.motion-locked;
                     clicked => {
                         Actions.run-tool(root.mapping.tool);
-                        root.close();
                     }
                 }
             }
