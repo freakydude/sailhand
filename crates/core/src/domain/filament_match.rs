@@ -5,8 +5,8 @@
 //! (`ttg_map`), with AFC the lane mapped to the tool, each as the source keeps it and completed by its spool
 //! ([`super::lane_filament`]); with a tool changer the spool of the tool's head; otherwise only tool 0 and the active
 //! spool of Spoolman. Without either there is nothing to compare. Tools that share a gate share its spool, so their planned weights add up. Without Happy Hare a tool
-//! beyond 0 needs a command `T<n>` in Klipper's command list (AFC's, a tool changer's or a macro); a file that calls a missing
-//! one stops at an unknown command.
+//! beyond 0 needs a command `T<n>` in Klipper's command list (a tool changer's or a macro) or an AFC lane mapped to it;
+//! a file that calls a missing one stops at an unknown command.
 //!
 //! The colour is no part of the verdict: a slicer's colour is often only the one of its filament profile, not the
 //! spool that will print. It only marks tools of a multi-colour print whose colour another tool of the file prints
@@ -322,7 +322,12 @@ fn match_tool(
     let missing = if with_gates {
         gate.is_none()
     } else {
-        request.tool > 0 && klipper.has_tool_command(request.tool) == Some(false)
+        // A lane mapped to the tool stands for its command: AFC registers `T<n>` for each lane's map, but only in
+        // PREP after Klipper is ready, so the command list asked at ready may still lack it
+        // (AFC-Klipper-Add-On extras/AFC_functions.py, TcmdAssign → register_tool_macro).
+        request.tool > 0
+            && super::spools::tool_lane(lanes, request.tool).is_none()
+            && klipper.has_tool_command(request.tool) == Some(false)
     };
     if missing {
         return ToolMatch {
@@ -733,6 +738,29 @@ mod tests {
 
         assert_eq!(found[0].verdict, Verdict::GateEmpty, "lane2 holds no filament");
         assert_eq!(found[1].verdict, Verdict::Fits);
+    }
+
+    #[test]
+    fn with_afc_a_mapped_lane_stands_for_its_tool_command() {
+        use crate::sources::afc::{AfcLane, AfcStatus};
+        let lane = |name: &str, tool: usize| AfcLane {
+            name: name.into(),
+            extruder: "extruder".into(),
+            tool: Some(tool),
+            spool_id: Some(5),
+            filled: true,
+            ..AfcLane::default()
+        };
+        let afc = AfcStatus { lanes: vec![lane("lane1", 0), lane("lane2", 1)], ..AfcStatus::default() };
+        let status = PrinterStatus { afc: Some(afc), ..PrinterStatus::default() };
+        let spools = spoolman(&[test_spool(5, "PLA", 800.0, [0x26, 0xA6, 0x9A])], None);
+        let metadata = FileMetadata { referenced_tools: vec![1], ..file(&[0.0, 5.0], &["", "PLA"], &["", "#26A69A"]) };
+        // AFC registers `T<n>` only in its PREP, after Klipper is ready, so the command list asked at ready lacks them.
+        let asked_before_prep = Setup::with_tool_commands(&[]);
+
+        let found = match_tools(&metadata, &status, &lanes(&status, &spools), &asked_before_prep);
+
+        assert_eq!(found[0].verdict, Verdict::Fits);
     }
 
     #[test]
