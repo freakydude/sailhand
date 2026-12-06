@@ -99,7 +99,8 @@ export component GateTile inherits SlotTile {
     HorizontalLayout {
         spacing: Theme.spacing;
         FilamentSwatch {
-            width: 16px;
+            // Narrower by the inset, so that its right edge stays where the other tiles have it.
+            width: root.selected ? 16px - 3px : 16px;
             left-edge: true;
             radius: root.selected ? Theme.radius - 3px : Theme.radius;
             colors: root.has-filament ? FilamentColors.generic(root.gate.colors) : root.gate.colors;

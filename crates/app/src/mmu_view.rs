@@ -23,7 +23,7 @@ use sailhand_core::sources::PrinterStatus;
 use sailhand_core::sources::afc::HubReturnBlock;
 use sailhand_core::sources::happy_hare::{self, LoadedFilament, MmuStatus, PathSensor};
 use sailhand_core::sources::spoolman::Spool;
-use slint::{Model, ModelRc, VecModel};
+use slint::{Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -121,14 +121,14 @@ impl MmuView {
         *self.rows.borrow_mut() = tiles.iter().filter_map(Lane::id).collect();
         replace_rows(&self.gates, tile_items(status, &tiles, heads, file.matches, spool));
         self.show_lane_path(printer, status, lanes);
-        self.show_afc(printer, status);
+        self.show_afc(printer, status, lanes, heads);
         let Some(mmu) = in_charge else {
             replace_rows(&self.sensors, Vec::new());
             replace_rows(&self.tools, Vec::new());
             return;
         };
 
-        self.show_tools(printer, mmu, status, lanes, file);
+        self.show_tools(printer, mmu, status, lanes, heads, file);
         printer.set_mmu_bypass(mmu.bypass_selected());
         printer.set_mmu_endless_spool(mmu.endless_spool);
         // The pause shows the selected gate (or the bypass), whatever tile was tapped.
@@ -164,7 +164,7 @@ impl MmuView {
     }
 
     /// What the Changer page shows of AFC: its state, the tool map and the lanes that can go back to the hub.
-    fn show_afc(&self, printer: &Printer, status: &PrinterStatus) {
+    fn show_afc(&self, printer: &Printer, status: &PrinterStatus, lanes: &[Lane], heads: &[HeadRow]) {
         let service = changer::afc_service(status);
         printer.set_has_afc(service.is_some());
         printer.set_afc_error(service.as_ref().is_some_and(|service| service.error));
@@ -196,6 +196,7 @@ impl MmuView {
             .map(|entry| AfcToolItem {
                 tool: entry.tool as i32,
                 lane_row: self.row_of(&LaneId::Afc(entry.lane.clone())),
+                head: head_label(heads, lanes.iter().find(|lane| lane.name.as_deref() == Some(entry.lane.as_str()))),
                 lane: entry.lane.into(),
             })
             .collect();
@@ -286,7 +287,15 @@ impl MmuView {
 
     /// The tools of Happy Hare with what the job's file asks of them, then the file's tools that have no gate; and the
     /// line about the file above them.
-    fn show_tools(&self, printer: &Printer, mmu: &MmuStatus, status: &PrinterStatus, lanes: &[Lane], file: &JobFile) {
+    fn show_tools(
+        &self,
+        printer: &Printer,
+        mmu: &MmuStatus,
+        status: &PrinterStatus,
+        lanes: &[Lane],
+        heads: &[HeadRow],
+        file: &JobFile,
+    ) {
         let matches = file.matches;
         let busy = filament_match::busy_gates(matches);
         let mapped = mmu
@@ -304,6 +313,7 @@ impl MmuView {
             .map(|(row, (tool, gate, found))| {
                 let mut item = tool_match_item(tool, gate, matches);
                 item.gate_row = gate.map_or(-1, |gate| self.row_of(&LaneId::Gate(gate)));
+                item.head = head_label(heads, gate.and_then(|gate| lanes.iter().find(|lane| lane.gate == Some(gate))));
                 if let Some(state) = gate.and_then(|gate| mmu.gates.iter().find(|state| state.index == gate)) {
                     // A tool of the file shares the reserve with the other tools of its group.
                     let reserve = found.map_or_else(
@@ -465,6 +475,11 @@ fn tile_items(
 }
 
 /// The lane feeds a head that waits in its dock: the tile says which, and where the head is picked up.
+/// The label of the head `lane` feeds where there are several heads, else "".
+fn head_label(heads: &[HeadRow], lane: Option<&Lane>) -> SharedString {
+    lane.and_then(|lane| heads::lane_head(heads, lane)).map(|row| row.label.as_str().into()).unwrap_or_default()
+}
+
 fn fill_docked_head(item: &mut MmuGateItem, lane: &Lane, heads: &[HeadRow]) {
     if let Some(row) = heads::docked_head(heads, lane) {
         item.docked_head = row.label.as_str().into();
@@ -849,6 +864,18 @@ mod tests {
         assert_eq!(items[gates].index, -1);
         let ids: Vec<LaneId> = tiles.iter().filter_map(Lane::id).collect();
         assert_eq!(&ids[gates..], [LaneId::Head("T1".into()), LaneId::Head("T2".into())]);
+    }
+
+    #[test]
+    fn a_tool_row_names_the_head_its_gate_or_lane_feeds() {
+        let (_, lanes, rows) = mixed(1);
+        let gate = lanes.iter().find(|lane| lane.gate == Some(0));
+        let direct = lanes.iter().find(|lane| lane.head.as_deref() == Some("T2") && lane.gate.is_none());
+
+        assert_eq!(head_label(&rows, gate).as_str(), "T0", "the unit sits on T0, mounted or not");
+        assert_eq!(head_label(&rows, direct).as_str(), "T2");
+        assert_eq!(head_label(&rows, None).as_str(), "", "a tool without gate");
+        assert_eq!(head_label(&rows[..1], gate).as_str(), "", "one head needs no name");
     }
 
     #[test]

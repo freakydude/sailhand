@@ -13,8 +13,12 @@ export component SpoolStrip inherits Rectangle {
     // The head whose spool the strip shows; `for-head` false shows the spool in use.
     in property <bool> for-head;
     in property <HeadItem> head;
+    // What lies behind the strip (outside the rounded corners of the colour edge).
+    in property <color> ground: Theme.background;
 
     property <bool> has-spool: root.for-head ? root.head.has-spool : Printer.has-spool;
+    // The width of the colour edge.
+    property <length> edge-width: 36px;
     property <bool> can-pick: !root.for-head || root.head.can-pick-spool;
 
     height: Theme.row-height-small;
@@ -24,18 +28,18 @@ export component SpoolStrip inherits Rectangle {
     accessible-label: @tr("Spool");
 
     HorizontalLayout {
-        padding: Theme.spacing-medium;
-        padding-left: Theme.padding;
+        padding-right: Theme.spacing-medium;
         spacing: Theme.spacing;
+        // The colour is the left edge of the strip over its full height.
         FilamentSwatch {
-            cross-axis-self-alignment: center;
-            width: 14px;
-            height: 34px;
-            radius: 4px;
+            width: root.edge-width;
+            left-edge: true;
+            radius: Theme.radius;
             colors: FilamentColors.generic(root.for-head ? root.head.spool-colors : Printer.spool-colors);
-            // Without a spool the same empty swatch as an empty gate: a dashed outline, no colour.
+            // Without a spool the same empty swatch as an empty gate: stripes, no colour.
             empty: !root.has-spool;
             gap-color: Theme.surface;
+            ground: root.ground;
         }
         VerticalLayout {
             alignment: center;

@@ -17,8 +17,10 @@ component LaneText inherits FilamentText {
     in property <MmuGateItem> tile;
     in property <bool> has-tile;
     in property <string> lane;
+    // The head the lane feeds where there are several heads, else "".
+    in property <string> head;
 
-    lead: root.lane;
+    lead: root.head != "" ? @tr("{} · on {}", root.lane, root.head) : root.lane;
     material: !root.has-tile ? "-" : root.tile.availability == "empty" ? @tr("Empty") : root.tile.material == "" ? "-" : root.tile.material;
     name: root.has-tile && root.tile.availability != "empty" ? root.tile.name : "";
     trail: root.has-tile && root.tile.availability != "empty" ? root.tile.spool-text : "";
@@ -47,7 +49,7 @@ component AfcToolRow inherits Rectangle {
         }
         FilamentHalf {
             horizontal-stretch: 1;
-            label: @tr("Lane {}", root.mapping.lane);
+            label: root.mapping.head != "" ? @tr("Lane {} · on {}", root.mapping.lane, root.mapping.head) : @tr("Lane {}", root.mapping.lane);
             colors: root.is-empty ? root.tile.colors : FilamentColors.generic(root.tile.colors);
             empty: root.is-empty;
             clicked => { root.clicked(); }
@@ -56,6 +58,7 @@ component AfcToolRow inherits Rectangle {
                 tile: root.tile;
                 has-tile: root.has-tile;
                 lane: root.mapping.lane;
+                head: root.mapping.head;
             }
         }
     }

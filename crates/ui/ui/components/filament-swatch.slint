@@ -37,7 +37,7 @@ component CornerMask inherits Path {
 // The colour or colours of a filament as a field with a fine frame. A see-through colour lies over a checkerboard. Two
 // or three colours side by side (coaxial, Spoolman's default) split the field hard and diagonally; colours along the
 // filament (longitudinal) blend from left to right, up to six for a rainbow. Without a known colour the field is
-// neutral; `empty` (nothing in the gate) draws only a dashed outline, `warn` a yellow frame (the colour sits with another tool).
+// neutral; `empty` (nothing in the gate) draws diagonal stripes and a frame in `gap-color`, `warn` a yellow frame (the colour sits with another tool).
 // Corners are rounded per layer instead of clipping, so the field keeps its shape in every renderer.
 export component FilamentSwatch inherits Rectangle {
     in property <BarColors> colors;
@@ -46,7 +46,7 @@ export component FilamentSwatch inherits Rectangle {
     // Only the left corners round, for a field that forms the left edge of a tile.
     in property <bool> left-edge;
     in property <length> radius: 6px;
-    // The ground behind a yellow frame: a thin gap keeps the frame apart from the colour.
+    // The surface the field sits on (the button or tile): the thin gap beside a yellow frame, the stripes of an empty field.
     in property <color> gap-color: Theme.surface-raised;
     // What lies outside the rounded corners (for colours side by side, which cover them); the gap colour unless the
     // field forms the corner of a tile, then the ground behind the tile.
@@ -64,6 +64,7 @@ export component FilamentSwatch inherits Rectangle {
     property <length> gap: min(root.width, root.height) < 24px ? 0px : 2px;
     property <int> columns: ceil(root.width / root.cell);
     property <int> rows: ceil(root.height / root.cell);
+    property <length> empty-frame: 2px;
 
     pure function nth(index: int) -> color {
         return index <= 0 ? root.colors.first : index == 1 ? root.colors.second : index == 2 ? root.colors.third : index == 3 ? root.colors.fourth : index == 4 ? root.colors.fifth : root.colors.sixth;
@@ -154,42 +155,31 @@ export component FilamentSwatch inherits Rectangle {
         border-color: root.gap-color;
     }
 
-    // An empty place: a dashed outline, the dashes spread evenly along each side.
+    // An empty place: diagonal stripes and a frame in the colour of the surface it sits on, like a hatched recess.
     if root.empty: Rectangle {
-        property <length> dash: 5px;
-        property <length> thick: 1.5px;
-        property <int> across-count: max(1, round(root.width / (self.dash * 1.8)));
-        property <int> down-count: max(1, round(root.height / (self.dash * 1.8)));
-        property <length> across-step: root.width / self.across-count;
-        property <length> down-step: root.height / self.down-count;
-        for dash in self.across-count: Rectangle {
-            x: dash * parent.across-step + (parent.across-step - parent.dash) / 2;
-            y: 0px;
-            width: parent.dash;
-            height: parent.thick;
-            background: Theme.disabled-foreground;
-        }
-        for dash in self.across-count: Rectangle {
-            x: dash * parent.across-step + (parent.across-step - parent.dash) / 2;
-            y: root.height - parent.thick;
-            width: parent.dash;
-            height: parent.thick;
-            background: Theme.disabled-foreground;
-        }
-        for dash in self.down-count: Rectangle {
+        border-top-left-radius: root.tl;
+        border-bottom-left-radius: root.bl;
+        border-top-right-radius: root.tr;
+        border-bottom-right-radius: root.br;
+        clip: true;
+        Image {
             x: 0px;
-            y: dash * parent.down-step + (parent.down-step - parent.dash) / 2;
-            width: parent.thick;
-            height: parent.dash;
-            background: Theme.disabled-foreground;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            source: @image-url("../../../../assets/patterns/stripes.svg");
+            horizontal-tiling: repeat;
+            vertical-tiling: repeat;
+            colorize: root.gap-color;
         }
-        for dash in self.down-count: Rectangle {
-            x: root.width - parent.thick;
-            y: dash * parent.down-step + (parent.down-step - parent.dash) / 2;
-            width: parent.thick;
-            height: parent.dash;
-            background: Theme.disabled-foreground;
-        }
+    }
+    if root.empty: Rectangle {
+        border-top-left-radius: root.tl;
+        border-bottom-left-radius: root.bl;
+        border-top-right-radius: root.tr;
+        border-bottom-right-radius: root.br;
+        border-width: root.empty-frame;
+        border-color: root.gap-color;
     }
 }
 

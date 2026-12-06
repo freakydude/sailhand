@@ -32,7 +32,9 @@ component HeadRow inherits Rectangle {
         FilamentSwatch {
             width: 16px;
             left-edge: true;
+            radius: Theme.radius;
             gap-color: Theme.surface;
+            ground: Theme.background;
             empty: !root.head.has-spool;
             colors: root.head.spool-colors;
         }
@@ -149,6 +151,12 @@ export component HeadsTab inherits Rectangle {
                 height: head-list.row-height;
                 head: head;
                 can-change: root.can-change;
+                // The list opens at the mounted head.
+                init => {
+                    if (head.mounted) {
+                        head-list.show-row(self.y, head-list.row-height);
+                    }
+                }
                 select => {
                     if (head.pick-up == "macro") {
                         Actions.run-macro(head.pick-up-macro);

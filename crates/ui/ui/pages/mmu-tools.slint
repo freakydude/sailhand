@@ -38,7 +38,9 @@ export component FilamentHalf inherits Rectangle {
         FilamentSwatch {
             width: 44px;
             left-edge: true;
+            radius: Theme.radius-small;
             ground: Theme.surface;
+            gap-color: touch.pressed ? Theme.surface-active : Theme.surface-raised;
             colors: root.colors;
             empty: root.empty;
             warn: root.color-warn;
@@ -61,6 +63,8 @@ component ToolRow inherits Rectangle {
 
     property <bool> has-gate: root.mapping.gate >= 0;
     property <bool> differs: root.mapping.used && root.mapping.material-differs;
+    // The gate, and the head it feeds where there are several heads.
+    property <string> gate-name: root.mapping.head != "" ? @tr("Gate {} · on {}", root.mapping.gate, root.mapping.head) : @tr("Gate {}", root.mapping.gate);
     property <length> tool-column-width: 40px;
     // Both sides equally wide: padding, tool number, arrow and three gaps take the rest.
     property <length> half-width: (root.width - 2 * Theme.spacing-medium - root.tool-column-width - Theme.icon-small - 3 * Theme.spacing-medium) / 2;
@@ -112,7 +116,7 @@ component ToolRow inherits Rectangle {
         FilamentHalf {
             horizontal-stretch: 1;
             min-width: root.has-file ? root.half-width : 0px;
-            label: root.has-gate ? @tr("Gate {}", root.mapping.gate) : @tr("No gate");
+            label: root.has-gate ? root.gate-name : @tr("No gate");
             colors: root.has-gate && !root.mapping.gate-empty ? FilamentColors.generic(root.mapping.loaded-colors) : root.mapping.loaded-colors;
             empty: !root.has-gate || root.mapping.gate-empty;
             color-warn: root.mapping.used && root.mapping.color-elsewhere;
@@ -128,13 +132,13 @@ component ToolRow inherits Rectangle {
                 horizontal-stretch: 1;
                 material: @tr("Empty");
                 material-warn: root.mapping.used;
-                lead: @tr("Gate {}", root.mapping.gate);
+                lead: root.gate-name;
             }
             if root.has-gate && !root.mapping.gate-empty: FilamentText {
                 horizontal-stretch: 1;
                 material: root.mapping.loaded-material == "" ? "-" : root.mapping.loaded-material;
                 material-warn: root.differs;
-                lead: @tr("Gate {}", root.mapping.gate);
+                lead: root.gate-name;
                 name: root.mapping.loaded-name;
                 trail: root.mapping.loaded-weight;
                 trail-warn: root.mapping.used && root.mapping.weight-differs;
@@ -224,6 +228,7 @@ component GroupRow inherits HorizontalLayout {
         radius: 3px;
         colors: !self.empty ? FilamentColors.generic(root.gate.colors) : root.gate.colors;
         empty: root.gate.availability != "available" && root.gate.availability != "buffered";
+        gap-color: Theme.surface;
     }
     VerticalLayout {
         horizontal-stretch: 1;
@@ -356,11 +361,17 @@ export component FilamentLine inherits Rectangle {
         clicked => { root.clicked(); }
     }
     HorizontalLayout {
+        // The selection border takes 2 px; the colour edge sits inside it, otherwise it forms the corner of the line.
+        padding: root.selected ? 2px : 0px;
         padding-right: Theme.padding;
         spacing: Theme.spacing;
         FilamentSwatch {
-            width: 44px;
+            // Narrower by the inset, so that its right edge stays where the other lines have it.
+            width: root.selected ? 44px - 2px : 44px;
             left-edge: true;
+            radius: root.selected ? Theme.radius-small - 2px : Theme.radius-small;
+            ground: root.selected ? self.gap-color : Theme.surface;
+            gap-color: touch.pressed ? Theme.surface-active : Theme.surface-raised;
             colors: root.colors;
             empty: root.empty;
             warn: root.color-warn;

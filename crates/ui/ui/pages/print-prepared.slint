@@ -32,13 +32,16 @@ component ToolChip inherits Rectangle {
             FilamentSwatch {
                 width: 18px;
                 left-edge: true;
+                radius: Theme.radius;
                 ground: Theme.surface;
+                gap-color: chip-touch.pressed ? Theme.surface-active : Theme.surface-raised;
                 colors: root.mapping.wanted-colors;
                 empty: root.mapping.wanted-colors.count == 0;
             }
             FilamentSwatch {
                 width: 18px;
                 radius: 0px;
+                gap-color: chip-touch.pressed ? Theme.surface-active : Theme.surface-raised;
                 colors: root.has-gate && !root.mapping.gate-empty ? FilamentColors.generic(root.mapping.loaded-colors) : root.mapping.loaded-colors;
                 empty: !root.has-gate || root.mapping.gate-empty;
                 warn: root.mapping.color-elsewhere;

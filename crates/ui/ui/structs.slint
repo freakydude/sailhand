@@ -313,6 +313,8 @@ export struct AfcToolItem {
     lane: string,
     // Row of the lane's tile in `Printer.mmu-gates`, -1 without tile.
     lane-row: int,
+    // The head the lane feeds where there are several heads ("T1"), else "".
+    head: string,
 }
 
 // A tool of the MMU and the gate it takes its filament from (Happy Hare's tool-to-gate map).
@@ -322,6 +324,8 @@ export struct ToolMatchItem {
     gate: int,
     // Row of that gate in `Printer.mmu-gates` (gate indices need not be positions), -1 without gate.
     gate-row: int,
+    // The head the gate feeds where there are several heads ("T0"), else "".
+    head: string,
     // What the file of the job asks of the tool (see `Printer.mmu-match-file`); empty when it does not use the tool.
     used: bool,
     // The slicer's colour with its alpha, one at most (`count` 0 without).

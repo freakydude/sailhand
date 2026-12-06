@@ -100,6 +100,7 @@ export component FilamentCompare inherits VerticalLayout {
                 height: root.swatch-height;
                 colors: root.mapping.wanted-colors;
                 empty: root.mapping.wanted-colors.count == 0;
+                gap-color: Theme.surface;
             }
         }
         HorizontalLayout {
@@ -112,6 +113,7 @@ export component FilamentCompare inherits VerticalLayout {
                 colors: root.mapping.gate-empty ? root.mapping.loaded-colors : FilamentColors.generic(root.mapping.loaded-colors);
                 empty: root.mapping.gate-empty || root.no-gate;
                 warn: root.mapping.used && root.mapping.color-elsewhere;
+                gap-color: Theme.surface;
             }
         }
     }
@@ -200,7 +202,7 @@ export component FilamentCompareRow inherits Rectangle {
                 font-size: Theme.font-small;
                 vertical-alignment: center;
             }
-            // An empty gate keeps its field as a dashed outline; without a gate there is no field.
+            // An empty gate keeps its field as stripes; without a gate there is no field.
             if !root.no-gate: FilamentSwatch {
                 width: root.swatch-width;
                 colors: root.mapping.gate-empty ? root.mapping.loaded-colors : FilamentColors.generic(root.mapping.loaded-colors);

@@ -48,7 +48,7 @@ component ColorSwatch inherits Rectangle {
         y: self.x;
         width: parent.width - 2 * self.x;
         height: parent.height - 2 * self.x;
-        radius: Theme.radius;
+        radius: root.checked ? Theme.radius - 3px : Theme.radius;
         colors: { first: root.swatch, count: 1 };
     }
 
@@ -113,6 +113,7 @@ export component GateDialog inherits Scrim {
                             radius: 4px;
                             colors: root.item.availability == "available" || root.item.availability == "buffered" ? FilamentColors.generic(root.item.colors) : root.item.colors;
                             empty: root.item.availability == "empty";
+                            gap-color: Theme.surface;
                         }
                         VerticalLayout {
                             horizontal-stretch: 1;
@@ -154,6 +155,7 @@ export component GateDialog inherits Scrim {
                             height: 36px;
                             radius: 4px;
                             colors: FilamentColors.generic(root.item.spool-colors);
+                            gap-color: Theme.surface;
                         }
                         VerticalLayout {
                             horizontal-stretch: 1;
@@ -225,6 +227,7 @@ export component GateDialog inherits Scrim {
             if root.item.active-spool-differs: ActiveSpoolNotice {
                 title: root.item.active-spool-title;
                 colors: root.item.active-spool-colors;
+                ground: Theme.surface;
             }
 
             // What moves filament waits for the end of the print; the settings below stay.

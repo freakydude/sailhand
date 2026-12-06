@@ -13,10 +13,17 @@ export component ActiveSpoolNotice inherits Rectangle {
     // The title of Moonraker's active spool; empty for none.
     in property <string> title;
     in property <BarColors> colors;
+    // What lies behind the row (outside the rounded corners of the colour edge).
+    in property <color> ground: Theme.background;
+
+    // The width of the colour edge.
+    property <length> edge-width: 36px;
+    // The background of the row; the field's stripes follow it.
+    property <color> surface: touch.pressed ? Theme.surface-active : StateIcons.severity-tint(Severity.attention);
 
     min-height: Theme.row-height-small;
     border-radius: Theme.radius;
-    background: touch.pressed ? Theme.surface-active : StateIcons.severity-tint(Severity.attention);
+    background: root.surface;
     accessible-role: button;
     accessible-label: @tr("Active spool") + ": " + (root.title == "" ? @tr("None") : root.title);
 
@@ -26,9 +33,18 @@ export component ActiveSpoolNotice inherits Rectangle {
     }
 
     HorizontalLayout {
-        padding-left: Theme.spacing-medium;
         padding-right: Theme.spacing;
         spacing: Theme.spacing;
+        // The colour is the left edge of the row over its full height.
+        FilamentSwatch {
+            width: root.edge-width;
+            left-edge: true;
+            radius: Theme.radius;
+            colors: FilamentColors.generic(root.colors);
+            empty: root.title == "";
+            gap-color: root.surface;
+            ground: root.ground;
+        }
         Image {
             cross-axis-self-alignment: center;
             source: Icons.ui-warning;
@@ -42,14 +58,6 @@ export component ActiveSpoolNotice inherits Rectangle {
             color: Theme.muted;
             font-size: Theme.font-small;
             vertical-alignment: center;
-        }
-        FilamentSwatch {
-            cross-axis-self-alignment: center;
-            width: 14px;
-            height: 36px;
-            radius: 4px;
-            colors: FilamentColors.generic(root.colors);
-            empty: root.title == "";
         }
         Text {
             horizontal-stretch: 1;

@@ -971,8 +971,8 @@ Found while building D8 (2026-12-06); the code is the truth where it differs fro
   next to "Direct"; a lone unit stays unnamed. The bypass sits on the page of the unit that has it, and on the last
   unit of gates where the units do not say.
 - The per-head filter of `gate_pages` is gone with the per-head views: one range of pages for the whole machine.
-- Not done yet: the Tools rows do not name the head a lane leads to (`ToolMatchItem` and `AfcToolItem` have no
-  field for it); the Heads list opens at its top rather than at the mounted head.
+- The Tools rows name the head a gate or lane feeds ("Gate 3 · on T0", `ToolMatchItem.head`, `AfcToolItem.head`)
+  only where the machine has more than one head (`heads::lane_head`). The Heads list opens at the mounted head.
 - The fake profile `toolchanger-mixed` (three heads, ERCF on the first) ties the unit to the head through
   `mmu_unit <name>.extruder_name`, as `toolchanger-mmu` does; whether Happy Hare allows fewer units than extruders is
   an assumption there. The snapshot scene `pages` is not meant for it (a tap in the gate dialog assumes a mounted head).

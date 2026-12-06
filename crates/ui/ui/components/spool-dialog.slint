@@ -58,15 +58,18 @@ export component SpoolDialog inherits Scrim {
                         }
                     }
                     HorizontalLayout {
-                        padding-left: Theme.dialog-padding;
+                        // The selection border takes 2 px; the colour edge sits inside it, otherwise it forms the corner of the row.
+                        padding: spool.id == root.selected ? 2px : 0px;
                         padding-right: Theme.dialog-padding;
                         spacing: Theme.spacing;
                         FilamentSwatch {
-                            cross-axis-self-alignment: center;
-                            width: 14px;
-                            height: 34px;
-                            radius: 4px;
+                            // Narrower by the inset, so that its right edge stays where the other rows have it.
+                            width: spool.id == root.selected ? 36px - 2px : 36px;
+                            left-edge: true;
+                            radius: spool.id == root.selected ? Theme.radius - 2px : Theme.radius;
                             colors: FilamentColors.generic(spool.colors);
+                            gap-color: spool.id == root.selected ? Theme.surface-active : Theme.surface-raised;
+                            ground: spool.id == root.selected ? self.gap-color : Theme.surface;
                         }
                         VerticalLayout {
                             alignment: center;
