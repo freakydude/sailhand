@@ -1,0 +1,15 @@
+// Preview: Changer > Heads of a tool changer alone (three heads, T1 mounted): the rows with the buttons. Open in the Slint preview or render with scripts/ui-preview.sh.
+
+import { AppWindow } from "../app.slint";
+import { ChangerTab, Navigation, Page } from "../state.slint";
+import { Sample } from "sample.slint";
+
+export component ChangerHeadsToolchangerPreview inherits AppWindow {
+    init => {
+        Sample.ready-printer();
+        Sample.toolchanger();
+        Sample.toolchanger-spools();
+        Navigation.changer-tab = ChangerTab.heads;
+        Navigation.page = Page.changer;
+    }
+}

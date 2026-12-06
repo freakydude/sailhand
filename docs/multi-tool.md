@@ -748,6 +748,9 @@ One head with Happy Hare: [Gates] Extruder, no chip
 
 ### Head picker
 
+Superseded by D8 (2026-12-06): the rows and their button rules move to Changer › Heads; the overlay, the chip and the
+viewed head go.
+
 An overlay list over the Filament page (`Dialog` of `dialog.slint`, closes on ✕ or a tap beside it), title
 "Heads". One row per head, `Theme.touch` high, scrolling from about six rows:
 
@@ -778,6 +781,7 @@ Tabs as `TabBar`, each only with content; the page as a whole only with at least
 
 | Tab | Content | Exists when |
 | --- | --- | --- |
+| **Heads** | added by D8: one row per head with Select / Pick up / Drop | more than one head |
 | **Tools** | today's Tools tab: `T<n>` → lane map, EndlessSpool, Reset (`MapToolToLane`, `ResetToolMap`) | Happy Hare, or AFC (`SET_MAP` exists per lane, also for AFC's own changer: `AFC_spool.py` L54-59); not for a tool changer alone (`T<n>` is the head, nothing to change) |
 | **Service** | Happy Hare: today's Service tab (Home, Motors off, Recover, Unlock, …). AFC: state card with "Clear error" while `error_state`, and "Back to hub" per lane, locked while a lane is loaded in the head ("Unload lane2 first") and offered only for lanes with filament at the load switch and with a hub (`AFC_functions.py` L1685-1692, AFC-Klipper-Add-On 5ea84ea); the Filament page shows "AFC error" with "Clear error" in the tab row. Tool changer: one state card (`status`, `initialize_on`, selected and detected head) with Initialize (`INITIALIZE_TOOLCHANGER`) and Recover (`INITIALIZE_TOOLCHANGER RECOVER=1`, confirmation). Several changers: one card each, in the order MMU, tool changer | any changer |
 | **Sensors** | today's Sensors tab of the Filament page with its warning dot on the tab | untied filament sensors on a printer with several heads |
@@ -851,6 +855,134 @@ Found while building D7; the code is the truth where it differs from the text ab
 
 D1's head tab row, its head view with Initialize/Recover, its rule "the tool changer gets no Service tab", the
 compact gate tiles; D2's Sensors tab on the Filament page (the tab itself stays, on Changer).
+
+## Heads, lanes and tools on screen (decided 2026-12-06, package D8)
+
+The first user with a tool changer alone (no MMU, no AFC; discussion #197) looked for the head change on the Changer
+page and found only a state card with Initialize and Recover. The change lives in the head picker on the Filament page,
+an overlay that also chooses which head the page shows and looks like nothing else in the app. D8 draws the line along
+the three terms of the tree and drops the chip and the picker.
+
+### Terms
+
+- **Head**: the physical carrier with its nozzle; mounted or docked, picked up or dropped. "Head"/"Heads" on screen
+  and `head` in the code. Where the nozzle is what gets swapped (INDX, also several INDX heads) the same rules apply to
+  **Nozzle**/"Nozzles": the swapped level names the tab.
+- **Lane**: one filament path into a nozzle; loaded, unloaded, given a spool. On screen the word of the source: "Gate"
+  with Happy Hare, "Lane" with AFC; where a printer mixes kinds, "Lane" wins. `lane` in the code.
+- **Tool** `T<n>`: the slicer's number, a reference to a lane (and with it a head), not a thing. It appears only where
+  the slicer's numbering matters:
+  1. Changer › Tools, the map, and only where the map can be changed (Happy Hare TTG, AFC `SET_MAP`);
+  2. print preparation and the running print (the file's tools, the active tool);
+  3. as a name where an object is called so (`[tool T0]` of a tool changer: that is the head's name);
+  4. on a lane tile as a muted reference "→ T2" (the map read backwards), never styled like a name.
+
+  Not in: head rows (other than as their name), the filament path, the spool of a lane, EndlessSpool groups (groups of
+  lanes), Service, the status bar (it shows the mounted head, unchanged).
+
+### Filament page: all lanes, the path of what is mounted
+
+**The first tab shows every lane of the machine; the head tab always shows what is mounted.** No chip, no picker, no
+"viewed head" that differs from the mounted one.
+
+- **First tab**: the lanes of every unit and head as tiles, grouped as pages (D6): "ERCF · on T0", "Tradrack · on
+  T1", "Direct" for heads without a unit. It no longer filters by a head. Its label says what the tiles are: "Gates"
+  (Happy Hare only), "Lanes" (AFC, or kinds mixed), "Spools" (direct feeds only: a tool changer alone, several fixed
+  extruders). Exists with more than one lane in the machine.
+- **Head tab** (was "Extruder"; that word also names the gears in the filament path): nozzle, spool strip, extrude
+  and retract, the filament path of the mounted head. Label "Head" with one head, else the mounted head's name ("T1"),
+  so the tab itself tells what is mounted. One tab per mounted head: IDEX in copy or mirror has two
+  (`[Lanes] [T0] [T1]`). With no head mounted the tab is "Head" with an empty state: "No head mounted" and a button
+  to Changer › Heads.
+- **Lane of a docked head**: what does not need the nozzle stays (spool, availability, check gate); what needs it
+  (load into the nozzle, extrude) is disabled with the hint "T1 is not mounted" and a button "Pick up T1", the same
+  intent as on Changer › Heads (a shortcut, not a second home). The core decides the lock.
+- The hint line of D1/D7 stays ("Not initialized", "Tool changer error", "T1 selected, T2 detected", "AFC error").
+
+### Changer page: Heads
+
+Tabs in this order, each only with content: **Heads**, Tools, Service, Sensors.
+
+- **Heads** exists with more than one head (the swapped level; INDX: "Nozzles", grouped per head; IDEX: grouped per
+  carriage; D7 placed the modes on Motion, to be weighed again now that the mounted heads decide the head tabs). One row per head, styled as the rows of Tools (not as an
+  overlay): colour edge of its spool (display only, the spool lives on the lane), name, nozzle temperature, state
+  ("mounted", "selected", docked shows nothing), one button: Select / Pick up / Drop with D7's rules and locks
+  (picker rules move here unchanged). Tapping a row opens the head's detail later (temperatures, KTC active and
+  standby, offsets read-only); the first step has only the rows.
+- **Tools** as today; with several heads each row also names the head the lane leads to. Its dialog gets "Run T3"
+  (the printer's own `T3`: head change, gate, load, whatever the macros do): the one place where one picks a tool in
+  the slicer's sense. A tool changer alone has no Tools tab: its map is fixed (`T<n>` = head).
+
+### Combinations
+
+| Setup | Filament | Changer |
+| --- | --- | --- |
+| one head, one lane | no tabs (unchanged) | none |
+| Happy Hare | Gates, Head | Tools, Service, Sensors |
+| AFC | Lanes, Head | Tools, Service, Sensors |
+| tool changer | Spools, T1 | Heads, Service, (Sensors) |
+| tool changer + Happy Hare per head | Gates (pages per unit), T1 | Heads, Tools, Service, Sensors |
+| tool changer + AFC | Lanes (a box may feed several heads), T1 | Heads, Tools, Service, Sensors |
+| tool changer, Happy Hare on one head | Lanes ("ERCF · on T0", "Direct"), T1 | Heads, Tools (direct heads as fixed rows), Service, Sensors |
+| IDEX | Lanes, T0, T1 (both while copy/mirror) | Heads per carriage, … |
+| INDX | Lanes, Nozzle | Nozzles, … |
+
+### Later: loading into a docked head (decided to do, not in the first step)
+
+Klipper allows it: any extruder heats, `ACTIVATE_EXTRUDER` switches the extruder without moving the head. Read in the
+sources (2026-12-06):
+
+- viesturz `klipper-toolchanger`: nothing blocks it; `SET_TOOL_TEMPERATURE` heats any tool; `ACTIVATE_EXTRUDER` is
+  only called in `Tool.activate()`, which the next `SELECT_TOOL` runs if the extruder differs, so a manual switch is
+  corrected there; an error in a macro sets the changer `uninitialized` (`_handle_command_error`).
+- KTC v1 (`toollock.py`): `SET_TOOL_TEMPERATURE TOOL= CHNG_STATE=` heats any tool; parked tools fall to standby and
+  off by timer (`idle_to_standby_time`, `idle_to_powerdown_time`) unless `CHNG_STATE=2`. KTC v2 and StealthChanger:
+  not read.
+- No plugin has a load macro per tool. Our Load runs `LOAD_FILAMENT` without parameters on the active extruder
+  (`commands/resolve/filament.rs`); such macros often park and purge, which does not fit a head in its dock.
+
+So it needs an own sequence: heat the docked head (KTC: hold its state), switch the extruder, extrude, switch back to
+the mounted head's extruder; behind a capability check per plugin. Ask the first tester how they load a docked head
+today before building it.
+
+### Rejected
+
+- The head list on both pages (a second home).
+- A Tools tab for a tool changer alone: its map is fixed, the content is the heads.
+- Keeping the picker only to choose the viewed head: a docked head's path has nothing to operate; its lanes are on
+  the first tab anyway.
+- A switch "Left · Right" for IDEX inside the head tab: one tab per mounted head says the same with the standard
+  control.
+- "Toolheads" as the word: familiar, but long and unlike the code; "Head" with `T<n>` as name is unambiguous.
+
+### Deviations
+
+Found while building D8 (2026-12-06); the code is the truth where it differs from the text above.
+
+- The head tab is `FilamentTab.extruder`; with two mounted heads (IDEX) the second is chosen by
+  `Navigation.filament-head-tab`, an index into `Printer.mounted-heads`. Changer › Heads has its own place
+  (`Place.changer-heads`), which "No head mounted" leads to.
+- The direct feed of a swappable head is a lane of its own for the commands: `LaneId::Head(name)`. Loading and
+  unloading refuse while the head is docked (`CommandError::HeadNotMounted`, decided in the core; the tile carries
+  `docked-head`), assigning a spool goes through the head's `T<n>` (`AssignToolSpool`), eject, material and
+  temperature are refused (`NotForDirectFeed`). Its tile has no availability word and no gate commands.
+- "Run T<n>" is `Command::RunTool`; it counts as a command that moves the machine, so it is locked in a print.
+- A Happy Hare unit beside direct feeds gets its name from the core (`unit_name`), so its page can say "ERCF · on T0"
+  next to "Direct"; a lone unit stays unnamed. The bypass sits on the page of the unit that has it, and on the last
+  unit of gates where the units do not say.
+- The per-head filter of `gate_pages` is gone with the per-head views: one range of pages for the whole machine.
+- Not done yet: the Tools rows do not name the head a lane leads to (`ToolMatchItem` and `AfcToolItem` have no
+  field for it); the Heads list opens at its top rather than at the mounted head.
+- The fake profile `toolchanger-mixed` (three heads, ERCF on the first) ties the unit to the head through
+  `mmu_unit <name>.extruder_name`, as `toolchanger-mmu` does; whether Happy Hare allows fewer units than extruders is
+  an assumption there. The snapshot scene `pages` is not meant for it (a tap in the gate dialog assumes a mounted head).
+
+### Supersedes
+
+D7's head chip and head picker, its rule "viewing a head never moves the printer" (there is no viewing any more),
+`Navigation.filament-head`; the Filament tab "Extruder" (now the head tab) and the per-head filter of Gates; D7's
+"`Place.spools` opens Gates or Extruder" keeps working with the new tab names. Step 3 of "Order of work" ("the
+screens for heads and units") is this package.
 
 ## Open questions
 

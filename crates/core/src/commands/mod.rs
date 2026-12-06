@@ -265,6 +265,10 @@ pub enum Command {
     PickUpHead {
         head: String,
     },
+    /// The printer's own `T<n>`: whatever its macros do to make the tool the one in use (head change, gate, load).
+    RunTool {
+        tool: usize,
+    },
     /// Parks the mounted head with the command of its changer (`UNSELECT_TOOL`, AFC `AFC_UNSELECT_TOOL`).
     DropHead,
     /// Initialises the tool changer; `recover` also restores the position after an error.
@@ -460,6 +464,7 @@ impl Command {
             // Klipper plugins
             Self::SetLedEffect { effect, on } => run_gcode(led_effect::set_effect(effect, *on)),
             Self::PickUpHead { head } => run_gcode(toolchanger::commands::pick_up(head)?),
+            Self::RunTool { tool } => run_gcode(format!("T{tool}")),
             Self::InitializeToolchanger { recover } => run_gcode(toolchanger::commands::initialize(*recover)),
             Self::MmuSelectGate { gate } => run_gcode(mmu::select_gate(*gate)),
             Self::MmuLoad => run_gcode(mmu::LOAD),
@@ -617,6 +622,7 @@ impl Command {
                 | Self::MoveToBedCentre { .. }
                 | Self::MoveXy { .. }
                 | Self::PickUpHead { .. }
+                | Self::RunTool { .. }
                 | Self::DropHead
                 | Self::InitializeToolchanger { .. }
                 | Self::CalibrateBedMesh

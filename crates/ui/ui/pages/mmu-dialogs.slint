@@ -4,7 +4,7 @@ import { Theme } from "../theme.slint";
 import { Units } from "../units.slint";
 import { StateIcons } from "../state-icons.slint";
 import { Icons } from "../icons.slint";
-import { Actions, Confirm, MmuDialogs, MmuGateItem, Printer, SpoolPicker, Severity } from "../state.slint";
+import { Actions, Confirm, HeadItem, MmuDialogs, MmuGateItem, Printer, SpoolPicker, Severity } from "../state.slint";
 import { IconButton, IconLabel, TextWithValue } from "../components/controls.slint";
 import { ActiveSpoolNotice } from "../components/active-spool-notice.slint";
 import { FilamentColors, FilamentSwatch } from "../components/filament-swatch.slint";
@@ -57,7 +57,7 @@ component ColorSwatch inherits Rectangle {
     }
 }
 
-// One tile of the Gates tab, a gate of Happy Hare or a lane of AFC: load, unload, eject it, and the filament in it: the
+// One tile of the first Filament tab, a gate of Happy Hare, a lane of AFC or a head fed directly: load, unload, eject it, and the filament in it: the
 // spool with Spoolman, otherwise material and colour in Happy Hare's gate map or in the lane. Select, Preload, Check
 // and the title's tools are Happy Hare's; the tools and the EndlessSpool group are set on the Tools tab only.
 // Actions that move the filament close the dialog, so the load path on the tab shows how it goes; the settings
@@ -68,6 +68,10 @@ export component GateDialog inherits Scrim {
     // decides (`item.sets-filament`, `can-pick-spool`, `can-refresh-spool`): it follows Happy Hare's Spoolman mode and
     // whether the lane has a spool.
     property <bool> sets-filament: root.item.sets-filament;
+    // The lane hangs at a head that is not mounted (`docked-head`, decided in the core), and that head's row.
+    property <bool> docked: root.item.docked-head != "";
+    property <HeadItem> dock: Printer.heads[root.item.docked-head-row];
+    property <bool> pick-up-possible: root.item.docked-head-row >= 0 && root.item.docked-head-row < Printer.heads.length && root.dock.pick-up != "";
     property <string> temperature-text: root.item.temperature > 0 ? Units.temperature(root.item.temperature, 0) : "";
     visible: MmuDialogs.gate-row >= 0 && MmuDialogs.gate-row < Printer.mmu-gates.length;
 
@@ -87,7 +91,7 @@ export component GateDialog inherits Scrim {
             DialogHeader {
                 title: root.item.tools != "" ? root.item.title + " · " + root.item.tools : root.item.title;
                 close => { root.close(); }
-                GateAvailabilityLabel {
+                if root.item.availability != "": GateAvailabilityLabel {
                     availability: root.item.availability;
                 }
             }
@@ -230,7 +234,34 @@ export component GateDialog inherits Scrim {
                 color: Theme.muted;
                 font-size: Theme.font-small;
             }
-            if !Printer.motion-locked && Printer.has-mmu && !root.item.selected && Printer.mmu-filament == "loaded": IconLabel {
+            // The lane feeds a head that is not on the carriage: what needs the nozzle waits for it (the core decides).
+            if root.docked: HorizontalLayout {
+                spacing: Theme.spacing;
+                IconLabel {
+                    horizontal-stretch: 1;
+                    icon: Icons.ui-info;
+                    text: @tr("{} is not mounted", root.item.docked-head);
+                    color: StateIcons.severity-color(Severity.info);
+                    font-size: Theme.font-small;
+                }
+                if root.pick-up-possible: IconButton {
+                    width: 200px;
+                    height: Theme.touch;
+                    icon: Icons.mmu-tool-head;
+                    text: @tr("Pick up {}", root.item.docked-head);
+                    horizontal: true;
+                    enabled: !Printer.motion-locked && Printer.changer-ready;
+                    clicked => {
+                        if (root.dock.pick-up == "macro") {
+                            Actions.run-macro(root.dock.pick-up-macro);
+                        } else {
+                            Actions.pick-up-head(root.dock.name);
+                        }
+                        root.close();
+                    }
+                }
+            }
+            if !Printer.motion-locked && Printer.has-mmu && root.item.index >= 0 && !root.item.selected && Printer.mmu-filament == "loaded": IconLabel {
                 icon: Icons.ui-info;
                 text: @tr("Unload first: Happy Hare selects a gate only without loaded filament.");
                 color: Theme.muted;
@@ -239,7 +270,7 @@ export component GateDialog inherits Scrim {
             HorizontalLayout {
                 spacing: Theme.spacing;
                 height: 76px;
-                if Printer.has-mmu: IconButton {
+                if Printer.has-mmu && root.item.index >= 0: IconButton {
                     icon: Icons.mmu-select-gate;
                     text: @tr("Select");
                     // Happy Hare changes the gate only with the filament unloaded.
@@ -253,7 +284,7 @@ export component GateDialog inherits Scrim {
                 if !root.item.loaded: IconButton {
                     icon: Icons.mmu-load;
                     text: @tr("Load");
-                    enabled: !Printer.motion-locked && (!Printer.has-mmu || Printer.mmu-filament != "loaded") && root.item.availability != "empty";
+                    enabled: !Printer.motion-locked && !root.docked && (!Printer.has-mmu || Printer.mmu-filament != "loaded") && root.item.availability != "empty";
                     clicked => {
                         Actions.lane-load(MmuDialogs.gate-row);
                         root.close();
@@ -262,13 +293,13 @@ export component GateDialog inherits Scrim {
                 if root.item.loaded: IconButton {
                     icon: Icons.mmu-unload;
                     text: @tr("Unload");
-                    enabled: !Printer.motion-locked;
+                    enabled: !Printer.motion-locked && !root.docked;
                     clicked => {
                         Actions.lane-unload(MmuDialogs.gate-row);
                         root.close();
                     }
                 }
-                if Printer.has-mmu: IconButton {
+                if Printer.has-mmu && root.item.index >= 0: IconButton {
                     icon: Icons.mmu-preload;
                     text: @tr("Preload");
                     // Happy Hare refuses to preload while printing.
@@ -278,7 +309,7 @@ export component GateDialog inherits Scrim {
                         root.close();
                     }
                 }
-                if Printer.has-mmu: IconButton {
+                if Printer.has-mmu && root.item.index >= 0: IconButton {
                     icon: Icons.mmu-check-gate;
                     text: @tr("Check");
                     enabled: !Printer.motion-locked;
@@ -291,7 +322,7 @@ export component GateDialog inherits Scrim {
                         root.close();
                     }
                 }
-                IconButton {
+                if root.item.availability != "": IconButton {
                     icon: Icons.mmu-eject;
                     text: @tr("Eject");
                     enabled: !Printer.motion-locked && root.item.availability != "empty";

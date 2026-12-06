@@ -1,4 +1,4 @@
-// Gates tab of the Filament page: the gates and the bypass (four or five slots at a time), the filament path with sensors and
+// First tab of the Filament page (Gates, Lanes or Spools): every lane of the machine and the bypass (four or five slots at a time), the filament path with sensors and
 // buffer, unload of the loaded filament; a tap on a gate or the bypass opens what can be done with it
 // (`mmu-dialogs.slint`).
 
@@ -36,10 +36,9 @@ component MmuRecoverRow inherits HorizontalLayout {
 export component MmuGatesTab inherits Rectangle {
     // Height of the row of gate tiles and the page arrows.
     property <length> tile-row-height: 150px;
-    // The head whose gates the tab shows, a row of `Printer.heads`; -1 without a head level (all gates).
-    in property <int> head-index: -1;
-    // The pages of this view: one unit at a time, four or five tiles at most (the split is made in the core, `gate_pages.rs`).
-    property <MmuPageRange> range: Printer.mmu-page-ranges[max(0, root.head-index)];
+    // The pages of the machine: one unit (or the heads without one, "Direct") at a time, four or five tiles at most (the
+    // split is made in the core, `gate_pages.rs`); one range holds all of them.
+    property <MmuPageRange> range: Printer.mmu-page-ranges[0];
     property <int> pages: root.range.count;
     // Until a chevron is used the tab opens on the unit of the loaded gate.
     property <int> page: max(0, min(Navigation.mmu-page < 0 ? root.range.start : Navigation.mmu-page, root.pages - 1));

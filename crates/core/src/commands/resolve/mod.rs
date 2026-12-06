@@ -11,6 +11,7 @@ mod motion;
 
 use super::{Command, CommandError};
 use crate::domain::heads;
+use crate::domain::machine_tree::LaneId;
 use crate::sources::{PrinterStatus, Sources, afc, tool_macros};
 
 impl Command {
@@ -50,10 +51,13 @@ impl Command {
             Self::ClearLayerPause => layer_pause::clear(sources)?,
             Self::SetGateFilament { gate, material, color } => mmu::set_gate_filament(status, gate, material, color)?,
             Self::SetEndlessSpoolGroup { gate, group } => mmu::set_endless_spool_group(status, gate, group)?,
-            Self::LoadLane { lane } => lanes::load(status, lane)?,
-            Self::UnloadLane { lane } => lanes::unload(status, lane)?,
+            Self::LoadLane { lane } => lanes::load(sources, status, lane)?,
+            Self::UnloadLane { lane } => lanes::unload(sources, status, lane)?,
             Self::EjectLane { lane } => lanes::eject(status, lane)?,
             Self::AssignGateSpool { gate, spool_id } => mmu::assign_gate_spool(status, gate, spool_id)?,
+            Self::AssignLaneSpool { lane: LaneId::Head(name), spool_id } => {
+                assign_tool_spool(sources, status, lanes::head_tool(status, &name)?, spool_id)?
+            }
             Self::AssignLaneSpool { lane, spool_id } => lanes::assign_spool(status, lane, spool_id)?,
             Self::RefreshLaneSpool { lane } => lanes::refresh_spool(status, lane)?,
             Self::SetLaneFilament { lane, material, color } => lanes::set_filament(status, lane, material, color)?,

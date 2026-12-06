@@ -52,6 +52,12 @@ pub enum CommandError {
     UnknownLane(String),
     #[error("the bypass has no spool, material or ejection of its own")]
     NotForBypass,
+    #[error("a direct feed has no material, temperature or ejection of its own")]
+    NotForDirectFeed,
+    #[error("{0} is not mounted")]
+    HeadNotMounted(String),
+    #[error("the printer has no head {0}")]
+    UnknownHead(String),
     #[error("the tool changer of this printer has no command to drop the head")]
     NoDropCommand,
     #[error("the macro T{0} declares no spool_id")]

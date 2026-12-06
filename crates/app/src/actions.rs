@@ -203,6 +203,11 @@ fn bind_filament(actions: &Actions, service: &PrinterService) {
     actions.on_pick_up_head(with(service, |service, head: SharedString| {
         service.send(Command::PickUpHead { head: head.into() })
     }));
+    actions.on_run_tool(with(service, |service, tool: i32| {
+        if let Ok(tool) = usize::try_from(tool) {
+            service.send(Command::RunTool { tool });
+        }
+    }));
     actions.on_drop_head(send(service, || Command::DropHead));
     let initialize_service = service.clone();
     actions.on_initialize_toolchanger(move |recover| {

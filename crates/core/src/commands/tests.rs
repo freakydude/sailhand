@@ -806,6 +806,7 @@ fn head_commands_become_the_plugins_g_code() {
     assert_eq!(script(Command::PickUpHead { head: "left".into() }), "SELECT_TOOL TOOL=left");
     assert_eq!(script(Command::InitializeToolchanger { recover: true }), "INITIALIZE_TOOLCHANGER RECOVER=1");
     assert!(Command::PickUpHead { head: "two words".into() }.to_call().is_none());
+    assert_eq!(script(Command::RunTool { tool: 3 }), "T3");
 }
 
 #[test]
@@ -825,4 +826,44 @@ fn drop_head_uses_the_command_of_the_changer_the_heads_come_from() {
     assert_eq!(Command::DropHead.resolve(&sources, &afc_changer), gcode("AFC_UNSELECT_TOOL"));
     assert_eq!(Command::DropHead.resolve(&printer(&[]), &afc_changer), Err(CommandError::NoDropCommand));
     assert!(Command::DropHead.moves_machine());
+}
+
+#[test]
+fn the_direct_feed_of_a_head_loads_only_while_the_head_is_mounted() {
+    let head = || LaneId::Head("T1".into());
+    let docked = status_with_heads(Some("T0"));
+    let mounted = status_with_heads(Some("T1"));
+    let sources = printer(&[]);
+
+    assert_eq!(
+        Command::LoadLane { lane: head() }.resolve(&sources, &docked),
+        Err(CommandError::HeadNotMounted("T1".into()))
+    );
+    assert_eq!(
+        Command::UnloadLane { lane: head() }.resolve(&sources, &docked),
+        Err(CommandError::HeadNotMounted("T1".into()))
+    );
+    assert_ne!(
+        Command::LoadLane { lane: head() }.resolve(&sources, &mounted),
+        Err(CommandError::HeadNotMounted("T1".into()))
+    );
+    assert_eq!(Command::EjectLane { lane: head() }.resolve(&sources, &mounted), Err(CommandError::NotForDirectFeed));
+    assert_eq!(
+        Command::LoadLane { lane: LaneId::Head("T9".into()) }.resolve(&sources, &mounted),
+        Err(CommandError::UnknownHead("T9".into()))
+    );
+}
+
+#[test]
+fn the_spool_of_a_direct_feed_is_assigned_through_the_tool_of_its_head() {
+    use crate::sources::tool_macros::ToolSpool;
+    let mut status = status_with_heads(Some("T0"));
+    status.tool_spools = vec![ToolSpool { tool: 1, macro_name: "T1".into(), spool_id: None, active: false }];
+    let assign = Command::AssignLaneSpool { lane: LaneId::Head("T1".into()), spool_id: Some(4) };
+
+    let through_lane = assign.resolve(&printer(&[]), &status);
+    let through_tool = Command::AssignToolSpool { tool: 1, spool_id: Some(4) }.resolve(&printer(&[]), &status);
+
+    assert!(through_lane.is_ok());
+    assert_eq!(through_lane, through_tool);
 }

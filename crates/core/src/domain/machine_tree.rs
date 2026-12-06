@@ -61,22 +61,43 @@ pub enum SpoolHolder {
     ActiveSpool,
 }
 
-/// What the commands of a lane address: a gate of Happy Hare, its bypass, or a lane of AFC by its name.
+/// What the commands of a lane address: a gate of Happy Hare, its bypass, a lane of AFC by its name, or the direct
+/// feed of a swappable head by the head's name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LaneId {
     Gate(usize),
     Bypass,
     Afc(String),
+    Head(String),
+}
+
+/// What the screens call the places for a spool, by the sources the machine has (`docs/multi-tool.md`, D8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LaneWord {
+    /// Happy Hare alone.
+    #[default]
+    Gates,
+    /// AFC, or kinds mixed: "Lane" wins.
+    Lanes,
+    /// Direct feeds only (a tool changer alone, several fixed extruders).
+    Spools,
 }
 
 impl Lane {
-    /// The lane as its commands address it; `None` for the direct feed, which has no commands of its own.
+    /// The lane as its commands address it; `None` for the direct feed of a fixed head, which has no commands of its
+    /// own.
     pub fn id(&self) -> Option<LaneId> {
-        match (self.gate, &self.name) {
-            (Some(gate), _) => Some(LaneId::Gate(gate)),
-            (None, Some(name)) => Some(LaneId::Afc(name.clone())),
-            (None, None) => None,
+        match (self.gate, &self.name, &self.head) {
+            (Some(gate), _, _) => Some(LaneId::Gate(gate)),
+            (None, Some(name), _) => Some(LaneId::Afc(name.clone())),
+            (None, None, Some(head)) => Some(LaneId::Head(head.clone())),
+            (None, None, None) => None,
         }
+    }
+
+    /// The lane is the direct feed of its nozzle: no gate and no AFC lane in front of it.
+    pub fn is_direct(&self) -> bool {
+        self.gate.is_none() && self.name.is_none()
     }
 
     /// Where a spool for this lane is assigned; `None` for a head or gate that is not in use and keeps no spool of
@@ -146,7 +167,50 @@ impl MachineTree {
         if heads.is_empty() || !fed.is_empty() {
             heads.push(fixed_head(fed, &status.tool_spools));
         }
-        Self { carriages: vec![Carriage { heads }] }
+        let mut tree = Self { carriages: vec![Carriage { heads }] };
+        tree.name_units_beside_direct_feeds(status);
+        tree
+    }
+
+    /// A unit that sits beside direct feeds (Happy Hare on one head of a tool changer) is named, so that its page can
+    /// say what it is next to "Direct"; a lone unit needs no name.
+    fn name_units_beside_direct_feeds(&mut self, status: &PrinterStatus) {
+        let Some(mmu) = status.happy_hare() else { return };
+        let lanes = || self.carriages.iter().flat_map(|carriage| &carriage.heads).flat_map(|head| &head.nozzles);
+        if !lanes().flat_map(|nozzle| &nozzle.lanes).any(Lane::is_direct) {
+            return;
+        }
+        for lane in self
+            .carriages
+            .iter_mut()
+            .flat_map(|carriage| &mut carriage.heads)
+            .flat_map(|head| &mut head.nozzles)
+            .flat_map(|nozzle| &mut nozzle.lanes)
+        {
+            let unit = lane.unit.filter(|_| lane.gate.is_some()).and_then(|unit| mmu.units.get(unit));
+            if let Some(unit) = unit {
+                lane.unit_name.get_or_insert_with(|| unit.display_name.clone());
+            }
+        }
+    }
+
+    /// What the places for a spool are called: see [`LaneWord`].
+    pub fn lane_word(&self) -> LaneWord {
+        let lanes = || {
+            self.carriages
+                .iter()
+                .flat_map(|carriage| &carriage.heads)
+                .flat_map(|head| &head.nozzles)
+                .flat_map(|nozzle| &nozzle.lanes)
+        };
+        let afc = lanes().any(|lane| lane.name.is_some());
+        let gates = lanes().any(|lane| lane.gate.is_some());
+        let direct = lanes().any(Lane::is_direct);
+        match (afc, gates, direct) {
+            (true, _, _) | (_, true, true) => LaneWord::Lanes,
+            (false, true, false) => LaneWord::Gates,
+            (false, false, _) => LaneWord::Spools,
+        }
     }
 
     /// The tree has swappable heads (a tool changer); only then the screens show a head level.
@@ -715,5 +779,48 @@ mod tests {
         // No head mounted: no nozzle, no fan.
         assert_eq!(with_fans(7).selected_part_fan(), None);
         assert_eq!(MachineTree::build(&PrinterStatus::default()).selected_part_fan(), Some("fan"));
+    }
+
+    /// Happy Hare's one unit on `extruder` (the first head), the heads `T1` and `T2` fed directly.
+    fn mixed(active: usize) -> PrinterStatus {
+        PrinterStatus { mmu: mmu(&[(0, 4)], 0).mmu, ..toolchanger(active) }
+    }
+
+    #[test]
+    fn the_places_for_a_spool_are_named_by_the_sources_of_the_machine() {
+        let word = |status: PrinterStatus| MachineTree::build(&status).lane_word();
+        let afc_and_heads = PrinterStatus { afc: box_turtle(2).afc, ..toolchanger(0) };
+
+        assert_eq!(word(PrinterStatus::default()), LaneWord::Spools);
+        assert_eq!(word(toolchanger(0)), LaneWord::Spools);
+        assert_eq!(word(mmu(&[(0, 4)], 0)), LaneWord::Gates);
+        assert_eq!(word(box_turtle(4)), LaneWord::Lanes);
+        assert_eq!(word(mixed(0)), LaneWord::Lanes, "Happy Hare beside direct feeds: lane wins");
+        assert_eq!(word(afc_and_heads), LaneWord::Lanes);
+    }
+
+    #[test]
+    fn a_unit_beside_direct_feeds_is_named_and_a_lone_unit_is_not() {
+        let named = |status: PrinterStatus| {
+            let lanes = MachineTree::build(&status).lanes(&SpoolmanState::default());
+            lanes.iter().map(|lane| lane.unit_name.clone()).collect::<Vec<_>>()
+        };
+
+        let mixed = named(mixed(0));
+        assert_eq!(
+            &mixed[..4],
+            [Some("Unit 0".to_owned()), Some("Unit 0".into()), Some("Unit 0".into()), Some("Unit 0".into())]
+        );
+        assert_eq!(&mixed[4..], [None, None]);
+        assert_eq!(named(mmu(&[(0, 4)], 0)), vec![None; 4]);
+    }
+
+    #[test]
+    fn the_direct_feed_of_a_swappable_head_is_addressed_by_the_head_and_a_fixed_one_by_nothing() {
+        let lanes = MachineTree::build(&toolchanger(0)).lanes(&SpoolmanState::default());
+        assert_eq!(lanes[1].id(), Some(LaneId::Head("T1".into())));
+        assert!(lanes[1].is_direct());
+        let lanes = MachineTree::build(&PrinterStatus::default()).lanes(&SpoolmanState::default());
+        assert_eq!(lanes[0].id(), None);
     }
 }

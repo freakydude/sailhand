@@ -1,6 +1,7 @@
 // Sample data for previews (VS Code Slint preview, slint-viewer, scripts/ui-preview.sh).
 // Not part of the app: nothing in app.slint imports this folder. In the app, Rust fills these globals.
 
+import { LaneWord } from "../structs.slint";
 import { AdapterStatus, FilamentPathItem, RoutinesTab, Navigation, Network, Page, PathPartKind, Printer, PrinterChoice, Severity, UiSettings } from "../state.slint";
 
 export global Sample {
@@ -380,6 +381,7 @@ export global Sample {
         Printer.changer-note = "";
         Printer.nozzle-head = "T1";
         Printer.mounted-head = 1;
+        Printer.mounted-heads = [1];
         Printer.heads = [
             { name: "T0", label: "T0", subtitle: "", has-nozzle: true, temperature: 24, target: 0, mounted: false, detected: false, lanes: 1, pick-up: "macro", pick-up-macro: "T0", has-spool: true, spool-title: "Red PLA", spool-material: "PLA", spool-weight: "812 g", spool-colors: { first: #ff0000, count: 1 }, spool-id: 1, spool-tool: 0, can-pick-spool: true, path: Sample.head-path },
             { name: "T1", label: "T1", subtitle: "", has-nozzle: true, temperature: 214.6, target: 215, mounted: true, detected: true, lanes: 1, pick-up: "macro", pick-up-macro: "T1", has-spool: true, spool-title: "Blue PLA", spool-material: "PLA", spool-weight: "905 g", spool-colors: { first: #0033ff, count: 1 }, spool-id: 3, spool-tool: 1, can-pick-spool: true, path: Sample.head-path },
@@ -401,6 +403,20 @@ export global Sample {
             { object: "heater_bed", label: "Heater Bed", temperature: 59.8, target: 60, power: 0.3, can-raise: true },
             { object: "heater_generic chamber", label: "Chamber", temperature: 38.2, target: 0, power: 0, can-raise: true },
         ];
+    }
+
+    // The first Filament tab of a tool changer alone: "Spools" with one tile per head of `toolchanger()` (T1 mounted, the
+    // others docked). Call after `toolchanger()`.
+    public function toolchanger-spools() {
+        Printer.has-lanes = true;
+        Printer.lane-word = LaneWord.spools;
+        Printer.mmu-gates = [
+            { title: "T0", index: -1, availability: "", name: "Red PLA", material: "PLA", colors: { first: #ff0000, count: 1 }, has-color: true, spool-text: "812 g", spool-id: 1, selected: false, sets-filament: false, can-pick-spool: true, docked-head: "T0", docked-head-row: 0 },
+            { title: "T1", index: -1, availability: "", name: "Blue PLA", material: "PLA", colors: { first: #0033ff, count: 1 }, has-color: true, spool-text: "905 g", spool-id: 3, selected: true, loaded: true, sets-filament: false, can-pick-spool: true, docked-head: "", docked-head-row: -1 },
+            { title: "T2", index: -1, availability: "", name: "", material: "", colors: { first: #000000 }, has-color: false, spool-id: -1, selected: false, sets-filament: false, can-pick-spool: true, docked-head: "T2", docked-head-row: 2 },
+        ];
+        Printer.mmu-pages = [{ first-row: 0, count: 3, bypass: false, unit: "", head: "", first-gate: -1, last-gate: -1 }];
+        Printer.mmu-page-ranges = [{ first: 0, count: 1, start: 0 }];
     }
 
     // Heaters and sensors with the scale under their temperature (`TemperatureScale`): a nozzle with target, window and

@@ -471,15 +471,28 @@ export component ToolDialog inherits Scrim {
             HorizontalLayout {
                 alignment: end;
                 spacing: Theme.spacing;
+                // The printer's own T<n>: whatever its macros do to make this the tool in use.
+                IconButton {
+                    width: 148px;
+                    height: Theme.touch;
+                    icon: Icons.mmu-select-gate;
+                    text: @tr("Run T{}", root.mapping.tool);
+                    horizontal: true;
+                    enabled: !Printer.motion-locked;
+                    clicked => {
+                        Actions.run-tool(root.mapping.tool);
+                        root.close();
+                    }
+                }
                 if root.mapping.gate >= 0: OpenGateButton {
-                    width: 200px;
+                    width: 148px;
                     height: Theme.touch;
                     gate: root.mapping.gate;
                     gate-row: root.mapping.gate-row;
                     opened => { root.close(); }
                 }
                 if Printer.has-spoolman && root.mapping.gate >= 0: IconButton {
-                    width: 200px;
+                    width: 148px;
                     height: Theme.touch;
                     icon: Icons.filament-spool;
                     text: @tr("Change spool");
@@ -490,7 +503,7 @@ export component ToolDialog inherits Scrim {
                     }
                 }
                 if Printer.mmu-gates.length > 1 && root.mapping.gate >= 0: IconButton {
-                    width: 200px;
+                    width: 148px;
                     height: Theme.touch;
                     text: @tr("Choose gate");
                     clicked => {

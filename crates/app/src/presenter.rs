@@ -30,7 +30,7 @@ use sailhand_core::domain::active_spool::active_spool_mismatch;
 use sailhand_core::domain::faults;
 use sailhand_core::domain::filament::{self, FilamentHandling};
 use sailhand_core::domain::filament_match::{self, ToolMatch};
-use sailhand_core::domain::heads::{self, ChangerNote};
+use sailhand_core::domain::heads::{self, ChangerNote, HeadRow};
 use sailhand_core::domain::job_end::{self, ShownJob};
 use sailhand_core::domain::machine_tree::LaneId;
 use sailhand_core::domain::prepared_job::PreparedJob;
@@ -96,6 +96,7 @@ pub struct Presenter {
     heater_watch: RefCell<HeaterWatch>,
     heaters: Rc<VecModel<HeaterItem>>,
     heads: Rc<VecModel<HeadItem>>,
+    mounted_heads: Rc<VecModel<i32>>,
     sensors: Rc<VecModel<SensorItem>>,
     fans: Rc<VecModel<FanItem>>,
     leds: Rc<VecModel<LedItem>>,
@@ -138,6 +139,7 @@ impl Presenter {
             heater_watch: RefCell::default(),
             heaters: Rc::default(),
             heads: Rc::default(),
+            mounted_heads: Rc::default(),
             sensors: Rc::default(),
             fans: Rc::default(),
             leds: Rc::default(),
@@ -169,6 +171,7 @@ impl Presenter {
         let printer = window.global::<Printer>();
         printer.set_heaters(ModelRc::from(presenter.heaters.clone()));
         printer.set_heads(ModelRc::from(presenter.heads.clone()));
+        printer.set_mounted_heads(ModelRc::from(presenter.mounted_heads.clone()));
         printer.set_sensors(ModelRc::from(presenter.sensors.clone()));
         printer.set_fans(ModelRc::from(presenter.fans.clone()));
         printer.set_leds(ModelRc::from(presenter.leds.clone()));
@@ -513,7 +516,8 @@ impl Presenter {
         replace_rows(&self.filament_sensors, sensors);
         self.path_sensors.show(&filament::path_sensor_groups(status));
         self.cache.borrow_mut().prepared.follow_job(&status.job);
-        self.show_job_matches(printer, snapshot, lanes);
+        let heads = heads::head_rows(&snapshot.tree, status, lanes);
+        self.show_job_matches(printer, snapshot, lanes, &heads);
         let spoolman = SpoolmanLine {
             configured: snapshot.sources.moonraker.spoolman,
             offline: self.spoolman_offline(snapshot),
@@ -522,13 +526,12 @@ impl Presenter {
         self.spools.show_active(printer, &spoolman, active_spool);
         printer.set_spool_tool(spool_tool(lanes));
         printer.set_spool_target(spool_in_use_target(lanes).into());
-        self.show_heads(printer, snapshot, lanes);
+        self.show_heads(printer, snapshot, lanes, &heads);
     }
 
     /// The head level of the Filament page: the heads and the deviations of the tool changer; nothing without heads.
-    fn show_heads(&self, printer: &Printer, snapshot: &Snapshot, lanes: &[Lane]) {
+    fn show_heads(&self, printer: &Printer, snapshot: &Snapshot, lanes: &[Lane], rows: &[HeadRow]) {
         let status = &snapshot.status;
-        let rows = heads::head_rows(&snapshot.tree, status, lanes);
         let spool = self.spool_context(snapshot, lanes);
         let heads = rows.iter().enumerate().map(|(index, row)| {
             let mut item = head_item(row, status, &spool.active);
@@ -538,8 +541,11 @@ impl Presenter {
             item
         });
         replace_rows(&self.heads, heads.collect());
-        self.mmu.show_pages(status, lanes, &rows);
+        self.mmu.show_pages(status, lanes, rows);
         printer.set_mounted_head(rows.iter().position(|row| row.mounted).map_or(-1, |row| row as i32));
+        let mounted: Vec<i32> = (0..rows.len()).filter(|&row| rows[row].mounted).map(|row| row as i32).collect();
+        replace_rows(&self.mounted_heads, mounted);
+        printer.set_lane_word(view::lane_word(snapshot.tree.lane_word()));
         let changer = status.toolchanger.as_ref();
         let (kind, selected, detected) = match changer.and_then(heads::changer_note) {
             Some(ChangerNote::Uninitialized) => ("uninitialized", String::new(), String::new()),
@@ -833,11 +839,11 @@ impl Presenter {
     }
 
     /// The MMU and the prepared file with how the job's file fits; the comparison is made once for both.
-    fn show_job_matches(&self, printer: &Printer, snapshot: &Snapshot, lanes: &[Lane]) {
+    fn show_job_matches(&self, printer: &Printer, snapshot: &Snapshot, lanes: &[Lane], heads: &[HeadRow]) {
         let status = &snapshot.status;
         let matches = self.job_matches(snapshot, lanes);
         let file = JobFile { name: format::job_name(&self.job_file(status)), matches: &matches };
-        self.mmu.show(printer, status, lanes, &file, &self.spool_context(snapshot, lanes));
+        self.mmu.show(printer, status, lanes, heads, &file, &self.spool_context(snapshot, lanes));
         if let Some(mmu) = status.happy_hare() {
             self.note_origin("MMU flow rate", mmu.flow_rate.map(|rate| rate.origin));
         }
@@ -893,7 +899,8 @@ impl Presenter {
         let Some(window) = self.window.upgrade() else { return };
         let snapshot = self.snapshot();
         let lanes = self.lanes(&snapshot);
-        self.show_job_matches(&window.global::<Printer>(), &snapshot, &lanes);
+        let heads = heads::head_rows(&snapshot.tree, &snapshot.status, &lanes);
+        self.show_job_matches(&window.global::<Printer>(), &snapshot, &lanes, &heads);
     }
 
     /// A macro was chosen on the Routines › Macros tab.

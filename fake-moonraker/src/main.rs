@@ -10,7 +10,7 @@ const DEFAULT_PORT: u16 = 7125;
 const DEFAULT_TIME_SCALE: f64 = 10.0;
 const DEFAULT_MMU_GATES: usize = 4;
 const USAGE: &str = "Usage: fake-moonraker [--port <port>] [--time-scale <factor>] \
-    [--profile basic|voron|happy-hare|ercf|happy-hare-encoder|happy-hare-co|happy-hare-to|toolchanger|toolchanger-required|happy-hare-units|toolchanger-mmu|afc|afc-toolchanger] \
+    [--profile basic|voron|happy-hare|ercf|happy-hare-encoder|happy-hare-co|happy-hare-to|toolchanger|toolchanger-required|happy-hare-units|toolchanger-mmu|toolchanger-mixed|afc|afc-toolchanger] \
     [--gates <1-16>, only for the Happy Hare profiles] [--auth <user>:<password>] [--tls] [--no-history] [--no-gcode-help] [--round-bed] \
     [--long-names, long but realistic names and texts, with every profile] \
     [--spoolman-mode off|readonly|push|pull, only for the Happy Hare profiles] \
@@ -28,6 +28,7 @@ enum Profile {
     ToolchangerRequired,
     HappyHareUnits,
     ToolchangerMmu,
+    ToolchangerMixed,
     Afc,
     AfcToolchanger,
 }
@@ -74,6 +75,7 @@ impl Options {
             Profile::ToolchangerRequired => MachineProfile::toolchanger_required(),
             Profile::HappyHareUnits => MachineProfile::happy_hare_units(),
             Profile::ToolchangerMmu => MachineProfile::toolchanger_mmu(),
+            Profile::ToolchangerMixed => MachineProfile::toolchanger_mixed(),
             Profile::Afc => MachineProfile::afc(),
             Profile::AfcToolchanger => MachineProfile::afc_toolchanger(),
         }
@@ -161,6 +163,7 @@ fn parse_profile(value: &str) -> Result<Profile, String> {
         "toolchanger-required" => Ok(Profile::ToolchangerRequired),
         "happy-hare-units" => Ok(Profile::HappyHareUnits),
         "toolchanger-mmu" => Ok(Profile::ToolchangerMmu),
+        "toolchanger-mixed" => Ok(Profile::ToolchangerMixed),
         "afc" => Ok(Profile::Afc),
         "afc-toolchanger" => Ok(Profile::AfcToolchanger),
         _ => Err(format!("unknown profile '{value}'")),

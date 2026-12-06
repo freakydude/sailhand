@@ -26,6 +26,7 @@ pub fn command_name(command: &Command) -> String {
         Command::ApplyPreset { .. } => "Apply Preset".to_owned(),
         Command::CoolDown => "Cool Down".to_owned(),
         Command::PickUpHead { .. } => "Pick Up Head".to_owned(),
+        Command::RunTool { tool } => format!("T{tool}"),
         Command::DropHead => "Drop Head".to_owned(),
         Command::InitializeToolchanger { .. } => "Initialize Tool Changer".to_owned(),
         Command::SetFanSpeed { .. } => "Set Fan Speed".to_owned(),

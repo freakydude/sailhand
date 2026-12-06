@@ -72,6 +72,20 @@ pub const MMU_UNITS_ON_HEADS: [MmuUnitSpec; 2] = [
     },
 ];
 
+/// One unit on the first head of a three-head tool changer (`toolchanger-mixed`); the other heads have no unit.
+/// Assumption: Happy Hare allows fewer units than extruders and ties the unit to its head by `extruder_name` and
+/// `toolhead` only, as the profile `toolchanger-mmu` does; the section names are those of its first unit.
+pub const MMU_UNITS_FIRST_HEAD: [MmuUnitSpec; 1] = [MmuUnitSpec {
+    name: "ercf",
+    display_name: "ERCF",
+    vendor: "ERCF",
+    version: "1.1sb",
+    gates: 4,
+    extruder: "extruder",
+    toolhead: "t0",
+    buffer: Some("ercf"),
+}];
+
 /// Which filament changer of AFC (AFC-Klipper-Add-On) the printer has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AfcLayout {
@@ -352,6 +366,13 @@ impl MachineProfile {
     /// `extruder1`.
     pub fn toolchanger_mmu() -> Self {
         Self { tools: 2, mmu_units: Some(&MMU_UNITS_ON_HEADS), ..Self::happy_hare(8) }
+    }
+
+    /// A tool changer of three heads with one Happy Hare ERCF on the first head (`extruder`, T0); T1 and T2 are fed
+    /// directly. Assumption: the objects are those of `toolchanger-mmu` with the second unit and its head's
+    /// `mmu_extruder` left out.
+    pub fn toolchanger_mixed() -> Self {
+        Self { tools: Self::TOOLCHANGER_TOOLS, mmu_units: Some(&MMU_UNITS_FIRST_HEAD), ..Self::happy_hare(4) }
     }
 
     /// A voron with one Box Turtle of AFC.

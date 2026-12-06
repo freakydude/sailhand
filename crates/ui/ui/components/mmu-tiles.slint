@@ -83,7 +83,8 @@ export component VerdictIcon inherits Image {
 export component GateTile inherits SlotTile {
     in property <MmuGateItem> gate;
 
-    property <bool> has-filament: root.gate.availability == "available" || root.gate.availability == "buffered";
+    // A head fed directly has no availability: its spool's colour says whether there is filament.
+    property <bool> has-filament: root.gate.availability == "" ? root.gate.has-color : root.gate.availability == "available" || root.gate.availability == "buffered";
     // The grams left (Spoolman's, or AFC's own with `~`), else the way to pick a spool where the lane takes one.
     property <bool> shows-spool: root.has-filament && (root.gate.spool-text != "" || (Printer.has-spoolman && root.gate.can-pick-spool));
     property <string> material: root.gate.material == "" ? "-" : root.gate.material;
@@ -121,13 +122,13 @@ export component GateTile inherits SlotTile {
                     font-weight: 700;
                     overflow: elide;
                 }
-                // The tools that take their filament from this gate; several share it after a remap.
+                // The tools that take their filament from this gate (the map read backwards), a muted reference and never
+                // styled like a name; several share it after a remap.
                 Text {
                     horizontal-stretch: 1;
-                    text: root.gate.tools;
-                    color: Theme.foreground;
+                    text: root.gate.tools != "" ? "→ " + root.gate.tools : "";
+                    color: Theme.muted;
                     font-size: Theme.font-small;
-                    font-weight: 700;
                     horizontal-alignment: right;
                     vertical-alignment: center;
                     overflow: elide;
@@ -148,10 +149,10 @@ export component GateTile inherits SlotTile {
                     font-size: root.material-size;
                     font-weight: 700;
                 }
-                Text {
+                if root.gate.temperature > 0 && root.gate.material != "": Text {
                     overflow: elide;
                     horizontal-stretch: 1;
-                    visible: root.gate.temperature > 0 && root.gate.material != "" && self.width >= self.preferred-width;
+                    visible: self.width >= self.preferred-width;
                     text: Units.temperature(root.gate.temperature, 0);
                     color: Theme.muted;
                     font-size: Theme.font-small;
@@ -194,7 +195,8 @@ export component GateTile inherits SlotTile {
             Rectangle { vertical-stretch: 1; }
             HorizontalLayout {
                 spacing: Theme.spacing-small;
-                GateAvailabilityLabel {
+                // A head fed directly has no state word.
+                if root.gate.availability != "": GateAvailabilityLabel {
                     availability: root.gate.availability;
                 }
                 // The sensors of the gate say otherwise than its state; the gate's dialog tells which.
@@ -211,6 +213,8 @@ export component GateTile inherits SlotTile {
                     color: Theme.muted;
                     font-size: Theme.font-small;
                 }
+                // Keeps the row, and with it the width of the column, where the state word and the marks are all absent.
+                Rectangle { horizontal-stretch: 1; }
             }
         }
     }

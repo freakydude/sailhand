@@ -121,6 +121,24 @@ fn toolchanger_mmu_settings_say_which_extruder_each_unit_feeds() {
 }
 
 #[test]
+fn toolchanger_mixed_has_one_unit_on_the_first_of_three_heads() {
+    let printer = with(MachineProfile::toolchanger_mixed());
+    let names = names(&printer);
+    let settings = settings(&printer);
+
+    for tool in ["T0", "T1", "T2"] {
+        assert!(names.contains(&format!("tool {tool}")), "missing tool {tool}");
+    }
+    assert_eq!(names.iter().filter(|name| name.as_str() == "mmu").count(), 1);
+    assert!(names.contains(&"mmu_extruder extruder".to_owned()));
+    assert!(!names.contains(&"mmu_extruder extruder1".to_owned()));
+    assert!(!names.contains(&"mmu_extruder extruder2".to_owned()));
+    assert_eq!(settings["mmu_machine"]["units"], json!(["ercf"]));
+    assert_eq!(settings["mmu_unit ercf"]["extruder_name"], "extruder");
+    assert!(settings.get("extruder2").is_some());
+}
+
+#[test]
 fn a_gate_of_the_second_unit_does_not_move_the_head_but_select_tool_does() {
     let mut printer = with(MachineProfile::toolchanger_mmu());
 

@@ -1,13 +1,15 @@
-// Preview: the Filament page of a tool changer with three heads and spools, T1 mounted. Open in the Slint preview or render with scripts/ui-preview.sh.
+// Preview: the Filament page of a tool changer with three heads and spools, T1 mounted: the head tab "T1". Open in the Slint preview or render with scripts/ui-preview.sh.
 
 import { AppWindow } from "../app.slint";
-import { Navigation, Page } from "../state.slint";
+import { FilamentTab, Navigation, Page } from "../state.slint";
 import { Sample } from "sample.slint";
 
 export component FilamentToolchangerPreview inherits AppWindow {
     init => {
         Sample.ready-printer();
         Sample.toolchanger();
+        Sample.toolchanger-spools();
+        Navigation.filament-tab = FilamentTab.extruder;
         Navigation.page = Page.filament;
     }
 }

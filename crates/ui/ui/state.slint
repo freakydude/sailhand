@@ -2,10 +2,10 @@
 
 import { Icons } from "icons.slint";
 import { Theme } from "theme.slint";
-import { Severity, Page, Place, AxesAreaItem, AxisEntryItem, HeaterItem, HeadItem, SensorItem, FanItem, LedItem, LedEffectItem, TuningItem, FilamentSensorItem, PathSensorRow, BarColors, MmuGateItem, MmuGatePage, MmuPageRange, ToolMatchItem, ChartLabel, PidValueItem, PidHeaterItem, FilamentPathItem, PathPartItem, PathPartKind, SpoolItem, MmuSensorItem, AfcHubReturnItem, AfcToolItem, PrintObjectItem, BedMapItem, BedMeshMap, MeshCellItem, MeshFrameItem, ScrewItem, EddyValue, FileItem, ConsoleItem, MessageItem, MacroItem, MacroRun, MacroRunState, MacroParamItem, PowerItem, UpdateItem, PresetItem, ChoiceItem, PrinterItem, WifiItem, AdapterStatus, AdapterItem, HostInterfaceItem } from "structs.slint";
+import { Severity, LaneWord, Page, Place, AxesAreaItem, AxisEntryItem, HeaterItem, HeadItem, SensorItem, FanItem, LedItem, LedEffectItem, TuningItem, FilamentSensorItem, PathSensorRow, BarColors, MmuGateItem, MmuGatePage, MmuPageRange, ToolMatchItem, ChartLabel, PidValueItem, PidHeaterItem, FilamentPathItem, PathPartItem, PathPartKind, SpoolItem, MmuSensorItem, AfcHubReturnItem, AfcToolItem, PrintObjectItem, BedMapItem, BedMeshMap, MeshCellItem, MeshFrameItem, ScrewItem, EddyValue, FileItem, ConsoleItem, MessageItem, MacroItem, MacroRun, MacroRunState, MacroParamItem, PowerItem, UpdateItem, PresetItem, ChoiceItem, PrinterItem, WifiItem, AdapterStatus, AdapterItem, HostInterfaceItem } from "structs.slint";
 import { Actions } from "actions.slint";
 
-export { Severity, Page, Place, AxesAreaItem, AxisEntryItem, HeaterItem, HeadItem, SensorItem, FanItem, LedItem, LedEffectItem, TuningItem, FilamentSensorItem, PathSensorRow, BarColors, MmuGateItem, MmuGatePage, MmuPageRange, ToolMatchItem, ChartLabel, PidValueItem, PidHeaterItem, FilamentPathItem, PathPartItem, PathPartKind, SpoolItem, MmuSensorItem, AfcHubReturnItem, AfcToolItem, PrintObjectItem, BedMapItem, BedMeshMap, MeshCellItem, MeshFrameItem, ScrewItem, EddyValue, FileItem, ConsoleItem, MessageItem, MacroItem, MacroRun, MacroRunState, MacroParamItem, PowerItem, UpdateItem, PresetItem, ChoiceItem, PrinterItem, WifiItem, AdapterStatus, AdapterItem, HostInterfaceItem } from "structs.slint";
+export { Severity, LaneWord, Page, Place, AxesAreaItem, AxisEntryItem, HeaterItem, HeadItem, SensorItem, FanItem, LedItem, LedEffectItem, TuningItem, FilamentSensorItem, PathSensorRow, BarColors, MmuGateItem, MmuGatePage, MmuPageRange, ToolMatchItem, ChartLabel, PidValueItem, PidHeaterItem, FilamentPathItem, PathPartItem, PathPartKind, SpoolItem, MmuSensorItem, AfcHubReturnItem, AfcToolItem, PrintObjectItem, BedMapItem, BedMeshMap, MeshCellItem, MeshFrameItem, ScrewItem, EddyValue, FileItem, ConsoleItem, MessageItem, MacroItem, MacroRun, MacroRunState, MacroParamItem, PowerItem, UpdateItem, PresetItem, ChoiceItem, PrinterItem, WifiItem, AdapterStatus, AdapterItem, HostInterfaceItem } from "structs.slint";
 export { Actions } from "actions.slint";
 
 
@@ -109,10 +109,15 @@ export global Printer {
     // Temperatures and fans
     in property <[HeaterItem]> heaters;
     in property <[SensorItem]> sensors;
-    // The swappable heads of a tool changer for the Filament page; empty without them (then the page shows no head level).
+    // The swappable heads of a tool changer (Changer › Heads, the head tabs of the Filament page); empty without them (then
+    // there is no head level).
     in property <[HeadItem]> heads;
     // The row of the mounted head in `heads`, -1 while none is mounted.
     in property <int> mounted-head: -1;
+    // The rows of `heads` that are mounted: none, one, or two with IDEX in copy or mirror; one head tab each.
+    in property <[int]> mounted-heads;
+    // The word for the first tab and its tiles.
+    in property <LaneWord> lane-word: LaneWord.gates;
     // The deviation of the tool changer worth a line: "" | "uninitialized" | "error" | "mismatch" (`changer-selected`
     // and `changer-detected` name the heads of a mismatch).
     in property <string> changer-note;
@@ -199,12 +204,13 @@ export global Printer {
     // A switched-on filament sensor reports no filament; the Sensors tab of a tool changer shows a dot.
     in property <bool> filament-sensor-runout;
     // What the tabs of the Changer page have to show; the page and its entry exist when one of them has.
+    out property <bool> has-changer-heads: self.heads.length > 1;
     out property <bool> has-changer-tools: self.has-mmu || self.afc-tools.length > 0;
     out property <bool> has-changer-service: self.has-mmu || self.has-toolchanger || self.has-afc;
     // Klipper's own sensors on the tab: with several heads they are not at one extruder.
     out property <bool> has-changer-printer-sensors: self.heads.length > 0 && self.filament-sensors.length > 0;
     out property <bool> has-changer-sensors: self.has-changer-printer-sensors || self.has-path-sensors;
-    out property <bool> has-changer: self.has-changer-tools || self.has-changer-service || self.has-changer-sensors;
+    out property <bool> has-changer: self.has-changer-heads || self.has-changer-tools || self.has-changer-service || self.has-changer-sensors;
     // Objects of the running print; excluded ones cannot be printed again.
     in property <[PrintObjectItem]> print-objects;
     // The bed the objects lie on; not shown if the slicer did not tell where they are.
@@ -695,11 +701,12 @@ export global MmuDialogs {
     in-out property <bool> endless-spool-open;
 }
 
-// Tabs of the Filament page (the path of one head); without lanes it shows the extruder alone.
+// Tabs of the Filament page: `gates` is the first tab (every lane of the machine, named by `Printer.lane-word`),
+// `extruder` the head tab (the path of the mounted head; with two mounted heads one tab each, `Navigation.filament-head-tab`).
 export enum FilamentTab { gates, extruder }
 
-// Tabs of the Changer page (the machine: map, service, filament sensors that no head owns); each only with content.
-export enum ChangerTab { tools, service, sensors }
+// Tabs of the Changer page (the machine: heads, map, service, filament sensors that no head owns); each only with content.
+export enum ChangerTab { heads, tools, service, sensors }
 
 // Tabs of the Motion page; a tab the printer has nothing for falls back, and while printing only Tune and Expert work.
 export enum MotionTab { axes, tune, expert }
@@ -723,10 +730,8 @@ export global Navigation {
     in-out property <FilamentTab> filament-tab;
     // Changer page; a tab without content falls back to the first one that has some.
     in-out property <ChangerTab> changer-tab;
-    // The head picker over the Filament page.
-    in-out property <bool> head-picker-open;
-    // The head the Filament page shows, a row of `Printer.heads`; -1 follows the mounted head.
-    in-out property <int> filament-head: -1;
+    // Which head tab of the Filament page is open: the position in `Printer.mounted-heads` (0 unless two are mounted).
+    in-out property <int> filament-head-tab;
     // Page of gate tiles the Gates tab shows, counted from 0 within its view; -1 opens on the unit of the loaded gate.
     in-out property <int> mmu-page: -1;
     in-out property <HeatTab> heat-tab;
@@ -785,8 +790,11 @@ export global Navigation {
         } else if (place == Place.afc-service || place == Place.changer-service) {
             self.changer-tab = ChangerTab.service;
             self.page = Page.changer;
+        } else if (place == Place.changer-heads) {
+            self.changer-tab = ChangerTab.heads;
+            self.page = Page.changer;
         } else if (place == Place.spools) {
-            // With gates or lanes the Gates tab states Spoolman's state; otherwise the spool strip of the extruder.
+            // With lanes the first tab states Spoolman's state; otherwise the spool strip of the head tab.
             self.filament-tab = Printer.has-lanes ? FilamentTab.gates : FilamentTab.extruder;
             self.page = Page.filament;
         } else if (place == Place.console) {
@@ -934,7 +942,6 @@ export global Dialogs {
         MmuDialogs.tool = -1;
         MmuDialogs.tool-gate = -1;
         MmuDialogs.afc-tool = -1;
-        Navigation.head-picker-open = false;
         MeshDialogs.map-open = false;
         MeshDialogs.profiles-open = false;
         EddyDialog.open = false;

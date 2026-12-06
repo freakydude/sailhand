@@ -1,20 +1,17 @@
 //! A tool changer with three heads (fake profile `toolchanger`): the spool in use, the temperature hints, the picker for
-//! a tool macro and the prepared file with its further tools; on every profile with a tool changer the head level of the
-//! Filament page (`toolchanger-mmu`: heads with a unit of their own).
+//! a tool macro and the prepared file with its further tools; on every profile with a tool changer the head level
+//! (`toolchanger-mmu`: heads with a unit of their own; `toolchanger-mixed`: one unit beside direct feeds).
 
 use super::pages::prepared_job;
 use crate::session::Session;
-use sailhand::{ChangerTab, FilamentTab, HeatTab, Navigation, Page, Printer, SpoolPicker};
+use sailhand::{ChangerTab, FilamentTab, HeatTab, MmuDialogs, Navigation, Page, Printer, SpoolPicker};
 use sailhand_core::Command;
 use slint::ComponentHandle;
 use slint::Model;
 use std::time::Duration;
 
-/// The chip of the head at the right end of the tab row, in the 800x480 layout; in the picker the row of T2 (a tap on it
-/// chooses the head) and the button of that row.
-const HEAD_CHIP: (f32, f32) = (712.0, 90.0);
-const PICKER_ROW_T2: (f32, f32) = (300.0, 280.0);
-const PICKER_BUTTON_T2: (f32, f32) = (690.0, 280.0);
+/// The button of the row of T2 on Changer › Heads, in the 800x480 layout.
+const HEADS_BUTTON_T2: (f32, f32) = (724.0, 319.0);
 /// The hint in the tab row: its Initialize button, or the hint itself, which leads to the Service tab on an error.
 const NOTE_BUTTON: (f32, f32) = (550.0, 80.0);
 
@@ -123,8 +120,9 @@ fn start_state(session: &mut Session) -> Result<(), String> {
     })
 }
 
-/// The Filament page with the chip of the head and its picker: the mounted head, a head that is not mounted with its "Select" button, the
-/// deviations of the changer (error with its confirmation, not initialized) and back to ready.
+/// The head level: the first tab with a tile per lane of every head, the head tab of the mounted head, and Changer ›
+/// Heads, where the heads are picked up and dropped; the deviations of the changer (error with its confirmation, not
+/// initialized) and back to ready.
 fn head_level(session: &mut Session) -> Result<(), String> {
     // A changer that requires a mounted tool has no `UNSELECT_TOOL`: the mounted head without "Drop".
     let has_drop = session.presenter.snapshot().sources.klipper.has_unselect_tool;
@@ -137,54 +135,23 @@ fn head_level(session: &mut Session) -> Result<(), String> {
     }
     let reference = session.has_reference_layout();
     if session.presenter.snapshot().status.mmu.is_some() {
-        // Heads with a unit of their own: Gates and Extruder beside the chip; Tools and Service are on Changer.
-        session.window.global::<Navigation>().set_filament_head(1);
-        session.capture("toolchanger-mmu-second-head")?;
-        error_with_unit(session)?;
-        session.window.global::<Navigation>().set_filament_tab(FilamentTab::Extruder);
-        session.capture("toolchanger-mmu-extruder")?;
-        session.window.global::<Navigation>().set_filament_tab(FilamentTab::Gates);
-        session.window.global::<Navigation>().set_filament_head(-1);
-        for (tab, name) in
-            [(ChangerTab::Tools, "toolchanger-mmu-tools"), (ChangerTab::Service, "toolchanger-mmu-service")]
-        {
-            session.window.global::<Navigation>().set_changer_tab(tab);
-            session.show_page(Page::Changer, name)?;
-        }
-        session.window.global::<Navigation>().set_changer_tab(ChangerTab::Tools);
-        return Ok(());
+        return head_level_with_units(session);
     }
 
-    // The chip opens the picker; a tap on the row of T2 shows that head, which is not mounted: its own nozzle and
-    // spool, nothing to extrude. The button of its row in the picker selects it.
+    // Changer › Heads: the head that is not mounted is picked up with the button of its row.
+    session.window.global::<Navigation>().set_changer_tab(ChangerTab::Heads);
+    session.show_page(Page::Changer, "toolchanger-heads")?;
     if reference {
-        session.tap(HEAD_CHIP.0, HEAD_CHIP.1);
-    } else {
-        session.window.global::<Navigation>().set_head_picker_open(true);
-    }
-    session.capture("toolchanger-head-picker")?;
-    if reference {
-        session.tap(PICKER_ROW_T2.0, PICKER_ROW_T2.1);
-    } else {
-        session.window.global::<Navigation>().set_filament_head(2);
-        session.window.global::<Navigation>().set_head_picker_open(false);
-    }
-    if session.window.global::<Navigation>().get_head_picker_open()
-        || session.window.global::<Navigation>().get_filament_head() != 2
-    {
-        return Err("a tap on the row of T2 should show that head and close the picker".into());
-    }
-    session.capture("toolchanger-filament-parked")?;
-    if reference {
-        session.tap(HEAD_CHIP.0, HEAD_CHIP.1);
-        session.tap(PICKER_BUTTON_T2.0, PICKER_BUTTON_T2.1);
+        session.tap(HEADS_BUTTON_T2.0, HEADS_BUTTON_T2.1);
     } else {
         session.service.send(Command::RunMacro { name: "T2".into() });
     }
     session.wait_until("T2 selected", |snapshot| {
         snapshot.status.toolchanger.as_ref().is_some_and(|changer| changer.selected == Some(2))
     })?;
-    session.capture("toolchanger-filament-selected")?;
+    session.window.global::<Navigation>().set_changer_tab(ChangerTab::Tools);
+    session.show_page(Page::Filament, "toolchanger-filament-selected")?;
+    docked_lane_dialog(session)?;
 
     // The deviations, set through the fake.
     for (state, name) in [("error", "toolchanger-error"), ("uninitialized", "toolchanger-uninitialized")] {
@@ -218,11 +185,50 @@ fn head_level(session: &mut Session) -> Result<(), String> {
         snapshot.status.toolchanger.as_ref().is_some_and(|changer| changer.is_ready())
     })?;
     session.capture("toolchanger-ready-again")?;
-    session.window.global::<Navigation>().set_filament_head(-1);
     no_head_mounted(session)
 }
 
-/// `UNSELECT_TOOL` drops the head: no head on the carriage, the Filament page with its chip and the status bar
+/// Heads with a unit of their own: the first tab holds the gates of every unit, the head tab the mounted head; the
+/// Changer page has Heads, Tools and Service.
+fn head_level_with_units(session: &mut Session) -> Result<(), String> {
+    session.window.global::<Navigation>().set_filament_tab(FilamentTab::Gates);
+    session.capture("toolchanger-mmu-gates")?;
+    // The last page: the second unit, or the direct feeds beside the one unit.
+    let last_page = session.window.global::<Printer>().get_mmu_pages().row_count().saturating_sub(1);
+    session.window.global::<Navigation>().set_mmu_page(last_page as i32);
+    session.capture("toolchanger-mmu-gates-last")?;
+    session.window.global::<Navigation>().set_mmu_page(0);
+    error_with_unit(session)?;
+    session.window.global::<Navigation>().set_filament_tab(FilamentTab::Extruder);
+    session.capture("toolchanger-mmu-extruder")?;
+    session.window.global::<Navigation>().set_filament_tab(FilamentTab::Gates);
+    for (tab, name) in [
+        (ChangerTab::Heads, "toolchanger-mmu-heads"),
+        (ChangerTab::Tools, "toolchanger-mmu-tools"),
+        (ChangerTab::Service, "toolchanger-mmu-service"),
+    ] {
+        session.window.global::<Navigation>().set_changer_tab(tab);
+        session.show_page(Page::Changer, name)?;
+    }
+    session.window.global::<Navigation>().set_changer_tab(ChangerTab::Tools);
+    Ok(())
+}
+
+/// A tap on the tile of a head that is not mounted opens its lane's dialog: loading waits, "Pick up T<n>" is offered.
+fn docked_lane_dialog(session: &mut Session) -> Result<(), String> {
+    session.window.global::<Navigation>().set_filament_tab(FilamentTab::Gates);
+    let docked =
+        session.window.global::<Printer>().get_mmu_gates().iter().position(|tile| !tile.docked_head.is_empty());
+    let Some(row) = docked else {
+        return Err("a tool changer alone should have a tile for a head that is not mounted".into());
+    };
+    session.window.global::<MmuDialogs>().set_gate_row(row as i32);
+    session.capture("toolchanger-docked-lane-dialog")?;
+    session.window.global::<MmuDialogs>().set_gate_row(-1);
+    Ok(())
+}
+
+/// `UNSELECT_TOOL` drops the head: no head on the carriage, the Filament page with its empty head tab and the status bar
 /// without a nozzle of a mounted head (`toolchanger-no-head`); then T2 is picked up again for the following scenes.
 fn no_head_mounted(session: &mut Session) -> Result<(), String> {
     session.service.send(Command::RunGcode { script: "UNSELECT_TOOL".into() });
@@ -230,9 +236,9 @@ fn no_head_mounted(session: &mut Session) -> Result<(), String> {
         snapshot.status.toolchanger.as_ref().is_some_and(|changer| changer.selected.is_none())
     })?;
     session.show_page(Page::Filament, "toolchanger-no-head")?;
-    session.window.global::<Navigation>().set_head_picker_open(true);
-    session.capture("toolchanger-no-head-picker")?;
-    session.window.global::<Navigation>().set_head_picker_open(false);
+    // With no head mounted every row offers "Select".
+    session.window.global::<Navigation>().set_changer_tab(ChangerTab::Heads);
+    session.show_page(Page::Changer, "toolchanger-no-head-heads")?;
     // Not initialized and no head: the Service tab of the Changer page with the warning dot on Sensors.
     session.service.send(Command::RunMacro { name: "FAKE_TOOLCHANGER_STATE STATE=uninitialized".into() });
     session.wait_until("uninitialized without head", |snapshot| {

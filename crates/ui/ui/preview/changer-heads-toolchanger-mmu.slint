@@ -1,0 +1,30 @@
+// Preview: Changer > Heads with Happy Hare (ERCF) on the first head: three heads, T1 mounted; the first tab of the Filament
+// page then names "ERCF · on T0" and "Direct". Open in the Slint preview or render with scripts/ui-preview.sh.
+
+import { AppWindow } from "../app.slint";
+import { ChangerTab, Navigation, Page, Printer } from "../state.slint";
+import { LaneWord } from "../structs.slint";
+import { Sample } from "sample.slint";
+
+export component ChangerHeadsToolchangerMmuPreview inherits AppWindow {
+    init => {
+        Sample.mmu();
+        Sample.toolchanger();
+        Printer.has-mmu = true;
+        Printer.has-lanes = true;
+        Printer.lane-word = LaneWord.lanes;
+        Printer.mmu-gates = [
+            { title: "Gate 0", index: 0, availability: "available", name: "Red PLA", material: "PLA", colors: { first: #e03131, count: 1 }, has-color: true, tools: "T0", selected: false, sets-filament: true, can-pick-spool: false, can-refresh-spool: false, docked-head: "T0", docked-head-row: 0 },
+            { title: "Gate 1", index: 1, availability: "available", name: "Green PETG", material: "PETG", colors: { first: #37b24d, count: 1 }, has-color: true, tools: "T1", selected: false, sets-filament: true, can-pick-spool: false, can-refresh-spool: false, docked-head: "T0", docked-head-row: 0 },
+            { title: "T1", index: -1, availability: "", name: "Blue PLA", material: "PLA", colors: { first: #0033ff, count: 1 }, has-color: true, spool-text: "905 g", spool-id: 3, selected: true, loaded: true, sets-filament: false, can-pick-spool: true, docked-head: "", docked-head-row: -1 },
+            { title: "T2", index: -1, availability: "", name: "", material: "", colors: { first: #000000 }, spool-id: -1, selected: false, sets-filament: false, can-pick-spool: true, docked-head: "T2", docked-head-row: 2 },
+        ];
+        Printer.mmu-pages = [
+            { first-row: 0, count: 2, bypass: false, unit: "ERCF", head: "T0", first-gate: 0, last-gate: 1 },
+            { first-row: 2, count: 2, bypass: false, unit: "Direct", head: "", first-gate: -1, last-gate: -1 },
+        ];
+        Printer.mmu-page-ranges = [{ first: 0, count: 2, start: 1 }];
+        Navigation.changer-tab = ChangerTab.heads;
+        Navigation.page = Page.changer;
+    }
+}

@@ -182,6 +182,22 @@ export component AfcToolLaneDialog inherits Scrim {
                     }
                 }
             }
+            // The printer's own T<n>: whatever its macros do to make this the tool in use.
+            HorizontalLayout {
+                alignment: end;
+                IconButton {
+                    width: 148px;
+                    height: Theme.touch;
+                    icon: Icons.mmu-select-gate;
+                    text: @tr("Run T{}", root.mapping.tool);
+                    horizontal: true;
+                    enabled: !Printer.motion-locked;
+                    clicked => {
+                        Actions.run-tool(root.mapping.tool);
+                        root.close();
+                    }
+                }
+            }
         }
     }
 }

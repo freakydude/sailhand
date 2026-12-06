@@ -1,6 +1,6 @@
 //! Pure display derivations from the printer state; free of Slint types and therefore testable.
 
-use crate::{Severity, format};
+use crate::{LaneWord, Severity, format};
 use chrono::{DateTime, Local};
 use sailhand_core::domain::estimates;
 use sailhand_core::domain::faults::Fault;
@@ -8,6 +8,7 @@ use sailhand_core::domain::filament_match::{self, Difference, ToolMatch, Verdict
 use sailhand_core::domain::file_catalog::FileInfo;
 use sailhand_core::domain::job_end::{self, JobLoss};
 use sailhand_core::domain::lane_filament::Remaining;
+use sailhand_core::domain::machine_tree;
 use sailhand_core::domain::pause::{Interruption, InterruptionFact};
 use sailhand_core::domain::print_hints::PrintHint;
 use sailhand_core::sources::PrinterStatus;
@@ -548,6 +549,15 @@ pub fn flowguard_statement(statement: FlowGuardStatement) -> &'static str {
         FlowGuardStatement::Tangle => "tangle",
         FlowGuardStatement::Boosting => "boosting",
         FlowGuardStatement::Quiet => "quiet",
+    }
+}
+
+/// The word of the first Filament tab, for the UI's own enum.
+pub fn lane_word(word: machine_tree::LaneWord) -> LaneWord {
+    match word {
+        machine_tree::LaneWord::Gates => LaneWord::Gates,
+        machine_tree::LaneWord::Lanes => LaneWord::Lanes,
+        machine_tree::LaneWord::Spools => LaneWord::Spools,
     }
 }
 
