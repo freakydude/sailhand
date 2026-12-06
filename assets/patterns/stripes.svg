@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <!-- Diagonal stripes 4 px wide every 11.3 px that tile seamlessly: the band |x + y - 16| <= 2.828 clipped to the
+       tile, plus the corners x + y <= 2.828 and x + y >= 29.172. White, coloured with `colorize`. -->
+  <path fill="#fff" d="M0 13.172 L13.172 0 L16 0 L16 2.828 L2.828 16 L0 16Z M0 0 L2.828 0 L0 2.828Z M16 13.172 L16 16 L13.172 16Z"/>
+</svg>

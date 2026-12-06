@@ -80,12 +80,16 @@ export component ConfirmDialog inherits Scrim {
 
             // Column titles over the rows of the tools, aligned to FilamentCompareRow (padding, tool number, gaps).
             if Confirm.tools.length > 0: HorizontalLayout {
-                padding-left: Theme.dialog-padding + root.tool-column-width + Theme.spacing;
-                padding-right: Theme.dialog-padding;
+                // The rows sit in the same layout as this one, so only their own padding counts, not the dialog's.
+                padding-left: Theme.padding + root.tool-column-width + Theme.spacing;
+                padding-right: Theme.padding;
                 spacing: Theme.spacing;
                 Text {
                     overflow: elide;
                     horizontal-stretch: 1;
+                    // Half each like the two sides of the rows, whatever the titles need.
+                    min-width: 0px;
+                    preferred-width: 0px;
                     text: @tr("File");
                     color: Theme.muted;
                     font-size: Theme.font-small;
@@ -93,6 +97,8 @@ export component ConfirmDialog inherits Scrim {
                 Text {
                     overflow: elide;
                     horizontal-stretch: 1;
+                    min-width: 0px;
+                    preferred-width: 0px;
                     text: Printer.has-mmu ? @tr("Gate") : @tr("Spool");
                     color: Theme.muted;
                     font-size: Theme.font-small;

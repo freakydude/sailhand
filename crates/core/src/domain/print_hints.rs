@@ -23,41 +23,56 @@ pub enum PrintHint {
     BedTemperature { file: f64, max: f64 },
 }
 
-/// The extruders the tools of the file print with, each once in tool order: the nozzle of the gate (Happy Hare) or of the
-/// lane mapped to the tool, else Klipper's `extruder`.
-pub fn tool_extruders(matches: &[ToolMatch], lanes: &[Lane]) -> Vec<String> {
-    let mut extruders: Vec<String> = Vec::new();
+/// The extruders a file prints with.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct FileExtruders {
+    /// Those of the tools of the file, each once in tool order.
+    pub all: Vec<String>,
+    /// That of tool 0, if the file uses it: Moonraker's `first_layer_extr_temp` is the temperature of the slicer's
+    /// first extruder (moonraker/components/file_manager/metadata.py: PrusaSlicer, SuperSlicer and OrcaSlicer take the
+    /// first entry of the list per extruder, IdeaMaker `M109 T0`, Cura the first `M109` of the header).
+    pub tool_zero: Option<String>,
+}
+
+/// The extruders of the file's tools: the nozzle of the gate (Happy Hare) or of the lane mapped to the tool, else
+/// Klipper's `extruder`.
+pub fn file_extruders(matches: &[ToolMatch], lanes: &[Lane]) -> FileExtruders {
+    let mut extruders = FileExtruders::default();
     for found in matches {
         let lane = lanes.iter().find(|lane| match found.gate {
             Some(gate) => lane.gate == Some(gate),
             None => lane.tool == Some(found.request.tool),
         });
         let extruder = lane.map_or(NOZZLE_HEATER, |lane| lane.extruder.as_str());
-        if !extruders.iter().any(|known| known == extruder) {
-            extruders.push(extruder.to_owned());
+        if found.request.tool == 0 {
+            extruders.tool_zero = Some(extruder.to_owned());
+        }
+        if !extruders.all.iter().any(|known| known == extruder) {
+            extruders.all.push(extruder.to_owned());
         }
     }
     extruders
 }
 
-/// The hints of `metadata` for the printer; `extruders` are those of [`tool_extruders`]. Empty when everything fits or
-/// nothing can be compared.
-pub fn print_hints(metadata: &FileMetadata, status: &PrinterStatus, extruders: &[String]) -> Vec<PrintHint> {
+/// The hints of `metadata` for the printer. Empty when everything fits or nothing can be compared.
+pub fn print_hints(metadata: &FileMetadata, status: &PrinterStatus, extruders: &FileExtruders) -> Vec<PrintHint> {
     let mut hints = Vec::new();
     let file_diameter = metadata.nozzle_diameter.filter(|diameter| *diameter > 0.0);
-    let file_nozzle_temp = metadata.first_layer_extr_temp.filter(|degrees| *degrees > 0.0);
-    for extruder in extruders {
+    for extruder in &extruders.all {
         let Some(heater) = status.heater(extruder) else { continue };
         if let (Some(file), Some(printer)) = (file_diameter, heater.nozzle_diameter)
             && (file - printer).abs() > DIAMETER_TOLERANCE_MM
         {
             add(&mut hints, PrintHint::NozzleDiameter { extruders: vec![extruder.clone()], file, printer });
         }
-        if let (Some(file), Some(max)) = (file_nozzle_temp, heater.max_temp)
-            && file > max
-        {
-            add(&mut hints, PrintHint::NozzleTemperature { extruders: vec![extruder.clone()], file, max });
-        }
+    }
+    let file_nozzle_temp = metadata.first_layer_extr_temp.filter(|degrees| *degrees > 0.0);
+    let tool_zero_max =
+        extruders.tool_zero.as_deref().and_then(|extruder| Some((extruder, status.heater(extruder)?.max_temp?)));
+    if let (Some(file), Some((extruder, max))) = (file_nozzle_temp, tool_zero_max)
+        && file > max
+    {
+        hints.push(PrintHint::NozzleTemperature { extruders: vec![extruder.to_owned()], file, max });
     }
     let bed_max = status.heater(BED_HEATER).and_then(|heater| heater.max_temp);
     if let (Some(file), Some(max)) = (metadata.first_layer_bed_temp.filter(|degrees| *degrees > 0.0), bed_max)
@@ -121,8 +136,15 @@ mod tests {
         ])
     }
 
-    fn main_extruder() -> Vec<String> {
-        vec!["extruder".to_owned()]
+    fn main_extruder() -> FileExtruders {
+        FileExtruders { all: vec!["extruder".to_owned()], tool_zero: Some("extruder".to_owned()) }
+    }
+
+    fn two_extruders() -> FileExtruders {
+        FileExtruders {
+            all: vec!["extruder".to_owned(), "extruder1".to_owned()],
+            tool_zero: Some("extruder".to_owned()),
+        }
     }
 
     #[test]
@@ -168,8 +190,7 @@ mod tests {
     #[test]
     fn each_extruder_of_the_file_is_compared_with_its_own_nozzle() {
         let status = printer(vec![nozzle("extruder", Some(0.4), None), nozzle("extruder1", Some(0.6), None)]);
-        let both = vec!["extruder".to_owned(), "extruder1".to_owned()];
-        let hints = print_hints(&file(Some(0.4), None, None), &status, &both);
+        let hints = print_hints(&file(Some(0.4), None, None), &status, &two_extruders());
         assert_eq!(hints, [PrintHint::NozzleDiameter { extruders: vec!["extruder1".into()], file: 0.4, printer: 0.6 }]);
     }
 
@@ -177,16 +198,24 @@ mod tests {
     fn the_same_statement_for_several_extruders_is_one_hint() {
         let status =
             printer(vec![nozzle("extruder", Some(0.4), Some(300.0)), nozzle("extruder1", Some(0.4), Some(300.0))]);
-        let both = vec!["extruder".to_owned(), "extruder1".to_owned()];
 
-        let hints = print_hints(&file(Some(0.6), Some(310.0), None), &status, &both);
+        let hints = print_hints(&file(Some(0.6), None, None), &status, &two_extruders());
 
+        assert_eq!(hints, [PrintHint::NozzleDiameter { extruders: two_extruders().all, file: 0.6, printer: 0.4 }]);
+    }
+
+    #[test]
+    fn the_first_layer_temperature_is_compared_with_the_extruder_of_tool_zero_only() {
+        let status = printer(vec![nozzle("extruder", None, Some(300.0)), nozzle("extruder1", None, Some(260.0))]);
+        let hot = file(None, Some(280.0), None);
+
+        assert_eq!(print_hints(&hot, &status, &two_extruders()), [], "extruder1 prints another filament");
+        let swapped = FileExtruders { tool_zero: Some("extruder1".into()), ..two_extruders() };
         assert_eq!(
-            hints,
-            [
-                PrintHint::NozzleDiameter { extruders: both.clone(), file: 0.6, printer: 0.4 },
-                PrintHint::NozzleTemperature { extruders: both, file: 310.0, max: 300.0 },
-            ]
+            print_hints(&hot, &status, &swapped),
+            [PrintHint::NozzleTemperature { extruders: vec!["extruder1".into()], file: 280.0, max: 260.0 }]
         );
+        let without_tool_zero = FileExtruders { tool_zero: None, ..two_extruders() };
+        assert_eq!(print_hints(&file(None, Some(999.0), None), &status, &without_tool_zero), []);
     }
 }

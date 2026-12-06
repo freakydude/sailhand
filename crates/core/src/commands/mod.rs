@@ -189,11 +189,6 @@ pub enum Command {
     MoveToBedCentre {
         over: CentreOf,
     },
-    /// Absolute move in X and Y.
-    MoveXy {
-        x: f64,
-        y: f64,
-    },
     /// One step of the tap calibration; `Verify` sets `tap_threshold`.
     EddyTapCalibrate {
         step: EddyTap,
@@ -264,6 +259,10 @@ pub enum Command {
     /// Picks up the head with this name (`SELECT_TOOL`) on a tool changer.
     PickUpHead {
         head: String,
+    },
+    /// The printer's own `T<n>`: whatever its macros do to make the tool the one in use (head change, gate, load).
+    RunTool {
+        tool: usize,
     },
     /// Parks the mounted head with the command of its changer (`UNSELECT_TOOL`, AFC `AFC_UNSELECT_TOOL`).
     DropHead,
@@ -444,7 +443,6 @@ impl Command {
             Self::EddyCalibrate { chip } => run_gcode(klipper::eddy_calibrate(chip)?),
             Self::EddyDriveCurrent { chip } => run_gcode(klipper::eddy_drive_current(chip)?),
             Self::EddyTapCalibrate { step } => run_gcode(klipper::eddy_tap(*step)),
-            Self::MoveXy { x, y } => run_gcode(klipper::move_xy(*x, *y)),
             Self::TestZ { step } => run_gcode(klipper::test_z(*step)),
             Self::AcceptCalibration => run_gcode(klipper::ACCEPT),
             Self::ScrewAdjusted => run_gcode(klipper::ADJUSTED),
@@ -460,6 +458,7 @@ impl Command {
             // Klipper plugins
             Self::SetLedEffect { effect, on } => run_gcode(led_effect::set_effect(effect, *on)),
             Self::PickUpHead { head } => run_gcode(toolchanger::commands::pick_up(head)?),
+            Self::RunTool { tool } => run_gcode(format!("T{tool}")),
             Self::InitializeToolchanger { recover } => run_gcode(toolchanger::commands::initialize(*recover)),
             Self::MmuSelectGate { gate } => run_gcode(mmu::select_gate(*gate)),
             Self::MmuLoad => run_gcode(mmu::LOAD),
@@ -583,7 +582,6 @@ impl Command {
                 | Self::EddyDriveCurrent { .. }
                 | Self::EddyTapCalibrate { .. }
                 | Self::MoveToBedCentre { .. }
-                | Self::MoveXy { .. }
                 | Self::CalibrateBedMesh
                 | Self::LoadBedMesh { .. }
                 | Self::ClearBedMesh
@@ -615,8 +613,8 @@ impl Command {
                 | Self::EddyDriveCurrent { .. }
                 | Self::EddyTapCalibrate { .. }
                 | Self::MoveToBedCentre { .. }
-                | Self::MoveXy { .. }
                 | Self::PickUpHead { .. }
+                | Self::RunTool { .. }
                 | Self::DropHead
                 | Self::InitializeToolchanger { .. }
                 | Self::CalibrateBedMesh

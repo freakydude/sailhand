@@ -20,9 +20,9 @@ use crate::sensors_view::PathSensorsView;
 use crate::spool_view::{SpoolView, SpoolmanLine};
 use crate::status_view::StatusView;
 use crate::{
-    AppWindow, Backlight, FanItem, FilamentSensorItem, HeadItem, HeaterItem, HostInterfaceItem, LedEffectItem, LedItem,
-    Navigation, Network, Page, PowerItem, Printer, RoutinesTab, SensorItem, ToolMatchItem, TuningItem, UiSettings,
-    UpdateItem,
+    AppWindow, AxisEntryItem, Backlight, FanItem, FilamentSensorItem, HeadItem, HeaterItem, HostInterfaceItem,
+    LedEffectItem, LedItem, Navigation, Network, Page, PowerItem, Printer, RoutinesTab, SensorItem, ToolMatchItem,
+    TuningItem, UiSettings, UpdateItem,
 };
 use crate::{axes_view, bed_map, format, thumbnail, view};
 use chrono::Local;
@@ -30,7 +30,7 @@ use sailhand_core::domain::active_spool::active_spool_mismatch;
 use sailhand_core::domain::faults;
 use sailhand_core::domain::filament::{self, FilamentHandling};
 use sailhand_core::domain::filament_match::{self, ToolMatch};
-use sailhand_core::domain::heads::{self, ChangerNote};
+use sailhand_core::domain::heads::{self, ChangerNote, HeadRow};
 use sailhand_core::domain::job_end::{self, ShownJob};
 use sailhand_core::domain::machine_tree::LaneId;
 use sailhand_core::domain::prepared_job::PreparedJob;
@@ -41,7 +41,7 @@ use sailhand_core::domain::temperature_limits::{BarReading, HeaterWatch};
 use sailhand_core::domain::{chamber, estimates, light, pause};
 use sailhand_core::sources::PrinterStatus;
 use sailhand_core::sources::klipper::commands::{MeshNameProblem, mesh_name_problem};
-use sailhand_core::sources::klipper::{Axis, BED_HEATER, KlippyState, Leveling, NOZZLE_HEATER, moves, tuning};
+use sailhand_core::sources::klipper::{Axis, BED_HEATER, KlippyState, Leveling, moves, tuning};
 use sailhand_core::sources::klipper::{ExtruderState, Heater, PrintJob};
 use sailhand_core::sources::moonraker_server::files::{FileEntry, FileMetadata, ThumbnailImage};
 use sailhand_core::sources::moonraker_server::gcode_store::{ConsoleKind, ConsoleLine};
@@ -96,6 +96,7 @@ pub struct Presenter {
     heater_watch: RefCell<HeaterWatch>,
     heaters: Rc<VecModel<HeaterItem>>,
     heads: Rc<VecModel<HeadItem>>,
+    mounted_heads: Rc<VecModel<i32>>,
     sensors: Rc<VecModel<SensorItem>>,
     fans: Rc<VecModel<FanItem>>,
     leds: Rc<VecModel<LedItem>>,
@@ -107,6 +108,8 @@ pub struct Presenter {
     extrude_choices: RefCell<Vec<f64>>,
     extrude_lengths: RefCell<(Vec<f64>, f64)>,
     filament_sensors: Rc<VecModel<FilamentSensorItem>>,
+    axis_entries: Rc<VecModel<AxisEntryItem>>,
+    prepared_hints: Rc<VecModel<SharedString>>,
     path_sensors: PathSensorsView,
     print_objects: ObjectsView,
     calibration: CalibrationView,
@@ -138,6 +141,7 @@ impl Presenter {
             heater_watch: RefCell::default(),
             heaters: Rc::default(),
             heads: Rc::default(),
+            mounted_heads: Rc::default(),
             sensors: Rc::default(),
             fans: Rc::default(),
             leds: Rc::default(),
@@ -147,6 +151,8 @@ impl Presenter {
             extrude_choices: RefCell::new(DEFAULT_EXTRUDE_MM.to_vec()),
             extrude_lengths: RefCell::default(),
             filament_sensors: Rc::default(),
+            axis_entries: Rc::default(),
+            prepared_hints: Rc::default(),
             path_sensors: PathSensorsView::default(),
             print_objects: ObjectsView::default(),
             calibration: CalibrationView::default(),
@@ -169,12 +175,15 @@ impl Presenter {
         let printer = window.global::<Printer>();
         printer.set_heaters(ModelRc::from(presenter.heaters.clone()));
         printer.set_heads(ModelRc::from(presenter.heads.clone()));
+        printer.set_mounted_heads(ModelRc::from(presenter.mounted_heads.clone()));
         printer.set_sensors(ModelRc::from(presenter.sensors.clone()));
         printer.set_fans(ModelRc::from(presenter.fans.clone()));
         printer.set_leds(ModelRc::from(presenter.leds.clone()));
         printer.set_led_effects(ModelRc::from(presenter.led_effects.clone()));
         printer.set_tuning(ModelRc::from(presenter.tuning.clone()));
         printer.set_filament_sensors(ModelRc::from(presenter.filament_sensors.clone()));
+        printer.set_axis_entries(ModelRc::from(presenter.axis_entries.clone()));
+        printer.set_prepared_hints(ModelRc::from(presenter.prepared_hints.clone()));
         presenter.path_sensors.bind(&printer);
         presenter.print_objects.bind(&printer);
         presenter.calibration.bind(&printer);
@@ -386,7 +395,7 @@ impl Presenter {
         printer.set_homed_y(motion.homed.y);
         printer.set_homed_z(motion.homed.z);
         printer.set_axes_area(axes_view::axes_area(motion, &status.job));
-        printer.set_axis_entries(ModelRc::new(VecModel::from(axes_view::axis_entries(motion))));
+        replace_rows(&self.axis_entries, axes_view::axis_entries(motion));
         printer.set_z_offset(motion.homing_origin[2] as f32);
         printer.set_has_thermal_z(motion.thermal_z_adjust.is_some());
         printer.set_thermal_z(motion.thermal_z_adjust.unwrap_or_default() as f32);
@@ -453,7 +462,7 @@ impl Presenter {
         let head_rows = heads::head_rows(&snapshot.tree, status, lanes);
         let head_nozzles = head_nozzles(&head_rows);
         let has_heads = !head_nozzles.is_empty();
-        let nozzle_heater = if has_heads { snapshot.tree.selected_extruder() } else { Some(NOZZLE_HEATER) };
+        let nozzle_heater = snapshot.tree.selected_extruder(status.extruder.active_name());
         let nozzle = nozzle_heater.and_then(|object| status.heater(object));
         printer.set_nozzle_head(selected_head(&head_rows).unwrap_or_default().into());
         printer.set_nozzle_selected(!has_heads || nozzle_heater.is_some());
@@ -509,26 +518,27 @@ impl Presenter {
     fn show_filament(&self, printer: &Printer, snapshot: &Snapshot, lanes: &[Lane], active_spool: Option<&Spool>) {
         let status = &snapshot.status;
         let sensors: Vec<FilamentSensorItem> = filament::printer_sensors(status).map(filament_sensor_item).collect();
-        printer.set_filament_sensor_runout(sensors.iter().any(|sensor| sensor.enabled && !sensor.detected));
+        printer.set_filament_sensor_runout(filament::printer_runout(status));
         replace_rows(&self.filament_sensors, sensors);
         self.path_sensors.show(&filament::path_sensor_groups(status));
         self.cache.borrow_mut().prepared.follow_job(&status.job);
-        self.show_job_matches(printer, snapshot, lanes);
+        let heads = heads::head_rows(&snapshot.tree, status, lanes);
+        self.show_job_matches(printer, snapshot, lanes, &heads);
         let spoolman = SpoolmanLine {
             configured: snapshot.sources.moonraker.spoolman,
             offline: self.spoolman_offline(snapshot),
             pending_reports: self.cache.borrow().spoolman.pending_reports,
         };
-        self.spools.show_active(printer, &spoolman, active_spool);
+        let nozzle = spools::active_spool_temperature(lanes, status);
+        self.spools.show_active(printer, &spoolman, active_spool, nozzle);
         printer.set_spool_tool(spool_tool(lanes));
         printer.set_spool_target(spool_in_use_target(lanes).into());
-        self.show_heads(printer, snapshot, lanes);
+        self.show_heads(printer, snapshot, lanes, &heads);
     }
 
     /// The head level of the Filament page: the heads and the deviations of the tool changer; nothing without heads.
-    fn show_heads(&self, printer: &Printer, snapshot: &Snapshot, lanes: &[Lane]) {
+    fn show_heads(&self, printer: &Printer, snapshot: &Snapshot, lanes: &[Lane], rows: &[HeadRow]) {
         let status = &snapshot.status;
-        let rows = heads::head_rows(&snapshot.tree, status, lanes);
         let spool = self.spool_context(snapshot, lanes);
         let heads = rows.iter().enumerate().map(|(index, row)| {
             let mut item = head_item(row, status, &spool.active);
@@ -538,8 +548,11 @@ impl Presenter {
             item
         });
         replace_rows(&self.heads, heads.collect());
-        self.mmu.show_pages(status, lanes, &rows);
+        self.mmu.show_pages(status, lanes, rows);
         printer.set_mounted_head(rows.iter().position(|row| row.mounted).map_or(-1, |row| row as i32));
+        let mounted: Vec<i32> = (0..rows.len()).filter(|&row| rows[row].mounted).map(|row| row as i32).collect();
+        replace_rows(&self.mounted_heads, mounted);
+        printer.set_lane_word(view::lane_word(snapshot.tree.lane_word()));
         let changer = status.toolchanger.as_ref();
         let (kind, selected, detected) = match changer.and_then(heads::changer_note) {
             Some(ChangerNote::Uninitialized) => ("uninitialized", String::new(), String::new()),
@@ -833,11 +846,11 @@ impl Presenter {
     }
 
     /// The MMU and the prepared file with how the job's file fits; the comparison is made once for both.
-    fn show_job_matches(&self, printer: &Printer, snapshot: &Snapshot, lanes: &[Lane]) {
+    fn show_job_matches(&self, printer: &Printer, snapshot: &Snapshot, lanes: &[Lane], heads: &[HeadRow]) {
         let status = &snapshot.status;
         let matches = self.job_matches(snapshot, lanes);
         let file = JobFile { name: format::job_name(&self.job_file(status)), matches: &matches };
-        self.mmu.show(printer, status, lanes, &file, &self.spool_context(snapshot, lanes));
+        self.mmu.show(printer, status, lanes, heads, &file, &self.spool_context(snapshot, lanes));
         if let Some(mmu) = status.happy_hare() {
             self.note_origin("MMU flow rate", mmu.flow_rate.map(|rate| rate.origin));
         }
@@ -852,13 +865,11 @@ impl Presenter {
             let row =
                 cache.files.catalog.position(&path).map(|index| cache.files.row(&cache.files.catalog.entries()[index]));
             let hints = cache.files.catalog.metadata(&path).map_or_else(Vec::new, |metadata| {
-                print_hints::print_hints(metadata, status, &print_hints::tool_extruders(matches, lanes))
+                print_hints::print_hints(metadata, status, &print_hints::file_extruders(matches, lanes))
             });
             (path, row, view::prepared_hints(&hints))
         };
-        printer.set_prepared_hints(ModelRc::from(Rc::new(VecModel::from(
-            hints.lines.into_iter().map(SharedString::from).collect::<Vec<_>>(),
-        ))));
+        replace_rows(&self.prepared_hints, hints.lines.into_iter().map(SharedString::from).collect());
         printer.set_prepared_nozzle_differs(hints.nozzle_differs);
         printer.set_prepared_temperature_differs(hints.temperature_differs);
         self.mmu.show_prepared_tools(if path.is_empty() { &[] } else { matches }, status, lanes);
@@ -893,7 +904,8 @@ impl Presenter {
         let Some(window) = self.window.upgrade() else { return };
         let snapshot = self.snapshot();
         let lanes = self.lanes(&snapshot);
-        self.show_job_matches(&window.global::<Printer>(), &snapshot, &lanes);
+        let heads = heads::head_rows(&snapshot.tree, &snapshot.status, &lanes);
+        self.show_job_matches(&window.global::<Printer>(), &snapshot, &lanes, &heads);
     }
 
     /// A macro was chosen on the Routines › Macros tab.
@@ -1057,7 +1069,7 @@ impl Presenter {
     pub fn apply_spool_preset(&self) {
         let snapshot = self.snapshot();
         let lanes = self.lanes(&snapshot);
-        if let Some(preset) = spools::active_spool(&lanes).and_then(|spool| spools::preset(spool, &snapshot.status)) {
+        if let Some(preset) = spools::preset(&lanes, &snapshot.status) {
             self.send_preset(preset, &snapshot);
         }
     }
@@ -1258,16 +1270,8 @@ fn is_other_printer(shown: &str, arrived: &str) -> bool {
     !shown.is_empty() && shown != arrived
 }
 
-/// The spool a job used, for the weight of its filament: the one spool the history records for an ended job, else
-/// the spool of a printer with one lane.
 fn job_spool<'a>(cache: &'a Cache, job: &PrintJob) -> Option<&'a Spool> {
-    match cache.newest_job.as_ref().filter(|newest| job_end::ended_at(job, newest).is_some()) {
-        Some(newest) => match newest.spool_ids.as_slice() {
-            [id] => cache.files.catalog.spool(*id),
-            _ => None,
-        },
-        None => cache.single_lane_spool.as_ref(),
-    }
+    job_end::job_spool(job, cache.newest_job.as_ref(), &cache.files.catalog, cache.single_lane_spool.as_ref())
 }
 
 /// What the banner of a paused or failed job states and where the print stands; empty without one.

@@ -7,7 +7,7 @@ use sailhand::network_controller::NetworkController;
 use sailhand::presenter::Presenter;
 use sailhand::printers_controller::{PrinterBridges, PrintersController};
 use sailhand::settings_controller::{Bridges, SettingsController};
-use sailhand::{AppWindow, Navigation, Page, actions};
+use sailhand::{AppWindow, Navigation, Page, Printer, actions};
 use sailhand_core::backlight::{BacklightBackend, BacklightService, BacklightState};
 use sailhand_core::network::{NetworkBackend, NetworkChannels, NetworkService};
 use sailhand_core::printers::{DiscoveryBackend, DiscoveryService, DiscoveryState};
@@ -23,6 +23,8 @@ use std::time::{Duration, Instant};
 const WAIT_LIMIT: Duration = Duration::from_secs(20);
 /// Time for Slint and the services to settle before a picture is taken.
 const SETTLE_TIME: Duration = Duration::from_millis(200);
+/// The time of day every picture shows.
+const FROZEN_CLOCK: &str = "12:00";
 /// Replies to a query count as complete after this long without another one.
 const QUIET_TIME: Duration = Duration::from_millis(300);
 
@@ -222,6 +224,8 @@ impl Session {
     /// Renders the window into `<out>/<number>-<name>.png` and prints the path.
     pub fn capture(&mut self, name: &str) -> Result<(), String> {
         self.pump(SETTLE_TIME);
+        // The clock of the status bar stands still, so that two runs of a scene can be compared pixel by pixel.
+        self.window.global::<Printer>().set_clock(FROZEN_CLOCK.into());
         let buffer = self.render();
         let bytes: Vec<u8> = buffer.iter().flat_map(|pixel| [pixel.r, pixel.g, pixel.b]).collect();
         self.count += 1;

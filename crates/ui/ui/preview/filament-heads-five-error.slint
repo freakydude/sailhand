@@ -22,6 +22,7 @@ export component FilamentHeadsFiveErrorPreview inherits AppWindow {
             { name: "Toolhead_E", label: "T4", subtitle: "Toolhead_E", has-nozzle: true, temperature: 24, mounted: false, detected: false, lanes: 1, pick-up: "macro", pick-up-macro: "T4", has-spool: false, spool-id: -1, spool-tool: 4, can-pick-spool: true, path: Sample.head-path },
         ];
         Printer.mounted-head = 0;
+        Printer.mounted-heads = [0];
         Printer.has-toolchanger = true;
         Printer.changer-status = "error";
         Printer.changer-head = "T0";
@@ -29,7 +30,6 @@ export component FilamentHeadsFiveErrorPreview inherits AppWindow {
         Printer.changer-note = "error";
         Printer.changer-selected = "T0";
         Printer.changer-detected = "T2";
-        Navigation.filament-head = 2;
         Navigation.page = Page.filament;
     }
 }

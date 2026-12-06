@@ -4,10 +4,10 @@ import { Theme } from "../theme.slint";
 import { Units } from "../units.slint";
 import { StateIcons } from "../state-icons.slint";
 import { Icons } from "../icons.slint";
-import { Actions, Confirm, MmuDialogs, MmuGateItem, Printer, SpoolPicker, Severity } from "../state.slint";
+import { Actions, Confirm, HeadItem, MmuDialogs, MmuGateItem, Printer, SpoolPicker, Severity } from "../state.slint";
 import { IconButton, IconLabel, TextWithValue } from "../components/controls.slint";
 import { ActiveSpoolNotice } from "../components/active-spool-notice.slint";
-import { FilamentColors, FilamentSwatch } from "../components/filament-swatch.slint";
+import { FilamentColors, FilamentEdge, FilamentSwatch } from "../components/filament-swatch.slint";
 import { DialogHeader, DialogPanel, Scrim } from "../components/dialog.slint";
 import { GateAvailabilityLabel, MmuTexts } from "../components/mmu-tiles.slint";
 import { NumberEntryDialog } from "../components/entry-dialogs.slint";
@@ -30,7 +30,8 @@ global GateFilaments {
     ];
 }
 
-component ColorSwatch inherits Rectangle {
+// A colour to choose from the palette: the colour field in a frame that turns accent when chosen.
+component ColorChoice inherits Rectangle {
     in property <color> swatch;
     in property <bool> checked;
     callback clicked;
@@ -48,7 +49,7 @@ component ColorSwatch inherits Rectangle {
         y: self.x;
         width: parent.width - 2 * self.x;
         height: parent.height - 2 * self.x;
-        radius: Theme.radius;
+        radius: root.checked ? Theme.radius - 3px : Theme.radius;
         colors: { first: root.swatch, count: 1 };
     }
 
@@ -57,17 +58,22 @@ component ColorSwatch inherits Rectangle {
     }
 }
 
-// One tile of the Gates tab, a gate of Happy Hare or a lane of AFC: load, unload, eject it, and the filament in it: the
+// One tile of the first Filament tab, a gate of Happy Hare, a lane of AFC or a head fed directly: load, unload, eject it, and the filament in it: the
 // spool with Spoolman, otherwise material and colour in Happy Hare's gate map or in the lane. Select, Preload, Check
 // and the title's tools are Happy Hare's; the tools and the EndlessSpool group are set on the Tools tab only.
-// Actions that move the filament close the dialog, so the load path on the tab shows how it goes; the settings
-// keep it open. The dialog hangs from the top, so its actions stay in the same place with and without Spoolman.
+// Actions keep the dialog open, so one can follow another (unload, then eject); the status bar shows what runs, and
+// the buttons follow the status. Confirmations and the spool picker open above it. The dialog hangs from the top, so its actions stay in the same
+// place with and without Spoolman.
 export component GateDialog inherits Scrim {
     property <MmuGateItem> item: Printer.mmu-gates[MmuDialogs.gate-row];
     // Whether material, colour and nozzle temperature are set here, and a spool is picked or taken again, the core
     // decides (`item.sets-filament`, `can-pick-spool`, `can-refresh-spool`): it follows Happy Hare's Spoolman mode and
     // whether the lane has a spool.
     property <bool> sets-filament: root.item.sets-filament;
+    // The lane hangs at a head that is not mounted (`docked-head`, decided in the core), and that head's row.
+    property <bool> docked: root.item.docked-head != "";
+    property <HeadItem> dock: Printer.heads[root.item.docked-head-row];
+    property <bool> pick-up-possible: root.item.docked-head-row >= 0 && root.item.docked-head-row < Printer.heads.length && root.dock.pick-up != "";
     property <string> temperature-text: root.item.temperature > 0 ? Units.temperature(root.item.temperature, 0) : "";
     visible: MmuDialogs.gate-row >= 0 && MmuDialogs.gate-row < Printer.mmu-gates.length;
 
@@ -87,69 +93,105 @@ export component GateDialog inherits Scrim {
             DialogHeader {
                 title: root.item.tools != "" ? root.item.title + " · " + root.item.tools : root.item.title;
                 close => { root.close(); }
-                GateAvailabilityLabel {
+                if root.item.availability != "": GateAvailabilityLabel {
                     availability: root.item.availability;
                 }
             }
 
             // The copy of Happy Hare or AFC; where the lane's spool in Spoolman says otherwise, its values follow in
-            // a second row (the target against what the lane has), and the buttons stand beside both rows.
-            HorizontalLayout {
+            // a second row (the target against what the lane has). With Spoolman the first row is the button that
+            // picks a spool, the second the one that takes the Spoolman values.
+            VerticalLayout {
                 spacing: Theme.spacing;
-                VerticalLayout {
-                    horizontal-stretch: 1;
+                HorizontalLayout {
                     spacing: Theme.spacing;
-                    HorizontalLayout {
-                        spacing: Theme.spacing;
-                        height: Theme.touch;
-                        FilamentSwatch {
-                            cross-axis-self-alignment: center;
-                            width: 14px;
-                            height: 36px;
-                            radius: 4px;
-                            colors: root.item.availability == "available" || root.item.availability == "buffered" ? FilamentColors.generic(root.item.colors) : root.item.colors;
-                            empty: root.item.availability == "empty";
+                    height: Theme.touch;
+                    pick-row := Rectangle {
+                        horizontal-stretch: 1;
+                        border-radius: Theme.radius;
+                        background: !root.item.can-pick-spool ? transparent : pick-touch.pressed ? Theme.surface-active : Theme.surface-raised;
+                        // The role only where the row is a button.
+                        if root.item.can-pick-spool: Rectangle {
+                            accessible-role: button;
+                            accessible-label: root.item.spool-id >= 0 ? @tr("Change spool") : @tr("Pick spool");
                         }
-                        VerticalLayout {
-                            horizontal-stretch: 1;
-                            alignment: center;
-                            Text {
-                                text: root.item.material == "" ? "-" : root.item.material;
-                                color: Theme.foreground;
-                                font-size: Theme.font-normal;
-                                font-weight: 700;
-                                overflow: elide;
+                        HorizontalLayout {
+                            padding-right: root.item.can-pick-spool ? Theme.padding : 0px;
+                            spacing: Theme.spacing;
+                            // With a button the colour is its left edge over the full height; without, a small chip.
+                            if root.item.can-pick-spool: FilamentEdge {
+                                colors: root.item.availability == "available" || root.item.availability == "buffered" ? FilamentColors.generic(root.item.colors) : root.item.colors;
+                                empty: root.item.availability == "empty";
+                                gap-color: pick-touch.pressed ? Theme.surface-active : Theme.surface-raised;
+                                ground: Theme.surface;
                             }
-                            // With a spool its temperature comes from Spoolman and is only shown.
-                            TextWithValue {
-                                text: root.item.name;
-                                value: root.sets-filament || root.temperature-text == "" ? root.item.spool-text
-                                    : root.item.spool-text == "" ? root.temperature-text : root.item.spool-text + " · " + root.temperature-text;
-                                color: root.item.spool-low ? StateIcons.severity-color(Severity.attention) : Theme.muted;
+                            if !root.item.can-pick-spool: FilamentSwatch {
+                                cross-axis-self-alignment: center;
+                                width: 14px;
+                                height: 36px;
+                                radius: 4px;
+                                colors: root.item.availability == "available" || root.item.availability == "buffered" ? FilamentColors.generic(root.item.colors) : root.item.colors;
+                                empty: root.item.availability == "empty";
+                                gap-color: Theme.surface;
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                Text {
+                                    text: root.item.material == "" ? "-" : root.item.material;
+                                    color: Theme.foreground;
+                                    font-size: Theme.font-normal;
+                                    font-weight: 700;
+                                    overflow: elide;
+                                }
+                                // With a spool its temperature comes from Spoolman and is only shown.
+                                TextWithValue {
+                                    text: root.item.name;
+                                    value: root.sets-filament || root.temperature-text == "" ? root.item.spool-text
+                                        : root.item.spool-text == "" ? root.temperature-text : root.item.spool-text + " · " + root.temperature-text;
+                                    color: root.item.spool-low ? StateIcons.severity-color(Severity.attention) : Theme.muted;
+                                }
+                            }
+                            if root.item.can-pick-spool: Image {
+                                cross-axis-self-alignment: center;
+                                source: Icons.filament-spool;
+                                colorize: Theme.muted;
+                                width: Theme.icon-large;
+                                height: Theme.icon-large;
                             }
                         }
-                        if root.sets-filament: IconButton {
-                            width: 152px;
-                            icon: Icons.thermal-nozzle;
-                            text: root.temperature-text == "" ? "- " + Units.celsius-symbol : root.temperature-text;
-                            horizontal: true;
-                            clicked => {
-                                temperature-entry.title = @tr("Nozzle temperature · {}", root.item.title);
-                                temperature-entry.text = root.item.temperature > 0 ? root.item.temperature : "";
-                                temperature-entry.open = true;
-                            }
+                        pick-touch := TouchArea {
+                            enabled: root.item.can-pick-spool;
+                            clicked => { SpoolPicker.show-lane(MmuDialogs.gate-row, root.item.spool-id, root.item.title); }
                         }
                     }
-                    // What the lane's spool says: values that differ from the copy above in the warning colour.
-                    if root.item.spool-differs: HorizontalLayout {
+                    if root.sets-filament: IconButton {
+                        width: 152px;
+                        icon: Icons.thermal-nozzle;
+                        text: root.temperature-text == "" ? "- " + Units.celsius-symbol : root.temperature-text;
+                        horizontal: true;
+                        clicked => {
+                            temperature-entry.title = @tr("Nozzle temperature · {}", root.item.title);
+                            temperature-entry.text = root.item.temperature > 0 ? root.item.temperature : "";
+                            temperature-entry.open = true;
+                        }
+                    }
+                }
+                // What the lane's spool says: values that differ from the copy above in the warning colour; the row
+                // takes them over.
+                if root.item.spool-differs: Rectangle {
+                    height: Theme.touch;
+                    border-radius: Theme.radius;
+                    background: take-touch.pressed ? Theme.surface-active : Theme.surface-raised;
+                    accessible-role: button;
+                    accessible-label: @tr("Take from Spoolman");
+                    HorizontalLayout {
+                        padding-right: Theme.padding;
                         spacing: Theme.spacing;
-                        height: Theme.touch;
-                        FilamentSwatch {
-                            cross-axis-self-alignment: center;
-                            width: 14px;
-                            height: 36px;
-                            radius: 4px;
+                        FilamentEdge {
                             colors: FilamentColors.generic(root.item.spool-colors);
+                            gap-color: take-touch.pressed ? Theme.surface-active : Theme.surface-raised;
+                            ground: Theme.surface;
                         }
                         VerticalLayout {
                             horizontal-stretch: 1;
@@ -167,22 +209,15 @@ export component GateDialog inherits Scrim {
                                 value-color: StateIcons.severity-color(Severity.attention);
                             }
                         }
+                        Image {
+                            cross-axis-self-alignment: center;
+                            source: Icons.ui-refresh;
+                            colorize: root.item.can-refresh-spool ? Theme.muted : Theme.disabled-foreground;
+                            width: Theme.icon-large;
+                            height: Theme.icon-large;
+                        }
                     }
-                }
-                // With Spoolman the tile takes the filament of a spool; where the copy differs, it can take it again.
-                VerticalLayout {
-                    width: 240px;
-                    spacing: Theme.spacing;
-                    if root.item.can-pick-spool: IconButton {
-                        icon: Icons.filament-spool;
-                        text: root.item.spool-id >= 0 ? @tr("Change spool") : @tr("Pick spool");
-                        horizontal: true;
-                        clicked => { SpoolPicker.show-lane(MmuDialogs.gate-row, root.item.spool-id, root.item.title); }
-                    }
-                    if root.item.spool-differs: IconButton {
-                        icon: Icons.ui-refresh;
-                        text: @tr("Take from Spoolman");
-                        horizontal: true;
+                    take-touch := TouchArea {
                         enabled: root.item.can-refresh-spool;
                         clicked => { Actions.lane-refresh-spool(MmuDialogs.gate-row); }
                     }
@@ -221,6 +256,7 @@ export component GateDialog inherits Scrim {
             if root.item.active-spool-differs: ActiveSpoolNotice {
                 title: root.item.active-spool-title;
                 colors: root.item.active-spool-colors;
+                ground: Theme.surface;
             }
 
             // What moves filament waits for the end of the print; the settings below stay.
@@ -230,7 +266,33 @@ export component GateDialog inherits Scrim {
                 color: Theme.muted;
                 font-size: Theme.font-small;
             }
-            if !Printer.motion-locked && Printer.has-mmu && !root.item.selected && Printer.mmu-filament == "loaded": IconLabel {
+            // The lane feeds a head that is not on the carriage: what needs the nozzle waits for it (the core decides).
+            if root.docked: HorizontalLayout {
+                spacing: Theme.spacing;
+                IconLabel {
+                    horizontal-stretch: 1;
+                    icon: Icons.ui-info;
+                    text: @tr("{} is not mounted", root.item.docked-head);
+                    color: StateIcons.severity-color(Severity.info);
+                    font-size: Theme.font-small;
+                }
+                if root.pick-up-possible: IconButton {
+                    width: 200px;
+                    height: Theme.touch;
+                    icon: Icons.mmu-tool-head;
+                    text: @tr("Pick up {}", root.item.docked-head);
+                    horizontal: true;
+                    enabled: !Printer.motion-locked && Printer.changer-ready;
+                    clicked => {
+                        if (root.dock.pick-up == "macro") {
+                            Actions.run-macro(root.dock.pick-up-macro);
+                        } else {
+                            Actions.pick-up-head(root.dock.name);
+                        }
+                    }
+                }
+            }
+            if !Printer.motion-locked && Printer.has-mmu && root.item.index >= 0 && !root.item.selected && Printer.mmu-filament == "loaded": IconLabel {
                 icon: Icons.ui-info;
                 text: @tr("Unload first: Happy Hare selects a gate only without loaded filament.");
                 color: Theme.muted;
@@ -239,46 +301,42 @@ export component GateDialog inherits Scrim {
             HorizontalLayout {
                 spacing: Theme.spacing;
                 height: 76px;
-                if Printer.has-mmu: IconButton {
+                if Printer.has-mmu && root.item.index >= 0: IconButton {
                     icon: Icons.mmu-select-gate;
                     text: @tr("Select");
                     // Happy Hare changes the gate only with the filament unloaded.
                     enabled: !Printer.motion-locked && !root.item.selected && Printer.mmu-filament != "loaded";
                     clicked => {
                         Actions.mmu-select-gate(root.item.index);
-                        root.close();
                     }
                 }
                 // The loaded tile unloads, any other loads.
                 if !root.item.loaded: IconButton {
                     icon: Icons.mmu-load;
                     text: @tr("Load");
-                    enabled: !Printer.motion-locked && (!Printer.has-mmu || Printer.mmu-filament != "loaded") && root.item.availability != "empty";
+                    enabled: !Printer.motion-locked && !root.docked && (!Printer.has-mmu || Printer.mmu-filament != "loaded") && root.item.availability != "empty";
                     clicked => {
                         Actions.lane-load(MmuDialogs.gate-row);
-                        root.close();
                     }
                 }
                 if root.item.loaded: IconButton {
                     icon: Icons.mmu-unload;
                     text: @tr("Unload");
-                    enabled: !Printer.motion-locked;
+                    enabled: !Printer.motion-locked && !root.docked;
                     clicked => {
                         Actions.lane-unload(MmuDialogs.gate-row);
-                        root.close();
                     }
                 }
-                if Printer.has-mmu: IconButton {
+                if Printer.has-mmu && root.item.index >= 0: IconButton {
                     icon: Icons.mmu-preload;
                     text: @tr("Preload");
                     // Happy Hare refuses to preload while printing.
                     enabled: !Printer.motion-locked;
                     clicked => {
                         Actions.mmu-preload(root.item.index);
-                        root.close();
                     }
                 }
-                if Printer.has-mmu: IconButton {
+                if Printer.has-mmu && root.item.index >= 0: IconButton {
                     icon: Icons.mmu-check-gate;
                     text: @tr("Check");
                     enabled: !Printer.motion-locked;
@@ -288,10 +346,9 @@ export component GateDialog inherits Scrim {
                         } else {
                             Actions.mmu-check-gate(root.item.index);
                         }
-                        root.close();
                     }
                 }
-                IconButton {
+                if root.item.availability != "": IconButton {
                     icon: Icons.mmu-eject;
                     text: @tr("Eject");
                     enabled: !Printer.motion-locked && root.item.availability != "empty";
@@ -300,7 +357,6 @@ export component GateDialog inherits Scrim {
                         Confirm.ask(@tr("Eject filament"), Printer.has-mmu
                             ? @tr("Pulls the filament of gate {} out of the MMU. If it is loaded, it is only unloaded; eject again to pull it out.", root.item.index)
                             : @tr("Pulls the filament of {} out of its unit.", root.item.title), "lane-eject", MmuDialogs.gate-row, false);
-                        root.close();
                     }
                 }
             }
@@ -315,7 +371,7 @@ export component GateDialog inherits Scrim {
             }
             if root.sets-filament: HorizontalLayout {
                 spacing: Theme.spacing;
-                for swatch in GateFilaments.colors: ColorSwatch {
+                for swatch in GateFilaments.colors: ColorChoice {
                     horizontal-stretch: 1;
                     swatch: swatch;
                     checked: root.item.has-color && root.item.colors.first == swatch;
@@ -387,7 +443,6 @@ export component BypassDialog inherits Scrim {
                     enabled: !Printer.motion-locked && !Printer.mmu-bypass && Printer.mmu-filament != "loaded";
                     clicked => {
                         Actions.mmu-select-bypass();
-                        root.close();
                     }
                 }
                 IconButton {
@@ -396,7 +451,6 @@ export component BypassDialog inherits Scrim {
                     enabled: !Printer.motion-locked && Printer.mmu-filament != "loaded";
                     clicked => {
                         Actions.mmu-load-bypass();
-                        root.close();
                     }
                 }
             }

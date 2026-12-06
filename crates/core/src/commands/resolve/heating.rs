@@ -11,11 +11,15 @@ pub(super) fn target(heater: &str, target: f64) -> Command {
     Command::SetHeaterTarget { heater: heater.to_owned(), target: target.max(0.0) }
 }
 
-/// Heats the nozzle in use (that of the mounted head; with no head mounted none) and, if there is one, the bed.
+/// Heats the nozzle in use (that of the mounted head, with no head mounted none; without heads the active extruder)
+/// and, if there is one, the bed.
 pub(super) fn preset(status: &PrinterStatus, extruder: f64, bed: f64) -> Vec<Command> {
     let tree = MachineTree::build(status);
-    let mut commands: Vec<Command> =
-        tree.selected_extruder().map(|nozzle| target(nozzle, extruder)).into_iter().collect();
+    let mut commands: Vec<Command> = tree
+        .selected_extruder(status.extruder.active_name())
+        .map(|nozzle| target(nozzle, extruder))
+        .into_iter()
+        .collect();
     if status.heater(BED_HEATER).is_some() {
         commands.push(target(BED_HEATER, bed));
     }
@@ -56,7 +60,13 @@ pub(super) fn step_tuning(
     Ok(vec![Command::SetTuning { key, value: key.stepped(current, direction) }])
 }
 
-pub(super) fn reset_tuning(setup: &Setup, key: TuningKey) -> Result<Vec<Command>, CommandError> {
-    let value = setup.tuning.get(key).ok_or_else(|| CommandError::TuningNotConfigured(key.id().to_owned()))?;
+/// Back to the configured value; that of the active extruder for the values configured per extruder.
+pub(super) fn reset_tuning(
+    setup: &Setup,
+    status: &PrinterStatus,
+    key: TuningKey,
+) -> Result<Vec<Command>, CommandError> {
+    let configured = setup.tuning.get(key, status.extruder.active_name());
+    let value = configured.ok_or_else(|| CommandError::TuningNotConfigured(key.id().to_owned()))?;
     Ok(vec![Command::SetTuning { key, value }])
 }

@@ -82,11 +82,13 @@ impl Session<'_> {
         let spool_events = self.outputs.events.clone();
         let running_events = self.outputs.events.clone();
         let events = self.outputs.events.clone();
+        let left_on_purpose = self.left_on_purpose.clone();
         let failed = move |error: CallError| {
-            let error = match error {
-                CallError::Rpc(rpc) => CommandError::Rejected(rpc.message),
-                CallError::Closed => CommandError::ConnectionClosed,
-            };
+            if matches!(error, CallError::Closed) && left_on_purpose.load(Ordering::SeqCst) {
+                log::debug!("{method} cut off: the session was left on purpose");
+                return;
+            }
+            let error = command_error(error);
             log::info!("{method} failed: {error}");
             let _ = events.send(Event::CommandFailed { command, error });
         };
@@ -140,6 +142,15 @@ impl Session<'_> {
     fn refuse(&self, command: Command, error: CommandError) {
         log::debug!("command {command:?} refused: {error}");
         self.outputs.event(Event::CommandFailed { command, error });
+    }
+}
+
+/// Why a call that went out failed, as a command reports it.
+pub(super) fn command_error(error: CallError) -> CommandError {
+    match error {
+        CallError::Rpc(rpc) => CommandError::Rejected(rpc.message),
+        CallError::Closed => CommandError::ConnectionClosed,
+        timed_out @ CallError::TimedOut => CommandError::Rejected(timed_out.to_string()),
     }
 }
 
@@ -203,6 +214,7 @@ impl MacroRunAnswer {
         let error = error.map(|error| match error {
             CallError::Rpc(rpc) => rpc.message.clone(),
             CallError::Closed => CommandError::ConnectionClosed.to_string(),
+            CallError::TimedOut => error.to_string(),
         });
         let answer = RunAnswer { id: self.id, error, time: unix_now() };
         let unsent = if closed { Some(answer) } else { self.answers.send(answer).err().map(|unsent| unsent.0) };

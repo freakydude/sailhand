@@ -5,6 +5,10 @@
 // What a state or a message means; each meaning has one colour (`StateIcons.severity-color`).
 export enum Severity { neutral, calm, fine, running, attention, error, info }
 
+// What the places for a spool are called on the first Filament tab (decided in the core): Happy Hare alone "Gates",
+// AFC or kinds mixed "Lanes", direct feeds only "Spools".
+export enum LaneWord { gates, lanes, spools }
+
 export enum Page { print, motion, temperature, filament, changer, routines, console, system, settings, updates, network, printers }
 
 // The scale under a temperature (`TemperatureScale`), decided in the core; `shown` is false without a `max_temp`.
@@ -223,7 +227,7 @@ export struct MmuGateItem {
     material: string,
     colors: BarColors,
     has-color: bool,
-    // Tools that take their filament from this gate, as "T0 T3"; empty without one.
+    // Tools that take their filament from this gate, as "T0 T3"; empty without one. Shown as a muted "→ T0 T3".
     tools: string,
     // How the tools of the compared file that print from this gate fit (`ToolMatchItem.verdict`, the worst of them).
     file-verdict: string,
@@ -266,6 +270,10 @@ export struct MmuGateItem {
     active-spool-differs: bool,
     active-spool-title: string,
     active-spool-colors: BarColors,
+    // The lane feeds a head that is not on the carriage (decided in the core): its label ("T1"), else "". What needs the
+    // nozzle (load, extrude) waits for the head; `docked-head-row` is its row in `Printer.heads`, for "Pick up T1".
+    docked-head: string,
+    docked-head-row: int,
 }
 
 // A page of tiles on the Gates tab: a run of rows of `Printer.mmu-gates` (the gates of one unit, at most five), the
@@ -282,7 +290,7 @@ export struct MmuGatePage {
     last-gate: int,
 }
 
-// The pages a view of the Gates tab has in `Printer.mmu-pages` (all gates, or one head's): where they start, how many
+// The pages of the first Filament tab in `Printer.mmu-pages` (all units and heads together): where they start, how many
 // there are and the one it opens on.
 export struct MmuPageRange {
     first: int,
@@ -305,6 +313,8 @@ export struct AfcToolItem {
     lane: string,
     // Row of the lane's tile in `Printer.mmu-gates`, -1 without tile.
     lane-row: int,
+    // The head the lane feeds where there are several heads ("T1"), else "".
+    head: string,
 }
 
 // A tool of the MMU and the gate it takes its filament from (Happy Hare's tool-to-gate map).
@@ -314,6 +324,8 @@ export struct ToolMatchItem {
     gate: int,
     // Row of that gate in `Printer.mmu-gates` (gate indices need not be positions), -1 without gate.
     gate-row: int,
+    // The head the gate feeds where there are several heads ("T0"), else "".
+    head: string,
     // What the file of the job asks of the tool (see `Printer.mmu-match-file`); empty when it does not use the tool.
     used: bool,
     // The slicer's colour with its alpha, one at most (`count` 0 without).
@@ -521,7 +533,7 @@ export struct ConsoleItem {
 
 // Where a person deals with an incident; a message jumps there (`Navigation.go(place, name)`). The name tells which
 // one: the heater of `heater` and `routine-pid`, the macro of `routine-macro`, the message of `console` (its id).
-export enum Place { none, connection, print, afc-service, changer-service, spools, heater, console, macro-settings, routine-macro, routine-bed, routine-pid }
+export enum Place { none, connection, print, afc-service, changer-service, changer-heads, spools, heater, console, macro-settings, routine-macro, routine-bed, routine-pid }
 
 export struct MessageItem {
     id: int,

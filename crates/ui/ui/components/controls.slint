@@ -4,7 +4,6 @@ import { Theme } from "../theme.slint";
 import { Units } from "../units.slint";
 import { StateIcons } from "../state-icons.slint";
 import { Severity } from "../structs.slint";
-import { Icons } from "../icons.slint";
 
 // Small explanatory text in the muted colour.
 export component Note inherits Text {
@@ -29,10 +28,16 @@ export enum ButtonKind { normal, accent, danger }
 export component IconButton inherits Rectangle {
     in property <image> icon;
     in property <string> text;
+    // A number beside `text` (above it without `horizontal`), never shortened: only `text` gives way when room is
+    // short, so `PETG-CF15 Carb…  240/80` keeps what the button does.
+    in property <string> value;
     in property <bool> enabled: true;
     in property <bool> checked;
-    // What the button does has taken effect and is fine (homed, levelled): marked like `checked`, but in `success`.
+    // What the button does has taken effect and is fine (homed, levelled): marked like `checked`, but in `success`,
+    // and `done-icon` (the action's icon with a tick) in place of `icon`. The changed shape tells it apart from
+    // `checked`, as the accent can be green as well.
     in property <bool> done;
+    in property <image> done-icon;
     in property <ButtonKind> kind: ButtonKind.normal;
     in property <length> icon-size: Theme.icon;
     // Icon left of the text instead of above it.
@@ -47,6 +52,9 @@ export component IconButton inherits Rectangle {
     property <color> base: root.kind == ButtonKind.accent ? Theme.accent : root.kind == ButtonKind.danger ? Theme.danger-fill : root.marked ? Theme.surface-active : Theme.surface-raised;
     property <color> pressed: root.kind == ButtonKind.accent ? Theme.accent-pressed : root.kind == ButtonKind.danger ? Theme.danger-fill-pressed : Theme.surface-active;
     property <color> content: !root.enabled ? Theme.disabled-foreground : root.kind == ButtonKind.accent ? Theme.on-accent : Theme.foreground;
+    property <bool> shows-done: root.done && root.kind == ButtonKind.normal;
+    property <image> shown-icon: root.shows-done ? root.done-icon : root.icon;
+    property <color> icon-color: root.shows-done && root.enabled ? StateIcons.severity-color(Severity.fine) : root.content;
 
     min-width: Theme.touch;
     min-height: Theme.touch;
@@ -69,17 +77,6 @@ export component IconButton inherits Rectangle {
         clicked => { root.clicked(); }
     }
 
-    // Beside the green border a shape marks `done`, as the accent can be green as well. Placed by x/y, so the
-    // content does not move.
-    if root.done && root.kind == ButtonKind.normal: Image {
-        source: Icons.ui-check;
-        colorize: StateIcons.severity-color(Severity.fine);
-        width: Theme.icon-compact;
-        height: Theme.icon-compact;
-        x: root.width - self.width - Theme.spacing-tight;
-        y: Theme.spacing-tight;
-    }
-
     if !root.horizontal: VerticalLayout {
         padding: Theme.spacing-small;
         spacing: Theme.spacing-tight;
@@ -87,19 +84,37 @@ export component IconButton inherits Rectangle {
         // Fixed only along the column: a fixed width would cap the width of the column and so of the button.
         // `contain` draws the icon at its size, centred.
         if root.has-icon: Image {
-            source: root.icon;
-            colorize: root.content;
+            source: root.shown-icon;
+            colorize: root.icon-color;
             image-fit: contain;
             min-width: root.icon-size;
             height: root.icon-size;
         }
-        if root.text != "": Text {
+        if root.text != "" && root.value == "": Text {
             text: root.text;
             color: root.content;
             font-size: root.has-icon ? Theme.font-small : Theme.font-normal;
             font-weight: root.has-icon ? 400 : 600;
             horizontal-alignment: center;
             overflow: elide;
+        }
+        if root.value != "": HorizontalLayout {
+            alignment: center;
+            if root.text != "": Text {
+                text: root.text;
+                color: root.content;
+                font-size: root.has-icon ? Theme.font-small : Theme.font-normal;
+                font-weight: root.has-icon ? 400 : 600;
+                overflow: elide;
+            }
+            Text {
+                overflow: elide;
+                text: (root.text != "" ? "  " : "") + root.value;
+                min-width: self.preferred-width;
+                color: root.content;
+                font-size: root.has-icon ? Theme.font-small : Theme.font-normal;
+                font-weight: root.has-icon ? 400 : 600;
+            }
         }
     }
 
@@ -110,8 +125,8 @@ export component IconButton inherits Rectangle {
         alignment: root.align-start ? LayoutAlignment.start : LayoutAlignment.center;
         // Fixed only along the row, so the icon does not cap the height of the button (see above).
         if root.has-icon: Image {
-            source: root.icon;
-            colorize: root.content;
+            source: root.shown-icon;
+            colorize: root.icon-color;
             image-fit: contain;
             width: root.icon-size;
             min-height: root.icon-size;
@@ -794,15 +809,20 @@ export component IconLabel inherits HorizontalLayout {
     }
 }
 
-// A row with an icon, a name and its value, "Off", a slider and "100%": the dimmer of a light or of the display. The
-// callbacks do the work; `value-text` may use `shown`, the value under the finger.
+// A row with an icon, a name and its value, "Off", a slider and "100%": the dimmer of a light or of the display and the
+// speed of a fan. The callbacks do the work; `value-text` may use `shown`, the value under the finger. `value-trail`
+// stands after it, never shortened. Without `controllable` (Klipper switches the fan itself) the row only shows how
+// fast it runs: a bar and "Auto" instead of buttons and slider.
 export component SliderRow inherits Rectangle {
     in property <image> icon;
     in property <color> icon-color;
     in property <string> label;
     in property <string> value-text;
+    in property <string> value-trail;
+    in property <color> value-color: Theme.foreground;
     in property <float> value;
     in property <float> minimum: 0;
+    in property <bool> controllable: true;
     out property <float> shown: slider.shown;
     callback off-clicked;
     callback full-clicked;
@@ -826,30 +846,51 @@ export component SliderRow inherits Rectangle {
             alignment: center;
             width: 170px;
             Text { text: root.label; color: Theme.muted; font-size: Theme.font-small; overflow: elide; }
-            Text {
-                overflow: elide;
+            TextWithValue {
                 text: root.value-text;
-                color: Theme.foreground;
+                value: root.value-trail;
+                separator: "  ·  ";
+                color: root.value-color;
                 font-size: Theme.font-normal;
                 font-weight: 600;
             }
         }
-        IconButton {
+        if root.controllable: IconButton {
             width: Theme.button-narrow;
             text: @tr("Off");
             clicked => { root.off-clicked(); }
         }
-        slider := TouchSlider {
-            cross-axis-self-alignment: center;
+        // The slider and the bar of an automatic fan share the place; the hidden one gives up its room.
+        Rectangle {
             horizontal-stretch: 1;
-            minimum: root.minimum;
-            value: root.value;
-            changed(level) => { root.changed(level); }
+            slider := TouchSlider {
+                y: (parent.height - self.height) / 2;
+                width: parent.width;
+                visible: root.controllable;
+                minimum: root.minimum;
+                value: root.value;
+                changed(level) => { root.changed(level); }
+            }
+            if !root.controllable: ProgressBar {
+                y: (parent.height - self.height) / 2;
+                width: parent.width;
+                progress: root.value / 100;
+                bar-color: Theme.accent;
+            }
         }
-        IconButton {
+        if root.controllable: IconButton {
             width: Theme.button-narrow;
             text: Units.percent(100);
             clicked => { root.full-clicked(); }
+        }
+        if !root.controllable: Text {
+            overflow: elide;
+            width: 64px;
+            text: @tr("Auto");
+            color: Theme.muted;
+            font-size: Theme.font-small;
+            horizontal-alignment: center;
+            vertical-alignment: center;
         }
     }
 }

@@ -1,15 +1,19 @@
 //! The extruder beside its heater: pressure advance, whether it may move, and its limits from the configuration.
 
+use crate::sources::ObjectStore;
 use crate::sources::fields::{flag, number};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
 /// The extruder Klipper starts with, and the one a printer without a reported active extruder has.
-const MAIN_EXTRUDER: &str = "extruder";
+pub(super) const MAIN_EXTRUDER: &str = "extruder";
 
 /// Klipper's default of `max_extrude_only_distance` in mm.
 const DEFAULT_MAX_EXTRUDE_ONLY_MM: f64 = 50.0;
 
+/// The active extruder (`toolhead.extruder`): Klipper's `SET_PRESSURE_ADVANCE` without `EXTRUDER=` sets it
+/// (klippy/kinematics/extruder.py `cmd_default_SET_PRESSURE_ADVANCE`) and moves of the extruder alone drive it, so its
+/// values are the ones shown beside them. The other extruders are subscribed with all fields as extra heaters.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExtruderState {
     pub pressure_advance: f64,
@@ -19,7 +23,8 @@ pub struct ExtruderState {
     pub filament_diameters: BTreeMap<String, f64>,
     /// The extruder the toolhead moves (`toolhead.extruder`); `None` until reported.
     pub active: Option<String>,
-    /// Configured `max_extrude_only_distance` in mm: Klipper refuses longer moves of the extruder alone.
+    /// Configured `max_extrude_only_distance` in mm of the active extruder: Klipper refuses longer moves of the
+    /// extruder alone.
     pub max_extrude_only_mm: Option<f64>,
 }
 
@@ -54,9 +59,15 @@ impl ExtruderState {
     }
 }
 
-/// `toolhead` names the active extruder, `settings` is `configfile.settings` (all configured sections).
-pub(super) fn read_extruder(extruder: &Value, toolhead: &Value, settings: Option<&Value>) -> ExtruderState {
-    let configuration = settings.and_then(|settings| settings.get(MAIN_EXTRUDER));
+/// The state of the extruder `toolhead` names as active; `settings` is `configfile.settings` (all configured sections).
+pub(super) fn read_extruder(store: &ObjectStore) -> ExtruderState {
+    let toolhead = store.object("toolhead").unwrap_or(&Value::Null);
+    // Without an extruder Klipper reports "" (klippy/kinematics/extruder.py `DummyExtruder.get_name`).
+    let active = toolhead.get("extruder").and_then(Value::as_str).filter(|name| !name.is_empty()).map(str::to_owned);
+    let active_name = active.as_deref().unwrap_or(MAIN_EXTRUDER);
+    let extruder = store.object(active_name).unwrap_or(&Value::Null);
+    let settings = store.object("configfile").and_then(|configfile| configfile.get("settings"));
+    let configuration = settings.and_then(|settings| settings.get(active_name));
     let filament_diameters = settings
         .and_then(Value::as_object)
         .into_iter()
@@ -69,8 +80,7 @@ pub(super) fn read_extruder(extruder: &Value, toolhead: &Value, settings: Option
         smooth_time: number(extruder, "smooth_time"),
         can_extrude: flag(extruder, "can_extrude"),
         filament_diameters,
-        // Without an extruder Klipper reports "" (klippy/kinematics/extruder.py `DummyExtruder.get_name`).
-        active: toolhead.get("extruder").and_then(Value::as_str).filter(|name| !name.is_empty()).map(str::to_owned),
+        active,
         max_extrude_only_mm: configuration
             .and_then(|section| section.get("max_extrude_only_distance"))
             .and_then(Value::as_f64),
@@ -78,7 +88,7 @@ pub(super) fn read_extruder(extruder: &Value, toolhead: &Value, settings: Option
 }
 
 /// `extruder` or `extruder<n>`.
-fn is_extruder_section(name: &str) -> bool {
+pub(super) fn is_extruder_section(name: &str) -> bool {
     name.strip_prefix(MAIN_EXTRUDER).is_some_and(|rest| rest.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
@@ -109,6 +119,24 @@ mod tests {
             "configfile": { "settings": { "extruder": { "max_extrude_only_distance": 100.0 } } }
         }));
         assert_eq!(status.extruder.max_extrude_only_mm, Some(100.0));
+    }
+
+    #[test]
+    fn values_and_limit_follow_the_active_extruder() {
+        let status = status(json!({
+            "toolhead": { "extruder": "extruder1" },
+            "extruder": { "pressure_advance": 0.04, "smooth_time": 0.04, "can_extrude": true },
+            "extruder1": { "pressure_advance": 0.06, "smooth_time": 0.02, "can_extrude": false },
+            "configfile": { "settings": {
+                "extruder": { "max_extrude_only_distance": 100.0 },
+                "extruder1": { "max_extrude_only_distance": 150.0 }
+            } }
+        }));
+
+        let extruder = &status.extruder;
+        assert_eq!((extruder.pressure_advance, extruder.smooth_time), (0.06, 0.02));
+        assert!(!extruder.can_extrude);
+        assert_eq!(extruder.max_extrude_only_mm, Some(150.0));
     }
 
     #[test]

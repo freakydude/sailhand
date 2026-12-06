@@ -274,6 +274,7 @@ pub fn load_path(status: &PrinterStatus, lane: &LaneId) -> Option<LoadPath> {
         LaneId::Gate(gate) => status.happy_hare().and_then(|mmu| gate_path(mmu, &status.filament_sensors, *gate)),
         LaneId::Bypass => status.happy_hare().map(bypass_path),
         LaneId::Afc(name) => status.afc.as_ref().and_then(|afc| afc_lane_path(afc, &status.filament_sensors, name)),
+        LaneId::Head(_) => None,
     }
 }
 

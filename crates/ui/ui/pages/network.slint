@@ -88,21 +88,17 @@ component WifiRow inherits ListRow {
 }
 
 // One adapter of the list: a tap selects it; the icon tells kind and status.
-component AdapterRow inherits Rectangle {
+component AdapterRow inherits ListRow {
     in property <AdapterItem> adapter;
     in property <bool> selected;
     property <bool> connected: root.adapter.status == AdapterStatus.connected;
     property <bool> connecting: root.adapter.status == AdapterStatus.connecting;
     property <bool> unavailable: root.adapter.status == AdapterStatus.unavailable;
-    height: Theme.row-height-small;
-    border-radius: Theme.radius;
-    background: row-touch.pressed ? Theme.surface-active : Theme.surface-raised;
-    accessible-role: button;
+    tappable: true;
+    active: root.selected;
     accessible-label: root.adapter.interface;
+    clicked => { Network.select(root.adapter.interface); }
 
-    row-touch := TouchArea {
-        clicked => { Network.select(root.adapter.interface); }
-    }
     HorizontalLayout {
         padding-left: Theme.padding;
         padding-right: Theme.padding;
@@ -142,11 +138,6 @@ component AdapterRow inherits Rectangle {
                 overflow: elide;
             }
         }
-    }
-    Rectangle {
-        border-radius: Theme.radius;
-        border-width: root.selected ? 2px : 0px;
-        border-color: Theme.accent;
     }
 }
 

@@ -5,7 +5,7 @@ import { StateIcons } from "../state-icons.slint";
 import { Icons } from "../icons.slint";
 import { Actions, Printer, SpoolPicker, Severity } from "../state.slint";
 import { ButtonKind, IconButton, IconLabel, ScrollList, TextWithValue } from "controls.slint";
-import { FilamentColors, FilamentSwatch } from "filament-swatch.slint";
+import { FilamentColors, FilamentEdge } from "filament-swatch.slint";
 import { NumberEntryDialog } from "entry-dialogs.slint";
 import { DialogHeader, DialogPanel, Scrim } from "dialog.slint";
 
@@ -58,15 +58,15 @@ export component SpoolDialog inherits Scrim {
                         }
                     }
                     HorizontalLayout {
-                        padding-left: Theme.dialog-padding;
+                        // The selection border takes 2 px; the colour edge sits inside it, otherwise it forms the corner of the row.
+                        padding: spool.id == root.selected ? 2px : 0px;
                         padding-right: Theme.dialog-padding;
                         spacing: Theme.spacing;
-                        FilamentSwatch {
-                            cross-axis-self-alignment: center;
-                            width: 14px;
-                            height: 34px;
-                            radius: 4px;
+                        FilamentEdge {
+                            inset: spool.id == root.selected ? 2px : 0px;
                             colors: FilamentColors.generic(spool.colors);
+                            gap-color: spool.id == root.selected ? Theme.surface-active : Theme.surface-raised;
+                            ground: spool.id == root.selected ? self.gap-color : Theme.surface;
                         }
                         VerticalLayout {
                             alignment: center;

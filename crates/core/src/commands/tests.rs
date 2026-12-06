@@ -173,17 +173,23 @@ fn an_eddy_probe_has_no_probe_calibrate_but_its_own_command() {
 #[test]
 fn the_toolhead_moves_over_the_bed_centre_by_nozzle_or_sensor() {
     let mut status = PrinterStatus { motion: motion_at([10.0, 10.0, 5.0, 0.0]), ..PrinterStatus::default() };
+    // A G-code offset of X +2, Y -3: the centre lies where the toolhead stands, G1 takes G-code coordinates.
+    status.motion.gcode_position = [8.0, 13.0, 5.0, 0.0];
     status.calibration.eddy =
         Some(crate::sources::klipper::EddyProbe { name: "eddy".into(), offset: [-21.0, 4.5], ..Default::default() });
     let sources = printer(&["probe_eddy_current eddy"]);
-    let go = |over| Command::MoveToBedCentre { over }.resolve(&sources, &status);
-    assert_eq!(go(CentreOf::Nozzle), Ok(vec![Command::MoveXy { x: 150.0, y: 150.0 }]));
-    assert_eq!(go(CentreOf::Sensor), Ok(vec![Command::MoveXy { x: 171.0, y: 145.5 }]));
-    assert_eq!(script(Command::MoveXy { x: 171.0, y: 145.5 }), "G90\nG1 X171 Y145.5 F6000");
+    let go = |over| {
+        let commands = Command::MoveToBedCentre { over }.resolve(&sources, &status).unwrap();
+        assert_eq!(commands.len(), 1);
+        script(commands.into_iter().next().unwrap())
+    };
+    let moved = "SAVE_GCODE_STATE NAME=sailhand_move\nG90\nG1 X148 Y153 F6000\nRESTORE_GCODE_STATE NAME=sailhand_move";
+    assert_eq!(go(CentreOf::Nozzle), moved);
+    assert!(go(CentreOf::Sensor).contains("G1 X169 Y148.5 F6000"));
     let without = Command::MoveToBedCentre { over: CentreOf::Nozzle }.resolve(&sources, &PrinterStatus::default());
     assert_eq!(without, Err(CommandError::NoEddyProbe));
     assert!(Command::MoveToBedCentre { over: CentreOf::Sensor }.moves_machine());
-    assert!(Command::MoveXy { x: 1.0, y: 1.0 }.loses_print_position());
+    assert!(Command::MoveToBedCentre { over: CentreOf::Sensor }.loses_print_position());
 }
 
 #[test]
@@ -806,6 +812,7 @@ fn head_commands_become_the_plugins_g_code() {
     assert_eq!(script(Command::PickUpHead { head: "left".into() }), "SELECT_TOOL TOOL=left");
     assert_eq!(script(Command::InitializeToolchanger { recover: true }), "INITIALIZE_TOOLCHANGER RECOVER=1");
     assert!(Command::PickUpHead { head: "two words".into() }.to_call().is_none());
+    assert_eq!(script(Command::RunTool { tool: 3 }), "T3");
 }
 
 #[test]
@@ -825,4 +832,44 @@ fn drop_head_uses_the_command_of_the_changer_the_heads_come_from() {
     assert_eq!(Command::DropHead.resolve(&sources, &afc_changer), gcode("AFC_UNSELECT_TOOL"));
     assert_eq!(Command::DropHead.resolve(&printer(&[]), &afc_changer), Err(CommandError::NoDropCommand));
     assert!(Command::DropHead.moves_machine());
+}
+
+#[test]
+fn the_direct_feed_of_a_head_loads_only_while_the_head_is_mounted() {
+    let head = || LaneId::Head("T1".into());
+    let docked = status_with_heads(Some("T0"));
+    let mounted = status_with_heads(Some("T1"));
+    let sources = printer(&[]);
+
+    assert_eq!(
+        Command::LoadLane { lane: head() }.resolve(&sources, &docked),
+        Err(CommandError::HeadNotMounted("T1".into()))
+    );
+    assert_eq!(
+        Command::UnloadLane { lane: head() }.resolve(&sources, &docked),
+        Err(CommandError::HeadNotMounted("T1".into()))
+    );
+    assert_ne!(
+        Command::LoadLane { lane: head() }.resolve(&sources, &mounted),
+        Err(CommandError::HeadNotMounted("T1".into()))
+    );
+    assert_eq!(Command::EjectLane { lane: head() }.resolve(&sources, &mounted), Err(CommandError::NotForDirectFeed));
+    assert_eq!(
+        Command::LoadLane { lane: LaneId::Head("T9".into()) }.resolve(&sources, &mounted),
+        Err(CommandError::UnknownHead("T9".into()))
+    );
+}
+
+#[test]
+fn the_spool_of_a_direct_feed_is_assigned_through_the_tool_of_its_head() {
+    use crate::sources::tool_macros::ToolSpool;
+    let mut status = status_with_heads(Some("T0"));
+    status.tool_spools = vec![ToolSpool { tool: 1, macro_name: "T1".into(), spool_id: None, active: false }];
+    let assign = Command::AssignLaneSpool { lane: LaneId::Head("T1".into()), spool_id: Some(4) };
+
+    let through_lane = assign.resolve(&printer(&[]), &status);
+    let through_tool = Command::AssignToolSpool { tool: 1, spool_id: Some(4) }.resolve(&printer(&[]), &status);
+
+    assert!(through_lane.is_ok());
+    assert_eq!(through_lane, through_tool);
 }

@@ -11,6 +11,7 @@ mod motion;
 
 use super::{Command, CommandError};
 use crate::domain::heads;
+use crate::domain::machine_tree::LaneId;
 use crate::sources::{PrinterStatus, Sources, afc, tool_macros};
 
 impl Command {
@@ -27,7 +28,7 @@ impl Command {
             Self::ApplyZOffset => calibration::apply_z_offset(setup),
             Self::CalibrateZ => calibration::calibrate_z(setup)?,
             Self::CalibrateEddyDriveCurrent => calibration::eddy_drive_current(setup)?,
-            Self::MoveToBedCentre { over } => calibration::move_to_bed_centre(status, over)?,
+            Self::MoveToBedCentre { over } => calibration::move_to_bed_centre(setup, status, over)?,
             Self::TestZ { .. } | Self::ScrewAdjusted | Self::AcceptCalibration | Self::AbortCalibration => {
                 calibration::within_mode(self, mode)
             }
@@ -37,7 +38,7 @@ impl Command {
             Self::StepHeater { heater, step } => heating::step(status, &heater, step)?,
             Self::PidCalibrate { heater, target } => heating::pid_calibrate(status, heater, target)?,
             Self::StepTuning { key, direction } => heating::step_tuning(status, key, direction)?,
-            Self::ResetTuning { key } => heating::reset_tuning(setup, key)?,
+            Self::ResetTuning { key } => heating::reset_tuning(setup, status, key)?,
             Self::SetLight { led, level } => vec![lighting::light(setup, status, &led, level)],
             Self::ToggleLight { light } => lighting::toggle(sources, status, &light)?,
             Self::LoadFilament => filament::load(sources, status)?,
@@ -50,10 +51,13 @@ impl Command {
             Self::ClearLayerPause => layer_pause::clear(sources)?,
             Self::SetGateFilament { gate, material, color } => mmu::set_gate_filament(status, gate, material, color)?,
             Self::SetEndlessSpoolGroup { gate, group } => mmu::set_endless_spool_group(status, gate, group)?,
-            Self::LoadLane { lane } => lanes::load(status, lane)?,
-            Self::UnloadLane { lane } => lanes::unload(status, lane)?,
+            Self::LoadLane { lane } => lanes::load(sources, status, lane)?,
+            Self::UnloadLane { lane } => lanes::unload(sources, status, lane)?,
             Self::EjectLane { lane } => lanes::eject(status, lane)?,
             Self::AssignGateSpool { gate, spool_id } => mmu::assign_gate_spool(status, gate, spool_id)?,
+            Self::AssignLaneSpool { lane: LaneId::Head(name), spool_id } => {
+                assign_tool_spool(sources, status, lanes::head_tool(status, &name)?, spool_id)?
+            }
             Self::AssignLaneSpool { lane, spool_id } => lanes::assign_spool(status, lane, spool_id)?,
             Self::RefreshLaneSpool { lane } => lanes::refresh_spool(status, lane)?,
             Self::SetLaneFilament { lane, material, color } => lanes::set_filament(status, lane, material, color)?,

@@ -2,7 +2,7 @@
 
 use crate::session::Session;
 use sailhand::{Actions, Confirm, SpoolPicker};
-use sailhand_core::sources::klipper::KlippyState;
+use sailhand_core::sources::klipper::{Activity, KlippyState};
 use sailhand_core::{Command, ConnectionState, Query};
 use slint::ComponentHandle;
 use std::time::Duration;
@@ -179,6 +179,8 @@ pub fn run(session: &mut Session, chosen: &[Scene], keep_going: bool) -> Result<
     session.service.send(Command::RunGcode { script: "STATUS".into() });
     session.service.send(Command::RunGcode { script: "HELP".into() });
     session.wait_until("homing", |snapshot| snapshot.status.motion.homed.all())?;
+    // The first pictures show the printer at rest, not still "Busy" with the commands above.
+    session.wait_until("printer at rest", |snapshot| snapshot.status.activity != Activity::Busy)?;
 
     let mut failed = Vec::new();
     for scene in Scene::ALL.into_iter().filter(|scene| chosen.contains(scene)) {

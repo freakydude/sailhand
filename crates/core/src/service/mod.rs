@@ -16,7 +16,7 @@ use crate::commands::{Command, CommandError};
 use crate::credentials::CredentialStore;
 use crate::domain::machine_tree::MachineTree;
 pub use crate::moonraker::ConnectionState;
-use crate::moonraker::{CertificateFingerprint, Endpoint, UntrustedCertificate};
+use crate::moonraker::{CallError, CertificateFingerprint, Connection, Endpoint, PendingCall, UntrustedCertificate};
 use crate::sources::moonraker_server::files::{FileEntry, FileMetadata, ThumbnailImage};
 use crate::sources::moonraker_server::gcode_store::ConsoleLine;
 use crate::sources::moonraker_server::history::PrintHistory;
@@ -28,6 +28,7 @@ use crate::sources::spoolman::{Spool, SpoolmanState};
 use crate::sources::{PrinterStatus, Sources};
 use std::collections::HashMap;
 use std::sync::atomic::AtomicU64;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tokio::sync::{mpsc, watch};
 
@@ -180,6 +181,41 @@ enum Request {
 #[derive(Clone)]
 pub struct PrinterService {
     requests: mpsc::UnboundedSender<Request>,
+    emergency: EmergencyLine,
+    runtime: tokio::runtime::Handle,
+    events: mpsc::UnboundedSender<Event>,
+}
+
+/// The connection of the session once Moonraker let it in, for the emergency stop: it goes on the wire at once
+/// instead of queueing in the session loop, which may be waiting for an answer (up to `Connection::call`'s limit).
+#[derive(Clone, Default)]
+struct EmergencyLine(Arc<Mutex<Option<Connection>>>);
+
+impl EmergencyLine {
+    /// Holds `connection` until the returned guard is dropped, i.e. until the session ends.
+    fn open(&self, connection: &Connection) -> OpenEmergencyLine {
+        *self.lock() = Some(connection.clone());
+        OpenEmergencyLine(self.clone())
+    }
+
+    /// Sends `printer.emergency_stop`; `None` without a session that Moonraker let in.
+    fn stop(&self) -> Option<Result<PendingCall, CallError>> {
+        let connection = self.lock().clone()?;
+        let call = Command::EmergencyStop.to_call()?;
+        Some(connection.start_call(call.method, call.params))
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<Connection>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+struct OpenEmergencyLine(EmergencyLine);
+
+impl Drop for OpenEmergencyLine {
+    fn drop(&mut self) {
+        *self.0.lock() = None;
+    }
 }
 
 pub struct ServiceChannels {
@@ -208,13 +244,43 @@ impl PrinterService {
         let (requests, requests_rx) = mpsc::unbounded_channel();
         let (snapshot_tx, snapshots) = watch::channel(Snapshot { endpoint: endpoint.display(), ..Snapshot::default() });
         let (events_tx, events) = mpsc::unbounded_channel();
-        let outputs = Outputs { snapshot: snapshot_tx, events: events_tx };
-        runtime.spawn(session::run(endpoint, credentials, recording, requests_rx, outputs));
-        (Self { requests }, ServiceChannels { snapshots, events })
+        let outputs = Outputs { snapshot: snapshot_tx, events: events_tx.clone() };
+        let emergency = EmergencyLine::default();
+        runtime.spawn(session::run(endpoint, credentials, recording, requests_rx, outputs, emergency.clone()));
+        let service = Self { requests, emergency, runtime: runtime.clone(), events: events_tx };
+        (service, ServiceChannels { snapshots, events })
     }
 
+    /// Sends a command to the session, which carries out one request after the other; the emergency stop goes to
+    /// Moonraker directly, see [`EmergencyLine`].
     pub fn send(&self, command: Command) {
+        if matches!(command, Command::EmergencyStop) && self.send_emergency_stop() {
+            return;
+        }
         let _ = self.requests.send(Request::Command(command));
+    }
+
+    /// False without a session that Moonraker let in; the session then reports why the command cannot go out.
+    fn send_emergency_stop(&self) -> bool {
+        let Some(sent) = self.emergency.stop() else { return false };
+        log::info!("emergency stop sent");
+        let events = self.events.clone();
+        let report = move |error: CallError| {
+            let error = dispatch::command_error(error);
+            log::warn!("emergency stop failed: {error}");
+            let _ = events.send(Event::CommandFailed { command: Command::EmergencyStop, error });
+        };
+        match sent {
+            Ok(pending) => {
+                self.runtime.spawn(async move {
+                    if let Err(error) = pending.response().await {
+                        report(error);
+                    }
+                });
+            }
+            Err(error) => report(error),
+        }
+        true
     }
 
     pub fn query(&self, query: Query) {

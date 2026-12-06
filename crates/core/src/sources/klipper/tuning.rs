@@ -2,6 +2,7 @@
 //! configured one and the G-code that sets it. Commands from Klipper's G-Codes reference (`M221`,
 //! `SET_VELOCITY_LIMIT`, `SET_PRESSURE_ADVANCE`, `SET_RETRACTION`), status fields from its Status Reference.
 
+use super::extruder::{MAIN_EXTRUDER, is_extruder_section};
 use crate::sources::PrinterStatus;
 use serde_json::Value;
 
@@ -73,7 +74,8 @@ impl TuningKey {
         }
     }
 
-    /// Section and option in Klipper's configuration that hold the configured value; `None` for the flow factor.
+    /// Section and option in Klipper's configuration that hold the configured value (`extruder` stands for each extruder
+    /// section); `None` for the flow factor.
     fn config_option(self) -> Option<(&'static str, &'static str)> {
         let option = match self {
             Self::FlowFactor => return None,
@@ -81,8 +83,8 @@ impl TuningKey {
             Self::MaxAccel => ("printer", "max_accel"),
             Self::SquareCornerVelocity => ("printer", "square_corner_velocity"),
             Self::MinimumCruiseRatio => ("printer", "minimum_cruise_ratio"),
-            Self::PressureAdvance => ("extruder", "pressure_advance"),
-            Self::SmoothTime => ("extruder", "pressure_advance_smooth_time"),
+            Self::PressureAdvance => (MAIN_EXTRUDER, "pressure_advance"),
+            Self::SmoothTime => (MAIN_EXTRUDER, "pressure_advance_smooth_time"),
             Self::RetractLength => ("firmware_retraction", "retract_length"),
             Self::RetractSpeed => ("firmware_retraction", "retract_speed"),
             Self::UnretractExtraLength => ("firmware_retraction", "unretract_extra_length"),
@@ -143,29 +145,40 @@ impl TuningKey {
 /// The flow factor has no configuration; it is normal at 100 %.
 const NORMAL_FLOW_FACTOR: f64 = 100.0;
 
-/// The configured values, read once from `configfile.settings` (they change only with a restart).
+/// The configured values, read once from `configfile.settings` (they change only with a restart). Pressure advance
+/// and smooth time are configured per extruder and kept for each.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TuningConfig {
-    values: Vec<(TuningKey, f64)>,
+    /// Key, configuration section (empty for the flow factor) and value.
+    values: Vec<(TuningKey, String, f64)>,
 }
 
 impl TuningConfig {
     pub fn from_settings(settings: Option<&Value>) -> Self {
-        let values = TuningKey::ALL
-            .into_iter()
-            .filter_map(|key| {
-                let value = match key.config_option() {
-                    Some((section, option)) => settings?.get(section)?.get(option)?.as_f64()?,
-                    None => NORMAL_FLOW_FACTOR,
-                };
-                Some((key, value))
-            })
-            .collect();
+        let mut values = Vec::new();
+        for key in TuningKey::ALL {
+            let Some((section, option)) = key.config_option() else {
+                values.push((key, String::new(), NORMAL_FLOW_FACTOR));
+                continue;
+            };
+            let Some(sections) = settings.and_then(Value::as_object) else { continue };
+            let configured = sections
+                .iter()
+                .filter(|(name, _)| if section == MAIN_EXTRUDER { is_extruder_section(name) } else { *name == section })
+                .filter_map(|(name, options)| Some((key, name.clone(), options.get(option)?.as_f64()?)));
+            values.extend(configured);
+        }
         Self { values }
     }
 
-    pub fn get(&self, key: TuningKey) -> Option<f64> {
-        self.values.iter().find(|(candidate, _)| *candidate == key).map(|(_, value)| *value)
+    /// The configured value of `key`; that of `extruder` for the values configured per extruder.
+    pub fn get(&self, key: TuningKey, extruder: &str) -> Option<f64> {
+        let section = match key.config_option() {
+            Some((MAIN_EXTRUDER, _)) => extruder,
+            Some((section, _)) => section,
+            None => "",
+        };
+        self.values.iter().find(|(candidate, name, _)| *candidate == key && name == section).map(|(.., value)| *value)
     }
 }
 
@@ -189,7 +202,13 @@ impl TuningValue {
 pub fn values(status: &PrinterStatus, config: &TuningConfig) -> Vec<TuningValue> {
     TuningKey::ALL
         .into_iter()
-        .filter_map(|key| Some(TuningValue { key, current: key.current(status)?, configured: config.get(key) }))
+        .filter_map(|key| {
+            Some(TuningValue {
+                key,
+                current: key.current(status)?,
+                configured: config.get(key, status.extruder.active_name()),
+            })
+        })
         .collect()
 }
 
@@ -241,6 +260,21 @@ mod tests {
         assert_eq!(super::values(&status, &config).len(), 11);
         assert_eq!(super::values(&status, &config)[7].configured, None, "not in this configuration");
         assert_eq!(of(TuningKey::FlowFactor).configured, Some(100.0), "the flow factor is normal at 100 %");
+    }
+
+    #[test]
+    fn pressure_advance_compares_with_the_configuration_of_the_active_extruder() {
+        let settings = json!({
+            "extruder": { "pressure_advance": 0.03, "pressure_advance_smooth_time": 0.04 },
+            "extruder1": { "pressure_advance": 0.05, "pressure_advance_smooth_time": 0.02 }
+        });
+        let config = TuningConfig::from_settings(Some(&settings));
+
+        assert_eq!(config.get(TuningKey::PressureAdvance, "extruder"), Some(0.03));
+        assert_eq!(config.get(TuningKey::PressureAdvance, "extruder1"), Some(0.05));
+        assert_eq!(config.get(TuningKey::SmoothTime, "extruder1"), Some(0.02));
+        assert_eq!(config.get(TuningKey::FlowFactor, "extruder1"), Some(100.0));
+        assert_eq!(config.get(TuningKey::MaxAccel, "extruder1"), None, "not in these settings");
     }
 
     #[test]

@@ -6,8 +6,8 @@ use super::flow_record::{FlowRecorder, FlowRecording, HeaderFacts};
 use super::queries::{SessionQueries, update_status_events};
 use super::trail;
 use super::{
-    ACCESS_CHECK_INTERVAL, Access, CLIENT_NAME, Event, KLIPPY_POLL_INTERVAL, Outputs, PARALLEL_FILE_DETAILS, Query,
-    RECONNECT_DELAY, Request, SPOOLMAN_POLL_INTERVAL, SessionEnd, WLED_POLL_INTERVAL,
+    ACCESS_CHECK_INTERVAL, Access, CLIENT_NAME, EmergencyLine, Event, KLIPPY_POLL_INTERVAL, Outputs,
+    PARALLEL_FILE_DETAILS, Query, RECONNECT_DELAY, Request, SPOOLMAN_POLL_INTERVAL, SessionEnd, WLED_POLL_INTERVAL,
 };
 use crate::commands::CommandError;
 use crate::credentials::{Credential, CredentialStore};
@@ -27,6 +27,7 @@ use crate::sources::spoolman;
 use crate::sources::{ObjectStore, PrinterStatus, Sources};
 use serde_json::{Value, json};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::{Semaphore, mpsc};
 
@@ -36,16 +37,15 @@ pub(super) async fn run(
     recording: Option<FlowRecording>,
     mut requests: mpsc::UnboundedReceiver<Request>,
     outputs: Outputs,
+    emergency: EmergencyLine,
 ) {
-    // A printer that stays off would otherwise fill the log (an SD card) with the same failure on every retry.
+    // The last failure of connecting or of the handshake, logged once (`report_once`).
     let mut reported_failure: Option<String> = None;
     let mut watches = PrintWatches::default();
     loop {
         publish_connection(&outputs, &endpoint, ConnectionState::Connecting);
         let end = match open(&endpoint, &credentials).await {
             Ok((opened, notifications)) => {
-                reported_failure = None;
-                log::info!("connected to {}", endpoint.websocket_url());
                 let (wled_answers, wled_answers_rx) = mpsc::unbounded_channel();
                 let (run_answers, run_answers_rx) = mpsc::unbounded_channel();
                 let answers = Answers { wled: wled_answers, runs: run_answers };
@@ -58,9 +58,8 @@ pub(super) async fn run(
                     answers,
                     recording.clone(),
                 );
-                session
-                    .run(notifications, AnswerQueues { wled: wled_answers_rx, runs: run_answers_rx }, &mut requests)
-                    .await
+                let queues = AnswerQueues { wled: wled_answers_rx, runs: run_answers_rx };
+                session.run(notifications, queues, &mut requests, &mut reported_failure, &emergency).await
             }
             Err(OpenError::Untrusted(certificate)) => {
                 reported_failure = None;
@@ -68,10 +67,9 @@ pub(super) async fn run(
                 SessionEnd::Untrusted(certificate)
             }
             Err(OpenError::Failed(failure)) => {
-                if reported_failure.as_deref() != Some(failure.as_str()) {
+                report_once(&mut reported_failure, failure, |failure| {
                     log::info!("cannot connect to {}: {failure}", endpoint.websocket_url());
-                    reported_failure = Some(failure);
-                }
+                });
                 SessionEnd::ConnectionLost
             }
         };
@@ -97,6 +95,15 @@ pub(super) async fn run(
             }
             Retry::Shutdown => return,
         }
+    }
+}
+
+/// Logs a failure of connecting only when it differs from the one logged last; a printer that stays off would
+/// otherwise fill the log (an SD card) with the same failure on every retry.
+fn report_once(reported: &mut Option<String>, failure: String, log: impl FnOnce(&str)) {
+    if reported.as_deref() != Some(failure.as_str()) {
+        log(&failure);
+        *reported = Some(failure);
     }
 }
 
@@ -263,7 +270,13 @@ pub(crate) async fn introduce(
                     log::info!("the stored login is no longer valid: {message}");
                     (Access::Open, None)
                 }
-                Err(error) => return Err(error),
+                // Only a lost connection ends the handshake; any other failure of the refresh (another error code,
+                // an unreadable answer) must not keep the display from connecting. The login stays stored.
+                Err(error @ AccessError::Call(CallError::Closed | CallError::TimedOut)) => return Err(error),
+                Err(error) => {
+                    log::warn!("cannot refresh the stored login, connecting without it: {error}");
+                    (Access::Open, None)
+                }
             }
         }
     };
@@ -320,6 +333,9 @@ pub(super) struct Session<'a> {
     pub(super) run_answers: mpsc::UnboundedSender<RunAnswer>,
     /// Writes the flow of the print to a file of its own, when the setting asks for it.
     flow: FlowRecorder,
+    /// Set once the session ends because another printer was chosen or the service stops: the commands still waiting
+    /// for an answer then fail with a closed connection, which is no news for the printer chosen next.
+    pub(super) left_on_purpose: Arc<AtomicBool>,
 }
 
 /// What the session learns about a print over time and must keep across reconnects to the same printer: the height a
@@ -367,6 +383,7 @@ impl<'a> Session<'a> {
             wled_answers: answers.wled,
             run_answers: answers.runs,
             flow: FlowRecorder::new(recording),
+            left_on_purpose: Arc::default(),
         }
     }
 
@@ -375,7 +392,13 @@ impl<'a> Session<'a> {
         mut notifications: mpsc::UnboundedReceiver<Notification>,
         mut answers: AnswerQueues,
         requests: &mut mpsc::UnboundedReceiver<Request>,
+        reported_failure: &mut Option<String>,
+        emergency: &EmergencyLine,
     ) -> SessionEnd {
+        let handshake_failed = |reported: &mut Option<String>, error: String| {
+            report_once(reported, error, |error| log::warn!("Moonraker handshake failed: {error}"));
+            SessionEnd::ConnectionLost
+        };
         match self.introduce().await {
             Ok(()) => {}
             Err(AccessError::Refused(message)) => {
@@ -384,15 +407,15 @@ impl<'a> Session<'a> {
                     return end;
                 }
             }
-            Err(error) => {
-                log::warn!("Moonraker handshake failed: {error}");
-                return SessionEnd::ConnectionLost;
-            }
+            Err(error) => return handshake_failed(reported_failure, error.to_string()),
         }
+        // Once Moonraker lets this connection in; closed again when this returns, whichever way the session ends.
+        let _emergency_line = emergency.open(&self.connection);
         if let Err(error) = self.refresh_klippy().await {
-            log::warn!("Moonraker handshake failed: {error}");
-            return SessionEnd::ConnectionLost;
+            return handshake_failed(reported_failure, error.to_string());
         }
+        *reported_failure = None;
+        log::info!("connected to {}", self.endpoint.websocket_url());
         self.publish();
         // The host's updates and power devices do not need Klipper; the System tabs show them, also on reconnects.
         self.answer(Query::Updates);
@@ -410,8 +433,10 @@ impl<'a> Session<'a> {
                     None => return SessionEnd::ConnectionLost,
                 },
                 request = requests.recv() => match request {
-                    None => return SessionEnd::Shutdown,
-                    Some(Request::Connect(endpoint)) if endpoint != self.endpoint => return SessionEnd::SwitchTo(endpoint),
+                    None => return self.leave(SessionEnd::Shutdown),
+                    Some(Request::Connect(endpoint)) if endpoint != self.endpoint => {
+                        return self.leave(SessionEnd::SwitchTo(endpoint));
+                    }
                     Some(Request::Connect(_)) => {}
                     Some(Request::Reconnect) => return SessionEnd::SwitchTo(self.endpoint.clone()),
                     Some(Request::Command(command)) => self.execute(command),
@@ -441,6 +466,12 @@ impl<'a> Session<'a> {
                 }
             }
         }
+    }
+
+    /// Ends the session on purpose: see [`Session::left_on_purpose`].
+    fn leave(&self, end: SessionEnd) -> SessionEnd {
+        self.left_on_purpose.store(true, Ordering::SeqCst);
+        end
     }
 
     /// The answer of a macro run, after the responses that came before it: the connection hands responses to the

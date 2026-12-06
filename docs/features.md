@@ -154,24 +154,29 @@ Settings for a quieter console are in [Slicer and macros](printer-setup.md#happy
 
 ### Tool changers
 
-With klipper-toolchanger or klipper-toolchanger-easy the Filament page shows one head at a time:
+With klipper-toolchanger or klipper-toolchanger-easy the machine has several heads:
 
-- The **head chip** shows the head in view: spool colour, `T<n>`, nozzle temperature, and a check when detected on
-  the carriage. A tap opens the head list with **Select** (`T<n>`), **Pick up** or **Drop** (`UNSELECT_TOOL`); locked
-  during a print. Tapping a row never moves the printer.
+- **Changer › Heads** lists the heads: spool colour, `T<n>`, nozzle temperature and state. **Select** (`T<n>`),
+  **Pick up** or **Drop** (`UNSELECT_TOOL`) change the head; locked during a print.
+- The **Filament page** follows the mounted head. Its first tab shows the lanes of every head as tiles (**Spools** for a
+  tool changer alone, **Gates** or **Lanes** with an MMU), the second tab (`Head`, or the name of the mounted head)
+  its nozzle, spool and filament path. With no head mounted it says so and leads to Changer › Heads.
+- A lane of a head that is not mounted still takes a spool; loading waits until the head is picked up (**Pick up T1**
+  in its dialog).
 - A hint line appears when the changer is not initialized (**Initialize**), reports an error (**Recover**), or
   selected and detected head differ.
 - The status bar shows the nozzle of the selected head, presets heat it, and Fans lists its part fan first.
 - Spools per head: see [Spools of tool heads](printer-setup.md#spools-of-tool-heads).
-- With an MMU per head each head shows the gates of its own unit.
+- With an MMU on a head its gates are pages of the first tab ("ERCF · on T0"); heads without a unit are **Direct**.
+- **Tools** (with an MMU or AFC) offers **Run T3**: the printer's own `T3` macro.
 
-| ![Head list of a tool changer](screenshots/toolchanger-heads.png) | ![Changer › Service of a tool changer](screenshots/changer-toolchanger-service.png) |
+| ![Heads of a tool changer](screenshots/toolchanger-heads.png) | ![Changer › Service of a tool changer](screenshots/changer-toolchanger-service.png) |
 | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| The head list: select, pick up or drop a head                     | Changer › Service: state of the tool changer, Initialize and Recover                |
+| Changer › Heads: select, pick up or drop a head                   | Changer › Service: state of the tool changer, Initialize and Recover                |
 | ![AFC lanes](screenshots/afc-lanes.png)                           | ![Changer › Tools with AFC](screenshots/changer-afc-tools.png)                      |
 | The lanes of a Box Turtle (AFC) with the load path                | Changer › Tools: which lane each tool takes its filament from                       |
 | ![Filament page of a head](screenshots/toolchanger-filament.png)  | ![Gates of the unit of a head](screenshots/toolchanger-mmu.png)                     |
-| The Filament page of the mounted head, with the head chip         | A tool changer with an MMU per head: the gates of the ERCF on T0                    |
+| The Filament page: a tile per head, the mounted head in the second tab | A tool changer with an MMU per head: the gates of the ERCF on T0                    |
 
 ## Spoolman
 

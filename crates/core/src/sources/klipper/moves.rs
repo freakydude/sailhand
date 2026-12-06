@@ -128,6 +128,23 @@ pub fn move_to(motion: &Motion, axis: Axis, position: f64, limits: &MoveLimits) 
     }
 }
 
+/// A move of X and Y to a point given where the toolhead stands (the configured axis range), e.g. over the bed
+/// centre; sent in G-code coordinates like every move, so a G-code or tool offset does not shift the target.
+pub fn move_xy(motion: &Motion, toolhead: [f64; 2], limits: &MoveLimits) -> PlannedMove {
+    let targets = [Axis::X, Axis::Y]
+        .into_iter()
+        .zip(toolhead)
+        .map(|(axis, toolhead)| AxisTarget { axis, gcode: toolhead - offset(motion, axis), toolhead })
+        .collect();
+    PlannedMove {
+        refused: [Axis::X, Axis::Y]
+            .into_iter()
+            .zip(toolhead)
+            .any(|(axis, position)| outside_range(motion, axis, position)),
+        ..planned(motion, targets, MOVE_SPEED_XY, limits)
+    }
+}
+
 /// Where a typed position starts: X and Y where the toolhead stands, Z as the G-code height.
 pub fn entry_position(motion: &Motion, axis: Axis) -> f64 {
     motion.position[axis.index()] - entry_offset(motion, axis)

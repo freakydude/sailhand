@@ -71,6 +71,8 @@ export global Actions {
     callback run-macro(string);
     // Tool changer: pick up the head with this name, park the mounted one, initialise (`true`: recover after an error).
     callback pick-up-head(string);
+    // The printer's own `T<n>` (a tool in the slicer's sense: whatever its macros do to make it the one in use).
+    callback run-tool(int);
     callback drop-head();
     callback initialize-toolchanger(bool);
     callback exclude-object(string);

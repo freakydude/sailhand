@@ -33,6 +33,7 @@ cargo run -p sailhand -- -m http://127.0.0.1:7125                       # the ap
 | `toolchanger` | a Voron with a tool changer of three heads (klipper-toolchanger), no MMU                                                  |
 | `toolchanger-required` | like `toolchanger`, after viesturz's example config: initialize on home, a head must always be mounted           |
 | `toolchanger-mmu` | a tool changer of two heads with one Happy Hare unit per head (ERCF on `extruder`, Tradrack on `extruder1`)            |
+| `toolchanger-mixed` | a tool changer of three heads with one Happy Hare unit (ERCF) on the first head only; the other heads feed directly |
 | `afc`        | a Voron with one Box Turtle of AFC                                                                                         |
 | `afc-toolchanger` | a tool changer of four heads with AFC, after AFC's template for the Snapmaker U1                                     |
 

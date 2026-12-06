@@ -1,8 +1,9 @@
-// Preview: Filament page of a tool changer with eight heads and no Happy Hare: the row of heads pages with chevrons, the fifth head (on the second page) is mounted.
+// Preview: Filament page of a tool changer with eight heads and no Happy Hare: the "Spools" tab pages with chevrons, the fifth head is mounted.
 // Open in the Slint preview or render with scripts/ui-preview.sh.
 
 import { AppWindow } from "../app.slint";
-import { Navigation, Page, Printer } from "../state.slint";
+import { FilamentTab, Navigation, Page, Printer } from "../state.slint";
+import { LaneWord } from "../structs.slint";
 import { Sample } from "sample.slint";
 
 export component FilamentHeadsEightPreview inherits AppWindow {
@@ -11,7 +12,7 @@ export component FilamentHeadsEightPreview inherits AppWindow {
         Printer.has-load-macro = true;
         Printer.has-unload-macro = true;
         Printer.has-spoolman = true;
-                Printer.heads = [
+        Printer.heads = [
             { name: "T0", label: "T0", has-nozzle: true, temperature: 215, mounted: false, lanes: 1, pick-up: "macro", pick-up-macro: "T0", has-spool: true, spool-title: "Red PLA", spool-material: "PLA", spool-weight: "812 g", spool-colors: { first: #e03131, count: 1 }, spool-id: 1, spool-tool: 0, can-pick-spool: true, path: Sample.head-path },
             { name: "T1", label: "T1", has-nozzle: true, temperature: 24, mounted: false, lanes: 1, pick-up: "macro", pick-up-macro: "T1", spool-id: -1, spool-tool: 1, path: Sample.head-path },
             { name: "T2", label: "T2", has-nozzle: true, temperature: 24, mounted: false, lanes: 1, pick-up: "macro", pick-up-macro: "T2", spool-id: -1, spool-tool: 2, path: Sample.head-path },
@@ -22,6 +23,26 @@ export component FilamentHeadsEightPreview inherits AppWindow {
             { name: "T7", label: "T7", has-nozzle: true, temperature: 24, mounted: false, lanes: 1, pick-up: "macro", pick-up-macro: "T7", spool-id: -1, spool-tool: 7, path: Sample.head-path },
         ];
         Printer.mounted-head = 4;
+        Printer.mounted-heads = [4];
+        Printer.has-toolchanger = true;
+        Printer.has-lanes = true;
+        Printer.lane-word = LaneWord.spools;
+        Printer.mmu-gates = [
+            { title: "T0", index: -1, availability: "", name: "Red PLA", material: "PLA", colors: { first: #e03131, count: 1 }, has-color: true, spool-text: "812 g", spool-id: 1, sets-filament: false, can-pick-spool: true, docked-head: "T0", docked-head-row: 0 },
+            { title: "T1", index: -1, availability: "", name: "", material: "", colors: { first: #000000 }, spool-id: -1, sets-filament: false, can-pick-spool: true, docked-head: "T1", docked-head-row: 1 },
+            { title: "T2", index: -1, availability: "", name: "", material: "", colors: { first: #000000 }, spool-id: -1, sets-filament: false, can-pick-spool: true, docked-head: "T2", docked-head-row: 2 },
+            { title: "T3", index: -1, availability: "", name: "", material: "", colors: { first: #000000 }, spool-id: -1, sets-filament: false, can-pick-spool: true, docked-head: "T3", docked-head-row: 3 },
+            { title: "T4", index: -1, availability: "", name: "", material: "", colors: { first: #000000 }, spool-id: -1, selected: true, sets-filament: false, can-pick-spool: true, docked-head: "", docked-head-row: -1 },
+            { title: "T5", index: -1, availability: "", name: "", material: "", colors: { first: #000000 }, spool-id: -1, sets-filament: false, can-pick-spool: true, docked-head: "T5", docked-head-row: 5 },
+            { title: "T6", index: -1, availability: "", name: "", material: "", colors: { first: #000000 }, spool-id: -1, sets-filament: false, can-pick-spool: true, docked-head: "T6", docked-head-row: 6 },
+            { title: "T7", index: -1, availability: "", name: "", material: "", colors: { first: #000000 }, spool-id: -1, sets-filament: false, can-pick-spool: true, docked-head: "T7", docked-head-row: 7 },
+        ];
+        Printer.mmu-pages = [
+            { first-row: 0, count: 5, bypass: false, unit: "", head: "", first-gate: -1, last-gate: -1 },
+            { first-row: 5, count: 3, bypass: false, unit: "", head: "", first-gate: -1, last-gate: -1 },
+        ];
+        Printer.mmu-page-ranges = [{ first: 0, count: 2, start: 0 }];
+        Navigation.filament-tab = FilamentTab.gates;
         Navigation.page = Page.filament;
     }
 }

@@ -2,7 +2,7 @@
 
 use crate::commands::{Command, CommandError};
 use crate::sources::PrinterStatus;
-use crate::sources::klipper::{CalibrationMode, CentreOf, Leveling, Setup, centre_target};
+use crate::sources::klipper::{CalibrationMode, CentreOf, Leveling, Setup, centre_target, moves};
 
 pub(super) fn level(setup: &Setup) -> Result<Vec<Command>, CommandError> {
     match setup.leveling {
@@ -45,8 +45,13 @@ pub(super) fn eddy_drive_current(setup: &Setup) -> Result<Vec<Command>, CommandE
     Ok(vec![Command::EddyDriveCurrent { chip }])
 }
 
-pub(super) fn move_to_bed_centre(status: &PrinterStatus, over: CentreOf) -> Result<Vec<Command>, CommandError> {
+pub(super) fn move_to_bed_centre(
+    setup: &Setup,
+    status: &PrinterStatus,
+    over: CentreOf,
+) -> Result<Vec<Command>, CommandError> {
     let probe = status.calibration.eddy.as_ref().ok_or(CommandError::NoEddyProbe)?;
-    let [x, y] = centre_target(&status.motion, probe, over).ok_or(CommandError::NoAxisRange)?;
-    Ok(vec![Command::MoveXy { x, y }])
+    let centre = centre_target(&status.motion, probe, over).ok_or(CommandError::NoAxisRange)?;
+    let limits = moves::move_limits(setup, &status.motion);
+    Ok(vec![Command::Move { planned: moves::move_xy(&status.motion, centre, &limits) }])
 }

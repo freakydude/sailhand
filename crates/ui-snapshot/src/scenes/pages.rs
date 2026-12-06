@@ -104,7 +104,7 @@ pub(super) fn pages(session: &mut Session) -> Result<(), String> {
     ] {
         session.show_page(page, name)?;
         if page == Page::Filament {
-            head_picker(session)?;
+            changer_heads(session)?;
         }
         if page == Page::Temperature {
             heat_tabs(session)?;
@@ -112,7 +112,8 @@ pub(super) fn pages(session: &mut Session) -> Result<(), String> {
         if page == Page::Settings {
             accent_choices(session)?;
         }
-        let has_tuning = session.presenter.snapshot().sources.klipper.tuning.get(TuningKey::MaxAccel).is_some();
+        let has_tuning =
+            session.presenter.snapshot().sources.klipper.tuning.get(TuningKey::MaxAccel, "extruder").is_some();
         if page == Page::Motion {
             session.window.global::<Navigation>().set_motion_tab(MotionTab::Tune);
             session.show_page(Page::Motion, "motion-tune")?;
@@ -153,15 +154,15 @@ pub(super) fn pages(session: &mut Session) -> Result<(), String> {
     command_running(session)
 }
 
-/// The picker over the Filament page lists the heads of a tool changer (`filament-head-picker`); without heads nothing
-/// opens.
-fn head_picker(session: &mut Session) -> Result<(), String> {
-    if session.window.global::<Printer>().get_heads().row_count() == 0 {
+/// Changer › Heads lists the heads of a tool changer (`changer-heads`); without several heads the tab does not exist.
+fn changer_heads(session: &mut Session) -> Result<(), String> {
+    if session.window.global::<Printer>().get_heads().row_count() < 2 {
         return Ok(());
     }
-    session.window.global::<Navigation>().set_head_picker_open(true);
-    session.capture("filament-head-picker")?;
-    session.window.global::<Navigation>().set_head_picker_open(false);
+    session.window.global::<Navigation>().set_changer_tab(ChangerTab::Heads);
+    session.show_page(Page::Changer, "changer-heads")?;
+    session.window.global::<Navigation>().set_changer_tab(ChangerTab::Tools);
+    session.window.global::<Navigation>().set_page(Page::Filament);
     Ok(())
 }
 

@@ -20,8 +20,9 @@ Formerly FreakyMate; an installed FreakyMate does not update to Sailhand, see
 - **Machine:** jog, move to a position or with joystick pads, home, level; bed calibration, PID tuning, macros;
   heaters, fans, light, console, updates and Wi-Fi.
 - **Multi-material and tool changers:** [Happy Hare](https://github.com/moggieuk/Happy-Hare) 4.1 or newer,
-  [AFC](https://github.com/AFCProject/AFC-Klipper-Add-On) and
-  [klipper-toolchanger](https://github.com/viesturz/klipper-toolchanger) on one Changer page.
+  [AFC](https://github.com/AFCProject/AFC-Klipper-Add-On),
+  [klipper-toolchanger](https://github.com/viesturz/klipper-toolchanger) and
+  [klipper-toolchanger-easy](https://github.com/jwellman80/klipper-toolchanger-easy), also combined, on one Changer page.
 - **[Spoolman](https://github.com/Donkie/Spoolman):** spool in use, spool picker with weighing, hints when file and
   filament differ.
 - Shows only what the printer has. Updates through Moonraker's update manager. No cloud, no telemetry.

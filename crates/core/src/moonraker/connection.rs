@@ -23,6 +23,9 @@ const KEEPALIVE: Keepalive = Keepalive {
     ping_interval: Duration::from_secs(5),
     idle_timeout: Duration::from_secs(15),
 };
+/// A Moonraker whose Klippy hangs keeps the socket open and pongs, but leaves requests unanswered; whoever awaits a
+/// reply inline (the session, ahead of an emergency stop) must not wait for it forever.
+const CALL_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ConnectionState {
@@ -51,6 +54,8 @@ pub enum CallError {
     Rpc(#[from] RpcError),
     #[error("connection to Moonraker closed")]
     Closed,
+    #[error("Moonraker did not answer in time")]
+    TimedOut,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -134,8 +139,15 @@ impl Connection {
         Ok((connection, notifications_rx))
     }
 
+    /// A request whose reply is awaited at most [`CALL_TIMEOUT`]; requests that may run longer (G-code, updates) are
+    /// started with [`Self::start_call`] instead.
     pub async fn call(&self, method: &str, params: Option<Value>) -> Result<Value, CallError> {
-        self.start_call(method, params)?.response().await
+        self.call_within(method, params, CALL_TIMEOUT).await
+    }
+
+    async fn call_within(&self, method: &str, params: Option<Value>, limit: Duration) -> Result<Value, CallError> {
+        let pending = self.start_call(method, params)?;
+        tokio::time::timeout(limit, pending.response()).await.unwrap_or(Err(CallError::TimedOut))
     }
 
     /// Puts the request on the wire right away; only the reply is awaited. Requests started one after another
@@ -204,6 +216,25 @@ mod tests {
 
         assert_eq!(ended.expect("connection loss not detected"), None);
         assert!(matches!(connection.call("server.info", None).await, Err(CallError::Closed)));
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn gives_up_on_a_request_that_stays_unanswered() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}/websocket", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            // Reads (and so pongs) but never answers, like Moonraker waiting on a hung Klippy.
+            let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+            while socket.next().await.is_some() {}
+        });
+
+        let (connection, _notifications) = Connection::open_with(&url, &Tls::new(None), SHORT).await.unwrap();
+        let answer = connection.call_within("printer.objects.list", None, Duration::from_millis(200)).await;
+
+        assert!(matches!(answer, Err(CallError::TimedOut)));
+        assert!(!connection.is_closed());
         server.abort();
     }
 

@@ -10,7 +10,7 @@ import { Actions, Confirm, FilamentTab, MmuDialogs, MmuGateItem, Navigation, Pag
 import { BarColors } from "../structs.slint";
 import { ButtonKind, IconButton, ScrollList, ToggleRow } from "../components/controls.slint";
 import { FilamentCompare } from "../components/filament-compare.slint";
-import { FilamentColors, FilamentSwatch, FilamentText } from "../components/filament-swatch.slint";
+import { FilamentColors, FilamentEdge, FilamentText } from "../components/filament-swatch.slint";
 import { DialogHeader, DialogPanel, DialogTitle, Scrim } from "../components/dialog.slint";
 import { SlotTile, VerdictIcon } from "../components/mmu-tiles.slint";
 
@@ -21,6 +21,8 @@ export component FilamentHalf inherits Rectangle {
     in property <bool> color-warn;
     in property <bool> enabled: true;
     in property <string> label;
+    // Narrow where the half has little room (the card of a prepared file), so that the filament's name keeps its space.
+    in property <length> edge-width: 44px;
     callback clicked;
 
     border-radius: Theme.radius-small;
@@ -35,10 +37,11 @@ export component FilamentHalf inherits Rectangle {
     HorizontalLayout {
         padding-right: Theme.padding;
         spacing: Theme.spacing;
-        FilamentSwatch {
-            width: 44px;
-            left-edge: true;
+        FilamentEdge {
+            edge: root.edge-width;
+            frame-radius: Theme.radius-small;
             ground: Theme.surface;
+            gap-color: touch.pressed ? Theme.surface-active : Theme.surface-raised;
             colors: root.colors;
             empty: root.empty;
             warn: root.color-warn;
@@ -61,6 +64,8 @@ component ToolRow inherits Rectangle {
 
     property <bool> has-gate: root.mapping.gate >= 0;
     property <bool> differs: root.mapping.used && root.mapping.material-differs;
+    // The gate, and the head it feeds where there are several heads.
+    property <string> gate-name: root.mapping.head != "" ? @tr("Gate {} · on {}", root.mapping.gate, root.mapping.head) : @tr("Gate {}", root.mapping.gate);
     property <length> tool-column-width: 40px;
     // Both sides equally wide: padding, tool number, arrow and three gaps take the rest.
     property <length> half-width: (root.width - 2 * Theme.spacing-medium - root.tool-column-width - Theme.icon-small - 3 * Theme.spacing-medium) / 2;
@@ -112,7 +117,7 @@ component ToolRow inherits Rectangle {
         FilamentHalf {
             horizontal-stretch: 1;
             min-width: root.has-file ? root.half-width : 0px;
-            label: root.has-gate ? @tr("Gate {}", root.mapping.gate) : @tr("No gate");
+            label: root.has-gate ? root.gate-name : @tr("No gate");
             colors: root.has-gate && !root.mapping.gate-empty ? FilamentColors.generic(root.mapping.loaded-colors) : root.mapping.loaded-colors;
             empty: !root.has-gate || root.mapping.gate-empty;
             color-warn: root.mapping.used && root.mapping.color-elsewhere;
@@ -128,13 +133,13 @@ component ToolRow inherits Rectangle {
                 horizontal-stretch: 1;
                 material: @tr("Empty");
                 material-warn: root.mapping.used;
-                lead: @tr("Gate {}", root.mapping.gate);
+                lead: root.gate-name;
             }
             if root.has-gate && !root.mapping.gate-empty: FilamentText {
                 horizontal-stretch: 1;
                 material: root.mapping.loaded-material == "" ? "-" : root.mapping.loaded-material;
                 material-warn: root.differs;
-                lead: @tr("Gate {}", root.mapping.gate);
+                lead: root.gate-name;
                 name: root.mapping.loaded-name;
                 trail: root.mapping.loaded-weight;
                 trail-warn: root.mapping.used && root.mapping.weight-differs;
@@ -212,40 +217,58 @@ component ToolsHeader inherits HorizontalLayout {
     }
 }
 
-// A gate with its EndlessSpool group; a tap on the group moves the gate to the next one.
-component GroupRow inherits HorizontalLayout {
+// A gate with its EndlessSpool group: the whole row is the button, a tap moves the gate to the next group; the group
+// stands at the right as its value.
+component GroupRow inherits Rectangle {
     in property <MmuGateItem> gate;
 
-    spacing: Theme.spacing;
-    FilamentSwatch {
-        cross-axis-self-alignment: center;
-        width: 10px;
-        height: 32px;
-        radius: 3px;
-        colors: !self.empty ? FilamentColors.generic(root.gate.colors) : root.gate.colors;
-        empty: root.gate.availability != "available" && root.gate.availability != "buffered";
-    }
-    VerticalLayout {
-        horizontal-stretch: 1;
-        alignment: center;
-        Text {
-            text: @tr("Gate {}", root.gate.index);
-            color: Theme.foreground;
-            font-size: Theme.font-small;
-            overflow: elide;
+    height: Theme.touch;
+    border-radius: Theme.radius;
+    background: touch.pressed ? Theme.surface-active : Theme.surface-raised;
+    accessible-role: button;
+    accessible-label: @tr("Gate {}", root.gate.index);
+
+    HorizontalLayout {
+        padding-right: Theme.padding;
+        spacing: Theme.spacing;
+        FilamentEdge {
+            colors: !self.empty ? FilamentColors.generic(root.gate.colors) : root.gate.colors;
+            empty: root.gate.availability != "available" && root.gate.availability != "buffered";
+            gap-color: touch.pressed ? Theme.surface-active : Theme.surface-raised;
+            ground: Theme.surface;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text {
+                text: @tr("Gate {}", root.gate.index);
+                color: Theme.foreground;
+                font-size: Theme.font-small;
+                overflow: elide;
+            }
+            Text {
+                text: root.gate.material == "" ? "-" : root.gate.material;
+                color: Theme.muted;
+                font-size: Theme.font-small;
+                overflow: elide;
+            }
+        }
+        Image {
+            cross-axis-self-alignment: center;
+            source: Icons.mmu-endless-spool;
+            colorize: root.gate.group >= 0 ? Theme.muted : Theme.disabled-foreground;
+            width: Theme.icon-small;
+            height: Theme.icon-small;
         }
         Text {
-            text: root.gate.material == "" ? "-" : root.gate.material;
-            color: Theme.muted;
-            font-size: Theme.font-small;
+            cross-axis-self-alignment: center;
+            text: root.gate.group >= 0 ? @tr("Group {}", root.gate.group) : "-";
+            color: root.gate.group >= 0 ? Theme.foreground : Theme.disabled-foreground;
             overflow: elide;
+            font-size: Theme.font-small;
         }
     }
-    IconButton {
-        width: 128px;
-        icon: Icons.mmu-endless-spool;
-        text: root.gate.group >= 0 ? @tr("Group {}", root.gate.group) : "-";
-        horizontal: true;
+    touch := TouchArea {
         enabled: root.gate.group >= 0;
         clicked => { Actions.mmu-set-endless-spool-group(root.gate.index, mod(root.gate.group + 1, Printer.mmu-gates.length)); }
     }
@@ -356,11 +379,16 @@ export component FilamentLine inherits Rectangle {
         clicked => { root.clicked(); }
     }
     HorizontalLayout {
+        // The selection border takes 2 px; the colour edge sits inside it, otherwise it forms the corner of the line.
+        padding: root.selected ? 2px : 0px;
         padding-right: Theme.padding;
         spacing: Theme.spacing;
-        FilamentSwatch {
-            width: 44px;
-            left-edge: true;
+        FilamentEdge {
+            edge: 44px;
+            frame-radius: Theme.radius-small;
+            inset: root.selected ? 2px : 0px;
+            ground: root.selected ? self.gap-color : Theme.surface;
+            gap-color: touch.pressed ? Theme.surface-active : Theme.surface-raised;
             colors: root.colors;
             empty: root.empty;
             warn: root.color-warn;
@@ -467,19 +495,28 @@ export component ToolDialog inherits Scrim {
             if Printer.mmu-match-file == "" && root.mapping.gate >= 0: LoadedLine {
                 mapping: root.mapping;
             }
-            // Equal buttons in the default kind: none of them is the recommended one.
+            // Equal buttons in the default kind: none of them is the recommended one. They fill the row, each from the
+            // width of its content.
             HorizontalLayout {
-                alignment: end;
                 spacing: Theme.spacing;
+                // The printer's own T<n>: whatever its macros do to make this the tool in use.
+                IconButton {
+                    height: Theme.touch;
+                    icon: Icons.mmu-select-gate;
+                    text: @tr("Run T{}", root.mapping.tool);
+                    horizontal: true;
+                    enabled: !Printer.motion-locked;
+                    clicked => {
+                        Actions.run-tool(root.mapping.tool);
+                    }
+                }
                 if root.mapping.gate >= 0: OpenGateButton {
-                    width: 200px;
                     height: Theme.touch;
                     gate: root.mapping.gate;
                     gate-row: root.mapping.gate-row;
                     opened => { root.close(); }
                 }
                 if Printer.has-spoolman && root.mapping.gate >= 0: IconButton {
-                    width: 200px;
                     height: Theme.touch;
                     icon: Icons.filament-spool;
                     text: @tr("Change spool");
@@ -490,7 +527,6 @@ export component ToolDialog inherits Scrim {
                     }
                 }
                 if Printer.mmu-gates.length > 1 && root.mapping.gate >= 0: IconButton {
-                    width: 200px;
                     height: Theme.touch;
                     text: @tr("Choose gate");
                     clicked => {

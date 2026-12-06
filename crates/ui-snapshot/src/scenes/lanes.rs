@@ -20,7 +20,6 @@ pub(super) fn lanes(session: &mut Session) -> Result<(), String> {
     session.settle_replies(Duration::from_secs(1));
     let snapshot = session.presenter.snapshot();
     session.window.global::<Navigation>().set_filament_tab(FilamentTab::Gates);
-    session.window.global::<Navigation>().set_filament_head(-1);
     if snapshot.status.afc.is_some() && snapshot.tree.has_swappable_heads() {
         afc_heads(session)?;
     } else if snapshot.status.afc.is_some() {
@@ -86,21 +85,20 @@ fn afc_lanes(session: &mut Session) -> Result<(), String> {
     Ok(())
 }
 
-/// AFC with its own tool changer has one lane per head and no Gates tab: the heads' Extruder view with the lane of the
-/// mounted head, then `CHANGE_TOOL` to the lane of the third head (the head moves to the carriage, its lane loads), and
-/// the view of a head that is not mounted.
+/// AFC with its own tool changer has one lane per head: the head tab with the lane of the mounted head, then
+/// `CHANGE_TOOL` to the lane of the third head (the head moves to the carriage, its lane loads), and the first tab
+/// with the lanes of all heads.
 fn afc_heads(session: &mut Session) -> Result<(), String> {
     session.window.global::<Navigation>().set_filament_tab(FilamentTab::Extruder);
     session.show_page(Page::Filament, "afc-toolchanger-heads")?;
     change_tool(session, "e2")?;
     session.show_page(Page::Filament, "afc-toolchanger-path-loaded")?;
-    session.window.global::<Navigation>().set_filament_head(0);
-    session.show_page(Page::Filament, "afc-toolchanger-head-parked")?;
-    session.window.global::<Navigation>().set_filament_head(-1);
-    // The mounted head can be dropped when AFC lists `AFC_UNSELECT_TOOL`: "Drop" in the picker.
-    session.window.global::<Navigation>().set_head_picker_open(true);
-    session.capture("afc-toolchanger-head-picker")?;
-    session.window.global::<Navigation>().set_head_picker_open(false);
+    session.window.global::<Navigation>().set_filament_tab(FilamentTab::Gates);
+    session.show_page(Page::Filament, "afc-toolchanger-lanes")?;
+    // The mounted head can be dropped when AFC lists `AFC_UNSELECT_TOOL`: "Drop" on Changer › Heads.
+    session.window.global::<Navigation>().set_changer_tab(ChangerTab::Heads);
+    session.show_page(Page::Changer, "afc-toolchanger-heads-tab")?;
+    session.window.global::<Navigation>().set_changer_tab(ChangerTab::Tools);
     if !session.window.global::<Printer>().get_has_drop() {
         return Err("AFC's tool changer lists AFC_UNSELECT_TOOL, so the picker should offer Drop".into());
     }
@@ -251,7 +249,6 @@ fn units_on_heads(session: &mut Session) -> Result<(), String> {
             .as_ref()
             .is_some_and(|mmu| mmu.gate == gate as i32 && mmu.filament == LoadedFilament::Loaded)
     })?;
-    session.window.global::<Navigation>().set_filament_head(1);
     session.show_page(Page::Filament, "lanes-unit-second-head")?;
     session.window.global::<Navigation>().set_filament_tab(FilamentTab::Extruder);
     session.show_page(Page::Filament, "lanes-head-extruder-mmu")?;
@@ -259,14 +256,11 @@ fn units_on_heads(session: &mut Session) -> Result<(), String> {
     session.service.send(Command::UnloadLane { lane: LaneId::Gate(gate) });
     session.wait_until("unloaded again", |snapshot| {
         snapshot.status.mmu.as_ref().is_some_and(|mmu| mmu.filament == LoadedFilament::Unloaded)
-    })?;
-    session.window.global::<Navigation>().set_filament_head(-1);
-    Ok(())
+    })
 }
 
 /// A tool changer without lanes: the head's part of the path on its Extruder view, the machine's sensors on Changer > Sensors.
 fn head_without_lanes(session: &mut Session) -> Result<(), String> {
-    session.window.global::<Navigation>().set_filament_head(1);
     session.window.global::<Navigation>().set_filament_tab(FilamentTab::Extruder);
     session.show_page(Page::Filament, "lanes-head-extruder")?;
     if session.window.global::<Printer>().get_filament_sensors().row_count() == 0 {
@@ -275,6 +269,5 @@ fn head_without_lanes(session: &mut Session) -> Result<(), String> {
     session.window.global::<Navigation>().set_changer_tab(ChangerTab::Sensors);
     session.show_page(Page::Changer, "lanes-sensors")?;
     session.window.global::<Navigation>().set_changer_tab(ChangerTab::Tools);
-    session.window.global::<Navigation>().set_filament_head(-1);
     Ok(())
 }

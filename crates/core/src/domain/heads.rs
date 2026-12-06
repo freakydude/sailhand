@@ -94,6 +94,23 @@ pub fn head_rows(tree: &MachineTree, status: &PrinterStatus, lanes: &[Lane]) -> 
         .collect()
 }
 
+/// The head a lane feeds while that head is not on the carriage: what the lane needs the nozzle for (loading into it,
+/// extruding) waits until the head is picked up (D8). `None` for a lane of the mounted head and of a fixed head.
+pub fn docked_head<'a>(rows: &'a [HeadRow], lane: &Lane) -> Option<&'a HeadRow> {
+    let name = lane.head.as_deref()?;
+    rows.iter().find(|row| row.name == name && !row.mounted)
+}
+
+/// The head a lane feeds, where the machine has more than one head to tell apart (D8: the Tools rows name it); `None`
+/// with one head or none and for a lane of a fixed head.
+pub fn lane_head<'a>(rows: &'a [HeadRow], lane: &Lane) -> Option<&'a HeadRow> {
+    if rows.len() < 2 {
+        return None;
+    }
+    let name = lane.head.as_deref()?;
+    rows.iter().find(|row| row.name == name)
+}
+
 /// The G-code that docks the mounted head, from the changer the heads come from (as in the tree: `toolchanger`, else
 /// AFC's own); `None` where that changer has no such command. viesturz and KTC-easy register `UNSELECT_TOOL` only
 /// without `require_tool_present`; AFC registers `AFC_UNSELECT_TOOL` with its tool changer. Both are looked up in
@@ -196,6 +213,31 @@ mod tests {
         assert!(!rows[0].detected && rows[1].detected);
         let without = self::rows(changer("ready", Some(0), None));
         assert!(without.iter().all(|row| !row.detected));
+    }
+
+    #[test]
+    fn a_lane_waits_for_its_head_only_while_that_head_is_docked() {
+        let rows = rows(changer("ready", Some(0), None));
+        let status = PrinterStatus { toolchanger: Some(changer("ready", Some(0), None)), ..PrinterStatus::default() };
+        let lanes = MachineTree::build(&status).lanes(&Default::default());
+
+        assert!(docked_head(&rows, &lanes[0]).is_none(), "T0 is mounted");
+        assert_eq!(docked_head(&rows, &lanes[1]).map(|row| row.label.as_str()), Some("T1"));
+        let fixed = MachineTree::default().lanes(&Default::default());
+        assert!(docked_head(&rows, &fixed[0]).is_none(), "a fixed head is never docked");
+    }
+
+    #[test]
+    fn a_lane_names_its_head_only_where_there_are_several() {
+        let rows = rows(changer("ready", Some(0), None));
+        let status = PrinterStatus { toolchanger: Some(changer("ready", Some(0), None)), ..PrinterStatus::default() };
+        let lanes = MachineTree::build(&status).lanes(&Default::default());
+
+        assert_eq!(lane_head(&rows, &lanes[0]).map(|row| row.label.as_str()), Some("T0"), "mounted heads count too");
+        assert_eq!(lane_head(&rows, &lanes[1]).map(|row| row.label.as_str()), Some("T1"));
+        assert!(lane_head(&rows[..1], &lanes[0]).is_none(), "one head needs no name");
+        let fixed = MachineTree::default().lanes(&Default::default());
+        assert!(lane_head(&rows, &fixed[0]).is_none(), "a fixed head is no swappable head");
     }
 
     #[test]

@@ -8,7 +8,7 @@ import { Actions, FanItem, HeaterItem, HeatTab, Navigation, Place, Printer, Sens
 import { Highlight } from "../components/jump.slint";
 import { TemperatureScale } from "../components/temperature-scale.slint";
 import { NumberEntryDialog } from "../components/entry-dialogs.slint";
-import { ButtonKind, IconButton, IconLabel, ProgressBar, ScrollList, StepSelector, TabBar, TabButton, TextWithValue, TouchSlider } from "../components/controls.slint";
+import { ButtonKind, IconButton, IconLabel, ScrollList, SliderRow, StepSelector, TabBar, TabButton } from "../components/controls.slint";
 
 component HeaterRow inherits Rectangle {
     in property <HeaterItem> heater;
@@ -144,71 +144,21 @@ component HeaterRow inherits Rectangle {
 }
 
 // Off, slider and 100 % for a fan that can be set; a bar for one that Klipper drives.
-component FanRow inherits Rectangle {
+component FanRow inherits SliderRow {
     in property <FanItem> fan;
-    height: Theme.row-height;
-    background: Theme.surface;
-    border-radius: Theme.radius;
-
-    HorizontalLayout {
-        padding: Theme.spacing-small;
-        padding-left: Theme.padding;
-        spacing: Theme.spacing;
-        Image {
-            cross-axis-self-alignment: center;
-            // A fan that does not turn although it should is an error: its icon and its speeds turn red.
-            source: root.fan.stalled ? Icons.state-error : Icons.thermal-fan;
-            colorize: root.fan.stalled ? StateIcons.severity-color(Severity.error) : root.fan.speed > 0 ? Theme.accent : Theme.muted;
-            width: Theme.icon;
-            height: Theme.icon;
-        }
-        VerticalLayout {
-            alignment: center;
-            width: 170px;
-            Text { text: root.fan.label; color: Theme.muted; font-size: Theme.font-small; overflow: elide; }
-            TextWithValue {
-                text: Units.percent(fan-slider.shown);
-                value: root.fan.rpm;
-                separator: "  ·  ";
-                color: root.fan.stalled ? StateIcons.severity-color(Severity.error) : Theme.foreground;
-                font-size: Theme.font-normal;
-                font-weight: 600;
-            }
-        }
-        if root.fan.controllable: IconButton {
-            width: Theme.button-narrow;
-            text: @tr("Off");
-            clicked => { Actions.set-fan(root.fan.object, 0); }
-        }
-        fan-slider := TouchSlider {
-            cross-axis-self-alignment: center;
-            horizontal-stretch: 1;
-            visible: root.fan.controllable;
-            value: root.fan.speed;
-            changed(level) => { Actions.set-fan(root.fan.object, level); }
-        }
-        if root.fan.controllable: IconButton {
-            width: Theme.button-narrow;
-            text: Units.percent(100);
-            clicked => { Actions.set-fan(root.fan.object, 100); }
-        }
-        // Klipper switches heater and controller fans itself: only how fast they run.
-        if !root.fan.controllable: ProgressBar {
-            cross-axis-self-alignment: center;
-            horizontal-stretch: 1;
-            progress: root.fan.speed / 100;
-            bar-color: Theme.accent;
-        }
-        if !root.fan.controllable: Text {
-            overflow: elide;
-            width: 64px;
-            text: @tr("Auto");
-            color: Theme.muted;
-            font-size: Theme.font-small;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-    }
+    icon: root.fan.stalled ? Icons.state-error : Icons.thermal-fan;
+    // A fan that does not turn although it should is an error: its icon and its speeds turn red.
+    icon-color: root.fan.stalled ? StateIcons.severity-color(Severity.error) : root.fan.speed > 0 ? Theme.accent : Theme.muted;
+    label: root.fan.label;
+    value-text: Units.percent(root.shown);
+    value-trail: root.fan.rpm;
+    value-color: root.fan.stalled ? StateIcons.severity-color(Severity.error) : Theme.foreground;
+    value: root.fan.speed;
+    // Klipper switches heater and controller fans itself: only how fast they run.
+    controllable: root.fan.controllable;
+    off-clicked => { Actions.set-fan(root.fan.object, 0); }
+    full-clicked => { Actions.set-fan(root.fan.object, 100); }
+    changed(level) => { Actions.set-fan(root.fan.object, level); }
 }
 
 component HeatersTab inherits Rectangle {
@@ -255,12 +205,14 @@ component HeatersTab inherits Rectangle {
                 // The spool in use, if Spoolman knows its temperatures: heats to them.
                 if Printer.has-spool-preset: IconButton {
                     icon: Icons.filament-spool;
-                    text: Printer.spool-preset-text;
+                    text: Printer.spool-preset-material;
+                    value: Printer.spool-preset-temperatures;
                     clicked => { Actions.apply-spool-preset(); }
                 }
                 for preset[index] in UiSettings.presets: IconButton {
                     icon: Icons.thermal-preset;
-                    text: preset.name + "  " + round(preset.extruder) + "/" + round(preset.bed);
+                    text: preset.name;
+                    value: round(preset.extruder) + "/" + round(preset.bed);
                     clicked => { Actions.apply-preset(index); }
                 }
                 IconButton {

@@ -1,0 +1,16 @@
+// Preview: the "Spools" tab of a tool changer alone: one tile per head, T1 mounted, the others docked (no state word, a muted
+// reference only where a tool maps to it). Open in the Slint preview or render with scripts/ui-preview.sh.
+
+import { AppWindow } from "../app.slint";
+import { FilamentTab, Navigation, Page } from "../state.slint";
+import { Sample } from "sample.slint";
+
+export component FilamentToolchangerSpoolsPreview inherits AppWindow {
+    init => {
+        Sample.ready-printer();
+        Sample.toolchanger();
+        Sample.toolchanger-spools();
+        Navigation.filament-tab = FilamentTab.gates;
+        Navigation.page = Page.filament;
+    }
+}

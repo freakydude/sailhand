@@ -90,7 +90,7 @@ component AxesTab inherits Rectangle {
                         }
                         Row {
                             IconButton { icon: Icons.motion-x-minus; text: "X-"; enabled: Printer.homed-x; clicked => { Actions.jog("x", -root.step); } }
-                            IconButton { icon: Icons.motion-home-xy; text: @tr("Home XY"); enabled: !Printer.position-locked; done: Printer.homed-xy; clicked => { Actions.home(true, true, false); } }
+                            IconButton { icon: Icons.motion-home-xy; text: @tr("Home XY"); enabled: !Printer.position-locked; done: Printer.homed-xy; done-icon: Icons.motion-home-done; clicked => { Actions.home(true, true, false); } }
                             IconButton { icon: Icons.motion-x-plus; text: "X+"; enabled: Printer.homed-x; clicked => { Actions.jog("x", root.step); } }
                         }
                         Row {
@@ -108,7 +108,7 @@ component AxesTab inherits Rectangle {
                         spacing: Theme.spacing;
                         vertical-stretch: 1;
                         IconButton { icon: Icons.motion-z-plus; text: "Z+"; enabled: Printer.homed-z; clicked => { Actions.jog("z", root.step); } }
-                        IconButton { icon: Icons.motion-home-z; text: @tr("Home Z"); enabled: !Printer.position-locked; done: Printer.homed-z; clicked => { Actions.home(false, false, true); } }
+                        IconButton { icon: Icons.motion-home-z; text: @tr("Home Z"); enabled: !Printer.position-locked; done: Printer.homed-z; done-icon: Icons.motion-home-done; clicked => { Actions.home(false, false, true); } }
                         IconButton { icon: Icons.motion-z-minus; text: "Z-"; enabled: Printer.homed-z; clicked => { Actions.jog("z", -root.step); } }
                     }
                 }
@@ -155,6 +155,7 @@ component AxesTab inherits Rectangle {
                 align-start: true;
                 enabled: !Printer.position-locked;
                 done: Printer.homed-xy && Printer.homed-z;
+                done-icon: Icons.motion-home-done;
                 clicked => { Actions.home(true, true, true); }
             }
             if Printer.can-quad-gantry-level || Printer.can-z-tilt: IconButton {
@@ -164,6 +165,7 @@ component AxesTab inherits Rectangle {
                 align-start: true;
                 enabled: !Printer.position-locked;
                 done: Printer.leveling-state == "applied";
+                done-icon: Icons.calibration-gantry-level-done;
                 clicked => { Actions.level(); }
             }
             IconButton {

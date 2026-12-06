@@ -23,7 +23,7 @@ pub enum InterruptionFact {
     SensorEmpty { label: String },
     /// The active nozzle is below its `min_extrude_temp`, so Klipper refuses to extrude and Mainsail's RESUME macro
     /// aborts. Mirrors `can_extrude` (heater temperature >= `min_extrude_temp`, klippy/extras/heaters.py), read for
-    /// the active extruder: Klipper's own `can_extrude` is subscribed for `extruder` only. Whole degrees, rounded.
+    /// the active extruder, with the degrees to show. Whole degrees, rounded.
     NozzleCold {
         /// The Klipper object name of the active extruder, for example `extruder1`.
         heater: String,
@@ -69,7 +69,7 @@ pub fn interruption_with_notice(status: &PrinterStatus, notice: &[String]) -> Op
             status
                 .filament_sensors
                 .iter()
-                .filter(|sensor| sensor.enabled && !sensor.detected)
+                .filter(|sensor| sensor.reports_runout())
                 .map(|sensor| InterruptionFact::SensorEmpty { label: sensor.label.clone() }),
         ),
     }

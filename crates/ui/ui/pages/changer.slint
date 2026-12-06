@@ -1,5 +1,6 @@
-// Changer: the machine as a whole (docs/multi-tool.md, D7), the counterpart of the Filament page, which is the path of one
-// head. Tabs, each only with content: Tools (the map of tools to gates and EndlessSpool, or to lanes with AFC), Service (the commands of the MMU,
+// Changer: the machine as a whole (docs/multi-tool.md, D8), the counterpart of the Filament page, which is the path of the
+// mounted head. Tabs, each only with content: Heads (change them, with several heads), Tools (the map of tools to gates and
+// EndlessSpool, or to lanes with AFC), Service (the commands of the MMU,
 // AFC's state and the state card of the tool changer) and Sensors (the filament sensors that no head owns). The dialogs of the Tools
 // tab cover the whole page. The page stays reachable during a print; the commands that move keep their locks.
 
@@ -10,6 +11,7 @@ import { StateIcons } from "../state-icons.slint";
 import { ButtonKind, Card, IconButton, IconLabel, ScrollList, TabBar, TabButton } from "../components/controls.slint";
 import { Highlight, JumpHint } from "../components/jump.slint";
 import { FilamentSensorSwitchGrid, SensorPlaceCard } from "../components/sensor-grid.slint";
+import { HeadsTab } from "changer-heads.slint";
 import { AfcServiceTab } from "afc-service.slint";
 import { AfcToolLaneDialog, AfcToolsTab } from "afc-tools.slint";
 import { MmuServiceTab } from "mmu-service.slint";
@@ -169,15 +171,23 @@ component ServiceTab inherits VerticalLayout {
 export component ChangerPage inherits Rectangle {
     property <ChangerTab> raw-tab: Navigation.changer-tab;
     // The tab asked for, else the first one that has content.
-    property <ChangerTab> tab: root.raw-tab == ChangerTab.tools && Printer.has-changer-tools ? ChangerTab.tools
+    property <ChangerTab> tab: root.raw-tab == ChangerTab.heads && Printer.has-changer-heads ? ChangerTab.heads
+        : root.raw-tab == ChangerTab.tools && Printer.has-changer-tools ? ChangerTab.tools
         : root.raw-tab == ChangerTab.service && Printer.has-changer-service ? ChangerTab.service
         : root.raw-tab == ChangerTab.sensors && Printer.has-changer-sensors ? ChangerTab.sensors
+        : Printer.has-changer-heads ? ChangerTab.heads
         : Printer.has-changer-tools ? ChangerTab.tools
         : Printer.has-changer-service ? ChangerTab.service
         : ChangerTab.sensors;
 
     VerticalLayout {
         TabBar {
+            if Printer.has-changer-heads: TabButton {
+                icon: Icons.mmu-tool-head;
+                text: @tr("Heads");
+                checked: root.tab == ChangerTab.heads;
+                clicked => { Navigation.changer-tab = ChangerTab.heads; }
+            }
             if Printer.has-changer-tools: TabButton {
                 icon: Icons.mmu-tool-head;
                 text: @tr("Tools");
@@ -197,6 +207,9 @@ export component ChangerPage inherits Rectangle {
                 checked: root.tab == ChangerTab.sensors;
                 clicked => { Navigation.changer-tab = ChangerTab.sensors; }
             }
+        }
+        if root.tab == ChangerTab.heads: HeadsTab {
+            vertical-stretch: 1;
         }
         if root.tab == ChangerTab.tools && Printer.has-mmu: MmuToolsTab {
             vertical-stretch: 1;

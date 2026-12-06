@@ -115,7 +115,7 @@ pub(crate) fn selected_head(rows: &[HeadRow]) -> Option<&str> {
 
 /// The printer has swappable heads but none is mounted, so no nozzle takes a target.
 pub(crate) fn no_head_selected(tree: &MachineTree) -> bool {
-    tree.has_swappable_heads() && tree.selected_extruder().is_none()
+    tree.lacks_mounted_nozzle()
 }
 
 /// The heaters for the Thermal page: with heads, the nozzles of the heads first in head order, their Klipper name with
