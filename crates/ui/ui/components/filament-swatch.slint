@@ -197,25 +197,39 @@ export component FilamentText inherits VerticalLayout {
     in property <string> extra;
     // A long text (a hint instead of a material) is cut to the room there is; a usual material keeps its width.
     in property <bool> material-elide;
+    // `trail` follows the material in the first line, so that the name has the second line to itself (narrow places).
+    in property <bool> trail-up;
+    property <bool> trail-below: root.trail != "" && !root.trail-up;
 
     alignment: center;
     spacing: 1px;
-    Text {
-        min-width: root.material-elide ? 0px : min(self.preferred-width, Theme.material-min-width);
-        text: root.material;
-        color: root.material-color;
-        font-size: Theme.font-normal;
-        font-weight: 700;
-        overflow: elide;
+    HorizontalLayout {
+        Text {
+            min-width: root.material-elide ? 0px : min(self.preferred-width, Theme.material-min-width);
+            text: root.material;
+            color: root.material-color;
+            font-size: Theme.font-normal;
+            font-weight: 700;
+            overflow: elide;
+        }
+        if root.trail-up && root.trail != "": Text {
+            overflow: elide;
+            horizontal-stretch: 0;
+            min-width: self.preferred-width;
+            text: " · " + root.trail;
+            color: root.trail-warn ? StateIcons.severity-color(Severity.attention) : Theme.muted;
+            font-size: Theme.font-normal;
+        }
+        Rectangle { horizontal-stretch: 1; }
     }
     // The name takes what the fixed parts leave and no more, so the weight follows it right away.
-    if root.lead != "" || root.name != "" || root.trail != "" || root.extra != "": HorizontalLayout {
+    if root.lead != "" || root.name != "" || root.trail-below || root.extra != "": HorizontalLayout {
         property <string> separator: " · ";
         if root.lead != "": Text {
             overflow: elide;
             horizontal-stretch: 0;
             min-width: self.preferred-width;
-            text: root.lead + (root.name != "" || root.trail != "" ? parent.separator : "");
+            text: root.lead + (root.name != "" || root.trail-below ? parent.separator : "");
             color: Theme.muted;
             font-size: Theme.font-small;
         }
@@ -228,7 +242,7 @@ export component FilamentText inherits VerticalLayout {
             font-size: Theme.font-small;
             overflow: elide;
         }
-        if root.trail != "": Text {
+        if root.trail-below: Text {
             overflow: elide;
             horizontal-stretch: 0;
             min-width: self.preferred-width;

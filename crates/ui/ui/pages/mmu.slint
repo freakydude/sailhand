@@ -204,9 +204,24 @@ export component MmuStrip inherits Rectangle {
     background: Theme.surface;
     border-radius: Theme.radius;
     property <bool> recovering: Printer.print-state == "paused" && (Printer.mmu-paused || Printer.mmu-locked);
+    // The colour of the spool in use is the left edge of the card over its full height.
+    property <length> edge-width: 16px;
+    FilamentSwatch {
+        x: 0px;
+        y: 0px;
+        width: root.edge-width;
+        height: root.height;
+        left-edge: true;
+        radius: Theme.radius;
+        colors: FilamentColors.generic(Printer.spool-colors);
+        empty: !Printer.has-spool;
+        gap-color: Theme.surface;
+        ground: Theme.background;
+    }
     // Room left over goes evenly between the lines, not to one of them.
     VerticalLayout {
         padding: Theme.padding;
+        padding-left: root.edge-width + Theme.spacing;
         spacing: Theme.spacing-medium;
         alignment: space-between;
         // While a paused print waits for Recover or Unlock the line is left out: the banner's hint names the gate.
@@ -228,13 +243,6 @@ export component MmuStrip inherits Rectangle {
             }
             Rectangle { horizontal-stretch: 1; }
             // The spool of the gate in use: its colours, its filament and what is left of it.
-            if Printer.has-spool: FilamentSwatch {
-                cross-axis-self-alignment: center;
-                width: 34px;
-                height: 12px;
-                colors: FilamentColors.generic(Printer.spool-colors);
-                gap-color: Theme.surface;
-            }
             if Printer.has-spool: TextWithValue {
                 alignment: end;
                 text: Printer.spool-title;

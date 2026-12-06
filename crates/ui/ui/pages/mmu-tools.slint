@@ -21,6 +21,8 @@ export component FilamentHalf inherits Rectangle {
     in property <bool> color-warn;
     in property <bool> enabled: true;
     in property <string> label;
+    // Narrow where the half has little room (the card of a prepared file), so that the filament's name keeps its space.
+    in property <length> edge-width: 44px;
     callback clicked;
 
     border-radius: Theme.radius-small;
@@ -36,7 +38,7 @@ export component FilamentHalf inherits Rectangle {
         padding-right: Theme.padding;
         spacing: Theme.spacing;
         FilamentSwatch {
-            width: 44px;
+            width: root.edge-width;
             left-edge: true;
             radius: Theme.radius-small;
             ground: Theme.surface;
@@ -216,41 +218,61 @@ component ToolsHeader inherits HorizontalLayout {
     }
 }
 
-// A gate with its EndlessSpool group; a tap on the group moves the gate to the next one.
-component GroupRow inherits HorizontalLayout {
+// A gate with its EndlessSpool group: the whole row is the button, a tap moves the gate to the next group; the group
+// stands at the right as its value.
+component GroupRow inherits Rectangle {
     in property <MmuGateItem> gate;
 
-    spacing: Theme.spacing;
-    FilamentSwatch {
-        cross-axis-self-alignment: center;
-        width: 10px;
-        height: 32px;
-        radius: 3px;
-        colors: !self.empty ? FilamentColors.generic(root.gate.colors) : root.gate.colors;
-        empty: root.gate.availability != "available" && root.gate.availability != "buffered";
-        gap-color: Theme.surface;
-    }
-    VerticalLayout {
-        horizontal-stretch: 1;
-        alignment: center;
-        Text {
-            text: @tr("Gate {}", root.gate.index);
-            color: Theme.foreground;
-            font-size: Theme.font-small;
-            overflow: elide;
+    height: Theme.touch;
+    border-radius: Theme.radius;
+    background: touch.pressed ? Theme.surface-active : Theme.surface-raised;
+    accessible-role: button;
+    accessible-label: @tr("Gate {}", root.gate.index);
+
+    HorizontalLayout {
+        padding-right: Theme.padding;
+        spacing: Theme.spacing;
+        FilamentSwatch {
+            width: 36px;
+            left-edge: true;
+            radius: Theme.radius;
+            colors: !self.empty ? FilamentColors.generic(root.gate.colors) : root.gate.colors;
+            empty: root.gate.availability != "available" && root.gate.availability != "buffered";
+            gap-color: touch.pressed ? Theme.surface-active : Theme.surface-raised;
+            ground: Theme.surface;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text {
+                text: @tr("Gate {}", root.gate.index);
+                color: Theme.foreground;
+                font-size: Theme.font-small;
+                overflow: elide;
+            }
+            Text {
+                text: root.gate.material == "" ? "-" : root.gate.material;
+                color: Theme.muted;
+                font-size: Theme.font-small;
+                overflow: elide;
+            }
+        }
+        Image {
+            cross-axis-self-alignment: center;
+            source: Icons.mmu-endless-spool;
+            colorize: root.gate.group >= 0 ? Theme.muted : Theme.disabled-foreground;
+            width: Theme.icon-small;
+            height: Theme.icon-small;
         }
         Text {
-            text: root.gate.material == "" ? "-" : root.gate.material;
-            color: Theme.muted;
-            font-size: Theme.font-small;
+            cross-axis-self-alignment: center;
+            text: root.gate.group >= 0 ? @tr("Group {}", root.gate.group) : "-";
+            color: root.gate.group >= 0 ? Theme.foreground : Theme.disabled-foreground;
             overflow: elide;
+            font-size: Theme.font-small;
         }
     }
-    IconButton {
-        width: 128px;
-        icon: Icons.mmu-endless-spool;
-        text: root.gate.group >= 0 ? @tr("Group {}", root.gate.group) : "-";
-        horizontal: true;
+    touch := TouchArea {
         enabled: root.gate.group >= 0;
         clicked => { Actions.mmu-set-endless-spool-group(root.gate.index, mod(root.gate.group + 1, Printer.mmu-gates.length)); }
     }
