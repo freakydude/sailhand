@@ -4,6 +4,7 @@ use super::{filament, mmu};
 use crate::commands::{Command, CommandError};
 use crate::domain::heads;
 use crate::domain::machine_tree::{LaneId, MachineTree};
+use crate::sources::klipper::Setup;
 use crate::sources::{PrinterStatus, Sources, afc};
 
 pub(super) fn load(sources: &Sources, status: &PrinterStatus, lane: LaneId) -> Result<Vec<Command>, CommandError> {
@@ -115,13 +116,13 @@ pub(super) fn map_tool(status: &PrinterStatus, tool: usize, lane: LaneId) -> Res
     }])
 }
 
-/// The tool map of the source in charge: Happy Hare while it has the say, else AFC.
-pub(super) fn reset_tool_map(status: &PrinterStatus) -> Result<Vec<Command>, CommandError> {
+/// The tool map of the source in charge: Happy Hare while it has the say, else AFC under the name Klipper lists.
+pub(super) fn reset_tool_map(setup: &Setup, status: &PrinterStatus) -> Result<Vec<Command>, CommandError> {
     if status.happy_hare().is_some() {
         return Ok(vec![Command::MmuResetToolMap]);
     }
     status.afc.as_ref().ok_or(CommandError::NoAfc)?;
-    Ok(vec![gcode(afc::RESET_TOOL_MAP.to_owned())])
+    Ok(vec![gcode(afc::reset_tool_map(setup.has_afc_reset_mapping))])
 }
 
 pub(super) fn afc_reset_failure(status: &PrinterStatus) -> Result<Command, CommandError> {

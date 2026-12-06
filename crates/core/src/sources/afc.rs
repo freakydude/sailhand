@@ -99,8 +99,8 @@ pub struct AfcLane {
     pub hub: Option<String>,
     /// The buffer on the lane's way (the lane's own, else its unit's; `AFC_lane.py` L628-641).
     pub buffer: Option<String>,
-    /// The `T<n>` mapped to the lane (`map`).
-    pub tool: Option<usize>,
+    /// The `T<n>` mapped to the lane, in the order of `map` (see [`read_tools`]); empty without one.
+    pub tools: Vec<usize>,
     pub spool_id: Option<u32>,
     pub color: Option<Rgba>,
     pub material: String,
@@ -270,7 +270,7 @@ fn read_lane(store: &ObjectStore, settings: &Value, material_temps: &[MaterialTe
         extruder,
         hub: Some(text(lane, "hub")).filter(|hub| !hub.is_empty() && !DIRECT_HUBS.contains(hub)).map(str::to_owned),
         buffer: Some(text(lane, "buffer")).filter(|buffer| !buffer.is_empty()).map(str::to_owned),
-        tool: text(lane, "map").strip_prefix('T').and_then(|number| number.parse().ok()),
+        tools: read_tools(lane),
         spool_id: count(lane, "spool_id"),
         color: color::parse_hex(text(lane, "color")),
         material: material.to_owned(),
@@ -282,6 +282,18 @@ fn read_lane(store: &ObjectStore, settings: &Value, material_temps: &[MaterialTe
         in_tool: flag(lane, "tool_loaded"),
         status: text(lane, "status").to_owned(),
     })
+}
+
+/// The tools of a lane's `map`. AFC since 2026-08-15 reports a list, several with multiple mapping and `[]` before
+/// `PREP` assigns one (`AFC_lane.py` L169-172, L2637 at main dd4adc8; `AFC_functions.py` L393-440); older AFC a single
+/// text such as `T4`. Entries other than `T<n>` (AFC's placeholder `NONE`, `AFC_spool.py` L849-851) are skipped.
+fn read_tools(lane: &Value) -> Vec<usize> {
+    let tool = |entry: &str| entry.strip_prefix('T').and_then(|number| number.parse().ok());
+    match lane.get("map") {
+        Some(Value::Array(entries)) => entries.iter().filter_map(Value::as_str).filter_map(tool).collect(),
+        Some(Value::String(entry)) => tool(entry).into_iter().collect(),
+        _ => Vec::new(),
+    }
 }
 
 /// One entry of AFC's `default_material_temps` (`PLA:210`, `default: 235`), the key lowercased.
@@ -400,6 +412,11 @@ impl AfcStatus {
         self.lanes.iter().find(|lane| lane.name == name)
     }
 
+    /// The lane mapped to `T<tool>`.
+    pub fn lane_of_tool(&self, tool: usize) -> Option<&AfcLane> {
+        self.lanes.iter().find(|lane| lane.tools.contains(&tool))
+    }
+
     pub fn hub(&self, name: &str) -> Option<&AfcHub> {
         self.hubs.iter().find(|hub| hub.name == name)
     }
@@ -412,13 +429,13 @@ impl AfcStatus {
         self.extruders.iter().find(|extruder| extruder.name == name)
     }
 
-    /// The tools AFC maps to its lanes, by tool number; a lane without `map` has none. `SET_MAP` swaps, so a tool has
-    /// one lane (`AFC_spool.py` L147-185).
+    /// The tools AFC maps to its lanes, one entry per tool, by tool number; a lane without `map` has none, one with
+    /// multiple mapping several. AFC keeps one lane per tool (`tool_cmds`, `AFC_functions.py` L433 at main dd4adc8).
     pub fn tool_lanes(&self) -> Vec<ToolLane> {
         let mut tools: Vec<ToolLane> = self
             .lanes
             .iter()
-            .filter_map(|lane| lane.tool.map(|tool| ToolLane { tool, lane: lane.name.clone() }))
+            .flat_map(|lane| lane.tools.iter().map(|&tool| ToolLane { tool, lane: lane.name.clone() }))
             .collect();
         tools.sort_by_key(|entry| entry.tool);
         tools
@@ -543,8 +560,18 @@ pub fn map_tool(lane: &str, tool: usize) -> String {
     format!("SET_MAP LANE={lane} MAP=T{tool}")
 }
 
-/// Back to the tool map of the configuration; keeps the runout lanes (`RESET_AFC_MAPPING`, `AFC_spool.py` L527-566).
-pub const RESET_TOOL_MAP: &str = "RESET_AFC_MAPPING RUNOUT=no";
+/// The command that resets the tool map since AFC 2026-08-15 (`AFC_RESET_MAPPING`, `AFC_spool.py` L138, L1893-1910 at
+/// main dd4adc8; CHANGELOG.md L335-336 renamed it).
+pub const RESET_MAPPING: &str = "AFC_RESET_MAPPING";
+/// Its name before (`AFC_spool.py` L527-566 at 5ea84ea).
+const OLD_RESET_MAPPING: &str = "RESET_AFC_MAPPING";
+
+/// Back to the tool map of the configuration and keeps the runout lanes: [`RESET_MAPPING`] where Klipper lists it
+/// (`has_reset_mapping`), else the older name.
+pub fn reset_tool_map(has_reset_mapping: bool) -> String {
+    let command = if has_reset_mapping { RESET_MAPPING } else { OLD_RESET_MAPPING };
+    format!("{command} RUNOUT=no")
+}
 
 /// Clears the error state and sets AFC idle; no resume (`RESET_FAILURE`, `AFC_error.py` L172-195).
 pub const RESET_FAILURE: &str = "RESET_FAILURE";
@@ -603,6 +630,52 @@ pub fn assign_spool(lane: &str, spool_id: Option<u32>) -> String {
     }
 }
 
+/// A ViViD as `templates/AFC_Vivid_1.cfg` (main dd4adc8) sets it up on a user's printer: `AFC_lane lane1` … `lane4` of
+/// unit `Vivid_1` on `extruder`, through the hub `Vivid_1` with `switch_pin: virtual` and the buffer `Vivid_1_buffer`;
+/// lane2 holds spool 5 (PLA, `#26A69A`), lane3 is empty. `maps` is the `map` each lane reports, `AFC.maps` lists the
+/// tools of all of them (`AFC.py` L2957).
+#[cfg(test)]
+pub(crate) fn vivid_store(maps: [Value; 4]) -> ObjectStore {
+    let tools: Vec<Value> = maps
+        .iter()
+        .flat_map(|map| match map {
+            Value::Array(entries) => entries.clone(),
+            Value::String(_) => vec![map.clone()],
+            _ => Vec::new(),
+        })
+        .collect();
+    let mut objects = serde_json::json!({
+        "AFC": { "current_load": null, "current_state": "Idle", "error_state": false, "quiet_mode": false,
+                 "bypass_state": false, "units": ["Vivid_1"], "lanes": ["lane1", "lane2", "lane3", "lane4"],
+                 "maps": tools, "extruders": ["extruder"], "hubs": ["Vivid_1"], "buffers": ["Vivid_1_buffer"] },
+        "AFC_extruder extruder": { "tool_start": "buffer", "tool_start_status": false, "tool_end": null,
+                                   "tool_end_status": false, "lane_loaded": null },
+        "AFC_hub Vivid_1": { "state": false },
+        "AFC_buffer Vivid_1_buffer": { "state": "Trailing" },
+        "configfile": { "settings": {
+            "afc_hub vivid_1": { "switch_pin": "virtual" },
+            "afc_extruder extruder": { "pin_tool_start": "buffer" },
+            "extruder": { "min_extrude_temp": 170.0 },
+        } },
+    });
+    for (index, map) in maps.into_iter().enumerate() {
+        let number = index + 1;
+        let filled = number != 3;
+        let spool_id = if number == 2 { serde_json::json!(5) } else { Value::Null };
+        let color = if number == 2 { "#26A69A" } else { "" };
+        objects[format!("AFC_lane lane{number}")] = serde_json::json!({
+            "name": format!("lane{number}"), "unit": "Vivid_1", "hub": "Vivid_1", "extruder": "extruder",
+            "buffer": "Vivid_1_buffer", "lane": number, "map": map, "current_map": "", "load": filled,
+            "prep": filled, "tool_loaded": false, "loaded_to_hub": false, "material": if filled { "PLA" } else { "" },
+            "spool_id": spool_id, "color": color, "weight": 1000.0, "extruder_temp": null,
+            "status": if filled { "Loaded" } else { "None" },
+        });
+    }
+    let mut store = ObjectStore::default();
+    store.replace(&objects);
+    store
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -615,7 +688,7 @@ mod tests {
     }
 
     /// A Box Turtle after `templates/AFC_Turtle_1.cfg`: four `AFC_stepper` lanes on `AFC_extruder extruder`, which has
-    /// no `extruder_name`; lane4 has not reported yet.
+    /// no `extruder_name`; lane4 has not reported yet. `map` is a single text, as AFC reported it before 2026-08-15.
     #[test]
     fn reads_the_lanes_of_a_box_turtle_with_the_one_in_use() {
         let lane = |map: &str, spool: Value, color: &str| {
@@ -639,7 +712,7 @@ mod tests {
         assert_eq!(afc.current_load.as_deref(), Some("lane2"));
         assert!(afc.quiet_mode);
         assert_eq!(afc.lanes.iter().map(|lane| lane.name.as_str()).collect::<Vec<_>>(), ["lane1", "lane2", "lane3"]);
-        assert_eq!(afc.lanes.iter().map(|lane| lane.tool).collect::<Vec<_>>(), [Some(0), Some(1), None]);
+        assert_eq!(afc.lanes.iter().map(|lane| lane.tools.clone()).collect::<Vec<_>>(), [vec![0], vec![1], vec![]]);
         assert_eq!((afc.lanes[0].spool_id, afc.lanes[0].color), (Some(3), Some([255, 0, 0, 255])));
         assert_eq!(afc.lanes[0].extruder, "extruder");
         assert!(!afc.lanes[2].filled);
@@ -693,6 +766,68 @@ mod tests {
             ]
         );
         assert_eq!(afc.lanes[1].extruder, "extruder1");
+    }
+
+    fn lane_tools(afc: &AfcStatus) -> Vec<Vec<usize>> {
+        afc.lanes.iter().map(|lane| lane.tools.clone()).collect()
+    }
+
+    fn tool_map(afc: &AfcStatus) -> Vec<(usize, String)> {
+        afc.tool_lanes().into_iter().map(|entry| (entry.tool, entry.lane)).collect()
+    }
+
+    /// Before `PREP` (2 s after start, `config/AFC.cfg` L122-128) AFC has assigned no `T<n>`: every `map` is `[]`.
+    #[test]
+    fn before_prep_no_lane_of_a_vivid_has_a_tool() {
+        let afc = read_afc(&vivid_store([json!([]), json!([]), json!([]), json!([])])).unwrap();
+
+        assert_eq!(afc.lanes.len(), 4);
+        assert!(lane_tools(&afc).iter().all(Vec::is_empty));
+        assert!(afc.tool_lanes().is_empty());
+        assert_eq!(afc.lane_of_tool(1), None);
+        assert_eq!(afc.hub("Vivid_1").map(|hub| hub.switch), Some(None), "virtual hub");
+    }
+
+    /// After `PREP` the status brings each lane's `map` as a list.
+    #[test]
+    fn after_prep_a_vivid_reports_its_map_as_a_list() {
+        let mut store = vivid_store([json!([]), json!([]), json!([]), json!([])]);
+        store.merge(&json!({
+            "AFC_lane lane1": { "map": ["T0"] }, "AFC_lane lane2": { "map": ["T1"] },
+            "AFC_lane lane3": { "map": ["T2"] }, "AFC_lane lane4": { "map": ["T3"] },
+        }));
+
+        let afc = read_afc(&store).unwrap();
+
+        assert_eq!(lane_tools(&afc), [vec![0], vec![1], vec![2], vec![3]]);
+        assert_eq!(afc.lane_of_tool(1).map(|lane| lane.name.as_str()), Some("lane2"));
+    }
+
+    /// With multiple mapping a lane carries several tools in AFC's order; each tool still has one lane.
+    #[test]
+    fn a_lane_with_multiple_mapping_stands_for_each_of_its_tools() {
+        let store = vivid_store([json!(["T0", "T3"]), json!(["T1"]), json!(["T2"]), json!([])]);
+
+        let afc = read_afc(&store).unwrap();
+
+        assert_eq!(lane_tools(&afc), [vec![0, 3], vec![1], vec![2], vec![]]);
+        assert_eq!(afc.lane_of_tool(3).map(|lane| lane.name.as_str()), Some("lane1"));
+        let expected = [(0, "lane1"), (1, "lane2"), (2, "lane3"), (3, "lane1")];
+        assert_eq!(tool_map(&afc), expected.map(|(tool, lane)| (tool, lane.to_owned())));
+    }
+
+    /// AFC's placeholder `NONE` (`AFC_spool.py` L849-851) and anything else that is not `T<n>` is no tool.
+    #[test]
+    fn map_entries_other_than_a_tool_command_are_skipped() {
+        let store = vivid_store([json!(["NONE"]), json!(["T1", "lane2"]), json!("NONE"), json!(null)]);
+
+        assert_eq!(lane_tools(&read_afc(&store).unwrap()), [vec![], vec![1], vec![], vec![]]);
+    }
+
+    #[test]
+    fn the_tool_map_resets_under_the_name_klipper_lists() {
+        assert_eq!(reset_tool_map(true), "AFC_RESET_MAPPING RUNOUT=no");
+        assert_eq!(reset_tool_map(false), "RESET_AFC_MAPPING RUNOUT=no");
     }
 
     #[test]

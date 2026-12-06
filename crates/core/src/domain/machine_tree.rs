@@ -33,14 +33,15 @@ pub struct Lane {
     pub head: Option<String>,
     /// The Klipper extruder whose nozzle the lane feeds.
     pub extruder: String,
-    /// First tool that is mapped to the lane.
-    pub tool: Option<usize>,
+    /// The tools mapped to the lane, in the order of the source; several where a gate or an AFC lane carries more than
+    /// one.
+    pub tools: Vec<usize>,
     pub spool_id: Option<u32>,
     /// A gate of Happy Hare keeps a spool of its own (`spoolman_support` other than `off`); in `off` the gate in use
     /// holds the active spool of Moonraker, like the direct feed.
     pub gate_holds_spool: bool,
-    /// The spool is assigned through [`Self::tool`]: its tool macro declares `spool_id`, or AFC keeps the spool of the
-    /// lane mapped to it.
+    /// The spool is assigned through [`Self::first_tool`]: its tool macro declares `spool_id`, or AFC keeps the spool of
+    /// the lane mapped to it.
     pub spool_by_tool: bool,
     /// The spool, once Spoolman has answered; empty in the tree itself.
     pub spool: Option<Spool>,
@@ -100,10 +101,19 @@ impl Lane {
         self.gate.is_none() && self.name.is_none()
     }
 
+    /// The first tool mapped to the lane.
+    pub fn first_tool(&self) -> Option<usize> {
+        self.tools.first().copied()
+    }
+
+    pub fn has_tool(&self, tool: usize) -> bool {
+        self.tools.contains(&tool)
+    }
+
     /// Where a spool for this lane is assigned; `None` for a head or gate that is not in use and keeps no spool of
     /// its own, and for an AFC lane without tool (AFC sets the active spool itself).
     pub fn spool_holder(&self) -> Option<SpoolHolder> {
-        match (self.gate, self.tool) {
+        match (self.gate, self.first_tool()) {
             (Some(gate), _) if self.gate_holds_spool => Some(SpoolHolder::Gate(gate)),
             (Some(_), _) => self.active.then_some(SpoolHolder::ActiveSpool),
             (None, Some(tool)) if self.spool_by_tool => Some(SpoolHolder::Tool(tool)),
@@ -326,7 +336,7 @@ fn direct_lane(extruder: &str, tool: Option<usize>, tool_spools: &[ToolSpool]) -
         unit_name: None,
         head: None,
         extruder: extruder.to_owned(),
-        tool,
+        tools: tool.into_iter().collect(),
         spool_id: declared.and_then(|spool| spool.spool_id),
         gate_holds_spool: false,
         spool_by_tool: declared.is_some(),
@@ -354,7 +364,7 @@ fn gate_lanes(mmu: &MmuStatus) -> Vec<Lane> {
                 unit_name: unit_state.filter(|_| several_units).map(|unit| unit.display_name.clone()),
                 head: None,
                 extruder: unit_state.map_or(MAIN_EXTRUDER, |unit| unit.extruder.as_str()).to_owned(),
-                tool: gate.tools.first().copied(),
+                tools: gate.tools.clone(),
                 spool_id: gate.spool_id.filter(|_| gate_holds_spool),
                 gate_holds_spool,
                 spool_by_tool: false,
@@ -382,10 +392,10 @@ fn afc_lanes(afc: &AfcStatus) -> Vec<Lane> {
             unit_name: afc.several_units.then(|| lane.unit.clone()),
             head: None,
             extruder: lane.extruder.clone(),
-            tool: lane.tool,
+            tools: lane.tools.clone(),
             spool_id: lane.spool_id,
             gate_holds_spool: false,
-            spool_by_tool: lane.tool.is_some(),
+            spool_by_tool: !lane.tools.is_empty(),
             spool: None,
             empty: !lane.filled,
             active: afc.current_load.as_deref() == Some(lane.name.as_str()),
@@ -395,7 +405,9 @@ fn afc_lanes(afc: &AfcStatus) -> Vec<Lane> {
 
 /// The heads of AFC's tool changer, numbered by the tool of the lane on their extruder.
 fn afc_heads(afc: &AfcStatus) -> Vec<ToolHead> {
-    let tool_of = |extruder: &str| afc.lanes.iter().find(|lane| lane.extruder == extruder).and_then(|lane| lane.tool);
+    let tool_of = |extruder: &str| {
+        afc.lanes.iter().find(|lane| lane.extruder == extruder).and_then(|lane| lane.tools.first().copied())
+    };
     afc.heads
         .iter()
         .map(|head| ToolHead {
@@ -530,7 +542,7 @@ mod tests {
         assert_eq!(heads.iter().map(|head| head.active).collect::<Vec<_>>(), [false, true, false]);
         assert_eq!(heads[2].nozzles[0].extruder, "extruder2");
         let lanes = tree.lanes(&SpoolmanState::default());
-        assert_eq!(lanes.iter().map(|lane| lane.tool).collect::<Vec<_>>(), [Some(0), Some(1), Some(2)]);
+        assert_eq!(lanes.iter().map(Lane::first_tool).collect::<Vec<_>>(), [Some(0), Some(1), Some(2)]);
         assert_eq!(lanes.iter().map(|lane| lane.active).collect::<Vec<_>>(), [false, true, false]);
         assert_eq!(lanes[1].head.as_deref(), Some("T1"));
     }
@@ -657,7 +669,7 @@ mod tests {
             name: format!("lane{}", index + 1),
             unit: "Turtle_1".into(),
             extruder: "extruder".into(),
-            tool: Some(index),
+            tools: vec![index],
             spool_id: Some(20 + index as u32),
             filled: true,
             ..AfcLane::default()
@@ -689,7 +701,7 @@ mod tests {
     #[test]
     fn an_afc_lane_without_tool_has_no_holder_even_in_use() {
         let mut status = box_turtle(2);
-        status.afc.as_mut().unwrap().lanes[1].tool = None;
+        status.afc.as_mut().unwrap().lanes[1].tools.clear();
 
         let lanes = MachineTree::build(&status).lanes(&SpoolmanState::default());
 
@@ -706,7 +718,7 @@ mod tests {
                 name: format!("e{index}"),
                 unit: "Tools".into(),
                 extruder: extruder.into(),
-                tool: Some(index),
+                tools: vec![index],
                 ..AfcLane::default()
             });
             afc.heads.push(AfcHead { name: format!("e{index}"), extruder: extruder.into(), mounted: index == 1 });

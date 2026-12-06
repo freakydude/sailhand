@@ -379,7 +379,7 @@ fn printer_info(backend: &Backend) -> Value {
     })
 }
 
-/// Commands AFC registers for its lanes, its map and its errors (the `T<n>` of the lanes come from `AFC.maps`).
+/// Commands AFC registers for its lanes, its map and its errors (the `T<n>` of the lanes come from `AFC.maps`, which is empty until PREP).
 const AFC_COMMANDS: [&str; 12] = [
     "CHANGE_TOOL",
     "TOOL_LOAD",
@@ -390,7 +390,7 @@ const AFC_COMMANDS: [&str; 12] = [
     "SET_MATERIAL",
     "AFC_SET_SPOOL_TEMP",
     "SET_MAP",
-    "RESET_AFC_MAPPING",
+    "AFC_RESET_MAPPING",
     "RESET_FAILURE",
     "AFC_LANE_RESET",
 ];
@@ -593,6 +593,13 @@ mod tests {
         json!({ "jsonrpc": "2.0", "id": "7", "method": method, "params": params })
     }
 
+    /// A backend a while after the start: AFC has run PREP (its `afc_welcome` runs after 2 s of simulated time).
+    fn backend_after_prep(profile: MachineProfile) -> Backend {
+        let backend = Backend::with_profile(1.0, profile);
+        backend.advance_simulation(std::time::Duration::from_secs(3));
+        backend
+    }
+
     fn setup() -> (Session, Backend) {
         (Session::new(1), Backend::new(1.0))
     }
@@ -705,7 +712,7 @@ mod tests {
     #[test]
     fn afc_profiles_list_their_commands_in_gcode_help() {
         for (profile, has_unselect) in [(MachineProfile::afc(), false), (MachineProfile::afc_toolchanger(), true)] {
-            let backend = Backend::with_profile(1.0, profile);
+            let backend = backend_after_prep(profile);
             let mut session = Session::new(1);
 
             let reply = exchange(&mut session, &backend, call("printer.gcode.help", json!({})));
@@ -719,7 +726,7 @@ mod tests {
                 "SET_COLOR",
                 "SET_MAP",
                 "LANE_UNLOAD",
-                "RESET_AFC_MAPPING",
+                "AFC_RESET_MAPPING",
                 "RESET_FAILURE",
                 "AFC_LANE_RESET",
             ] {
@@ -729,6 +736,52 @@ mod tests {
             assert!(reply["result"].get("SELECT_TOOL").is_none());
             assert_eq!(reply["result"].get("AFC_UNSELECT_TOOL").is_some(), has_unselect);
         }
+    }
+
+    #[test]
+    fn afc_lists_no_tool_command_before_prep_and_t0_to_t3_after_it() {
+        for profile in [MachineProfile::afc(), MachineProfile::afc_toolchanger()] {
+            let backend = Backend::with_profile(1.0, profile);
+            let mut session = Session::new(1);
+            let help = |session: &mut Session| exchange(session, &backend, call("printer.gcode.help", json!({})));
+
+            let before = help(&mut session);
+            assert!((0..4).all(|tool| before["result"].get(format!("T{tool}")).is_none()));
+            assert!(before["result"].get("CHANGE_TOOL").is_some());
+            assert!(before["result"].get("PREP").is_none());
+
+            backend.advance_simulation(std::time::Duration::from_secs(3));
+
+            let after = help(&mut session);
+            assert!((0..4).all(|tool| after["result"].get(format!("T{tool}")).is_some()));
+            assert!(after["result"].get("T4").is_none());
+            assert!(after["result"].get("PREP").is_none());
+        }
+    }
+
+    #[test]
+    fn afc_reset_mapping_has_its_new_name_and_the_old_one_is_ignored_like_any_unknown_command() {
+        let backend = backend_after_prep(MachineProfile::afc());
+        let mut session = Session::new(1);
+        let script = |text: &str| call("printer.gcode.script", json!({ "script": text }));
+        let lane_map = |session: &mut Session| {
+            let reply = exchange(
+                session,
+                &backend,
+                call("printer.objects.query", json!({ "objects": { "AFC_stepper lane1": ["map"] } })),
+            );
+            reply["result"]["status"]["AFC_stepper lane1"]["map"].clone()
+        };
+        exchange(&mut session, &backend, script("SET_MAP LANE=lane1 MAP=T3"));
+        assert_eq!(lane_map(&mut session), json!(["T3"]));
+
+        exchange(&mut session, &backend, script("RESET_AFC_MAPPING"));
+        assert_eq!(lane_map(&mut session), json!(["T3"]));
+
+        let help = exchange(&mut session, &backend, call("printer.gcode.help", json!({})));
+        assert!(help["result"].get("RESET_AFC_MAPPING").is_none());
+        exchange(&mut session, &backend, script("AFC_RESET_MAPPING"));
+        assert_eq!(lane_map(&mut session), json!(["T0"]));
     }
 
     #[test]
@@ -745,7 +798,7 @@ mod tests {
 
     #[test]
     fn an_afc_tool_change_sets_the_active_spool_of_moonraker_and_unloading_clears_it() {
-        let backend = Backend::with_profile(1.0, MachineProfile::afc());
+        let backend = backend_after_prep(MachineProfile::afc());
         let mut session = Session::new(1);
         let script = |text: &str| call("printer.gcode.script", json!({ "script": text }));
 
@@ -764,7 +817,7 @@ mod tests {
 
     #[test]
     fn afc_state_changes_reach_subscribers() {
-        let backend = Backend::with_profile(1.0, MachineProfile::afc_toolchanger());
+        let backend = backend_after_prep(MachineProfile::afc_toolchanger());
         let mut session = Session::new(1);
         let objects = json!({ "objects": { "AFC": ["current_load"], "toolhead": ["extruder"] } });
 

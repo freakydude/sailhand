@@ -69,7 +69,7 @@ pub fn head_rows(tree: &MachineTree, status: &PrinterStatus, lanes: &[Lane]) -> 
             let number = changer
                 .and_then(|changer| changer.heads.iter().find(|tool| &tool.name == name))
                 .and_then(|tool| tool.number)
-                .or_else(|| lane.as_ref().and_then(|lane| lane.tool));
+                .or_else(|| lane.as_ref().and_then(Lane::first_tool));
             let lane_count = nozzle.map_or(0, |nozzle| nozzle.lanes.len());
             let through_lane = own.iter().any(|lane| lane.name.is_some());
             let pick_up = match (lane_count, number) {

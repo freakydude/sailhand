@@ -1,7 +1,7 @@
 //! Simulated AFC (ArmoredTurtle/AFC-Klipper-Add-On): the objects `AFC`, `AFC_stepper <lane>` or `AFC_lane <name>`,
 //! `AFC_extruder <name>`, `AFC_hub <name>` and one unit object, with the values the plugin reports.
 //!
-//! Source: AFC-Klipper-Add-On at commit 5ea84ea (`extras/…`). Operations run without elapsed time like the Happy Hare
+//! Source: AFC-Klipper-Add-On at commit dd4adc8 (main, 2026-12-05; `extras/…`). Operations run without elapsed time like the Happy Hare
 //! simulation: a tool change ends in the state `Idle` at once. AFC reports most of its problems as a log line
 //! (`AFC_error(msg, pause=False)`) and not as a G-code error; the fake answers them with a G-code error.
 
@@ -38,6 +38,12 @@ const DEFAULT_MATERIAL_TYPE: &str = "PLA";
 /// (`UPDATE_WEIGHT_DELAY`); the fake does it with each step of the print, by the same formula.
 const FILAMENT_DIAMETER: f64 = 1.75;
 const FILAMENT_DENSITY: f64 = 1.24;
+
+/// `initial_duration` of `[delayed_gcode afc_welcome]` (`config/AFC.cfg` L122-128), which runs `PREP`; Klipper counts it
+/// from the moment the printer is ready. Simulated seconds, so the wall-clock delay is this divided by the time scale.
+const PREP_DELAY: f64 = 2.0;
+/// `AFC.get_status` `version` (`AFC.py` L63, L2934).
+const AFC_VERSION: &str = "1.3.0";
 
 /// `AFC_hub` values of the Box Turtle template (`templates/AFC_Turtle_1.cfg`, section `[AFC_hub Turtle_1]`).
 const HUB_BOWDEN_LENGTH: f64 = 1725.0;
@@ -84,8 +90,10 @@ struct Lane {
     name: String,
     /// The unit-local number (`unit: Turtle_1:2` is 2; a lane without it has 0, `AFC_lane.py` L150-154).
     index: u32,
-    /// `T<n>` command of the lane (`map`).
-    map: String,
+    /// The `T<n>` commands of the lane (`AFCLane.map`, a list since `AFC_lane.py` L168-173); empty until PREP assigns
+    /// one (`AFC_functions.py` `TcmdAssign` L393-440). The fake does not enable multiple mapping (`AFC.py` L325), so
+    /// the list holds one entry at most and `current_map` (`AFC_lane.py` L175) is always its first.
+    map: Vec<String>,
     hub: &'static str,
     /// Position of the `AFC_extruder` in `Afc::heads`.
     head: usize,
@@ -101,6 +109,10 @@ struct Lane {
     color: String,
     multi_color: Vec<String>,
     filament_name: String,
+    /// `spool_vendor`, `color_mode` and `filament_id` (`AFC_lane.py` L135-138: empty strings by default).
+    spool_vendor: String,
+    color_mode: String,
+    filament_id: String,
     weight: f64,
     initial_weight: f64,
     extruder_temp: Option<i64>,
@@ -110,11 +122,11 @@ struct Lane {
 }
 
 impl Lane {
-    fn new(name: String, index: u32, map: String, hub: &'static str, head: usize, dist_hub: f64) -> Self {
+    fn new(name: String, index: u32, hub: &'static str, head: usize, dist_hub: f64) -> Self {
         let mut lane = Self {
             name,
             index,
-            map,
+            map: Vec::new(),
             hub,
             head,
             loaded: false,
@@ -126,6 +138,9 @@ impl Lane {
             color: String::new(),
             multi_color: Vec::new(),
             filament_name: String::new(),
+            spool_vendor: String::new(),
+            color_mode: String::new(),
+            filament_id: String::new(),
             weight: 0.0,
             initial_weight: 1000.0,
             extruder_temp: None,
@@ -137,19 +152,24 @@ impl Lane {
         lane
     }
 
-    /// `AFC_spool.py` L404-418 (`clear_values`).
+    /// `AFC_spool.py` L1642-1667 (`clear_values`).
     fn clear_spool(&mut self) {
         self.spool_id = None;
         self.material = String::new();
         self.color = String::new();
         self.multi_color = Vec::new();
+        self.color_mode = String::new();
+        self.spool_vendor = String::new();
+        self.filament_id = String::new();
         self.weight = 0.0;
         self.extruder_temp = None;
         self.bed_temp = None;
         self.filament_name = String::new();
     }
 
-    /// `AFC_spool.py` L420-470 (`set_spoolID`): what Spoolman knows of the spool.
+    /// `AFC_spool.py` L1732-1835 (`_apply_spool_data`): what Spoolman knows of the spool. The vendor is the
+    /// name of the filament's vendor (L1785-1788); the slicer filament id comes from the filament's extra field
+    /// `orca_filament_id` (L1792-1795), which the fake's Spoolman does not have, so it stays empty.
     fn take_spool(&mut self, id: u32, spool: &Value) {
         let filament = &spool["filament"];
         self.spool_id = Some(id);
@@ -159,15 +179,21 @@ impl Lane {
         self.weight = spool["remaining_weight"].as_f64().unwrap_or_default();
         self.initial_weight = spool["initial_weight"].as_f64().unwrap_or(1000.0);
         self.filament_name = filament["name"].as_str().unwrap_or_default().to_owned();
-        // The first colour of a multi-colour filament is the lane's colour.
+        self.spool_vendor = filament["vendor"]["name"].as_str().unwrap_or_default().to_owned();
+        self.filament_id = String::new();
+        // The first colour of a multi-colour filament is the lane's colour; its direction `coaxial` is the colour mode
+        // `coaxial`, any other `gradient` (L1816-1829).
         match filament["multi_color_hexes"].as_str() {
             Some(hexes) => {
                 self.multi_color = hexes.split(',').map(str::to_owned).collect();
                 self.color = format!("#{}", self.multi_color[0]);
+                let coaxial = filament["multi_color_direction"].as_str() == Some("coaxial");
+                self.color_mode = if coaxial { "coaxial" } else { "gradient" }.to_owned();
             }
             None => {
                 self.multi_color = Vec::new();
                 self.color = format!("#{}", filament["color_hex"].as_str().unwrap_or_default());
+                self.color_mode = String::new();
             }
         }
     }
@@ -231,8 +257,14 @@ pub struct Afc {
     layout: AfcLayout,
     lanes: Vec<Lane>,
     heads: Vec<Head>,
-    /// The `T<n>` commands in the order AFC registered them (`AFC.tool_cmds`); `SET_MAP` swaps the lanes behind them.
+    /// The `T<n>` commands in the order AFC registered them (`AFC.tool_cmds`, reported as `maps`); empty until PREP.
+    /// `SET_MAP` swaps the lanes behind them, `AFC_RESET_MAPPING` renumbers them.
     maps: Vec<String>,
+    /// Simulated seconds until Klipper runs `[delayed_gcode afc_welcome]` (`initial_duration: 2`, `config/AFC.cfg`
+    /// L122-128), which runs `PREP`; `None` once it ran or after a manual `PREP`.
+    prep_in: Option<f64>,
+    /// `afcPrep.assignTcmd` (`AFC_prep.py` L32): true until the first PREP assigned the `T<n>` commands (L303).
+    assign_tool_cmds: bool,
     /// Index of the head on the shuttle of a tool changer; the single head of a Box Turtle is always there.
     shuttle: Option<usize>,
     /// The `AFC_buffer` of the unit (`buffer` of `AFC_BoxTurtle`, `AFC_unit.py` L78); the lanes use it.
@@ -270,14 +302,7 @@ impl Afc {
     /// extruder`; lane 2 is loaded in the toolhead.
     fn box_turtle(spoolman: bool) -> Self {
         let lane = |number: usize| {
-            Lane::new(
-                format!("lane{number}"),
-                number as u32,
-                format!("T{}", number - 1),
-                BOX_TURTLE_UNIT,
-                0,
-                BOX_TURTLE_DIST_HUB[number - 1],
-            )
+            Lane::new(format!("lane{number}"), number as u32, BOX_TURTLE_UNIT, 0, BOX_TURTLE_DIST_HUB[number - 1])
         };
         let mut lanes = vec![
             lane(1).with_start_filament(spoolman, SPOOL_ON_FIRST_LANE),
@@ -317,9 +342,7 @@ impl Afc {
             buffer: None,
             lane_loaded: None,
         };
-        let lane = |number: usize| {
-            Lane::new(format!("e{number}"), 0, format!("T{number}"), DIRECT_HUB, number, DEFAULT_DIST_HUB)
-        };
+        let lane = |number: usize| Lane::new(format!("e{number}"), 0, DIRECT_HUB, number, DEFAULT_DIST_HUB);
         let lanes = vec![
             lane(0).with_start_filament(spoolman, SPOOL_ON_FIRST_LANE),
             lane(1).with_start_filament(spoolman, SPOOL_ON_SECOND_LANE),
@@ -332,12 +355,13 @@ impl Afc {
     }
 
     fn assemble(layout: AfcLayout, lanes: Vec<Lane>, heads: Vec<Head>, shuttle: Option<usize>, spoolman: bool) -> Self {
-        let maps = lanes.iter().map(|lane| lane.map.clone()).collect();
         Self {
             layout,
             lanes,
             heads,
-            maps,
+            maps: Vec::new(),
+            prep_in: Some(PREP_DELAY),
+            assign_tool_cmds: true,
             shuttle,
             buffer: None,
             error: false,
@@ -366,9 +390,43 @@ impl Afc {
         self.layout == AfcLayout::Toolchanger
     }
 
-    /// The `T<n>` commands of the lanes.
+    /// The `T<n>` commands of the lanes; none before PREP.
     pub fn maps(&self) -> &[String] {
         &self.maps
+    }
+
+    /// Lets simulated time pass: after `PREP_DELAY` the delayed G-code `afc_welcome` runs PREP.
+    pub fn advance(&mut self, seconds: f64) {
+        let Some(left) = self.prep_in else { return };
+        if left > seconds {
+            self.prep_in = Some(left - seconds);
+        } else {
+            self.prep();
+        }
+    }
+
+    /// `PREP` (`AFC_prep.py` L98-310), as far as the fake models it: on the first run every lane without a `T<n>`
+    /// gets the lowest free one, in unit order and then lane order (`system_Test` L256 calls `TcmdAssign`, which
+    /// L404-420 of `AFC_functions.py` implements), and the command is registered (L432-438). Later runs keep the
+    /// commands (`assignTcmd` is false from L303 on). The rest of PREP (moving the lanes, restoring the saved state)
+    /// is not simulated; PREP takes no simulated time here.
+    pub fn prep(&mut self) {
+        self.prep_in = None;
+        if !std::mem::take(&mut self.assign_tool_cmds) {
+            return;
+        }
+        for lane in &mut self.lanes {
+            if lane.map.is_empty()
+                && let Some(cmd) = (0..99).map(|number| format!("T{number}")).find(|cmd| !self.maps.contains(cmd))
+            {
+                lane.map = vec![cmd];
+            }
+            for cmd in &lane.map {
+                if !self.maps.contains(cmd) {
+                    self.maps.push(cmd.clone());
+                }
+            }
+        }
     }
 
     /// `AFC.current`: the lane in the toolhead that is on the shuttle (`AFC_functions.py` L437-447, L472-483).
@@ -461,8 +519,12 @@ impl Afc {
                 Ok(())
             }
             AfcCommand::SetMap { lane, map } => self.set_map(lane.as_deref(), map.as_deref()),
-            AfcCommand::ResetMapping => {
-                self.reset_mapping();
+            AfcCommand::ResetMapping { runout } => {
+                self.reset_mapping(runout.as_deref());
+                Ok(())
+            }
+            AfcCommand::Prep => {
+                self.prep();
                 Ok(())
             }
             AfcCommand::ResetFailure => {
@@ -482,14 +544,24 @@ impl Afc {
         }
     }
 
-    /// `AFC_spool.cmd_RESET_AFC_MAPPING` (L527-566) without lanes mapped in the configuration (the fake has none): the
-    /// commands of all lanes in numerical order, handed out to the lanes in their order.
-    fn reset_mapping(&mut self) {
-        let mut maps: Vec<String> = self.lanes.iter().map(|lane| lane.map.clone()).collect();
-        maps.sort_by_key(|map| map.trim_start_matches('T').parse::<u32>().unwrap_or(u32::MAX));
-        for (lane, map) in self.lanes.iter_mut().zip(maps) {
-            lane.map = map;
+    /// `AFC_spool.cmd_AFC_RESET_MAPPING` (L1893-1915) and `_reset_mapping` (L1917-1976) without lanes mapped in the
+    /// configuration (the fake has none): the lanes get `T0`, `T1`, ... in unit order and then lane order, one command
+    /// each (L1934-1952). A command no lane had before is registered (L1947-1948, appended to `maps`), one no lane has
+    /// now is dropped (L1954-1963). `RUNOUT` defaults to `yes` (L1914); the fake has no runout lanes, so it only
+    /// changes the log line (L1976).
+    fn reset_mapping(&mut self, runout: Option<&str>) {
+        for (number, lane) in self.lanes.iter_mut().enumerate() {
+            lane.map = vec![format!("T{number}")];
         }
+        let now: Vec<String> = self.lanes.iter().flat_map(|lane| lane.map.clone()).collect();
+        self.maps.retain(|cmd| now.contains(cmd));
+        for cmd in now {
+            if !self.maps.contains(&cmd) {
+                self.maps.push(cmd);
+            }
+        }
+        let runout_too = !runout.unwrap_or("yes").eq_ignore_ascii_case("no");
+        self.console.push(format!("Tool mappings reset{}", if runout_too { " and runout lanes reset" } else { "" }));
     }
 
     /// `AFC_functions.cmd_AFC_LANE_RESET` (L1640-1735) with AFC's messages. AFC only logs that the toolhead is loaded and
@@ -549,10 +621,11 @@ impl Afc {
         Ok(())
     }
 
-    /// `T<n>`: the lane behind the command (`AFC_functions.py` L270-302, `AFC.cmd_CHANGE_TOOL` L2293-2380).
+    /// `T<n>`: the lane behind the command (`AFC.cmd_CHANGE_TOOL` L2722-2745: `tool_cmds`). Before PREP the command is
+    /// not registered and Klipper does not know it.
     pub fn change_tool_by_map(&mut self, tool: usize, homed: bool) -> Result<(), CommandError> {
         let map = format!("T{tool}");
-        match self.lanes.iter().position(|lane| lane.map == map) {
+        match self.lanes.iter().position(|lane| lane.map.contains(&map)) {
             Some(lane) => self.change_tool(lane, homed),
             None => Err(CommandError::new(format!("Unknown command:\"{map}\""))),
         }
@@ -697,16 +770,23 @@ impl Afc {
         Ok(())
     }
 
-    /// `AFC_spool.cmd_SET_MAP` (L148-195): the lane takes the command and the lane that had it takes the old one.
+    /// `AFC_spool.cmd_SET_MAP` (L1036-1075) and `_set_map` (L1077-1128) without multiple mapping (L1103-1113): the lane
+    /// takes the command and the lane that had it takes the lane's old list. It registers no command, so `maps` stays
+    /// as it is. A command that is not in `maps` is a log error (L1055), a command the lane has already an
+    /// info line (L1070-1072). A missing `MAP` makes `gcmd.get` fail in Klipper; the fake keeps ignoring it.
     fn set_map(&mut self, lane: Option<&str>, map: Option<&str>) -> Result<(), CommandError> {
         let lane = self.mux_lane(lane)?;
-        let Some(map) = map.map(str::to_ascii_uppercase).filter(|map| self.maps.contains(map)) else {
+        let Some(map) = map.map(str::to_ascii_uppercase) else { return Ok(()) };
+        if !self.maps.contains(&map) {
+            self.console.push(format!("{ERROR_PREFIX}Invalid map command: {map}"));
             return Ok(());
-        };
-        let Some(other) = self.lanes.iter().position(|other| other.map == map) else { return Ok(()) };
-        let own = self.lanes[lane].map.clone();
-        self.lanes[other].map = own;
-        self.lanes[lane].map = map;
+        }
+        let Some(other) = self.lanes.iter().position(|other| other.map.contains(&map)) else { return Ok(()) };
+        if other == lane {
+            self.console.push(format!("{map} is already mapped to {}", self.lanes[lane].name));
+            return Ok(());
+        }
+        self.lanes[other].map = std::mem::replace(&mut self.lanes[lane].map, vec![map]);
         Ok(())
     }
 
@@ -849,10 +929,11 @@ impl Afc {
         }
     }
 
-    /// `AFC.get_status` (`AFC.py` L2537-2570).
+    /// `AFC.get_status` (`AFC.py` L2929-2965).
     fn afc_json(&self) -> Value {
         let (unit_type, unit_name) = self.unit();
         json!({
+            "version": AFC_VERSION,
             "current_load": self.current().map(|lane| self.lanes[lane].name.as_str()),
             "current_lane": null,
             "next_lane": null,
@@ -874,10 +955,12 @@ impl Afc {
             "buffers": self.buffer_names(),
             "message": { "message": "", "type": "" },
             "led_state": true,
+            // `enable_multiple_mapping` is off by default (`AFC.py` L325) and the fake has no command to enable it.
+            "multiple_tool_mapping": false,
         })
     }
 
-    /// `AFCLane.get_status` (`AFC_lane.py` L2183-2234).
+    /// `AFCLane.get_status` (`AFC_lane.py` L2626-2686).
     fn lane_json(&self, index: usize) -> Value {
         let lane = &self.lanes[index];
         let in_tool = self.heads[lane.head].lane_loaded.as_deref() == Some(lane.name.as_str());
@@ -895,6 +978,7 @@ impl Afc {
             "buffer_status": self.buffer.map(|_| self.buffer_state()),
             "lane": lane.index,
             "map": lane.map,
+            "current_map": lane.map.first().map_or("", String::as_str),
             "load": lane.loaded,
             "prep": lane.loaded,
             "tool_loaded": lane.tool_loaded,
@@ -904,7 +988,10 @@ impl Afc {
             "spool_id": lane.spool_id,
             "color": lane.color,
             "filament_name": lane.filament_name,
+            "spool_vendor": lane.spool_vendor,
             "multi_color_hexes": lane.multi_color,
+            "color_mode": lane.color_mode,
+            "filament_id": lane.filament_id,
             "initial_weight": lane.initial_weight,
             "weight": lane.weight,
             "extruder_temp": lane.extruder_temp,
@@ -918,16 +1005,17 @@ impl Afc {
             "td1_color": "",
             "td1_scan_time": "",
         });
-        // Only the stepper lanes of a Box Turtle have `_endstops` (`AFC_stepper.py` L113, `AFC_lane.py` L739): the
-        // load switch of the stepper itself, then the lane's own prep, load and hub endstops.
+        // Only the stepper lanes of a Box Turtle have `_endstops` (`AFC_stepper.py` L136-137, L574-656; the status
+        // lists its keys, `AFC_lane.py` L2683-2684): `load`, then `hub`, `tool_start` (`pin_tool_start: buffer` takes the
+        // buffer's advance pin), `tool_end`, `buffer_advance` and `buffer_trailing`, each only with a pin in the
+        // configuration. The prep, load and hub switches of the lane are in `endstops` (no underscore), not here.
         if self.layout == AfcLayout::BoxTurtle {
-            let name = &lane.name;
-            status["endstops"] = json!(format!("load,{name}_prep,{name}_load,{name}_hub"));
+            status["endstops"] = json!("load,hub,tool_start,tool_end,buffer_advance,buffer_trailing");
         }
         status
     }
 
-    /// `AFCExtruder.get_status` (`AFC_extruder.py` L1065-1084).
+    /// `AFCExtruder.get_status` (`AFC_extruder.py` L1286-1306).
     fn head_json(&self, index: usize) -> Value {
         let head = &self.heads[index];
         let lanes: Vec<&str> =
@@ -953,10 +1041,11 @@ impl Afc {
             "is_standalone": false,
             "next_pickup": false,
             "status": "Idle",
+            "extruder_name": head.extruder_name,
         })
     }
 
-    /// `afc_hub.get_status` (`AFC_hub.py` L193-209); the switch sees the filament of a lane in the toolhead.
+    /// `afc_hub.get_status` (`AFC_hub.py` L235-253); the switch sees the filament of a lane in the toolhead.
     fn hub_json(&self) -> Value {
         json!({
             "state": self.hub_state(),
@@ -973,7 +1062,7 @@ impl Afc {
         })
     }
 
-    /// `afcUnit.get_status` (`AFC_unit.py` L264-278).
+    /// `afcUnit.get_status` (`AFC_unit.py` L263-277).
     fn unit_json(&self) -> Value {
         json!({
             "lanes": self.lane_names(),
@@ -1092,8 +1181,14 @@ fn require_homed(homed: bool) -> Result<(), CommandError> {
 mod tests {
     use super::*;
 
+    fn prepped(layout: AfcLayout, spoolman: bool) -> Afc {
+        let mut afc = Afc::new(layout, spoolman);
+        afc.prep();
+        afc
+    }
+
     fn box_turtle() -> Afc {
-        Afc::new(AfcLayout::BoxTurtle, true)
+        prepped(AfcLayout::BoxTurtle, true)
     }
 
     fn lane(afc: &Afc, name: &str) -> Value {
@@ -1192,8 +1287,9 @@ mod tests {
 
         afc.apply(AfcCommand::SetMap { lane: Some("lane1".into()), map: Some("t1".into()) }, true, false).unwrap();
 
-        assert_eq!(lane(&afc, "lane1")["map"], "T1");
-        assert_eq!(lane(&afc, "lane2")["map"], "T0");
+        assert_eq!(lane(&afc, "lane1")["map"], json!(["T1"]));
+        assert_eq!(lane(&afc, "lane1")["current_map"], "T1");
+        assert_eq!(lane(&afc, "lane2")["map"], json!(["T0"]));
         assert_eq!(afc.status()["AFC"]["maps"], json!(["T0", "T1", "T2", "T3"]));
     }
 
@@ -1219,7 +1315,7 @@ mod tests {
 
     #[test]
     fn the_tool_changer_moves_the_shuttle_with_the_tool_change() {
-        let mut afc = Afc::new(AfcLayout::Toolchanger, true);
+        let mut afc = prepped(AfcLayout::Toolchanger, true);
         assert_eq!(afc.shuttle_extruder(), Some("extruder1"));
 
         afc.change_tool_by_map(0, true).unwrap();
@@ -1262,7 +1358,7 @@ mod tests {
 
     #[test]
     fn quiet_mode_is_switched_and_mirrored_by_its_virtual_sensor() {
-        for mut afc in [box_turtle(), Afc::new(AfcLayout::Toolchanger, true)] {
+        for mut afc in [box_turtle(), prepped(AfcLayout::Toolchanger, true)] {
             let quiet = |afc: &Afc| {
                 let status = afc.status();
                 let sensor = &status["filament_switch_sensor quiet_mode"];
@@ -1333,7 +1429,7 @@ mod tests {
             run(&mut afc, AfcCommand::LaneReset { lane: None }),
             Err("No lane selected to reset, please provide a lane to reset.".into())
         );
-        let mut changer = Afc::new(AfcLayout::Toolchanger, true);
+        let mut changer = prepped(AfcLayout::Toolchanger, true);
         assert_eq!(run(&mut changer, reset("e0")), Err("Hub is already clear while trying to reset 'e0'".into()));
     }
 
@@ -1341,18 +1437,62 @@ mod tests {
     fn reset_afc_mapping_hands_the_commands_out_in_order_again() {
         let mut afc = box_turtle();
         run(&mut afc, AfcCommand::SetMap { lane: Some("lane1".into()), map: Some("T3".into()) }).unwrap();
-        assert_eq!(lane(&afc, "lane4")["map"], "T0");
+        assert_eq!(lane(&afc, "lane4")["map"], json!(["T0"]));
 
-        run(&mut afc, AfcCommand::ResetMapping).unwrap();
+        run(&mut afc, AfcCommand::ResetMapping { runout: Some("no".into()) }).unwrap();
 
         let maps: Vec<Value> =
             ["lane1", "lane2", "lane3", "lane4"].iter().map(|name| lane(&afc, name)["map"].clone()).collect();
-        assert_eq!(maps, [json!("T0"), json!("T1"), json!("T2"), json!("T3")]);
+        assert_eq!(maps, [json!(["T0"]), json!(["T1"]), json!(["T2"]), json!(["T3"])]);
+        assert_eq!(afc.status()["AFC"]["maps"], json!(["T0", "T1", "T2", "T3"]));
+        assert_eq!(afc.take_console(), ["Tool mappings reset"]);
+    }
+
+    #[test]
+    fn nothing_is_mapped_until_prep_runs_after_two_seconds() {
+        let mut afc = Afc::new(AfcLayout::BoxTurtle, true);
+        let before = afc.status();
+        assert_eq!(before["AFC"]["maps"], json!([]));
+        assert_eq!(lane(&afc, "lane1")["map"], json!([]));
+        assert_eq!(lane(&afc, "lane1")["current_map"], "");
+        assert_eq!(afc.change_tool_by_map(0, true).unwrap_err().message(), "Unknown command:\"T0\"");
+
+        afc.advance(1.9);
+        assert_eq!(afc.status()["AFC"]["maps"], json!([]));
+        afc.advance(0.2);
+
+        let after = afc.status();
+        assert_eq!(after["AFC"]["maps"], json!(["T0", "T1", "T2", "T3"]));
+        assert_eq!(lane(&afc, "lane3")["map"], json!(["T2"]));
+        assert_eq!(lane(&afc, "lane3")["current_map"], "T2");
+    }
+
+    #[test]
+    fn a_second_prep_keeps_the_commands() {
+        let mut afc = box_turtle();
+        run(&mut afc, AfcCommand::SetMap { lane: Some("lane1".into()), map: Some("T3".into()) }).unwrap();
+
+        run(&mut afc, AfcCommand::Prep).unwrap();
+
+        assert_eq!(lane(&afc, "lane1")["map"], json!(["T3"]));
+        assert_eq!(lane(&afc, "lane4")["map"], json!(["T0"]));
+        assert_eq!(afc.status()["AFC"]["maps"], json!(["T0", "T1", "T2", "T3"]));
+    }
+
+    #[test]
+    fn set_map_logs_what_afc_logs_for_a_bad_or_redundant_command() {
+        let mut afc = box_turtle();
+
+        run(&mut afc, AfcCommand::SetMap { lane: Some("lane1".into()), map: Some("T9".into()) }).unwrap();
+        run(&mut afc, AfcCommand::SetMap { lane: Some("lane1".into()), map: Some("T0".into()) }).unwrap();
+
+        assert_eq!(afc.take_console(), ["!! Invalid map command: T9", "T0 is already mapped to lane1"]);
+        assert_eq!(lane(&afc, "lane1")["map"], json!(["T0"]));
     }
 
     #[test]
     fn afc_unselect_tool_docks_the_head_of_the_tool_changer_only() {
-        let mut changer = Afc::new(AfcLayout::Toolchanger, true);
+        let mut changer = prepped(AfcLayout::Toolchanger, true);
         run(&mut changer, AfcCommand::UnselectTool).unwrap();
 
         let status = changer.status();
@@ -1413,7 +1553,7 @@ mod tests {
 
     #[test]
     fn without_spoolman_the_lanes_default_to_1000_g_and_set_spool_id_does_nothing() {
-        let mut afc = Afc::new(AfcLayout::BoxTurtle, false);
+        let mut afc = prepped(AfcLayout::BoxTurtle, false);
 
         assert_eq!(lane(&afc, "lane1")["weight"], 1000.0);
         assert_eq!(lane(&afc, "lane1")["material"], DEFAULT_MATERIAL_TYPE);

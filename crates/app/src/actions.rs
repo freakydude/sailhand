@@ -237,7 +237,8 @@ fn bind_mmu(actions: &Actions, service: &PrinterService) {
             tool_map_service.send(Command::MmuMapTool { tool, gate });
         }
     });
-    // The source in charge resets its map: Happy Hare (`MMU_TTG_MAP RESET=1`), else AFC (`RESET_AFC_MAPPING`).
+    // The source in charge resets its map: Happy Hare (`MMU_TTG_MAP RESET=1`), else AFC (`AFC_RESET_MAPPING`, on older
+    // AFC `RESET_AFC_MAPPING`).
     actions.on_mmu_reset_tool_map(send(service, || Command::ResetToolMap));
     actions.on_afc_reset_failure(send(service, || Command::AfcResetFailure));
     actions.on_afc_reset_lane(with(service, |service, lane: SharedString| {

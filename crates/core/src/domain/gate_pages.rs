@@ -129,7 +129,7 @@ mod tests {
             unit_name: name.map(str::to_owned),
             head: head.map(str::to_owned),
             extruder: "extruder".into(),
-            tool: None,
+            tools: Vec::new(),
             spool_id: None,
             gate_holds_spool: true,
             spool_by_tool: false,

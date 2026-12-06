@@ -432,6 +432,9 @@ impl Printer {
         if let Some(toolchanger) = self.toolchanger.as_mut() {
             toolchanger.advance(seconds);
         }
+        if let Some(afc) = self.afc.as_mut() {
+            afc.advance(seconds);
+        }
         self.bed.advance(seconds);
         if let Some(chamber) = self.chamber.as_mut() {
             chamber.advance(seconds);

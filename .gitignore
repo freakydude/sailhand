@@ -5,6 +5,8 @@ target/
 /.cargo/config.toml
 # Local editor tooling, do not publish
 /.claude/
+# Logs and configurations sent in by users, kept private
+/user-logs/
 /android/.gradle/
 /android/build/
 /android/app/build/

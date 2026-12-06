@@ -114,7 +114,7 @@ contributes a map `Tn → lane`:
 | Setup                         | Map comes from                                                        |
 | ----------------------------- | --------------------------------------------------------------------- |
 | Happy Hare                    | the tool-to-gate map (`mmu.ttg_map`), gates numbered across all units |
-| AFC                           | each lane's `map` (`"T4"`); a tool changer's heads appear as lanes too |
+| AFC                           | each lane's `map`: a list (`["T4"]`, several with multiple mapping, `[]` until `PREP`; `AFC_lane.py` L169-172, L2637 at main dd4adc8), on AFC before 2026-08-15 one text (`"T4"`); a tool changer's heads appear as lanes too |
 | Tool changer without MMU      | the tool number of each head (`tool.tool_number`, KTC `ktc_tool.number`) → its one lane |
 | INDX                          | `Tn` → passive tool n, each with its own lane                          |
 | Several extruders, no changer | by convention `Tn` → `extruder`, `extruder1`, … in order (the macros `T0`… exist) |
@@ -167,7 +167,7 @@ The fields a fragment needs; the full lists are in each project's `get_status()`
 | Tool changer ([viesturz], [KTC-easy]) | `toolchanger`, `tool <name>` | `tool_names`, `tool_numbers`; per tool `tool_number`, `extruder`, `fan`, `gcode_*_offset` | `status` (`ready`, `changing`, `error`, …), `tool`, `tool_number`, `detected_tool`; viesturz only: per tool `detect_state` (`mounted`, `absent`, `unavailable`) and `heater` |
 | KTC ([TypQxQ]) | `ktc`, `ktc_tool <name>`, `ktc_toolchanger <name>` | `tools`; per tool `number`, `heater_names`, `offset` | `active_tool`, `active_tool_n`, `state`; per tool `state`, `heater_state` |
 | Happy Hare v4 | `mmu`, `mmu_machine`, `mmu_extruder <name>` | `mmu_machine.num_units`, `unit_<n>` with `name`, `first_gate`, `num_gates`, `display_name`; extruder per unit from `configfile` (`mmu_unit <name>`: `extruder_name`, default `extruder`) | `mmu.unit`, `tool`, `gate`, `ttg_map`, the `gate_*` arrays (across all units), `filament`, `print_state` |
-| AFC | `AFC`, `AFC_lane <name>` / `AFC_stepper <name>`, `AFC_extruder <name>`, units such as `AFC_BoxTurtle <name>`, `AFC_Toolchanger <name>` | `AFC.lanes`; per lane `unit`, `extruder` (the `AFC_extruder`), `map`; per `AFC_extruder` from `configfile` the Klipper extruder (`extruder_name`, default its own name) and `toolchanger_unit` (a head of AFC's tool changer) | `AFC.current_load`, `current_state`; per lane `status`, `tool_loaded`, `spool_id`, `color`, `material`; per `AFC_extruder` `lane_loaded`, `on_shuttle`, `status` |
+| AFC | `AFC`, `AFC_lane <name>` / `AFC_stepper <name>`, `AFC_extruder <name>`, units such as `AFC_BoxTurtle <name>`, `AFC_Toolchanger <name>` | `AFC.lanes`; per lane `unit`, `extruder` (the `AFC_extruder`), `map` (a list of `T<n>`, one text before 2026-08-15); per `AFC_extruder` from `configfile` the Klipper extruder (`extruder_name`, default its own name) and `toolchanger_unit` (a head of AFC's tool changer) | `AFC.current_load`, `current_state`; per lane `status`, `tool_loaded`, `spool_id`, `color`, `material`; per `AFC_extruder` `lane_loaded`, `on_shuttle`, `status` |
 
 Setups built from macros only (INDX under Klipper, IDEX, several extruders) often follow the convention that
 Fluidd's tool buttons read: macros `T0` … `Tn` with the variables `active` and `color` (Fluidd
@@ -435,8 +435,8 @@ Happy Hare v4 `mmu_unit.py`, `mmu_controller.py`; Klipper `extruder.py`, `heater
   is not in the status. The plugin recommends pausing and `INITIALIZE_TOOLCHANGER` in the resume macro
   (`toolchanger.md`), and checks no print state: head actions are for a paused print too.
 - **One number per head.** `tool_number` of a `[tool]` is a scalar (`tool.py` Z.60); a duplicate is a config error. So
-  `T<n>` names a head unambiguously, the section name is only a second line. AFC's heads take the number from their
-  lane's `map`.
+  `T<n>` names a head unambiguously, the section name is only a second line. AFC's heads take the number from the first
+  tool of their lane's `map`.
 - **One bypass per machine.** Happy Hare reports `has_bypass` per unit (`mmu_machine.unit_<n>`), and only one unit may
   have it (`mmu_machine.py` `unit_with_bypass`).
 - **Heating a nozzle that is not active.** `SET_HEATER_TEMPERATURE HEATER=extruder1 TARGET=…` (or `M104 T1 S…`,
@@ -546,14 +546,14 @@ direction) and `Point` (`Free | Triggered | Disabled`).
 | Command | What it does | Moves | In a print |
 | --- | --- | --- | --- |
 | `SET_MAP LANE= MAP=T<n>` | swaps: the lane gets `T<n>`, the lane that had it gets the lane's old tool (`AFC_spool.py` L147-185) | no | allowed (AFC uses it on a runout) |
-| `RESET_AFC_MAPPING RUNOUT=no` | the map of the configuration; `RUNOUT=no` keeps the runout lanes (L527-566) | no | allowed |
+| `AFC_RESET_MAPPING RUNOUT=no` | the map of the configuration; `RUNOUT=no` keeps the runout lanes (L1893-1910 at main dd4adc8). Renamed 2026-08-15; sent where `printer.gcode.help` lists it, else the old `RESET_AFC_MAPPING` | no | allowed |
 | `RESET_FAILURE` | clears `error_state`, AFC idle; no resume (`AFC_error.py` L172-195) | no | allowed |
 | `AFC_LANE_RESET LANE=` | pulls the lane's filament back until the hub is clear (`AFC_functions.py` L1640-1750) | yes | not refused by AFC; refused here |
 
 - **Scope:** the Tools tab maps tools to lanes for both sources through one intent (`MapToolToLane`, `ResetToolMap`;
-  Happy Hare: `MMU_TTG_MAP`, AFC: `SET_MAP`, `RESET_AFC_MAPPING RUNOUT=no`). Service of AFC: "Clear error"
-  (`AfcResetFailure`) while `AFC.error_state` is set, and per lane "Back to hub" (`AfcResetLane`), not while
-  printing. The button is also disabled while a lane is loaded in the head. That is a deliberate exception to "hints,
+  Happy Hare: `MMU_TTG_MAP`, AFC: `SET_MAP`, `AFC_RESET_MAPPING RUNOUT=no`, older `RESET_AFC_MAPPING`). Service of
+  AFC: "Clear error" (`AfcResetFailure`) while `AFC.error_state` is set, and per lane "Back to hub" (`AfcResetLane`),
+  not while printing. The button is also disabled while a lane is loaded in the head. That is a deliberate exception to "hints,
   not locks": AFC prints "unload or check sensor before resetting lane" but lacks the `return`
   (`AFC_functions.py` L1690-1692 at 5ea84ea) and pulls the filament anyway. We treat it as an AFC bug, not as behaviour
   to build on; marked `AFC-BUG-WORKAROUND` in the core, to be removed when AFC fixes it

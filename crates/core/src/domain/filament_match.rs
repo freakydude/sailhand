@@ -420,11 +420,13 @@ fn color_distance(left: [u8; 3], right: [u8; 3]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::spools::lanes;
+    use crate::domain::spools::{lanes, tool_lane};
+    use crate::sources::afc;
     use crate::sources::happy_hare::{MmuGate, MmuStatus, SpoolmanMode};
     use crate::sources::moonraker_server::files::parse_metadata;
     use crate::sources::spoolman::test_spool;
     use crate::sources::spoolman::{Spool, SpoolmanState};
+    use serde_json::json;
 
     /// The metadata Moonraker reported for the sliced test files (OrcaSlicer 2.5, Voron with Happy Hare 4.2.0).
     fn fixture(name: &str) -> FileMetadata {
@@ -716,7 +718,7 @@ mod tests {
         let lane = |name: &str, tool: usize, spool_id: Option<u32>, filled: bool| AfcLane {
             name: name.into(),
             extruder: "extruder".into(),
-            tool: Some(tool),
+            tools: vec![tool],
             spool_id,
             filled,
             ..AfcLane::default()
@@ -746,7 +748,7 @@ mod tests {
         let lane = |name: &str, tool: usize| AfcLane {
             name: name.into(),
             extruder: "extruder".into(),
-            tool: Some(tool),
+            tools: vec![tool],
             spool_id: Some(5),
             filled: true,
             ..AfcLane::default()
@@ -761,6 +763,62 @@ mod tests {
         let found = match_tools(&metadata, &status, &lanes(&status, &spools), &asked_before_prep);
 
         assert_eq!(found[0].verdict, Verdict::Fits);
+    }
+
+    /// Klipper's command list as Sailhand asks it at `ready`, before AFC's `PREP` registers the `T<n>`
+    /// (`AFC_functions.py` L393-440 at main dd4adc8): AFC's own commands, no tool command.
+    fn help_before_prep() -> Setup {
+        let mut sources = crate::sources::Sources::detect(&[], Default::default());
+        sources.apply_help(&json!({
+            "AFC_RESET_MAPPING": "Resets all lane mapping in AFC",
+            "CHANGE_TOOL": "Load lane",
+            "PREP": "Prep AFC",
+        }));
+        sources.klipper
+    }
+
+    /// The verdict for `T1` of a file asking PLA `#26A69A`, on the ViViD of [`afc::vivid_store`] with `store`.
+    fn vivid_t1_verdict(store: &crate::sources::ObjectStore) -> Verdict {
+        let status = PrinterStatus::from_store(store);
+        let spools = spoolman(&[test_spool(5, "PLA", 800.0, [0x26, 0xA6, 0x9A])], None);
+        let metadata = FileMetadata { referenced_tools: vec![1], ..file(&[0.0, 5.0], &["", "PLA"], &["", "#26A69A"]) };
+        let found = match_tools(&metadata, &status, &lanes(&status, &spools), &help_before_prep());
+        found.into_iter().find(|found| found.request.tool == 1).expect("the file asks T1").verdict
+    }
+
+    #[test]
+    fn with_afc_before_prep_no_lane_stands_for_a_tool() {
+        let store = afc::vivid_store([json!([]), json!([]), json!([]), json!([])]);
+
+        assert_eq!(vivid_t1_verdict(&store), Verdict::NoGate);
+    }
+
+    /// The case of a user's ViViD on current AFC: the command list lacks `T1`, the status later maps it to lane2.
+    #[test]
+    fn with_afc_a_tool_mapped_after_prep_finds_its_lane() {
+        let mut store = afc::vivid_store([json!([]), json!([]), json!([]), json!([])]);
+        store.merge(&json!({ "AFC_lane lane1": { "map": ["T0"] }, "AFC_lane lane2": { "map": ["T1"] } }));
+
+        assert_eq!(vivid_t1_verdict(&store), Verdict::Fits);
+    }
+
+    /// AFC before 2026-08-15 reports `map` as one text.
+    #[test]
+    fn with_older_afc_a_tool_mapped_as_text_finds_its_lane() {
+        let store = afc::vivid_store([json!("T0"), json!("T1"), json!("T2"), json!("T3")]);
+
+        assert_eq!(vivid_t1_verdict(&store), Verdict::Fits);
+    }
+
+    #[test]
+    fn with_afc_multiple_mapping_each_tool_finds_the_lane() {
+        let store = afc::vivid_store([json!(["T0"]), json!(["T1", "T3"]), json!(["T2"]), json!([])]);
+        let status = PrinterStatus::from_store(&store);
+        let lanes = lanes(&status, &spoolman(&[], None));
+
+        let lane_of = |tool| tool_lane(&lanes, tool).and_then(|lane| lane.name.as_deref());
+        assert_eq!((lane_of(1), lane_of(3)), (Some("lane2"), Some("lane2")));
+        assert_eq!(vivid_t1_verdict(&store), Verdict::Fits);
     }
 
     #[test]

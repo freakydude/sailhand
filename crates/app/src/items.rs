@@ -744,7 +744,7 @@ mod tests {
             unit_name: None,
             head: head.map(str::to_owned),
             extruder: "extruder".into(),
-            tool: Some(1),
+            tools: vec![1],
             spool_id,
             gate_holds_spool: gate.is_some(),
             spool_by_tool: head.is_some(),

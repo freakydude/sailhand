@@ -672,7 +672,7 @@ fn a_tool_spool_goes_into_the_macro_under_its_reported_name_and_is_saved_where_p
 #[test]
 fn a_tool_spool_goes_into_the_afc_lane_mapped_to_the_tool() {
     use crate::sources::afc::{AfcLane, AfcStatus};
-    let lane = AfcLane { name: "lane2".into(), tool: Some(1), ..AfcLane::default() };
+    let lane = AfcLane { name: "lane2".into(), tools: vec![1], ..AfcLane::default() };
     let status = PrinterStatus {
         afc: Some(AfcStatus { lanes: vec![lane], ..AfcStatus::default() }),
         ..PrinterStatus::default()
@@ -763,6 +763,24 @@ fn the_tool_map_resets_in_the_source_in_charge() {
 
     assert_eq!(reset, Ok(vec![Command::RunGcode { script: "RESET_AFC_MAPPING RUNOUT=no".into() }]));
     assert_eq!(Command::ResetToolMap.resolve(&printer(&[]), &PrinterStatus::default()), Err(CommandError::NoAfc));
+}
+
+/// AFC renamed the command on 2026-08-15 (CHANGELOG.md L335-336 at main dd4adc8); Klipper's command list tells which.
+#[test]
+fn afc_resets_its_tool_map_under_the_name_klipper_lists() {
+    use crate::sources::afc::AfcStatus;
+    let afc_only = PrinterStatus { afc: Some(AfcStatus::default()), ..PrinterStatus::default() };
+    let reset_with_help = |help: serde_json::Value| {
+        let mut sources = printer(&[]);
+        sources.apply_help(&help);
+        Command::ResetToolMap.resolve(&sources, &afc_only)
+    };
+
+    let current = reset_with_help(json!({ "AFC_RESET_MAPPING": "Resets all lane mapping in AFC" }));
+    let older = reset_with_help(json!({ "RESET_AFC_MAPPING": "Resets all lane mapping in AFC" }));
+
+    assert_eq!(current, Ok(vec![Command::RunGcode { script: "AFC_RESET_MAPPING RUNOUT=no".into() }]));
+    assert_eq!(older, Ok(vec![Command::RunGcode { script: "RESET_AFC_MAPPING RUNOUT=no".into() }]));
 }
 
 fn status_with_heads(mounted: Option<&str>) -> PrinterStatus {

@@ -1,8 +1,10 @@
-//! AFC (AFC-Klipper-Add-On at 5ea84ea) lane commands: `AFC.py` L461-462 (`TOOL_UNLOAD`, `CHANGE_TOOL`), L389-390
-//! (`LANE_UNLOAD`, `TOOL_LOAD`, registered per lane), `AFC_spool.py` L54-59 (`SET_COLOR`, `SET_MATERIAL`,
-//! `SET_SPOOL_ID`, `SET_MAP`, registered per lane), `AFC_SET_SPOOL_TEMP` (`AFC_spool.py` L60, main 2026-11); the map and service commands `RESET_AFC_MAPPING`
-//! (`AFC_spool.py` L44), `RESET_FAILURE` (`AFC_error.py` L58), `AFC_QUIET_MODE` (`AFC.py` L937-958), `AFC_LANE_RESET` (`AFC_functions.py` L178) and
-//! `AFC_UNSELECT_TOOL` (`AFC_Toolchanger.py` L51); the test hook `FAKE_AFC_ERROR`.
+//! AFC (AFC-Klipper-Add-On at dd4adc8, main 2026-12-05) commands: `AFC.py` L497-498 (`TOOL_UNLOAD`, `CHANGE_TOOL`), L427-428
+//! (`LANE_UNLOAD`, `TOOL_LOAD`, registered per lane), `AFC_spool.py` L155-164 (`SET_COLOR`, `SET_MATERIAL`,
+//! `SET_SPOOL_ID`, `SET_MAP`, `AFC_SET_SPOOL_TEMP`, registered per lane); the map and service commands
+//! `AFC_RESET_MAPPING` (`AFC_spool.py` L138), `RESET_FAILURE` (`AFC_error.py` L74), `AFC_QUIET_MODE` (`AFC.py` L360),
+//! `AFC_LANE_RESET` (`AFC_functions.py` L280), `AFC_UNSELECT_TOOL` (`AFC_Toolchanger.py` L52) and `PREP`
+//! (`AFC_prep.py` L41); the test hook `FAKE_AFC_ERROR`. The old name `RESET_AFC_MAPPING` is gone since 2026-08-15 and,
+//! like every unknown command, is ignored.
 
 use super::*;
 
@@ -20,7 +22,8 @@ pub(super) fn parse(name: &str, args: &[&str]) -> Result<Option<Command>, Comman
         "SET_MATERIAL" => AfcCommand::SetMaterial { lane, material: named_text(args, "MATERIAL") },
         "AFC_SET_SPOOL_TEMP" => AfcCommand::SetSpoolTemp { lane, extruder_temp: named_text(args, "EXTRUDER_TEMP") },
         "SET_MAP" => AfcCommand::SetMap { lane, map: named_text(args, "MAP") },
-        "RESET_AFC_MAPPING" => AfcCommand::ResetMapping,
+        "AFC_RESET_MAPPING" => AfcCommand::ResetMapping { runout: named_text(args, "RUNOUT") },
+        "PREP" => AfcCommand::Prep,
         "RESET_FAILURE" => AfcCommand::ResetFailure,
         "AFC_QUIET_MODE" => AfcCommand::QuietMode { enabled: named_index(args, "ENABLE")?.map(|value| value != 0) },
         "AFC_LANE_RESET" => AfcCommand::LaneReset { lane },
