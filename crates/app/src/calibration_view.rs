@@ -19,7 +19,6 @@ const SHORT_VALUE: usize = 12;
 #[derive(Default)]
 pub struct CalibrationView {
     profiles: Rc<VecModel<SharedString>>,
-    screws: Rc<VecModel<ScrewItem>>,
     mesh_cells: Rc<VecModel<MeshCellItem>>,
     mesh_frames: Rc<VecModel<MeshFrameItem>>,
     /// The mesh last drawn: the picture is built again only when the mesh changes.
@@ -29,7 +28,6 @@ pub struct CalibrationView {
 impl CalibrationView {
     pub fn bind(&self, printer: &Printer) {
         printer.set_bed_mesh_profiles(ModelRc::from(self.profiles.clone()));
-        printer.set_screw_results(ModelRc::from(self.screws.clone()));
         printer.set_bed_mesh_cells(ModelRc::from(self.mesh_cells.clone()));
         printer.set_bed_mesh_frames(ModelRc::from(self.mesh_frames.clone()));
     }
@@ -47,7 +45,6 @@ impl CalibrationView {
         let profiles = mesh.map(|mesh| mesh.profiles.iter().map(|profile| profile.into()).collect());
         replace_rows(&self.profiles, profiles.unwrap_or_default());
         self.show_mesh(printer, mesh.and_then(|mesh| mesh.mesh.as_ref()));
-        replace_rows(&self.screws, calibration.screws.iter().map(screw_item).collect());
         let pending: Vec<String> = calibration.pending.iter().map(pending_line).collect();
         printer.set_pending_config(pending.join(" · ").into());
         show_eddy(printer, calibration.eddy.as_ref());
@@ -118,7 +115,7 @@ fn show_mode(printer: &Printer, mode: Option<&CalibrationMode>) {
     }
 }
 
-fn screw_item(screw: &ScrewAdjustment) -> ScrewItem {
+pub(crate) fn screw_item(screw: &ScrewAdjustment) -> ScrewItem {
     ScrewItem {
         name: screw.name.as_str().into(),
         turns: screw.turns.as_str().into(),

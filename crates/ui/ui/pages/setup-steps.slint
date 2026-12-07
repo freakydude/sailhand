@@ -52,14 +52,18 @@ component ScrewResults inherits VerticalLayout {
     spacing: Theme.spacing;
     screws := ScrollList {
         vertical-stretch: 1;
-        content-height: Printer.screw-results.length * root.row-step;
-        for screw[index] in Printer.screw-results: ScrewRow {
+        content-height: Printer.setup-screws.length * root.row-step;
+        for screw[index] in Printer.setup-screws: ScrewRow {
             y: index * root.row-step;
             width: screws.row-width;
             screw: screw;
         }
     }
-    if Printer.screw-results.length > 0: Note {
+    if Printer.setup-screws-measured != "": Note {
+        text: Printer.setup-screws-measured;
+        wrap: no-wrap;
+    }
+    if Printer.setup-screws.length > 0: Note {
         text: @tr("Turns as on a clock: 01:15 is one and a quarter turns.");
         wrap: no-wrap;
     }
@@ -149,14 +153,14 @@ component ValueTable inherits VerticalLayout {
         height: root.row-height;
         Rectangle { horizontal-stretch: 1; }
         Text { width: root.column-width; text: @tr("Result"); color: Theme.muted; font-size: Theme.font-small; vertical-alignment: center; overflow: elide; }
-        Text { width: root.column-width; text: @tr("Config"); color: Theme.muted; font-size: Theme.font-small; vertical-alignment: center; overflow: elide; }
+        if Printer.setup-has-config: Text { width: root.column-width; text: @tr("Config"); color: Theme.muted; font-size: Theme.font-small; vertical-alignment: center; overflow: elide; }
     }
     for value in Printer.setup-values: HorizontalLayout {
         spacing: Theme.spacing;
         height: root.row-height;
         Text { horizontal-stretch: 1; text: value.name; color: Theme.foreground; font-size: Theme.font-normal; vertical-alignment: center; overflow: elide; }
-        Text { width: root.column-width; text: value.result; color: Theme.foreground; font-size: Theme.font-normal; font-weight: 700; vertical-alignment: center; overflow: elide; }
-        Text { width: root.column-width; text: value.config != "" ? value.config : "-"; color: Theme.muted; font-size: Theme.font-normal; vertical-alignment: center; overflow: elide; }
+        Text { width: root.column-width; text: value.result != "" ? value.result : "-"; color: Theme.foreground; font-size: Theme.font-normal; font-weight: 700; vertical-alignment: center; overflow: elide; }
+        if Printer.setup-has-config: Text { width: root.column-width; text: value.config != "" ? value.config : "-"; color: Theme.muted; font-size: Theme.font-normal; vertical-alignment: center; overflow: elide; }
     }
 }
 

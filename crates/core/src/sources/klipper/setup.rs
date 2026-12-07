@@ -15,6 +15,8 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+/// The sections a probe with a `z_offset` is configured in.
+const PROBE_SECTIONS: [&str; 4] = ["probe", "bltouch", "smart_effector", "load_cell_probe"];
 const HEATER_FIELDS: &[&str] = &["temperature", "target", "power"];
 /// The lists of `heaters` that tell the sensors apart from the heaters, see [`heaters::listed_sensors`].
 pub(crate) const HEATERS_LISTS: &[&str] = &["available_heaters", "available_sensors", "available_monitors"];
@@ -67,6 +69,10 @@ pub struct Setup {
     pub eddy_probe: Option<String>,
     /// `[save_variables]` is configured, so `SAVE_VARIABLE` keeps values across restarts.
     pub save_variables: bool,
+    /// `z_offset` of the probe in the configuration (mm), the value a paper test is compared with.
+    pub probe_z_offset: Option<f64>,
+    /// `position_endstop` of `[stepper_z]` in the configuration (mm).
+    pub z_position_endstop: Option<f64>,
     /// Klipper commands a macro replaced (`rename_existing`), in upper case; from `printer.gcode.help`.
     pub renamed_builtins: BTreeSet<String>,
 }
@@ -111,6 +117,10 @@ impl Setup {
         let printer_value = |key: &str| section("printer").and_then(|printer| printer.get(key)).and_then(Value::as_f64);
         self.max_z_velocity = printer_value("max_z_velocity");
         self.max_z_accel = printer_value("max_z_accel");
+        let value =
+            |object: &str, key: &str| section(object).and_then(|values| values.get(key)).and_then(Value::as_f64);
+        self.probe_z_offset = PROBE_SECTIONS.iter().find_map(|probe| value(probe, "z_offset"));
+        self.z_position_endstop = value("stepper_z", "position_endstop");
         self.calibration.apply_settings(settings);
         if self.eddy_probe.is_none() {
             self.eddy_probe = eddy::configured_name(settings).map(str::to_owned);
@@ -265,6 +275,14 @@ pub fn tool_commands(help: &Value) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_configured_z_values_are_read_from_the_probe_and_the_z_stepper() {
+        let mut setup = Setup::from_objects(["probe"]);
+        let settings = serde_json::json!({ "bltouch": { "z_offset": 1.25 }, "stepper_z": { "position_endstop": 0.5 } });
+        setup.apply_settings(Some(&settings));
+        assert_eq!((setup.probe_z_offset, setup.z_position_endstop), (Some(1.25), Some(0.5)));
+    }
 
     #[test]
     fn renamed_builtins_are_read_from_the_help_text() {

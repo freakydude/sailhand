@@ -163,6 +163,7 @@ export global Sample {
             { key: "save_config", number: 3, title: "Save config", available: true },
         ];
         Printer.setup-values = [{ name: "z_offset", result: "0.550", config: "0.480" }];
+        Printer.setup-has-config = true;
     }
 
     public function heaters-steps() {
@@ -180,6 +181,7 @@ export global Sample {
             { name: "Ki", result: "1.152", config: "1.063" },
             { name: "Kd", result: "115.840", config: "108.982" },
         ];
+        Printer.setup-has-config = true;
     }
 
     public function leveling-steps() {
@@ -191,6 +193,7 @@ export global Sample {
             { key: "adjust_screws", number: 3, title: "Adjust screws", available: true },
         ];
         Printer.setup-values = [];
+        Printer.setup-has-config = false;
     }
 
     public function bed-mesh-steps() {
@@ -203,6 +206,7 @@ export global Sample {
             { key: "save_config", number: 4, title: "Save config", available: true },
         ];
         Printer.setup-values = [{ name: "range", result: "0.184 mm", config: "" }];
+        Printer.setup-has-config = false;
     }
 
     // A bed slinger like a Sidewinder X2 on the Routines > Setup tab, Leveling open: probe, both screw tools, three mesh
@@ -218,7 +222,7 @@ export global Sample {
         Printer.z-calibration = "probe";
         Printer.bed-mesh-active = "default";
         Printer.bed-mesh-profiles = ["default", "hot-bed-100", "pei-textured"];
-        Printer.screw-results = [
+        Printer.setup-screws = [
             { name: "back left", turns: "00:00", clockwise: true, is-base: true },
             { name: "front left", turns: "00:18", clockwise: true },
             { name: "front right", turns: "01:05", clockwise: false },

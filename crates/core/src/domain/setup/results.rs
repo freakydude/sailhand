@@ -41,6 +41,14 @@ impl SetupResults {
 const PID_OPTIONS: [&str; 3] = ["pid_Kp", "pid_Ki", "pid_Kd"];
 /// Value of the screw the others are measured against; the key stays the screw's name, so no name gets lost.
 const BASE_SCREW: &str = "base";
+/// How Klipper reports the direction of a screw; stored in front of its turns.
+const CLOCKWISE: &str = "CW";
+const COUNTER_CLOCKWISE: &str = "CCW";
+/// A measurement saves its mesh for `SAVE_CONFIG` in `[bed_mesh <profile>]` (klippy `bed_mesh.py` `probe_finalize`,
+/// `save_profile`); loading a profile saves nothing.
+const MESH_SECTION: &str = "bed_mesh";
+/// Name of a mesh Klipper does not save, an adaptive one (`bed_mesh.py` `ZMesh`).
+const UNSAVED_MESH_PREFIX: &str = "adaptive-";
 const MESH_PROFILE: &str = "profile";
 /// Highest minus lowest point of the mesh in mm.
 const MESH_RANGE: &str = "range";
@@ -179,15 +187,23 @@ fn screws_result(previous: &Observed, current: &Observed, now: i64) -> Option<(R
         .screws
         .iter()
         .map(|screw| {
-            let turns = if screw.is_base { BASE_SCREW } else { screw.turns.as_str() };
-            (screw.name.clone(), turns.to_owned())
+            let direction = if screw.clockwise { CLOCKWISE } else { COUNTER_CLOCKWISE };
+            let value = if screw.is_base { BASE_SCREW.to_owned() } else { format!("{direction} {}", screw.turns) };
+            (screw.name.clone(), value)
         })
         .collect();
     Some(result(HelperId::Leveling, StepId::MeasureScrews, None, now, None, values))
 }
 
 fn mesh_result(previous: &Observed, current: &Observed, now: i64) -> Option<(ResultKey, StepResult)> {
-    let mesh = current.mesh.as_ref().filter(|mesh| previous.mesh.as_ref() != Some(*mesh))?;
+    let mesh = current.mesh.as_ref()?;
+    let section = format!("{MESH_SECTION} {}", mesh.profile);
+    let saved = current.options_of(&section);
+    let probed = saved.is_some() && saved != previous.options_of(&section);
+    let unsaved = mesh.profile.starts_with(UNSAVED_MESH_PREFIX) && previous.mesh.as_ref() != Some(mesh);
+    if !probed && !unsaved {
+        return None;
+    }
     let values = vec![
         (MESH_PROFILE.to_owned(), mesh.profile.clone()),
         (MESH_RANGE.to_owned(), format!("{:.MESH_RANGE_DECIMALS$}", mesh.range)),
@@ -201,6 +217,22 @@ fn level_result(previous: &Observed, current: &Observed, now: i64) -> Option<(Re
         let values = vec![(LEVEL_APPLIED.to_owned(), YES.to_owned())];
         result(HelperId::Leveling, StepId::Level, None, now, None, values)
     })
+}
+
+/// The screws of a stored measurement, to show them when Klipper has forgotten them (after a restart). Empty if a
+/// line lacks its direction: a turn without it would send the screw the wrong way.
+pub fn stored_screws(result: &StepResult) -> Vec<ScrewAdjustment> {
+    let screws = result.values.iter().map(|(name, value)| {
+        let is_base = value == BASE_SCREW;
+        let (clockwise, turns) = match value.split_once(' ') {
+            Some((CLOCKWISE, turns)) => (true, turns),
+            Some((COUNTER_CLOCKWISE, turns)) => (false, turns),
+            _ if is_base => (false, ""),
+            _ => return None,
+        };
+        Some(ScrewAdjustment { name: name.clone(), z: 0.0, is_base, clockwise, turns: turns.to_owned() })
+    });
+    screws.collect::<Option<Vec<_>>>().unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -379,13 +411,39 @@ mod tests {
         status.calibration.screws = vec![screw("front left", true, "00:00"), screw("rear right", false, "01:15")];
 
         let expected =
-            StepResult { at: 60, section: None, values: values(&[("front left", "base"), ("rear right", "01:15")]) };
+            StepResult { at: 60, section: None, values: values(&[("front left", "base"), ("rear right", "CW 01:15")]) };
         assert_eq!(
             watcher.observe(&setup, &status, 60),
             [(key(HelperId::Leveling, StepId::MeasureScrews, None), expected)]
         );
         assert_eq!(watcher.observe(&setup, &status, 70), [], "the same list again");
         assert_eq!(watcher.observe(&setup, &PrinterStatus::default(), 80), [], "an emptied list");
+    }
+
+    /// A mesh just measured: active, and its points waiting for `SAVE_CONFIG`.
+    fn probed(profile: &str, lowest: f64, highest: f64) -> PrinterStatus {
+        let mut status = with_mesh(profile, lowest, highest);
+        let points = format!("{lowest}, {highest}");
+        status.calibration.pending = vec![pending(&format!("bed_mesh {profile}"), &[("points", &points)])];
+        status
+    }
+
+    #[test]
+    fn loading_a_profile_is_no_measurement_but_an_adaptive_mesh_is() {
+        let setup = Setup::default();
+        let mut watcher = watching(&setup, &with_mesh("default", -0.05, 0.05));
+        assert_eq!(watcher.observe(&setup, &with_mesh("textured", -0.1, 0.1), 10), [], "a loaded profile");
+        assert_eq!(watcher.observe(&setup, &with_mesh("adaptive-2F3A", -0.1, 0.1), 20).len(), 1);
+    }
+
+    #[test]
+    fn stored_screws_come_back_with_their_direction() {
+        let result = StepResult { at: 1, section: None, values: values(&[("a", "base"), ("b", "CW 00:18")]) };
+        let screws = stored_screws(&result);
+        assert!(screws[0].is_base);
+        assert_eq!((screws[1].clockwise, screws[1].turns.as_str()), (true, "00:18"));
+        let without = StepResult { at: 1, section: None, values: values(&[("b", "00:18")]) };
+        assert_eq!(stored_screws(&without), []);
     }
 
     #[test]
@@ -397,7 +455,7 @@ mod tests {
 
         let expected =
             StepResult { at: 90, section: None, values: values(&[("profile", "default"), ("range", "0.123")]) };
-        let measured = with_mesh("default", -0.05, 0.073);
+        let measured = probed("default", -0.05, 0.073);
         assert_eq!(
             watcher.observe(&setup, &measured, 90),
             [(key(HelperId::BedMesh, StepId::MeasureMesh, None), expected)]

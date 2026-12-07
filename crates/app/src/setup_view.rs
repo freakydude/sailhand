@@ -1,17 +1,19 @@
 //! Routines › Setup: the helper list, the steps of the open helper with their last results, and the values shown
 //! beside the config. The core decides what exists and what is locked (`domain::setup`); this formats it.
 
+use crate::calibration_view::screw_item;
 use crate::history_view::label;
 use crate::items::replace_rows;
-use crate::{AppWindow, Printer, SetupHelperItem, SetupNav, SetupStepItem, SetupValueItem};
+use crate::{AppWindow, Printer, ScrewItem, SetupHelperItem, SetupNav, SetupStepItem, SetupValueItem};
 use chrono::{DateTime, Local, TimeZone};
 use sailhand_core::domain::pid_tuning::PidTuning;
+use sailhand_core::domain::setup::stored_screws;
 use sailhand_core::domain::setup::{
     Availability, Group, Helper, HelperId, ResultKey, SetupResults, Step, StepId, StepResult, Z_OFFSET_SECTIONS,
     catalog, is_eddy_section,
 };
 use sailhand_core::sources::PrinterStatus;
-use sailhand_core::sources::klipper::{Leveling, Setup};
+use sailhand_core::sources::klipper::{Leveling, ScrewAdjustment, Setup};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::fmt::Display;
 use std::rc::Rc;
@@ -35,6 +37,7 @@ pub struct SetupView {
     values: Rc<VecModel<SetupValueItem>>,
     targets: Rc<VecModel<SharedString>>,
     target_labels: Rc<VecModel<SharedString>>,
+    screws: Rc<VecModel<ScrewItem>>,
 }
 
 impl SetupView {
@@ -44,6 +47,7 @@ impl SetupView {
         printer.set_setup_values(ModelRc::from(self.values.clone()));
         printer.set_setup_targets(ModelRc::from(self.targets.clone()));
         printer.set_setup_target_labels(ModelRc::from(self.target_labels.clone()));
+        printer.set_setup_screws(ModelRc::from(self.screws.clone()));
     }
 
     /// Shows what this printer offers and corrects the choice where it points at something that is gone.
@@ -70,6 +74,11 @@ impl SetupView {
             ),
             None => Default::default(),
         };
+        let (screws, measured) = screw_rows(&context);
+        replace_rows(&self.screws, screws.iter().map(screw_item).collect());
+        let printer = window.global::<Printer>();
+        printer.set_setup_screws_measured(measured.into());
+        printer.set_setup_has_config(values.iter().any(|value| !value.config.is_empty()));
         replace_rows(&self.steps, steps);
         replace_rows(&self.values, values);
         let labels = targets.iter().map(|object| label(status, object).into()).collect();
@@ -319,6 +328,33 @@ fn differs(live: &[(String, String)], stored: Option<&StepResult>) -> bool {
     })
 }
 
+/// The screws to list: Klipper's while it has them, else the stored ones with the time they were measured.
+fn screw_rows<Tz: TimeZone>(context: &Context<Tz>) -> (Vec<ScrewAdjustment>, String)
+where
+    Tz::Offset: Display,
+{
+    let live = &context.status.calibration.screws;
+    if !live.is_empty() {
+        return (live.clone(), String::new());
+    }
+    let key = ResultKey { helper: HelperId::Leveling, step: StepId::MeasureScrews, target: None };
+    let Some(result) = context.results.get(&key) else { return (Vec::new(), String::new()) };
+    let screws = stored_screws(result);
+    let measured =
+        if screws.is_empty() { String::new() } else { format!("Measured {}", time_text(result.at, context.now)) };
+    (screws, measured)
+}
+
+/// The configured value a paper test result stands beside.
+fn config_value(setup: &Setup, name: &str) -> String {
+    let value = match name {
+        "z_offset" => setup.probe_z_offset,
+        "position_endstop" => setup.z_position_endstop,
+        _ => None,
+    };
+    value.map(|value| format!("{value:.3}")).unwrap_or_default()
+}
+
 /// The Result | Config table of the chosen step.
 fn value_items<Tz: TimeZone>(helper: &Helper, choice: &Choice, context: &Context<Tz>) -> Vec<SetupValueItem>
 where
@@ -337,12 +373,19 @@ where
     if !matches!(step.id, StepId::PaperTest | StepId::Eddy | StepId::MeasureMesh) {
         return Vec::new();
     }
-    let live = live_values(helper, step, &choice.target, context);
-    if !live.is_empty() {
-        return live.iter().map(|(name, value)| item(name, value, "")).collect();
+    let mut values = live_values(helper, step, &choice.target, context);
+    if values.is_empty() {
+        let stored = context.results.get(&result_key(helper, step.id, &choice.target));
+        values = stored.map(|result| result.values.clone()).unwrap_or_default();
     }
-    let stored = context.results.get(&result_key(helper, step.id, &choice.target));
-    stored.map(|result| result.values.iter().map(|(name, value)| item(name, value, "")).collect()).unwrap_or_default()
+    if values.is_empty() && step.id == StepId::PaperTest {
+        // Nothing found yet: the configured value stands alone.
+        let name = if context.setup.probe { "z_offset" } else { "position_endstop" };
+        if !config_value(context.setup, name).is_empty() {
+            values.push((name.to_owned(), String::new()));
+        }
+    }
+    values.iter().map(|(name, value)| item(name, value, &config_value(context.setup, name))).collect()
 }
 
 /// Kp, Ki and Kd: what `PID_CALIBRATE` found (waiting for `SAVE_CONFIG`, else the last one kept) beside printer.cfg.
@@ -476,6 +519,40 @@ mod tests {
         results.0.insert(key, result(at(12, 5), &same));
         let context = Context { setup: &setup, status: &status, results: &results, now: &now() };
         assert_eq!(step_items(&helper, "extruder", &context)[0].result.as_str(), "Kp 23.104");
+    }
+
+    #[test]
+    fn the_paper_test_stands_beside_the_configured_offset() {
+        let setup = Setup { probe: true, probe_z_offset: Some(1.0), ..Setup::default() };
+        let mut status = PrinterStatus::default();
+        let results = SetupResults::default();
+        let helper = the_helper(&setup, &status, HelperId::ZHeight);
+        let choice = Choice { helper: "z_height".into(), step: "paper_test".into(), target: String::new() };
+        let row = |status: &PrinterStatus| {
+            let context = Context { setup: &setup, status, results: &results, now: &now() };
+            let values = value_items(&helper, &choice, &context);
+            (values[0].result.to_string(), values[0].config.to_string())
+        };
+        assert_eq!(row(&status), (String::new(), "1.000".to_owned()));
+        let options = Some(vec![("z_offset".to_owned(), "1.800".to_owned())]);
+        status.calibration.pending = vec![PendingSection { section: "probe".into(), options }];
+        assert_eq!(row(&status), ("1.800".to_owned(), "1.000".to_owned()));
+    }
+
+    #[test]
+    fn stored_screws_are_listed_with_their_time_once_klipper_has_none() {
+        let setup = Setup::default();
+        let status = PrinterStatus::default();
+        let mut results = SetupResults::default();
+        results.0.insert(
+            ResultKey { helper: HelperId::Leveling, step: StepId::MeasureScrews, target: None },
+            result(at(12, 7), &[("back left", "base"), ("front left", "CW 00:18")]),
+        );
+        let context = Context { setup: &setup, status: &status, results: &results, now: &now() };
+
+        let (screws, measured) = screw_rows(&context);
+
+        assert_eq!((screws.len(), measured.as_str()), (2, "Measured 12:43"));
     }
 
     #[test]

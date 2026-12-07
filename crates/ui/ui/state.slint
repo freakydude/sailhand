@@ -328,7 +328,11 @@ export global Printer {
     in property <BedMeshMap> bed-mesh-map;
     in property <[MeshCellItem]> bed-mesh-cells;
     in property <[MeshFrameItem]> bed-mesh-frames;
-    in property <[ScrewItem]> screw-results;
+    // The screws to list (Klipper's, else the stored ones, then with the time they were measured), and whether the
+    // value table of the open step has anything to compare with.
+    in property <[ScrewItem]> setup-screws;
+    in property <string> setup-screws-measured;
+    in property <bool> setup-has-config;
     // The mode Klipper waits in until ACCEPT or ABORT: manual-probe | bed-screws, empty if none.
     in property <string> calibration-mode;
     // manual-probe: the height now and the nearest heights tried below and above (empty if none).
