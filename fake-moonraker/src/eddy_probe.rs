@@ -11,7 +11,7 @@ pub const CHIP: &str = "eddy";
 const SECTION: &str = "probe_eddy_current eddy";
 /// `x_offset` and `y_offset` of the sensor to the nozzle in mm: made up (the options exist in pe; the values are
 /// Frank's-Voron-like guesses).
-const OFFSET: [f64; 2] = [-21.0, 0.0];
+pub const OFFSET: [f64; 2] = [-21.0, 0.0];
 /// What the configuration holds at the start: made-up measurement results (the options are those named in
 /// Eddy_Probe.md).
 const START_DRIVE_CURRENT: &str = "15";
@@ -76,6 +76,11 @@ impl EddyProbe {
     /// (`docs/Eddy_Probe.md` l.361-412).
     pub fn fresh() -> Self {
         Self { drive_current: None, calibrate: None, ..Self::default() }
+    }
+
+    /// The `calibrate` table exists (pe l.38), which probing needs (pe l.55-58 `verify_calibrated`).
+    pub fn is_calibrated(&self) -> bool {
+        self.calibrate.is_some()
     }
 
     /// Whether the tap method can probe: `tap_threshold` is configured (pe l.804-806, "Tap not configured").

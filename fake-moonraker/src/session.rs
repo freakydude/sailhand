@@ -285,13 +285,17 @@ fn run_script(backend: &Backend, params: &Value) -> Result<(Value, Duration), Rp
                     _ => Duration::ZERO,
                 })
                 .sum();
-            backend.with_printer(|printer| commands.into_iter().try_for_each(|command| printer.apply(command)))?;
+            let applied =
+                backend.with_printer(|printer| commands.into_iter().try_for_each(|command| printer.apply(command)));
+            // What the setup commands wait for is taken even after an error, so it does not reach the next script.
+            let setup = backend.with_printer(|printer| printer.take_setup_wait());
+            applied?;
             if help {
                 backend.respond(HELP_TEXT);
             }
             // A tuning answers when it ends (Klipper blocks until then).
             let tuning = if pid_run { backend.with_printer(|printer| printer.pid_run_wait()) } else { Duration::ZERO };
-            Ok(dwell + tuning)
+            Ok(dwell + tuning + setup)
         });
     // The plugins' log lines come before the error that ended the script.
     for line in backend.with_printer(|printer| printer.take_console()) {
@@ -677,6 +681,19 @@ mod tests {
         exchange(&mut session, &backend, script("PID_CALIBRATE HEATER=extruder TARGET=210"));
 
         assert!(session.take_reply_delay().is_some_and(|delay| delay > Duration::ZERO));
+    }
+
+    #[test]
+    fn a_resonance_test_delays_its_reply_by_what_it_takes() {
+        let (mut session, backend) = setup();
+        let script = |script: &str| call("printer.gcode.script", json!({ "script": script }));
+
+        exchange(&mut session, &backend, script("G28"));
+        exchange(&mut session, &backend, script("MEASURE_AXES_NOISE"));
+        assert_eq!(session.take_reply_delay(), Some(Duration::from_secs(2)));
+        let reply = exchange(&mut session, &backend, script("SHAPER_CALIBRATE"));
+        assert_eq!(reply["result"], "ok");
+        assert!(session.take_reply_delay().is_some_and(|delay| delay > Duration::from_secs(2)));
     }
 
     #[test]

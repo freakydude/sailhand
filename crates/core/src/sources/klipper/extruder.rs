@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 pub(super) const MAIN_EXTRUDER: &str = "extruder";
 
 /// Klipper's default of `max_extrude_only_distance` in mm.
-const DEFAULT_MAX_EXTRUDE_ONLY_MM: f64 = 50.0;
+pub(super) const DEFAULT_MAX_EXTRUDE_ONLY_MM: f64 = 50.0;
 
 /// The active extruder (`toolhead.extruder`): Klipper's `SET_PRESSURE_ADVANCE` without `EXTRUDER=` sets it
 /// (klippy/kinematics/extruder.py `cmd_default_SET_PRESSURE_ADVANCE`) and moves of the extruder alone drive it, so its

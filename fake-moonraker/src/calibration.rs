@@ -7,10 +7,39 @@
 use crate::axis_twist::{self, Compensation};
 use crate::bed_mesh::{MeshGrid, MeshPoints};
 use crate::eddy_drift::{self, DriftProbe, Outcome};
-use crate::eddy_probe::{EddyProbe, TapStep};
+use crate::eddy_probe::{self, EddyProbe, TapStep};
 use crate::gcode::CommandError;
+use crate::hardware_check::ProbeKind;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
+
+/// `x_offset` and `y_offset` of the simulated `[probe]` (assumed).
+const PROBE_OFFSET: [f64; 2] = [23.0, -22.5];
+/// Which kind of probe section the machine has; it names the section `PROBE_CALIBRATE` writes to.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ProbeVariant {
+    /// `[probe]`.
+    #[default]
+    Switch,
+    /// `[bltouch]` (`bltouch.py` l.305 `add_object('probe')`, the section's name is the object's `name`).
+    BlTouch,
+    /// `[load_cell_probe]`, a nozzle probe without offsets.
+    LoadCell,
+}
+
+impl ProbeVariant {
+    pub fn section(self) -> &'static str {
+        match self {
+            Self::Switch => "probe",
+            Self::BlTouch => "bltouch",
+            Self::LoadCell => crate::load_cell::SECTION,
+        }
+    }
+
+    fn offsets(self) -> [f64; 2] {
+        if self == Self::LoadCell { [0.0, 0.0] } else { PROBE_OFFSET }
+    }
+}
 
 /// Largest step of a bisecting `TESTZ`, as in `manual_probe.py`.
 const BISECT_MAX: f64 = 0.2;
@@ -216,6 +245,7 @@ pub struct Calibration {
     drift: Option<DriftProbe>,
     /// The `z_offset` of `[probe]` as the file holds it (`SAVE_CONFIG` changes it).
     probe_z_offset: f64,
+    variant: ProbeVariant,
     bed_mesh: bool,
     screws: bool,
     manual_probe: Option<ManualProbe>,
@@ -265,6 +295,12 @@ impl Calibration {
         self
     }
 
+    /// `[bltouch]` or `[load_cell_probe]` instead of `[probe]`.
+    pub fn with_probe_variant(mut self, variant: ProbeVariant) -> Self {
+        self.variant = variant;
+        self
+    }
+
     /// What `exclude_object` holds right now; the printer sets it before every command.
     pub fn set_exclude_objects(&mut self, exclude_objects: ExcludeObjects) {
         self.exclude_objects = exclude_objects;
@@ -273,6 +309,24 @@ impl Calibration {
     /// The console lines the helpers wrote since the last call.
     pub fn take_console(&mut self) -> Vec<String> {
         std::mem::take(&mut self.console)
+    }
+
+    /// Which probe the commands `QUERY_PROBE`, `PROBE` and `PROBE_ACCURACY` talk to, if the machine has one.
+    pub fn probe_kind(&self) -> Option<ProbeKind> {
+        if !self.probe {
+            return None;
+        }
+        Some(match &self.eddy {
+            Some(eddy) => ProbeKind::Eddy {
+                x_offset: eddy_probe::OFFSET[0],
+                y_offset: eddy_probe::OFFSET[1],
+                calibrated: eddy.is_calibrated(),
+            },
+            None => {
+                let [x_offset, y_offset] = self.variant.offsets();
+                ProbeKind::Switch { x_offset, y_offset }
+            }
+        })
     }
 
     pub fn has_probe(&self) -> bool {
@@ -438,7 +492,7 @@ impl Calibration {
         let Some(eddy) = &self.eddy else {
             let z_offset = format!("{:.3}", self.probe_z_offset - babystep);
             let text = format!("probe: z_offset: {z_offset}\n{SAVE_CONFIG_HINT_RESTART}");
-            self.set_pending("probe", Map::from_iter([("z_offset".to_owned(), json!(z_offset))]));
+            self.set_pending(self.variant.section(), Map::from_iter([("z_offset".to_owned(), json!(z_offset))]));
             return Ok(text);
         };
         let section = EddyProbe::section_name();
@@ -456,6 +510,11 @@ impl Calibration {
     /// Puts options of a section on the list of `SAVE_CONFIG` (`configfile.set`), keeping what is there.
     pub fn set_pending(&mut self, section: &str, options: Map<String, Value>) {
         self.pending.entry(section.to_owned()).or_default().get_or_insert_with(Map::new).extend(options);
+    }
+
+    /// `configfile.remove_section` and `set`: the section holds only these options (`endstop_phase.py` l.185-188).
+    pub fn replace_pending(&mut self, section: &str, options: Map<String, Value>) {
+        self.pending.insert(section.to_owned(), Some(options));
     }
 
     fn set_eddy_pending(&mut self, (option, value): (&str, String)) {
@@ -676,7 +735,7 @@ impl Calibration {
             // The probe triggered at the start height; the nozzle touched the paper at `z`.
             let z_offset = PROBE_Z_OFFSET + START_HEIGHT - probe.z;
             self.pending
-                .entry("probe".to_owned())
+                .entry(self.variant.section().to_owned())
                 .or_default()
                 .get_or_insert_with(Map::new)
                 .insert("z_offset".to_owned(), json!(format!("{z_offset:.3}")));
@@ -699,8 +758,11 @@ impl Calibration {
 
     /// `SAVE_CONFIG` writes everything pending.
     pub fn save(&mut self) {
-        let probe_z_offset =
-            self.pending.get("probe").and_then(Option::as_ref).and_then(|options| options.get("z_offset"));
+        let probe_z_offset = self
+            .pending
+            .get(self.variant.section())
+            .and_then(Option::as_ref)
+            .and_then(|options| options.get("z_offset"));
         if let Some(z_offset) = probe_z_offset.and_then(Value::as_str).and_then(|text| text.parse().ok()) {
             self.probe_z_offset = z_offset;
         }
@@ -745,7 +807,12 @@ impl Calibration {
         if self.probe {
             objects.insert(
                 "probe".to_owned(),
-                json!({ "name": "probe", "last_query": false, "last_probe_position": [0.0, 0.0, 0.0, 0.0] }),
+                json!({
+                    "name": self.variant.section(),
+                    "last_query": false,
+                    "last_probe_position": [0.0, 0.0, 0.0, 0.0],
+                    "last_z_result": 0.0,
+                }),
             );
         }
         if self.bed_mesh {
@@ -834,9 +901,10 @@ impl Calibration {
         if let Some(eddy) = &self.eddy {
             sections.insert(EddyProbe::section_name().to_owned(), eddy.settings());
         } else if self.probe {
+            let [x_offset, y_offset] = self.variant.offsets();
             sections.insert(
-                "probe".to_owned(),
-                json!({ "x_offset": 23.0, "y_offset": -22.5, "z_offset": self.probe_z_offset, "speed": 5.0 }),
+                self.variant.section().to_owned(),
+                json!({ "x_offset": x_offset, "y_offset": y_offset, "z_offset": self.probe_z_offset, "speed": 5.0 }),
             );
         }
         if self.bed_mesh {

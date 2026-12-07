@@ -1,7 +1,7 @@
 //! Simulated printer: heaters, toolhead and print job.
 
 use crate::afc::Afc;
-use crate::calibration::{Calibration, CalibrationCommand, ExcludeObjects};
+use crate::calibration::{Calibration, CalibrationCommand, ExcludeObjects, ProbeVariant};
 use crate::devices::{DeviceInputs, Devices};
 use crate::files::{GcodeFile, LAYER_HEIGHT};
 use crate::gcode::{
@@ -19,6 +19,7 @@ use std::time::Duration;
 
 mod afc;
 mod config;
+mod setup;
 mod status;
 #[cfg(test)]
 mod tests;
@@ -281,6 +282,8 @@ pub struct Printer {
     /// The PID values of printer.cfg and the tuning that runs, if one does.
     pid_config: PidConfig,
     pid_run: Option<PidRun>,
+    /// Rotation distances, the endstop query and the waiting of the setup helpers' commands.
+    setup: setup::SetupState,
     gantry_leveled: bool,
     print_state: PrintState,
     filename: String,
@@ -335,7 +338,9 @@ impl Printer {
     /// Whether a filament changer tells Moonraker the active spool.
     /// The commands of the Eddy probe's setup (`printer.gcode.help`), each with Klipper's help text.
     pub fn eddy_commands(&self) -> Vec<(&'static str, &'static str)> {
-        self.calibration.help_commands()
+        let mut commands = self.calibration.help_commands();
+        commands.extend(self.setup_help_commands());
+        commands
     }
 
     pub fn has_mmu(&self) -> bool {
@@ -386,10 +391,16 @@ impl Printer {
                 let calibration = if profile.eddy_tap { calibration.with_eddy_tap() } else { calibration };
                 let calibration =
                     if profile.axis_twist_compensation { calibration.with_axis_twist() } else { calibration };
+                let calibration = match (profile.bltouch, profile.load_cell) {
+                    (true, _) => calibration.with_probe_variant(ProbeVariant::BlTouch),
+                    (_, true) => calibration.with_probe_variant(ProbeVariant::LoadCell),
+                    _ => calibration,
+                };
                 if profile.round_bed { calibration.with_round_mesh() } else { calibration }
             },
             pid_config: PidConfig::new(),
             pid_run: None,
+            setup: setup::SetupState::new(&profile),
             gantry_leveled: false,
             print_state: PrintState::Standby,
             filename: String::new(),
@@ -588,11 +599,15 @@ impl Printer {
                 let text = self.calibration.apply_z_offset(self.z_offset, tap)?;
                 self.responses.push(text);
             }
-            Command::Calibration(command) => {
-                let homed = self.homed.iter().all(|homed| *homed);
-                self.calibration.set_exclude_objects(self.exclude_objects_for_mesh());
-                self.calibration.apply(command, homed)?;
-            }
+            Command::Calibration(command) => match self.apply_load_cell_tool(&command) {
+                Some(result) => result?,
+                None => {
+                    let homed = self.homed.iter().all(|homed| *homed);
+                    self.calibration.set_exclude_objects(self.exclude_objects_for_mesh());
+                    self.calibration.apply(command, homed)?;
+                }
+            },
+            Command::Setup(command) => self.apply_setup(command)?,
             Command::QuadGantryLevel => self.level_gantry()?,
             Command::Mmu(command) => self.apply_mmu(command)?,
             Command::Toolchanger(command) => self.apply_toolchanger(command)?,
@@ -924,6 +939,7 @@ impl Printer {
             self.homed[axis.index()] = true;
             self.position[axis.index()] = AXIS_MINIMUM[axis.index()];
         }
+        self.setup.note_home(axes.contains(&Axis::Z));
     }
 
     /// `SET_KINEMATIC_POSITION` (force_move.py l.117-135): exists only with `enable_force_move`, which the Eddy

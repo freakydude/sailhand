@@ -177,6 +177,8 @@ component StepOutput inherits Rectangle {
         lines := ScrollList {
             vertical-stretch: 1;
             content-height: Printer.setup-output.length * root.line-height;
+            // Newest lines at the bottom, and the end stays in view while new ones come: the result is there.
+            offset: min(0px, self.height - self.content-height);
             for line[index] in Printer.setup-output: Text {
                 y: index * root.line-height;
                 width: lines.row-width;
@@ -188,6 +190,23 @@ component StepOutput inherits Rectangle {
                 vertical-alignment: center;
                 overflow: elide;
             }
+        }
+    }
+}
+
+// A button the core adds to a step; where the core asks first, the question comes before the action.
+component SetupActionButton inherits IconButton {
+    in property <SetupActionItem> action;
+    in property <bool> available;
+    horizontal: true;
+    text: root.action.label;
+    enabled: root.action.enabled && root.available;
+    clicked => {
+        if (root.action.confirm-title != "") {
+            Confirm.ask(root.action.confirm-title, root.action.confirm-text, "setup-action", root.action.key, false);
+            Confirm.confirm-text = root.action.confirm-button;
+        } else {
+            Actions.setup-action(root.action.key);
         }
     }
 }
@@ -242,6 +261,15 @@ export component StepPanel inherits Rectangle {
     }
     // The panel is about 470 px wide at 800 px; the buttons shrink to fit.
     property <length> action-width: 160px;
+    // From three buttons of the core on, they stand in a grid above the bottom row, two per row or, from five on,
+    // three: in one row their labels would be cut.
+    property <bool> action-grid: Printer.setup-actions.length >= 3;
+    property <int> grid-columns: Printer.setup-actions.length >= 5 ? 3 : 2;
+    property <int> grid-rows: ceil(Printer.setup-actions.length / root.grid-columns);
+    // The steps whose own buttons share the bottom row.
+    property <bool> fixed-buttons: root.step.key == "home" || root.step.key == "paper_test" || root.step.key == "level"
+        || root.step.key == "measure_screws" || root.step.key == "adjust_screws" || root.step.key == "measure_mesh"
+        || root.step.key == "apply_offset" || root.step.key == "save_config";
     background: Theme.surface;
     border-radius: Theme.radius;
 
@@ -253,15 +281,21 @@ export component StepPanel inherits Rectangle {
         VerticalLayout {
             vertical-stretch: 1;
             spacing: Theme.spacing;
+            // The console answer stands beside the entry fields, so that a step with values and notes keeps its buttons.
             if root.step.key != "tune" && Printer.setup-inputs.length > 0: HorizontalLayout {
                 spacing: Theme.spacing;
-                alignment: start;
                 for input in Printer.setup-inputs: InputField {
                     input: input;
                     tapped => { root.edit-input(input); }
                 }
+                if Printer.setup-output.length > 0: StepOutput {
+                    horizontal-stretch: 1;
+                    vertical-stretch: 0;
+                    min-height: 0;
+                }
+                if Printer.setup-output.length == 0: Rectangle { horizontal-stretch: 1; }
             }
-            if root.step.key != "tune" && Printer.setup-output.length > 0: StepOutput { }
+            if root.step.key != "tune" && Printer.setup-inputs.length == 0 && Printer.setup-output.length > 0: StepOutput { }
             if root.step.key == "measure_screws": ScrewResults { vertical-stretch: 1; }
             if root.step.key == "measure_mesh" && Printer.bed-mesh-map.shown: MeshMapTile { }
             if root.step.key == "mesh_profiles": MeshProfilesTile { }
@@ -412,9 +446,23 @@ export component StepPanel inherits Rectangle {
             }
         }
 
+        if root.step.key != "tune" && root.action-grid: Rectangle {
+            property <length> cell-width: (self.width - (root.grid-columns - 1) * Theme.spacing) / root.grid-columns;
+            height: root.grid-rows * Theme.touch + (root.grid-rows - 1) * Theme.spacing;
+            for action[index] in Printer.setup-actions: SetupActionButton {
+                x: mod(index, root.grid-columns) * (parent.cell-width + Theme.spacing);
+                y: floor(index / root.grid-columns) * (Theme.touch + Theme.spacing);
+                width: parent.cell-width;
+                height: Theme.touch;
+                action: action;
+                icon: root.action-icon(action.icon);
+                available: root.step.available;
+            }
+        }
+
         // The buttons sit at the right like Start or Exclude; a step that cannot run now keeps them, greyed. The tuning has
         // its own beside the chart.
-        if root.step.key != "tune": HorizontalLayout {
+        if root.step.key != "tune" && (!root.action-grid || root.fixed-buttons): HorizontalLayout {
             spacing: Theme.spacing;
             height: Theme.touch;
             Rectangle { horizontal-stretch: 1; }
@@ -525,24 +573,18 @@ export component StepPanel inherits Rectangle {
                 width: 220px;
             }
             // The buttons the core adds; the adaptive mesh lives in the dialog of the Measure button.
-            for action in Printer.setup-actions: Rectangle {
-                // Gives way when fixed buttons share the row, so nothing leaves the panel.
-                preferred-width: action.key != "measure_adaptive" ? root.action-width : 0px;
-                min-width: action.key != "measure_adaptive" ? 96px : 0px;
-                if action.key != "measure_adaptive": IconButton {
-                    width: parent.width;
-                    height: parent.height;
-                    horizontal: true;
-                    icon: root.action-icon(action.icon);
-                    text: action.label;
-                    enabled: action.enabled && root.step.available;
-                    clicked => {
-                        if (action.confirm-title != "") {
-                            Confirm.ask(action.confirm-title, action.confirm-text, "setup-action", action.key, false);
-                            Confirm.confirm-text = action.confirm-button;
-                        } else {
-                            Actions.setup-action(action.key);
-                        }
+            if !root.action-grid: HorizontalLayout {
+                spacing: Theme.spacing;
+                for action in Printer.setup-actions: Rectangle {
+                    // Gives way when fixed buttons share the row, so nothing leaves the panel.
+                    preferred-width: action.key != "measure_adaptive" ? root.action-width : 0px;
+                    min-width: action.key != "measure_adaptive" ? 96px : 0px;
+                    if action.key != "measure_adaptive": SetupActionButton {
+                        width: parent.width;
+                        height: parent.height;
+                        action: action;
+                        icon: root.action-icon(action.icon);
+                        available: root.step.available;
                     }
                 }
             }

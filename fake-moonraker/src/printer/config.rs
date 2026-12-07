@@ -21,7 +21,7 @@ impl Printer {
         sections.insert(
             "printer".to_owned(),
             json!({
-                "kinematics": "corexy",
+                "kinematics": if self.profile.cartesian { "cartesian" } else { "corexy" },
                 "max_velocity": limits.max_velocity,
                 "max_accel": limits.max_accel,
                 "square_corner_velocity": limits.square_corner_velocity,
@@ -36,8 +36,9 @@ impl Printer {
                 "pressure_advance": CONFIGURED_PRESSURE_ADVANCE,
                 "pressure_advance_smooth_time": CONFIGURED_SMOOTH_TIME,
                 "min_extrude_temp": MIN_EXTRUDE_TEMPERATURE,
-                // Klipper's default; `settings` lists defaults too.
-                "max_extrude_only_distance": 50.0,
+                "rotation_distance": self.setup.rotation_distances.configured(),
+                // `settings` lists defaults too (extruder.py l.169).
+                "max_extrude_only_distance": self.profile.max_extrude_only_distance,
                 "min_temp": MIN_HEATER_TEMPERATURE,
                 "max_temp": MAX_EXTRUDER_TARGET
             }),
@@ -101,6 +102,15 @@ impl Printer {
         }
         sections.extend(self.filament_sensor_sections());
         sections.extend(self.calibration.config_sections());
+        for (name, section) in self.setup_config_sections() {
+            // A section the helpers add options to (the probe's) keeps what the calibration wrote.
+            match (sections.get_mut(&name), section) {
+                (Some(Value::Object(existing)), Value::Object(extra)) => existing.extend(extra),
+                (_, section) => {
+                    sections.insert(name, section);
+                }
+            }
+        }
         if let Some(toolchanger) = &self.toolchanger {
             sections.extend(toolchanger.config_sections());
         }

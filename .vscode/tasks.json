@@ -83,6 +83,8 @@
         { "label": "Tool changer + Happy Hare", "value": "toolchanger-mmu" },
         { "label": "AFC", "value": "afc" },
         { "label": "AFC tool changer", "value": "afc-toolchanger" },
+        { "label": "BLTouch, bed tilt, endstop phase", "value": "bltouch" },
+        { "label": "Load cell probe", "value": "load-cell" },
         { "label": "Tool changer, UNSELECT_TOOL absent", "value": "toolchanger-required" }
       ]
     }

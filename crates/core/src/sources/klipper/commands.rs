@@ -46,6 +46,13 @@ pub const DRIFT_COMPLETE: &str = "TEMPERATURE_PROBE_COMPLETE";
 pub const ACCEPT: &str = "ACCEPT";
 pub const ADJUSTED: &str = "ADJUSTED";
 pub const ABORT: &str = "ABORT";
+/// Without `DISTANCE=` only asks; both answer with the value in use (`klippy/kinematics/extruder.py` l.111-131).
+pub const ROTATION_DISTANCE: &str = "SET_EXTRUDER_ROTATION_DISTANCE";
+/// Registered with `[resonance_tester]` (`klippy/extras/resonance_tester.py` l.288-297).
+pub const SHAPER_CALIBRATE: &str = "SHAPER_CALIBRATE";
+pub const MEASURE_AXES_NOISE: &str = "MEASURE_AXES_NOISE";
+/// Registered for each accelerometer (`klippy/extras/adxl345.py` l.116-139).
+pub const ACCELEROMETER_QUERY: &str = "ACCELEROMETER_QUERY";
 
 /// Runs a G-code script, Klipper's own or that of a plugin or macro.
 pub fn run_gcode(script: impl Into<String>) -> Call {

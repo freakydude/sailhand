@@ -129,7 +129,7 @@ impl SpoolmanMode {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MachineProfile {
     pub quad_gantry_level: bool,
     pub chamber_heater: bool,
@@ -195,6 +195,25 @@ pub struct MachineProfile {
     pub gcode_help: bool,
     /// `[axis_twist_compensation]` with the X axis configured (`axis_twist.rs`).
     pub axis_twist_compensation: bool,
+    /// `[resonance_tester]` with an ADXL345 (`resonances.rs`).
+    pub resonance_tester: bool,
+    /// A Cartesian bed slinger instead of CoreXY (`[printer] kinematics`, and the axes' stepper names).
+    pub cartesian: bool,
+    /// `[bltouch]` as the probe: `BLTOUCH_DEBUG`, `BLTOUCH_STORE`, a real Z endstop (`position_endstop`).
+    pub bltouch: bool,
+    /// `[bed_tilt]` with `points` (`bed_tilt.rs`); it excludes `[bed_mesh]`.
+    pub bed_tilt: bool,
+    /// `[endstop_phase stepper_z]` with a TMC driver on `stepper_z` (`endstop_phase.rs`).
+    pub endstop_phase: bool,
+    /// `[load_cell_probe]` instead of the Eddy probe (`load_cell.rs`).
+    pub load_cell: bool,
+    /// The load cell starts without `counts_per_gram` and `reference_tare_counts` (`--load-cell-fresh`).
+    pub load_cell_fresh: bool,
+    /// `rotation_distance` of the extruders in the config (`rotation_distance.rs`).
+    pub rotation_distance: f64,
+    /// `max_extrude_only_distance` of `[extruder]`; Klipper's default is 50 (`extruder.py` l.169, assumed 150 on the
+    /// Voron so that a 100 mm test extrusion fits).
+    pub max_extrude_only_distance: f64,
     /// A round bed: `[bed_mesh]` with `mesh_radius` (`bed_mesh.py` `_init_mesh_config`) instead of a rectangle.
     pub round_bed: bool,
     /// Long names and texts on the wire (`long_names.rs`), to find where the UI overflows.
@@ -285,6 +304,15 @@ impl MachineProfile {
             history: true,
             gcode_help: true,
             round_bed: false,
+            resonance_tester: false,
+            cartesian: false,
+            bltouch: false,
+            bed_tilt: false,
+            endstop_phase: false,
+            load_cell: false,
+            load_cell_fresh: false,
+            rotation_distance: crate::rotation_distance::BASIC_CONFIGURED,
+            max_extrude_only_distance: crate::rotation_distance::KLIPPER_MAX_EXTRUDE_ONLY_DISTANCE,
             axis_twist_compensation: false,
             long_names: false,
         }
@@ -321,6 +349,15 @@ impl MachineProfile {
             history: true,
             gcode_help: true,
             round_bed: false,
+            resonance_tester: true,
+            cartesian: false,
+            bltouch: false,
+            bed_tilt: false,
+            endstop_phase: false,
+            load_cell: false,
+            load_cell_fresh: false,
+            rotation_distance: crate::rotation_distance::VORON_CONFIGURED,
+            max_extrude_only_distance: crate::rotation_distance::VORON_MAX_EXTRUDE_ONLY_DISTANCE,
             axis_twist_compensation: true,
             long_names: false,
         }
@@ -357,6 +394,15 @@ impl MachineProfile {
             history: true,
             gcode_help: true,
             round_bed: false,
+            resonance_tester: false,
+            cartesian: false,
+            bltouch: false,
+            bed_tilt: false,
+            endstop_phase: false,
+            load_cell: false,
+            load_cell_fresh: false,
+            rotation_distance: crate::rotation_distance::VORON_CONFIGURED,
+            max_extrude_only_distance: crate::rotation_distance::KLIPPER_MAX_EXTRUDE_ONLY_DISTANCE,
             axis_twist_compensation: false,
             long_names: false,
         }
@@ -396,6 +442,25 @@ impl MachineProfile {
     /// `mmu_extruder` left out.
     pub fn toolchanger_mixed() -> Self {
         Self { tools: Self::TOOLCHANGER_TOOLS, mmu_units: Some(&MMU_UNITS_FIRST_HEAD), ..Self::happy_hare(4) }
+    }
+
+    /// A Cartesian bed slinger with a BLTouch: Z homes on a real endstop, `[bed_tilt]` replaces the mesh and
+    /// `[endstop_phase stepper_z]` tracks the phase of the TMC driver (assumed combination of the sections).
+    pub fn bltouch() -> Self {
+        Self { cartesian: true, bltouch: true, bed_tilt: true, endstop_phase: true, bed_mesh: false, ..Self::basic() }
+    }
+
+    /// A Voron with a load cell probe (`[load_cell_probe]`, HX711) in place of the Eddy probe; Z homes over the probe.
+    pub fn load_cell() -> Self {
+        Self { load_cell: true, eddy: false, ..Self::voron() }
+    }
+
+    /// The load cell has never been calibrated (no `counts_per_gram`, no `reference_tare_counts`).
+    pub fn with_load_cell_fresh(self) -> Result<Self, String> {
+        if !self.load_cell {
+            return Err("--load-cell-fresh only applies to the profile load-cell".to_owned());
+        }
+        Ok(Self { load_cell_fresh: true, ..self })
     }
 
     /// A voron with one Box Turtle of AFC.

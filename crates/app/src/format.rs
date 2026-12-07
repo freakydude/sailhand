@@ -94,6 +94,16 @@ pub fn nozzle_diameter(millimetres: f64) -> String {
     format!("{millimetres} mm")
 }
 
+/// A resonance frequency to the tenth, as Klipper reports it: `53.8 Hz`.
+pub fn frequency(hertz: f64) -> String {
+    format!("{} Hz", fixed(hertz, 1))
+}
+
+/// An acceleration in whole units, as Klipper suggests it: `8400 mm/s²`.
+pub fn acceleration(millimetres_per_second_squared: f64) -> String {
+    format!("{} mm/s²", fixed(millimetres_per_second_squared, 0))
+}
+
 // Temperatures follow `units.slint` of the UI, which formats the live values itself.
 
 /// `215 °C`, or to tenths for a measured value (`214.8 °C`).

@@ -12,6 +12,7 @@ mod heating;
 mod macros;
 mod motion;
 mod respond;
+mod setup;
 mod toolchanger;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,6 +135,8 @@ pub enum Command {
     LayerPause(LayerPauseCommand),
     /// Probe, bed screws and bed mesh, and the commands within their helpers.
     Calibration(CalibrationCommand),
+    /// The commands of the setup helpers for the extruder, resonances and the hardware check.
+    Setup(SetupCommand),
     /// Ends the running print with an error, like Klipper after a move out of range (`FAKE_PRINT_ERROR`; not in
     /// Klipper).
     FakePrintError,
@@ -148,6 +151,88 @@ pub enum Command {
     /// `RESPOND` and the demo macros: console lines for the session to send (with their prefix).
     Respond(Vec<String>),
     Ignored,
+}
+
+/// The commands of the setup helpers; the parameters stay text as written, because Klipper checks them in its own
+/// order and the errors quote the line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SetupCommand {
+    /// `SET_EXTRUDER_ROTATION_DISTANCE EXTRUDER= [DISTANCE=]` (mux key `EXTRUDER`, no default).
+    ExtruderRotationDistance {
+        line: String,
+        extruder: Option<String>,
+        distance: Option<String>,
+    },
+    /// `ACCELEROMETER_QUERY [CHIP=]`.
+    AccelerometerQuery {
+        chip: Option<String>,
+    },
+    /// `MEASURE_AXES_NOISE [MEAS_TIME=]`.
+    MeasureAxesNoise {
+        line: String,
+        measurement_time: Option<String>,
+    },
+    /// `SHAPER_CALIBRATE [AXIS=] [CHIPS=] [MAX_SMOOTHING=] [NAME=]`.
+    ShaperCalibrate {
+        line: String,
+        axis: Option<String>,
+        chips: Option<String>,
+        max_smoothing: Option<String>,
+        name: Option<String>,
+    },
+    /// `STEPPER_BUZZ STEPPER=`.
+    StepperBuzz {
+        line: String,
+        stepper: Option<String>,
+    },
+    /// `QUERY_ENDSTOPS` and its alias `M119`.
+    QueryEndstops,
+    QueryProbe,
+    /// `PROBE_ACCURACY [SAMPLES=]`.
+    ProbeAccuracy {
+        line: String,
+        samples: Option<String>,
+    },
+    Probe,
+    /// `GET_POSITION`.
+    GetPosition,
+    /// `BLTOUCH_DEBUG [COMMAND=]` and `BLTOUCH_STORE [MODE=]`.
+    BltouchDebug {
+        command: Option<String>,
+    },
+    BltouchStore {
+        mode: Option<String>,
+    },
+    BedTiltCalibrate,
+    /// `ENDSTOP_PHASE_CALIBRATE [STEPPER=]`.
+    EndstopPhaseCalibrate {
+        stepper: Option<String>,
+    },
+    /// `LOAD_CELL_TARE|CALIBRATE|READ|DIAGNOSTIC [LOAD_CELL=]` (mux key `LOAD_CELL`, which may be left out).
+    LoadCellTare {
+        load_cell: Option<String>,
+    },
+    LoadCellCalibrate {
+        load_cell: Option<String>,
+    },
+    LoadCellRead {
+        load_cell: Option<String>,
+    },
+    LoadCellDiagnostic {
+        load_cell: Option<String>,
+    },
+    /// `LOAD_CELL_TEST_TAP [TAPS=] [TIMEOUT=]`.
+    LoadCellTestTap {
+        line: String,
+        taps: Option<String>,
+        timeout: Option<String>,
+    },
+    /// `TARE` and `CALIBRATE GRAMS=` of the calibration tool; they exist only while it runs.
+    GuidedTare,
+    GuidedCalibrate {
+        line: String,
+        grams: Option<String>,
+    },
 }
 
 /// Which tool `SELECT_TOOL` means: `T=<number>` or `TOOL=<name>`.
@@ -436,7 +521,9 @@ impl fmt::Display for CommandError {
 
 impl std::error::Error for CommandError {}
 
+pub(crate) use motion::STEPPERS;
 pub(crate) use respond::{DEMO_BED_CLEAR_PROMPT, DEMO_BUTTONS_PROMPT, DEMO_HEAT_SOAK, DEMO_HEAT_SOAK_BODY};
+pub(crate) use setup::{Bound, float_param, int_param};
 
 pub fn parse_script(script: &str) -> Result<Vec<Command>, CommandError> {
     script.lines().flat_map(respond::expand_demo_macro).filter_map(significant_part).map(parse_line).collect()
@@ -461,6 +548,9 @@ fn parse_line(line: &str) -> Result<Command, CommandError> {
         return Ok(command);
     }
     if let Some(command) = calibration::parse_with_line(line, &name, &args)? {
+        return Ok(command);
+    }
+    if let Some(command) = setup::parse(line, &name, &args) {
         return Ok(command);
     }
 

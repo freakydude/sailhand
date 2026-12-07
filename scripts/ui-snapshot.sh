@@ -34,8 +34,8 @@ while getopts "o:p:s:S:P:X:Fh" option; do
 done
 
 case $profile in
-    basic | voron | happy-hare | ercf | happy-hare-encoder | happy-hare-co | happy-hare-to | toolchanger | toolchanger-required | happy-hare-units | toolchanger-mmu | toolchanger-mixed | afc | afc-toolchanger) ;;
-    *) echo "profile must be basic, voron, happy-hare, ercf, happy-hare-encoder, happy-hare-co, happy-hare-to, toolchanger, toolchanger-required, happy-hare-units, toolchanger-mmu, toolchanger-mixed, afc or afc-toolchanger" >&2; exit 2 ;;
+    basic | voron | happy-hare | ercf | happy-hare-encoder | happy-hare-co | happy-hare-to | toolchanger | toolchanger-required | happy-hare-units | toolchanger-mmu | toolchanger-mixed | afc | afc-toolchanger | bltouch | load-cell) ;;
+    *) echo "profile must be basic, voron, happy-hare, ercf, happy-hare-encoder, happy-hare-co, happy-hare-to, toolchanger, toolchanger-required, happy-hare-units, toolchanger-mmu, toolchanger-mixed, afc, afc-toolchanger, bltouch or load-cell" >&2; exit 2 ;;
 esac
 
 cd "$root"

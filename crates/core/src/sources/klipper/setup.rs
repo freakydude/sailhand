@@ -8,6 +8,7 @@ use super::filament_sensors::is_filament_sensor;
 use super::heaters;
 use super::leveling::Leveling;
 use super::macros::{self, MacroDetails};
+use super::setup_config::{self, ExtruderConfig, ResonanceConfig};
 use super::tuning::TuningConfig;
 use crate::sources::fields::section;
 use crate::sources::subscription::Subscription;
@@ -92,6 +93,10 @@ pub struct Setup {
     pub force_move: bool,
     /// `max_temp` of the Eddy probe's `[temperature_probe]` (°C).
     pub drift_max_temp: Option<f64>,
+    /// The extruders with their own stepper, for the rotation distance.
+    pub extruders: Vec<ExtruderConfig>,
+    /// `[resonance_tester]` and its accelerometers, for the input shaper.
+    pub resonance: Option<ResonanceConfig>,
 }
 
 /// What sets the nozzle's Z zero, and so where a paper test or an applied babystep writes its value.
@@ -183,6 +188,8 @@ impl Setup {
         let drift_section = self.eddy_probe.as_ref().map(|name| format!("{DRIFT_PREFIX}{name}"));
         self.eddy_drift |= drift_section.as_deref().and_then(section).is_some();
         self.drift_max_temp = drift_section.and_then(|drift| value(&drift, "max_temp"));
+        self.extruders = setup_config::extruders(settings);
+        self.resonance = setup_config::resonance(settings);
     }
 
     fn has_drift_object(&self, objects: &[&str], eddy: &str) -> bool {

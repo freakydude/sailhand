@@ -2,6 +2,9 @@
 //! the core works out from them, and short notes on what the step shows. The app only words and draws them.
 
 use super::catalog::{Availability, Helper, HelperId, Step, StepId};
+use super::extruder::extruder_detail;
+use super::resonance::resonance_detail;
+use super::results::SetupResults;
 use crate::commands::{Command, SetupEffect};
 use crate::domain::macro_runs::macro_name;
 use crate::sources::PrinterStatus;
@@ -34,10 +37,23 @@ pub enum ActionId {
     DriftNext,
     DriftComplete,
     DriftAbort,
+    /// The extruder's steps: heat to the entered temperature or switch off.
+    Heat,
+    HeatOff,
+    /// Asks the rotation distance in use, then extrudes the entered length slowly.
+    Extrude,
+    /// `SET_EXTRUDER_ROTATION_DISTANCE … DISTANCE=` with the worked-out value, or again with the last set one.
+    SetRotation,
+    SetRotationAgain,
+    /// The resonance steps.
+    QueryAccelerometer,
+    AxesNoise,
+    ShaperX,
+    ShaperY,
 }
 
 impl ActionId {
-    const ALL: [Self; 17] = [
+    const ALL: [Self; 26] = [
         Self::TwistX,
         Self::TwistY,
         Self::MeasureAdaptive,
@@ -55,6 +71,15 @@ impl ActionId {
         Self::DriftNext,
         Self::DriftComplete,
         Self::DriftAbort,
+        Self::Heat,
+        Self::HeatOff,
+        Self::Extrude,
+        Self::SetRotation,
+        Self::SetRotationAgain,
+        Self::QueryAccelerometer,
+        Self::AxesNoise,
+        Self::ShaperX,
+        Self::ShaperY,
     ];
 
     pub fn key(self) -> &'static str {
@@ -76,6 +101,15 @@ impl ActionId {
             Self::DriftNext => "drift_next",
             Self::DriftComplete => "drift_complete",
             Self::DriftAbort => "drift_abort",
+            Self::Heat => "heat",
+            Self::HeatOff => "heat_off",
+            Self::Extrude => "extrude",
+            Self::SetRotation => "set_rotation",
+            Self::SetRotationAgain => "set_rotation_again",
+            Self::QueryAccelerometer => "query_accelerometer",
+            Self::AxesNoise => "axes_noise",
+            Self::ShaperX => "shaper_x",
+            Self::ShaperY => "shaper_y",
         }
     }
 
@@ -98,14 +132,23 @@ pub struct StepAction {
 pub enum InputId {
     /// The probe temperature a drift calibration ends at (°C).
     DriftTarget,
+    /// The nozzle temperature to extrude at (°C).
+    ExtrudeTemperature,
+    /// How far to extrude for the measurement (mm).
+    ExtrudeLength,
+    /// What is left from the extruder to the mark after extruding (mm).
+    RestToMark,
 }
 
 impl InputId {
-    const ALL: [Self; 1] = [Self::DriftTarget];
+    const ALL: [Self; 4] = [Self::DriftTarget, Self::ExtrudeTemperature, Self::ExtrudeLength, Self::RestToMark];
 
     pub fn key(self) -> &'static str {
         match self {
             Self::DriftTarget => "drift_target",
+            Self::ExtrudeTemperature => "extrude_temperature",
+            Self::ExtrudeLength => "extrude_length",
+            Self::RestToMark => "rest_to_mark",
         }
     }
 
@@ -175,6 +218,30 @@ pub enum StepNote {
     ScrewsLevel,
     /// A screw needs more: turn it and measure again.
     ScrewsMeasureAgain,
+    /// Moves of the extruder alone drive the active extruder only (`toolhead.extruder`).
+    ExtruderNotActive,
+    /// The flow factor (`M221`) scales the extruded length (`gcode_move.py` l.143, l.202).
+    FlowFactorNotNormal,
+    /// Mark the filament at the shown distance above the extruder's inlet, then extrude
+    /// (`docs/Rotation_Distance.md` l.55-63).
+    MarkFilament,
+    /// There is no measured extrusion yet.
+    ExtrudeFirst,
+    /// It takes effect at once; `SAVE_CONFIG` does not keep it and a restart takes the configured value again: copy the
+    /// line into the configuration (`extruder.py` l.111-131, `docs/G-Codes.md` l.485).
+    RotationNotSaved,
+    /// More than 2 mm off: set it, then measure again (`docs/Rotation_Distance.md` l.76-80).
+    RotationMeasureAgain,
+    /// An axis noise of 1000 or more points at a loose or faulty sensor (`docs/Measuring_Resonances.md` l.433-437).
+    NoiseHigh,
+    /// The test shakes the machine hard: watch it, the emergency stop at hand, and do not repeat it often
+    /// (`docs/Measuring_Resonances.md` l.450-453, l.896-904).
+    ShaperRisk,
+    /// X and Y are not homed; the test moves to its probe point (`resonance_tester.py` l.321-324).
+    HomeFirst,
+    /// `max_accel` goes into `[printer]` by hand, not above the suggestion (`docs/Measuring_Resonances.md` l.657-669,
+    /// l.866-870).
+    MaxAccelByHand,
 }
 
 /// What the open step offers beyond its fixed controls.
@@ -204,15 +271,22 @@ pub fn step_detail(
     status: &PrinterStatus,
     helper: &Helper,
     step: &Step,
-    _target: &str,
+    target: &str,
     inputs: &StepInputs,
+    results: &SetupResults,
 ) -> StepDetail {
     let mut detail = StepDetail::default();
-    if helper.id == HelperId::EddyProbe {
-        eddy_detail(setup, status, step.id, inputs, &mut detail);
-        return detail;
+    match helper.id {
+        HelperId::EddyProbe => eddy_detail(setup, status, step.id, inputs, &mut detail),
+        HelperId::Extruder => extruder_detail(setup, status, step.id, target, inputs, results, &mut detail),
+        HelperId::Resonances => resonance_detail(setup, status, step.id, results, &mut detail),
+        _ => other_detail(setup, status, helper.id, step.id, &mut detail),
     }
-    match (helper.id, step.id) {
+    detail
+}
+
+fn other_detail(setup: &Setup, status: &PrinterStatus, helper: HelperId, step: StepId, detail: &mut StepDetail) {
+    match (helper, step) {
         (HelperId::BedMesh, StepId::AxisTwist) => {
             for axis in &setup.calibration.axis_twist {
                 let id = match axis {
@@ -236,7 +310,6 @@ pub fn step_detail(
         (HelperId::Leveling, StepId::MeasureScrews) => detail.notes.extend(screws_note(&status.calibration.screws)),
         _ => {}
     }
-    detail
 }
 
 /// The Eddy probe's steps in the order of Klipper's guide.
@@ -335,7 +408,13 @@ fn drift_detail(setup: &Setup, status: &PrinterStatus, chip: &str, inputs: &Step
     detail.inputs.push(input);
 }
 
-fn action(id: ActionId, script: String, effect: SetupEffect, confirm: bool, status: &PrinterStatus) -> StepAction {
+pub(super) fn action(
+    id: ActionId,
+    script: String,
+    effect: SetupEffect,
+    confirm: bool,
+    status: &PrinterStatus,
+) -> StepAction {
     let command = Command::SetupScript { script, effect };
     let availability = command.refusal_during_print(status).map_or(Availability::Ready, Availability::Locked);
     StepAction { id, command, availability, confirm }
@@ -381,7 +460,7 @@ mod tests {
         let helpers = catalog(setup, status);
         let helper = helpers.iter().find(|helper| helper.steps.iter().any(|candidate| candidate.id == step)).unwrap();
         let step = helper.steps.iter().find(|candidate| candidate.id == step).unwrap();
-        step_detail(setup, status, helper, step, "", &StepInputs::default())
+        step_detail(setup, status, helper, step, "", &StepInputs::default(), &SetupResults::default())
     }
 
     fn screw(is_base: bool, turns: &str) -> ScrewAdjustment {
@@ -575,13 +654,13 @@ mod tests {
         let helpers = catalog(&setup, &status);
         let eddy = helpers.iter().find(|helper| helper.id == HelperId::EddyProbe).unwrap();
         let step = eddy.steps.iter().find(|step| step.id == StepId::Drift).unwrap();
-        let detail = step_detail(&setup, &status, eddy, step, "", &inputs);
+        let detail = step_detail(&setup, &status, eddy, step, "", &inputs, &SetupResults::default());
         let Command::SetupScript { script, .. } = &detail.actions[0].command else { panic!() };
         assert_eq!(script, "TEMPERATURE_PROBE_CALIBRATE PROBE=btt TARGET=70");
         assert_eq!(detail.actions[0].availability, Availability::Ready);
 
         status.calibration.drift_running = true;
-        let running = step_detail(&setup, &status, eddy, step, "", &inputs);
+        let running = step_detail(&setup, &status, eddy, step, "", &inputs, &SetupResults::default());
         assert_eq!(keys(&running), [ActionId::DriftNext, ActionId::DriftComplete, ActionId::DriftAbort]);
         assert!(running.inputs.is_empty());
     }

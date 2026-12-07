@@ -32,6 +32,8 @@ pub enum HelperId {
     EddyProbe,
     Leveling,
     BedMesh,
+    Extruder,
+    Resonances,
 }
 
 impl HelperId {
@@ -42,11 +44,13 @@ impl HelperId {
             Self::Leveling => "leveling",
             Self::BedMesh => "bed_mesh",
             Self::Heaters => "heaters",
+            Self::Extruder => "extruder",
+            Self::Resonances => "resonances",
         }
     }
 
     pub fn from_key(key: &str) -> Option<Self> {
-        [Self::ZHeight, Self::EddyProbe, Self::Leveling, Self::BedMesh, Self::Heaters]
+        [Self::ZHeight, Self::EddyProbe, Self::Leveling, Self::BedMesh, Self::Heaters, Self::Extruder, Self::Resonances]
             .into_iter()
             .find(|helper| helper.key() == key)
     }
@@ -70,6 +74,11 @@ pub enum StepId {
     MeasureMesh,
     MeshProfiles,
     Tune,
+    Heat,
+    Extrude,
+    RotationDistance,
+    Accelerometer,
+    Shaper,
     SaveConfig,
 }
 
@@ -92,6 +101,11 @@ impl StepId {
             Self::MeasureMesh => "measure_mesh",
             Self::MeshProfiles => "mesh_profiles",
             Self::Tune => "tune",
+            Self::Heat => "heat",
+            Self::Extrude => "extrude",
+            Self::RotationDistance => "rotation_distance",
+            Self::Accelerometer => "accelerometer",
+            Self::Shaper => "shaper",
             Self::SaveConfig => "save_config",
         }
     }
@@ -114,6 +128,11 @@ impl StepId {
             Self::MeasureMesh,
             Self::MeshProfiles,
             Self::Tune,
+            Self::Heat,
+            Self::Extrude,
+            Self::RotationDistance,
+            Self::Accelerometer,
+            Self::Shaper,
             Self::SaveConfig,
         ]
         .into_iter()
@@ -182,6 +201,21 @@ pub fn catalog(setup: &Setup, status: &PrinterStatus) -> Vec<Helper> {
     use StepKind::*;
     if !targets.is_empty() {
         add(HelperId::Heaters, Group::Basics, targets.clone(), vec![(Tune, Run), (SaveConfig, Save)]);
+    }
+    // Only Klipper's extruders; the gear of an MMU is its own (Block B).
+    let extruders: Vec<String> = setup.extruders.iter().map(|extruder| extruder.name.clone()).collect();
+    if !extruders.is_empty() {
+        add(
+            HelperId::Extruder,
+            Group::Basics,
+            extruders,
+            vec![(Heat, Command), (Extrude, Command), (RotationDistance, Command)],
+        );
+    }
+    if setup.resonance.is_some() {
+        // Klipper's order: query, noise, then calibrate (`docs/Measuring_Resonances.md` l.406-445).
+        let steps = vec![(Home, Command), (Accelerometer, Command), (Shaper, Run), (SaveConfig, Save)];
+        add(HelperId::Resonances, Group::Basics, Vec::new(), steps);
     }
     if let Some(reference) = setup.z_reference() {
         // An Eddy probe registers no `PROBE_CALIBRATE`; its paper test is part of the Eddy probe helper.
@@ -272,6 +306,12 @@ fn command_of(step: StepId, targets: &[String]) -> Option<Command> {
         }
         StepId::Tune => Command::PidCalibrate { heater: targets.first().cloned().unwrap_or_default(), target: 0.0 },
         StepId::SaveConfig => Command::SaveConfig,
+        StepId::Heat => Command::SetupScript { script: String::new(), effect: SetupEffect::Heats },
+        StepId::Extrude | StepId::RotationDistance => {
+            Command::SetupScript { script: String::new(), effect: SetupEffect::Extrudes }
+        }
+        StepId::Accelerometer => Command::SetupScript { script: String::new(), effect: SetupEffect::Quiet },
+        StepId::Shaper => Command::SetupScript { script: String::new(), effect: SetupEffect::Moves },
         StepId::DriveCurrent => Command::CalibrateEddyDriveCurrent,
         StepId::FirstSetup | StepId::ZHeights | StepId::TapThreshold | StepId::Drift => {
             Command::SetupScript { script: String::new(), effect: SetupEffect::Moves }
@@ -302,7 +342,10 @@ fn builtin_of(step: StepId, setup: &Setup) -> &'static str {
         StepId::AxisTwist => klipper::AXIS_TWIST_CALIBRATE,
         StepId::Tune => klipper::PID_CALIBRATE,
         StepId::SaveConfig => klipper::SAVE_CONFIG,
-        StepId::MeshProfiles => "",
+        StepId::RotationDistance => klipper::ROTATION_DISTANCE,
+        StepId::Accelerometer => klipper::ACCELEROMETER_QUERY,
+        StepId::Shaper => klipper::SHAPER_CALIBRATE,
+        StepId::MeshProfiles | StepId::Heat | StepId::Extrude => "",
     }
 }
 
@@ -334,6 +377,10 @@ pub fn eddy_offset_pending(status: &PrinterStatus) -> bool {
 /// The section `AXIS_TWIST_COMPENSATION_CALIBRATE` leaves its values in (`axis_twist_compensation.py` l.330-348).
 pub const AXIS_TWIST_SECTION: &str = "axis_twist_compensation";
 
+/// The section `SHAPER_CALIBRATE` leaves `shaper_type_<axis>` and `shaper_freq_<axis>` in (`shaper_calibrate.py`
+/// l.418-425).
+pub const INPUT_SHAPER_SECTION: &str = "input_shaper";
+
 /// The option of an Eddy probe that `Z_OFFSET_APPLY_PROBE METHOD=tap` sets (`probe_eddy_current.py` l.314).
 pub const TAP_Z_OFFSET: &str = "tap_z_offset";
 
@@ -349,7 +396,8 @@ fn has_pending(helper: HelperId, setup: &Setup, status: &PrinterStatus, targets:
             HelperId::EddyProbe => is_eddy_section(setup, section) || is_drift_section(setup, section),
             HelperId::BedMesh => section.starts_with("bed_mesh ") || section == AXIS_TWIST_SECTION,
             HelperId::Heaters => targets.iter().any(|target| target == section),
-            HelperId::Leveling => false,
+            HelperId::Resonances => section == INPUT_SHAPER_SECTION,
+            HelperId::Leveling | HelperId::Extruder => false,
         }
     })
 }

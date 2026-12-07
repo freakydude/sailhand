@@ -73,6 +73,7 @@ impl Printer {
             );
         }
         objects.extend(self.calibration.status());
+        self.add_setup_status(objects);
         if let Some(mmu) = &self.mmu {
             objects.extend(mmu.status(self.print_state.as_str()));
         }

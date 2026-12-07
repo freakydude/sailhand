@@ -70,7 +70,8 @@ fn state_name(args: &[&str]) -> String {
 
 /// The steppers `SET_STEPPER_ENABLE` knows (a mux command with the key `STEPPER`, stepper_enable.py l.85-89): the
 /// CoreXY with a quad gantry; assumed for every profile.
-const STEPPERS: [&str; 6] = ["stepper_x", "stepper_y", "stepper_z", "stepper_z1", "stepper_z2", "stepper_z3"];
+pub(crate) const STEPPERS: [&str; 6] =
+    ["stepper_x", "stepper_y", "stepper_z", "stepper_z1", "stepper_z2", "stepper_z3"];
 
 /// `SET_STEPPER_ENABLE` and `SET_KINEMATIC_POSITION`, whose errors quote the whole line (gcode.py l.65-90).
 pub(super) fn parse_with_line(line: &str, name: &str, args: &[&str]) -> Result<Option<Command>, CommandError> {

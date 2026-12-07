@@ -34,11 +34,12 @@ use sailhand_core::domain::filament_match::{self, ToolMatch};
 use sailhand_core::domain::heads::{self, ChangerNote, HeadRow};
 use sailhand_core::domain::job_end::{self, ShownJob};
 use sailhand_core::domain::machine_tree::LaneId;
+use sailhand_core::domain::macro_runs::MacroRun;
 use sailhand_core::domain::prepared_job::PreparedJob;
 use sailhand_core::domain::print_hints;
 use sailhand_core::domain::routines::{Routine, routine_of};
 use sailhand_core::domain::setup;
-use sailhand_core::domain::setup::{ResultWatcher, SetupResults};
+use sailhand_core::domain::setup::{ResultWatcher, SetupResults, console_result};
 use sailhand_core::domain::spools::{self, Lane};
 use sailhand_core::domain::temperature_limits::{BarReading, HeaterWatch};
 use sailhand_core::domain::{chamber, estimates, light, pause};
@@ -720,13 +721,15 @@ impl Presenter {
                 }
                 self.console.push(&line);
                 let on_run_card = self.macros.add_line(&line);
+                let in_setup_output = self.macros.any_running(&self.setup.output_macros());
                 self.show_setup_output();
                 let changed = self.prompt.push(&line, &self.cache.borrow().snapshot.status);
                 if changed {
                     self.refresh_job_texts();
                 }
                 if line.kind == ConsoleKind::Response {
-                    let seen = on_run_card && self.run_card_visible();
+                    let seen = (on_run_card && self.run_card_visible())
+                        || (in_setup_output && self.routines_tab_visible(RoutinesTab::Setup));
                     self.status.console_response(&line, self.is_printing(), seen, self.running_routine());
                 }
             }
@@ -767,8 +770,9 @@ impl Presenter {
                 self.show_setup_output();
             }
             Event::MacroRunEnded { id, error, time } => {
-                if let Some(window) = self.window.upgrade() {
-                    self.macros.run_ended(&window.global::<Printer>(), id, error, time);
+                let Some(window) = self.window.upgrade() else { return };
+                if let Some(run) = self.macros.run_ended(&window.global::<Printer>(), id, error, time) {
+                    self.note_console_result(&run);
                 }
             }
         }
@@ -863,6 +867,25 @@ impl Presenter {
         }
     }
 
+    /// A setup script finished whose console answer is a step's result (rotation distance, resonances): kept like the
+    /// results noticed in the status, for the printer the results belong to.
+    fn note_console_result(&self, run: &MacroRun) {
+        let snapshot = self.snapshot();
+        if snapshot.endpoint != self.setup_results.borrow().0 {
+            return;
+        }
+        let Some((key, result)) = console_result(run, &self.setup_results.borrow().1, unix_now()) else { return };
+        let results = {
+            let mut stored = self.setup_results.borrow_mut();
+            stored.1.0.insert(key, result);
+            stored.1.clone()
+        };
+        if let Some(observer) = self.results_observer.borrow().as_ref() {
+            observer(&snapshot.endpoint, &results);
+        }
+        self.show_setup(&snapshot);
+    }
+
     fn show_setup(&self, snapshot: &Snapshot) {
         let Some(window) = self.window.upgrade() else { return };
         self.setup.show(&window, &snapshot.sources.klipper, &snapshot.status, &self.setup_results.borrow().1);
@@ -894,7 +917,8 @@ impl Presenter {
     pub fn setup_action(&self, key: &str) -> Option<Command> {
         let window = self.window.upgrade()?;
         let snapshot = self.snapshot();
-        self.setup.action_command(&window, &snapshot.sources.klipper, &snapshot.status, key)
+        let results = &self.setup_results.borrow().1;
+        self.setup.action_command(&window, &snapshot.sources.klipper, &snapshot.status, results, key)
     }
 
     /// A message leads to a helper, step and target: `helper/step/target`.
@@ -1014,10 +1038,15 @@ impl Presenter {
 
     /// Whether the run card of the chosen macro is on the screen: what it shows counts as seen.
     fn run_card_visible(&self) -> bool {
+        self.routines_tab_visible(RoutinesTab::Macros)
+    }
+
+    /// Whether this tab of Routines is on the screen; the open setup step shows its run's lines there.
+    fn routines_tab_visible(&self, tab: RoutinesTab) -> bool {
         let Some(window) = self.window.upgrade() else { return false };
         let navigation = window.global::<Navigation>();
         navigation.get_page() == Page::Routines
-            && navigation.get_routines_tab() == RoutinesTab::Macros
+            && navigation.get_routines_tab() == tab
             && !window.global::<Backlight>().get_off()
     }
 

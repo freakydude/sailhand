@@ -1,8 +1,11 @@
-//! The setup helpers (Z height, Eddy probe, leveling, bed mesh, heaters): what this printer offers as steps, which
+//! The setup helpers (Z height, Eddy probe, leveling, bed mesh, heaters, extruder, resonances): what this printer offers as steps, which
 //! of them a print locks, and the last result of each step.
 
 pub mod actions;
 pub mod catalog;
+pub mod console;
+pub mod extruder;
+pub mod resonance;
 pub mod results;
 pub mod stored;
 
@@ -11,10 +14,11 @@ pub use actions::{
     mesh_profile_not_loaded, screws_level, step_detail,
 };
 pub use catalog::{
-    AXIS_TWIST_SECTION, Availability, Group, Helper, HelperId, Step, StepId, StepKind, TAP_Z_OFFSET, Z_OFFSET_SECTIONS,
-    can_apply_z_offset, catalog, eddy_offset_pending, is_drift_section, is_eddy_section, needs_first_setup,
-    offers_tap_offset,
+    AXIS_TWIST_SECTION, Availability, Group, Helper, HelperId, INPUT_SHAPER_SECTION, Step, StepId, StepKind,
+    TAP_Z_OFFSET, Z_OFFSET_SECTIONS, can_apply_z_offset, catalog, eddy_offset_pending, is_drift_section,
+    is_eddy_section, needs_first_setup, offers_tap_offset,
 };
+pub use console::console_result;
 pub use results::{
     DRIFT_MIN_TEMP, ResultKey, ResultWatcher, SetupResults, StepResult, TABLE_POINTS, TABLE_RANGE, TABLE_SHIFT,
     eddy_step_values, stored_screws,

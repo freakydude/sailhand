@@ -21,6 +21,7 @@ mod motion;
 pub mod moves;
 mod pending;
 mod setup;
+mod setup_config;
 mod status;
 pub mod tuning;
 
@@ -49,5 +50,6 @@ pub use motion::{Axis, Bed, BedPoint, HomedAxes, Motion};
 pub use pending::{PendingMoves, PendingTargets};
 pub(crate) use setup::HEATERS_LISTS;
 pub use setup::{DRIFT_PREFIX, Setup, ZReference, command_names, lists_command, renamed_builtins, tool_commands};
+pub use setup_config::{ExtruderConfig, ResonanceConfig};
 pub(in crate::sources) use status::KlipperParts;
 pub use status::{Activity, KlippyState, label};

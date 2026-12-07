@@ -13,6 +13,8 @@ use crate::{
 use chrono::{DateTime, Local, TimeZone};
 use sailhand_core::Command;
 use sailhand_core::domain::pid_tuning::PidTuning;
+use sailhand_core::domain::setup::extruder::{EXTRUDED_VALUE, LENGTH_VALUE, MARK_VALUE, ROTATION_DISTANCE_VALUE};
+use sailhand_core::domain::setup::resonance::{MAX_ACCEL_VALUE, SHAPER_FREQ_VALUE, SHAPER_TYPE_VALUE};
 use sailhand_core::domain::setup::stored_screws;
 use sailhand_core::domain::setup::{
     Availability, Group, Helper, HelperId, InputId, InputKey, ResultKey, SetupResults, Step, StepDetail, StepId,
@@ -21,6 +23,7 @@ use sailhand_core::domain::setup::{
 };
 use sailhand_core::domain::setup::{DRIFT_MIN_TEMP, TABLE_POINTS, TABLE_RANGE};
 use sailhand_core::sources::PrinterStatus;
+use sailhand_core::sources::klipper::tuning::TuningKey;
 use sailhand_core::sources::klipper::{Leveling, ScrewAdjustment, Setup, ZReference};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
@@ -98,7 +101,9 @@ impl SetupView {
             ),
             None => Default::default(),
         };
-        let detail = open.map(|helper| self.detail(helper, &choice, setup, status)).unwrap_or_default();
+        let detail = open.map(|helper| self.detail(helper, &choice, setup, status, results)).unwrap_or_default();
+        let mut values = values;
+        values.extend(detail.computed.iter().map(|(name, value)| computed_item(name, value, setup, &choice.target)));
         replace_rows(&self.actions, detail.actions.iter().map(setup_detail::action_item).collect());
         replace_rows(&self.input_fields, detail.inputs.iter().map(setup_detail::input_item).collect());
         replace_rows(&self.notes, detail.notes.iter().map(|note| setup_detail::note_text(*note).into()).collect());
@@ -144,6 +149,7 @@ impl SetupView {
         window: &AppWindow,
         setup: &Setup,
         status: &PrinterStatus,
+        results: &SetupResults,
         key: &str,
     ) -> Option<Command> {
         let nav = window.global::<SetupNav>();
@@ -151,17 +157,25 @@ impl SetupView {
             Choice { helper: nav.get_helper().into(), step: nav.get_step().into(), target: nav.get_target().into() };
         let helpers = catalog(setup, status);
         let helper = helpers.iter().find(|helper| helper.id.key() == choice.helper)?;
-        let detail = self.detail(helper, &choice, setup, status);
+        let detail = self.detail(helper, &choice, setup, status, results);
         let action = find_action(&detail, key)?;
         (action.availability == Availability::Ready).then(|| action.command.clone())
     }
 
-    fn detail(&self, helper: &Helper, choice: &Choice, setup: &Setup, status: &PrinterStatus) -> StepDetail {
+    fn detail(
+        &self,
+        helper: &Helper,
+        choice: &Choice,
+        setup: &Setup,
+        status: &PrinterStatus,
+        results: &SetupResults,
+    ) -> StepDetail {
+        let inputs = self.inputs.borrow();
         helper
             .steps
             .iter()
             .find(|step| step.id.key() == choice.step)
-            .map(|step| step_detail(setup, status, helper, step, &choice.target, &self.inputs.borrow()))
+            .map(|step| step_detail(setup, status, helper, step, &choice.target, &inputs, results))
             .unwrap_or_default()
     }
 
@@ -249,6 +263,8 @@ fn helper_title(helper: HelperId) -> &'static str {
         HelperId::EddyProbe => "Eddy probe",
         HelperId::Leveling => "Leveling",
         HelperId::BedMesh => "Bed mesh",
+        HelperId::Extruder => "Extruder",
+        HelperId::Resonances => "Resonances",
     }
 }
 
@@ -305,6 +321,11 @@ fn step_title(step: StepId, setup: &Setup) -> &'static str {
         StepId::MeasureMesh => "Measure",
         StepId::MeshProfiles => "Profiles",
         StepId::Tune => "Tune",
+        StepId::Heat => "Heat",
+        StepId::Extrude => "Extrude",
+        StepId::RotationDistance => "Rotation distance",
+        StepId::Accelerometer => "Accelerometer",
+        StepId::Shaper => "Input shaper",
         StepId::SaveConfig => "Save config",
     }
 }
@@ -407,7 +428,66 @@ fn result_text(step: StepId, result: &StepResult) -> String {
             .or_else(|| twist_text(value("zy_compensations"), "Y"))
             .unwrap_or_default(),
         StepId::Level => "applied".to_owned(),
+        StepId::Extrude => match (number(value(LENGTH_VALUE)), value(ROTATION_DISTANCE_VALUE)) {
+            (Some(length), Some(used)) => format!("{} at {}", format::path_distance(length), rotation(used)),
+            _ => String::new(),
+        },
+        StepId::RotationDistance => value(ROTATION_DISTANCE_VALUE).map(rotation).unwrap_or_default(),
+        StepId::Accelerometer => result
+            .values
+            .iter()
+            .filter_map(|(_, noise)| noise.parse::<f64>().ok())
+            .reduce(f64::max)
+            .map(|noise| format!("noise {noise:.0}"))
+            .unwrap_or_default(),
+        StepId::Shaper => ["x", "y"]
+            .iter()
+            .filter_map(|axis| {
+                let shaper = value(&format!("{SHAPER_TYPE_VALUE}_{axis}"))?;
+                Some(format!("{} {shaper}", axis.to_ascii_uppercase()))
+            })
+            .collect::<Vec<_>>()
+            .join(" · "),
         _ => result.values.first().map(|(name, value)| format!("{name} {value}")).unwrap_or_default(),
+    }
+}
+
+fn number(text: Option<&str>) -> Option<f64> {
+    text?.parse().ok()
+}
+
+/// A rotation distance as Klipper's guide rounds it: three decimals.
+fn rotation(text: &str) -> String {
+    number(Some(text)).map(|value| format!("{value:.3}")).unwrap_or_else(|| text.to_owned())
+}
+
+/// A value the core worked out for the open step, with the configured one beside it where there is one.
+fn computed_item(name: &str, value: &str, setup: &Setup, target: &str) -> SetupValueItem {
+    let parsed = number(Some(value));
+    let (shown_name, shown) = match name {
+        MARK_VALUE => ("Mark", parsed.map(format::path_distance)),
+        LENGTH_VALUE => ("Length", parsed.map(format::path_distance)),
+        EXTRUDED_VALUE => ("Extruded", parsed.map(format::path_distance)),
+        MAX_ACCEL_VALUE => (name, parsed.map(format::acceleration)),
+        _ if name.starts_with(SHAPER_FREQ_VALUE) => (name, parsed.map(format::frequency)),
+        _ => (name, None),
+    };
+    let config = match name {
+        ROTATION_DISTANCE_VALUE => setup
+            .extruders
+            .iter()
+            .find(|extruder| extruder.name == target)
+            .map(|extruder| rotation(&extruder.rotation_distance.to_string())),
+        MAX_ACCEL_VALUE => setup.tuning.get(TuningKey::MaxAccel, "").map(format::acceleration),
+        _ => None,
+    };
+    SetupValueItem {
+        name: shown_name.into(),
+        result: shown
+            .unwrap_or_else(|| if name == ROTATION_DISTANCE_VALUE { rotation(value) } else { value.to_owned() })
+            .into(),
+        active: SharedString::new(),
+        config: config.unwrap_or_default().into(),
     }
 }
 
@@ -610,7 +690,7 @@ where
 mod tests {
     use super::*;
     use chrono::{FixedOffset, Utc};
-    use sailhand_core::sources::klipper::{CalibrationSetup, Heater, PendingSection, PidValues};
+    use sailhand_core::sources::klipper::{CalibrationSetup, ExtruderConfig, Heater, PendingSection, PidValues};
 
     fn now() -> DateTime<FixedOffset> {
         FixedOffset::east_opt(0).unwrap().with_ymd_and_hms(2026, 12, 7, 14, 0, 0).unwrap()
@@ -653,6 +733,19 @@ mod tests {
 
     fn the_helper(setup: &Setup, status: &PrinterStatus, id: HelperId) -> Helper {
         catalog(setup, status).into_iter().find(|helper| helper.id == id).unwrap()
+    }
+
+    #[test]
+    fn worked_out_values_have_units_and_the_configured_value_beside() {
+        let extruder =
+            ExtruderConfig { name: "extruder".into(), rotation_distance: 22.6789, max_extrude_only_mm: 50.0 };
+        let setup = Setup { extruders: vec![extruder], ..Setup::default() };
+        let mark = computed_item(MARK_VALUE, "120", &setup, "extruder");
+        assert_eq!((mark.name.as_str(), mark.result.as_str()), ("Mark", format::path_distance(120.0).as_str()));
+        let rotation = computed_item(ROTATION_DISTANCE_VALUE, "21.999", &setup, "extruder");
+        assert_eq!((rotation.result.as_str(), rotation.config.as_str()), ("21.999", "22.679"));
+        let frequency = computed_item("shaper_freq_x", "53.8", &setup, "");
+        assert_eq!(frequency.result, format::frequency(53.8));
     }
 
     #[test]
