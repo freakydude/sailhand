@@ -17,6 +17,10 @@ pub(super) fn parse(name: &str, args: &[&str]) -> Result<Option<Command>, Comman
             let step = named_text(args, "TAP").map_or(Ok(TapStep::Guess), |step| TapStep::parse(&step));
             step.map(|step| Command::Calibration(CalibrationCommand::EddyTap(step)))
         }
+        // `METHOD=tap` (any case) picks the Eddy probe's `tap_z_offset`; the probe itself ignores `METHOD` (pe l.321).
+        "Z_OFFSET_APPLY_PROBE" => Ok(Command::Calibration(CalibrationCommand::ZOffsetApplyProbe {
+            tap: named_text(args, "METHOD").is_some_and(|method| method.eq_ignore_ascii_case("tap")),
+        })),
         "MANUAL_PROBE" => Ok(Command::Calibration(CalibrationCommand::ManualProbe)),
         "TESTZ" => Ok(Command::Calibration(CalibrationCommand::TestZ(TestZ::parse(&required_text(args, "Z")?)?))),
         "ACCEPT" => Ok(Command::Calibration(CalibrationCommand::Accept)),

@@ -62,6 +62,11 @@ pub struct EddyProbe {
     /// The number of points of the `calibrate` table, not the table itself.
     pub calibration_points: EddyOption<usize>,
     pub tap_threshold: EddyOption<String>,
+    /// `tap_z_offset` of `configfile.settings` in mm (Klipper lists the default, 0), the value "Apply to tap" changes.
+    pub tap_z_offset: Option<f64>,
+    /// The babystep in mm that `Z_OFFSET_APPLY_PROBE` shifted the pending `calibrate` table by (each height = the
+    /// configured one − babystep, `probe_eddy_current.py` l.324-328); `None` for a new measurement or no pending table.
+    pub table_shift: Option<f64>,
     /// `x_offset` and `y_offset` in mm: where the sensor sits relative to the nozzle (Klipper lists the defaults, 0).
     pub offset: [f64; 2],
 }
@@ -94,6 +99,8 @@ impl EddyProbe {
                 pending: pending_option("calibrate").map(points).filter(|count| *count > 0),
             },
             tap_threshold: text("tap_threshold"),
+            tap_z_offset: configured_number(configfile, name, "tap_z_offset"),
+            table_shift: option("calibrate").zip(pending_option("calibrate")).and_then(|(c, p)| table_shift(c, p)),
             offset: configured_offset(configfile, name),
         })
     }
@@ -107,6 +114,12 @@ impl EddyProbe {
     pub fn section(&self) -> String {
         format!("{OBJECT_PREFIX}{}", self.name)
     }
+}
+
+/// An option of the section in `configfile.settings`.
+fn configured_number(configfile: Option<&Value>, name: &str, option: &str) -> Option<f64> {
+    let settings = configfile.and_then(|configfile| configfile.get("settings"))?;
+    section(settings, OBJECT_PREFIX, name)?.get(option)?.as_f64()
 }
 
 /// `x_offset` and `y_offset` of `configfile.settings`; 0 where the file does not tell.
@@ -148,6 +161,40 @@ fn table_points(table: &str) -> usize {
     table.split([',', '\n']).filter(|point| point.contains(':')).count()
 }
 
+/// The `z:frequency` pairs of a table, lowest Z first; `None` if a point does not parse.
+fn table_pairs(table: &str) -> Option<Vec<(f64, f64)>> {
+    let mut pairs = table
+        .split([',', '\n'])
+        .map(str::trim)
+        .filter(|point| !point.is_empty())
+        .map(|point| {
+            let (z, frequency) = point.split_once(':')?;
+            Some((z.trim().parse().ok()?, frequency.trim().parse().ok()?))
+        })
+        .collect::<Option<Vec<(f64, f64)>>>()?;
+    pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    Some(pairs)
+}
+
+/// The babystep that turned `current` into `pending`: same frequencies, every height moved by the same amount. A new
+/// measurement measures new frequencies.
+fn table_shift(current: &str, pending: &str) -> Option<f64> {
+    /// Heights are written with six decimals (`"%.6f:%.3f"`, `probe_eddy_current.py` `_save_calibration`).
+    const HEIGHT_TOLERANCE_MM: f64 = 1e-5;
+    /// Frequencies are written with three decimals, rounded from the values Klipper read (`"%.3f"`); a configured
+    /// table may hold more.
+    const FREQUENCY_TOLERANCE_HZ: f64 = 5.1e-4;
+    let (current, pending) = (table_pairs(current)?, table_pairs(pending)?);
+    if current.is_empty() || current.len() != pending.len() {
+        return None;
+    }
+    let shift = current[0].0 - pending[0].0;
+    let shifted = current.iter().zip(&pending).all(|((z, frequency), (new_z, new_frequency))| {
+        (frequency - new_frequency).abs() < FREQUENCY_TOLERANCE_HZ && (z - new_z - shift).abs() < HEIGHT_TOLERANCE_MM
+    });
+    (shifted && shift.abs() >= HEIGHT_TOLERANCE_MM).then_some(shift)
+}
+
 /// Whether the toolhead height suits the tap steps; a hint only, nothing is locked.
 pub fn tap_height_fits(z: f64) -> bool {
     TAP_HEIGHT_MM.contains(&z)
@@ -186,6 +233,30 @@ mod tests {
         assert_eq!(probe.drive_current, EddyOption { current: Some("15".into()), pending: None });
         assert_eq!(probe.calibration_points, EddyOption { current: Some(5), pending: None });
         assert_eq!(probe.tap_threshold, EddyOption { current: None, pending: Some("0.582".into()) });
+    }
+
+    #[test]
+    fn a_shifted_table_is_an_applied_babystep_and_a_new_one_a_measurement() {
+        let shifted = "\n3.050000:3300.123,2.550000:3400.456,2.050000:3500.789\n1.550000:3600.100,1.050000:3700.200";
+        let configfile = |pending: &str| {
+            json!({
+                "config": { "probe_eddy_current eddy": { "calibrate": TABLE } },
+                "settings": { "probe_eddy_current eddy": { "tap_z_offset": 0.02 } },
+                "save_config_pending_items": { "probe_eddy_current eddy": { "calibrate": pending } }
+            })
+        };
+        let probe = read(configfile(shifted)).unwrap();
+        assert!((probe.table_shift.unwrap() + 0.05).abs() < 1e-9, "babystep -0.05");
+        assert_eq!(probe.tap_z_offset, Some(0.02));
+        let more_decimals = TABLE.replace("3300.123", "3300.1234");
+        let shifted_from_more = read(json!({
+            "config": { "probe_eddy_current eddy": { "calibrate": more_decimals } },
+            "save_config_pending_items": { "probe_eddy_current eddy": { "calibrate": shifted } }
+        }));
+        assert!(shifted_from_more.unwrap().table_shift.is_some(), "rounded to three decimals by Klipper");
+        let measured = TABLE.replace("3300.123", "3310.5");
+        assert_eq!(read(configfile(&measured)).unwrap().table_shift, None);
+        assert_eq!(read(configfile(TABLE)).unwrap().table_shift, None, "unchanged");
     }
 
     #[test]

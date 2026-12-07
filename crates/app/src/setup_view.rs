@@ -9,11 +9,11 @@ use chrono::{DateTime, Local, TimeZone};
 use sailhand_core::domain::pid_tuning::PidTuning;
 use sailhand_core::domain::setup::stored_screws;
 use sailhand_core::domain::setup::{
-    Availability, Group, Helper, HelperId, ResultKey, SetupResults, Step, StepId, StepResult, Z_OFFSET_SECTIONS,
-    catalog, is_eddy_section,
+    Availability, Group, Helper, HelperId, ResultKey, SetupResults, Step, StepId, StepResult, TABLE_SHIFT,
+    TAP_Z_OFFSET, Z_OFFSET_SECTIONS, catalog, is_eddy_section, offers_tap_offset,
 };
 use sailhand_core::sources::PrinterStatus;
-use sailhand_core::sources::klipper::{Leveling, ScrewAdjustment, Setup};
+use sailhand_core::sources::klipper::{Leveling, ScrewAdjustment, Setup, ZReference};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::fmt::Display;
 use std::rc::Rc;
@@ -21,6 +21,10 @@ use std::rc::Rc;
 const LOCKED_TEXT: &str = "Locked during a print";
 const PENDING_TEXT: &str = "pending";
 const NAME_SEPARATOR: char = '/';
+/// The Eddy probe's table option (`probe_eddy_current.py` `_save_calibration`).
+const EDDY_TABLE: &str = "calibrate";
+/// Name of the babystep in a step line (the value of `SET_GCODE_OFFSET Z`).
+const BABYSTEP: &str = "babystep";
 
 /// What is chosen in the tab: helper, step and target by their keys; an empty helper is the list.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -79,6 +83,7 @@ impl SetupView {
         let printer = window.global::<Printer>();
         printer.set_setup_screws_measured(measured.into());
         printer.set_setup_has_config(values.iter().any(|value| !value.config.is_empty()));
+        printer.set_z_offset_tap(offers_tap_offset(setup, status));
         replace_rows(&self.steps, steps);
         replace_rows(&self.values, values);
         let labels = targets.iter().map(|object| label(status, object).into()).collect();
@@ -210,6 +215,8 @@ fn step_title(step: StepId, setup: &Setup) -> &'static str {
     match step {
         StepId::Home => "Home",
         StepId::PaperTest => "Paper test",
+        StepId::FirstLayer => "First layer",
+        StepId::ApplyOffset => "Apply offset",
         StepId::Eddy => "Calibrate",
         StepId::Level if setup.leveling == Some(Leveling::QuadGantry) => "Quad gantry level",
         StepId::Level => "Z tilt",
@@ -231,8 +238,11 @@ where
         .iter()
         .enumerate()
         .map(|(index, step)| {
+            if step.id == StepId::FirstLayer {
+                return live_babystep_item(index, step, context);
+            }
             let stored = context.results.get(&result_key(helper, step.id, target));
-            let live = live_values(helper, step, target, context);
+            let live = own_live_values(helper, step, target, context);
             SetupStepItem {
                 key: step.id.key().into(),
                 number: i32::try_from(index + 1).unwrap_or(i32::MAX),
@@ -254,6 +264,30 @@ where
             }
         })
         .collect()
+}
+
+/// The other step of Z height whose result lands in the same option.
+fn z_value_sibling(step: StepId) -> Option<StepId> {
+    match step {
+        StepId::PaperTest => Some(StepId::ApplyOffset),
+        StepId::ApplyOffset => Some(StepId::PaperTest),
+        _ => None,
+    }
+}
+
+/// The first layer keeps no result: its line shows the babystep while there is one.
+fn live_babystep_item<Tz: TimeZone>(index: usize, step: &Step, context: &Context<Tz>) -> SetupStepItem {
+    let babystep = context.status.motion.homing_origin[2];
+    SetupStepItem {
+        key: step.id.key().into(),
+        number: i32::try_from(index + 1).unwrap_or(i32::MAX),
+        title: step_title(step.id, context.setup).into(),
+        result: if babystep == 0.0 { String::new() } else { format!("{BABYSTEP} {babystep:.3}") }.into(),
+        time: SharedString::new(),
+        available: step.availability == Availability::Ready,
+        lock: lock_text(step).into(),
+        hint: step.macro_hint.as_ref().map(|name| format!("Runs your macro {name}")).unwrap_or_default().into(),
+    }
 }
 
 fn result_key(helper: &Helper, step: StepId, target: &str) -> ResultKey {
@@ -285,6 +319,18 @@ fn result_text(step: StepId, result: &StepResult) -> String {
     }
 }
 
+/// [`live_values`] without what the other Z height step found: the paper test and applying write the same option.
+fn own_live_values<Tz: TimeZone>(
+    helper: &Helper,
+    step: &Step,
+    target: &str,
+    context: &Context<Tz>,
+) -> Vec<(String, String)> {
+    let live = live_values(helper, step, target, context);
+    let sibling = z_value_sibling(step.id).and_then(|other| context.results.get(&result_key(helper, other, target)));
+    if sibling.is_some() && !differs(&live, sibling) { Vec::new() } else { live }
+}
+
 /// What the printer holds for `SAVE_CONFIG` now for this step, as (name, value); the values the step shows first.
 fn live_values<Tz: TimeZone>(
     helper: &Helper,
@@ -302,7 +348,18 @@ fn live_values<Tz: TimeZone>(
     };
     match step.id {
         StepId::PaperTest => section_options(&|section| Z_OFFSET_SECTIONS.contains(&section)),
-        StepId::Eddy => section_options(&|section| is_eddy_section(context.setup, section)),
+        StepId::ApplyOffset => {
+            let mut values = section_options(&|section| Z_OFFSET_SECTIONS.contains(&section));
+            values.extend(applied_eddy_values(context.status));
+            values
+        }
+        StepId::Eddy => {
+            // An applied babystep waits in the same section but belongs to Z height.
+            let shifted = applied_eddy_values(context.status).iter().any(|(name, _)| name == TABLE_SHIFT);
+            let mut values = section_options(&|section| is_eddy_section(context.setup, section));
+            values.retain(|(option, _)| option != TAP_Z_OFFSET && !(shifted && option == EDDY_TABLE));
+            values
+        }
         StepId::Tune if helper.targets.iter().any(|candidate| candidate == target) => {
             match PidTuning::of(context.status, target).and_then(|tuning| tuning.pending) {
                 Some(values) => vec![
@@ -315,6 +372,22 @@ fn live_values<Tz: TimeZone>(
         }
         _ => Vec::new(),
     }
+}
+
+/// What an applied babystep left in the Eddy probe's section: the shift of its table, a new `tap_z_offset`.
+fn applied_eddy_values(status: &PrinterStatus) -> Vec<(String, String)> {
+    let Some(eddy) = status.calibration.eddy.as_ref() else { return Vec::new() };
+    let section = eddy.section();
+    let shift = eddy.table_shift.map(|shift| (TABLE_SHIFT.to_owned(), format!("{shift:.3}")));
+    let tap = status
+        .calibration
+        .pending
+        .iter()
+        .filter(|pending| pending.section.eq_ignore_ascii_case(&section))
+        .flat_map(|pending| pending.options.iter().flatten())
+        .find(|(option, _)| option == TAP_Z_OFFSET)
+        .cloned();
+    shift.into_iter().chain(tap).collect()
 }
 
 /// Whether the values waiting now are others than the result kept (or there is none): they came while Sailhand did
@@ -345,14 +418,25 @@ where
     (screws, measured)
 }
 
-/// The configured value a paper test result stands beside.
-fn config_value(setup: &Setup, name: &str) -> String {
+/// The configured value a Z height result stands beside.
+fn config_value(setup: &Setup, status: &PrinterStatus, name: &str) -> String {
     let value = match name {
         "z_offset" => setup.probe_z_offset,
         "position_endstop" => setup.z_position_endstop,
+        TAP_Z_OFFSET => status.calibration.eddy.as_ref().and_then(|eddy| eddy.tap_z_offset),
         _ => None,
     };
     value.map(|value| format!("{value:.3}")).unwrap_or_default()
+}
+
+/// The configured value a step of Z height compares with before it has a result; none for an Eddy table, which no
+/// single value describes.
+fn z_config_name(setup: &Setup, status: &PrinterStatus, step: StepId) -> Option<&'static str> {
+    match setup.z_reference()? {
+        ZReference::Probe => Some("z_offset"),
+        ZReference::Endstop => Some("position_endstop"),
+        ZReference::Eddy => (step == StepId::ApplyOffset && offers_tap_offset(setup, status)).then_some(TAP_Z_OFFSET),
+    }
 }
 
 /// The Result | Config table of the chosen step.
@@ -370,22 +454,23 @@ where
     if step.id == StepId::Tune {
         return tune_items(helper, &choice.target, context);
     }
-    if !matches!(step.id, StepId::PaperTest | StepId::Eddy | StepId::MeasureMesh) {
+    if !matches!(step.id, StepId::PaperTest | StepId::ApplyOffset | StepId::Eddy | StepId::MeasureMesh) {
         return Vec::new();
     }
-    let mut values = live_values(helper, step, &choice.target, context);
+    let mut values = own_live_values(helper, step, &choice.target, context);
     if values.is_empty() {
         let stored = context.results.get(&result_key(helper, step.id, &choice.target));
         values = stored.map(|result| result.values.clone()).unwrap_or_default();
     }
-    if values.is_empty() && step.id == StepId::PaperTest {
+    if values.is_empty() && matches!(step.id, StepId::PaperTest | StepId::ApplyOffset) {
         // Nothing found yet: the configured value stands alone.
-        let name = if context.setup.probe { "z_offset" } else { "position_endstop" };
-        if !config_value(context.setup, name).is_empty() {
+        let name = z_config_name(context.setup, context.status, step.id);
+        if let Some(name) = name.filter(|name| !config_value(context.setup, context.status, name).is_empty()) {
             values.push((name.to_owned(), String::new()));
         }
     }
-    values.iter().map(|(name, value)| item(name, value, &config_value(context.setup, name))).collect()
+    let config = |name: &str| config_value(context.setup, context.status, name);
+    values.iter().map(|(name, value)| item(name, value, &config(name))).collect()
 }
 
 /// Kp, Ki and Kd: what `PID_CALIBRATE` found (waiting for `SAVE_CONFIG`, else the last one kept) beside printer.cfg.
@@ -537,6 +622,60 @@ mod tests {
         let options = Some(vec![("z_offset".to_owned(), "1.800".to_owned())]);
         status.calibration.pending = vec![PendingSection { section: "probe".into(), options }];
         assert_eq!(row(&status), ("1.800".to_owned(), "1.000".to_owned()));
+    }
+
+    #[test]
+    fn an_eddy_babystep_goes_to_the_table_or_to_tap_z_offset_beside_its_config() {
+        use sailhand_core::sources::klipper::EddyProbe;
+        let setup = Setup { probe: true, eddy_probe: Some("eddy".into()), ..Setup::default() };
+        let mut eddy = EddyProbe { name: "eddy".into(), tap_z_offset: Some(0.0), ..EddyProbe::default() };
+        eddy.tap_threshold.current = Some("0.582".into());
+        let mut status = PrinterStatus::default();
+        status.calibration.eddy = Some(eddy);
+        let results = SetupResults::default();
+        let helper = the_helper(&setup, &status, HelperId::ZHeight);
+        let choice = Choice { helper: "z_height".into(), step: "apply_offset".into(), target: String::new() };
+        let rows = |status: &PrinterStatus| {
+            let context = Context { setup: &setup, status, results: &results, now: &now() };
+            let values = value_items(&helper, &choice, &context);
+            values.iter().map(|value| format!("{} {} {}", value.name, value.result, value.config)).collect::<Vec<_>>()
+        };
+        assert_eq!(rows(&status), ["tap_z_offset  0.000"], "the configured value before anything is applied");
+        status.calibration.eddy.as_mut().unwrap().table_shift = Some(-0.05);
+        let options = Some(vec![("tap_z_offset".to_owned(), "0.050".to_owned())]);
+        status.calibration.pending = vec![PendingSection { section: "probe_eddy_current eddy".into(), options }];
+        assert_eq!(rows(&status), ["babystep -0.050 ", "tap_z_offset 0.050 0.000"]);
+    }
+
+    #[test]
+    fn a_value_the_paper_test_found_is_not_pending_at_applying() {
+        let setup = z_height_setup();
+        let mut status = PrinterStatus::default();
+        let options = Some(vec![("z_offset".to_owned(), "1.800".to_owned())]);
+        status.calibration.pending = vec![PendingSection { section: "probe".into(), options }];
+        let mut results = SetupResults::default();
+        let paper = ResultKey { helper: HelperId::ZHeight, step: StepId::PaperTest, target: None };
+        results.0.insert(paper, result(at(12, 7), &[("z_offset", "1.800")]));
+        let helper = the_helper(&setup, &status, HelperId::ZHeight);
+        let context = Context { setup: &setup, status: &status, results: &results, now: &now() };
+        let steps = step_items(&helper, "", &context);
+        let line = |key: &str| steps.iter().find(|step| step.key == key).unwrap().result.to_string();
+        assert_eq!((line("paper_test").as_str(), line("apply_offset").as_str()), ("z_offset 1.800", ""));
+    }
+
+    #[test]
+    fn the_first_layer_line_shows_the_babystep_while_there_is_one() {
+        let setup = z_height_setup();
+        let mut status = PrinterStatus::default();
+        let results = SetupResults::default();
+        let helper = the_helper(&setup, &status, HelperId::ZHeight);
+        let line = |status: &PrinterStatus| {
+            let context = Context { setup: &setup, status, results: &results, now: &now() };
+            step_items(&helper, "", &context).into_iter().find(|step| step.key == "first_layer").unwrap().result
+        };
+        assert_eq!(line(&status).as_str(), "");
+        status.motion.homing_origin[2] = -0.05;
+        assert_eq!(line(&status).as_str(), "babystep -0.050");
     }
 
     #[test]

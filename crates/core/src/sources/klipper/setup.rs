@@ -77,7 +77,34 @@ pub struct Setup {
     pub renamed_builtins: BTreeSet<String>,
 }
 
+/// What sets the nozzle's Z zero, and so where a paper test or an applied babystep writes its value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ZReference {
+    /// `z_offset` of a probe with `PROBE_CALIBRATE` and `Z_OFFSET_APPLY_PROBE` (`probe.py` `ProbeCommandHelper`).
+    Probe,
+    /// `position_endstop` of `[stepper_z]`, with `Z_ENDSTOP_CALIBRATE` and `Z_OFFSET_APPLY_ENDSTOP` (`manual_probe.py`).
+    Endstop,
+    /// An Eddy probe homing Z: no `PROBE_CALIBRATE` (`probe_eddy_current.py` l.1056, `can_set_z_offset=False`), its
+    /// `Z_OFFSET_APPLY_PROBE` shifts the `calibrate` table, or `tap_z_offset` with `METHOD=tap` (l.302-328).
+    Eddy,
+}
+
 impl Setup {
+    /// Where the Z zero comes from: a Z endstop first, as `position_endstop` exists only when Z does not home on the
+    /// probe (`stepper.py` l.340-343; a probe then only measures the bed), then a probe that is no Eddy, then an Eddy
+    /// probe.
+    pub fn z_reference(&self) -> Option<ZReference> {
+        if self.calibration.z_endstop {
+            Some(ZReference::Endstop)
+        } else if self.probe && self.eddy_probe.is_none() {
+            Some(ZReference::Probe)
+        } else if self.eddy_probe.is_some() {
+            Some(ZReference::Eddy)
+        } else {
+            None
+        }
+    }
+
     pub fn from_objects<'a>(names: impl IntoIterator<Item = &'a str>) -> Self {
         let mut setup = Self::default();
         let mut leveling_objects = Vec::new();
@@ -275,6 +302,21 @@ pub fn tool_commands(help: &Value) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_z_zero_comes_from_a_probe_then_a_z_endstop_then_an_eddy_probe() {
+        let with = |probe: bool, z_endstop: bool, eddy: bool| {
+            let mut setup = Setup { probe, eddy_probe: eddy.then(|| "eddy".to_owned()), ..Setup::default() };
+            setup.calibration.z_endstop = z_endstop;
+            setup.z_reference()
+        };
+        assert_eq!(with(true, false, false), Some(ZReference::Probe));
+        assert_eq!(with(true, true, false), Some(ZReference::Endstop), "a probe that only measures the bed");
+        assert_eq!(with(false, true, false), Some(ZReference::Endstop));
+        assert_eq!(with(true, true, true), Some(ZReference::Endstop), "an Eddy probe beside a Z endstop");
+        assert_eq!(with(true, false, true), Some(ZReference::Eddy));
+        assert_eq!(with(false, false, false), None);
+    }
 
     #[test]
     fn the_configured_z_values_are_read_from_the_probe_and_the_z_stepper() {

@@ -136,6 +136,8 @@ pub enum Command {
     ApplyZOffset,
     ApplyZOffsetToProbe,
     ApplyZOffsetToEndstop,
+    /// To `tap_z_offset` of an Eddy probe, for its `tap` probes.
+    ApplyZOffsetToTap,
     SetSpeedFactor {
         percent: f64,
     },
@@ -429,6 +431,7 @@ impl Command {
             Self::ResetZOffset => run_gcode(klipper::RESET_Z_OFFSET),
             Self::ApplyZOffsetToProbe => run_gcode(klipper::APPLY_Z_OFFSET_TO_PROBE),
             Self::ApplyZOffsetToEndstop => run_gcode(klipper::APPLY_Z_OFFSET_TO_ENDSTOP),
+            Self::ApplyZOffsetToTap => run_gcode(klipper::APPLY_Z_OFFSET_TO_TAP),
             Self::SetSpeedFactor { percent } => run_gcode(klipper::speed_factor(*percent)),
             Self::SaveConfig => run_gcode(klipper::SAVE_CONFIG),
             Self::CalibrateBedMesh => run_gcode(klipper::BED_MESH_CALIBRATE),

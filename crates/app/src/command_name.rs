@@ -39,6 +39,7 @@ pub fn command_name(command: &Command) -> String {
         Command::ApplyZOffset => "Apply Z Offset".to_owned(),
         Command::ApplyZOffsetToProbe => "Apply Z Offset To Probe".to_owned(),
         Command::ApplyZOffsetToEndstop => "Apply Z Offset To Endstop".to_owned(),
+        Command::ApplyZOffsetToTap => "Apply Z Offset To Tap".to_owned(),
         Command::SetSpeedFactor { .. } => "Set Speed Factor".to_owned(),
         Command::SetTuning { .. } => "Set Tuning".to_owned(),
         Command::StepTuning { .. } => "Step Tuning".to_owned(),

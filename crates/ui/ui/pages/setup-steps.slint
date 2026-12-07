@@ -7,9 +7,10 @@ import { Theme } from "../theme.slint";
 import { Units } from "../units.slint";
 import { Icons } from "../icons.slint";
 import { StateIcons } from "../state-icons.slint";
-import { Confirm, EddyDialog, MeshDialogs, Printer, ScrewItem, SetupStepItem } from "../state.slint";
+import { Confirm, EddyDialog, MeshDialogs, Printer, ScrewItem, SetupStepItem, UiSettings } from "../state.slint";
 import { Actions } from "../actions.slint";
-import { ButtonKind, IconButton, Note, ScrollList } from "../components/controls.slint";
+import { ButtonKind, IconButton, Note, ScrollList, StepSelector } from "../components/controls.slint";
+import { Adjuster } from "../components/adjuster.slint";
 import { MeshMap } from "../components/bed-mesh.slint";
 import { SaveConfigButton } from "../components/save-config-button.slint";
 import { TemperatureChart } from "../components/history.slint";
@@ -239,6 +240,46 @@ export component StepPanel inherits Rectangle {
                     }
                 }
             }
+            // The babystep of the Tune tab; the column keeps a width like the value table instead of stretching.
+            if root.step.key == "first_layer": VerticalLayout {
+                max-width: 360px;
+                alignment: start;
+                spacing: Theme.spacing;
+                Adjuster {
+                    title: @tr("Z offset (babystep)");
+                    icon: Icons.calibration-z-offset;
+                    value: Units.length(Printer.z-offset, 3);
+                    can-reset: Printer.z-offset != 0;
+                    decrease => { Actions.adjust-z-offset(-UiSettings.z-offset-step); }
+                    increase => { Actions.adjust-z-offset(UiSettings.z-offset-step); }
+                    reset => { Actions.reset-z-offset(); }
+                }
+                // Applied by Klipper's z_thermal_adjust on top of the babystep, so it is not part of the value above.
+                if Printer.has-thermal-z: Text {
+                    overflow: elide;
+                    text: @tr("Thermal {}", (Printer.thermal-z >= 0 ? "+" : "") + Units.length(Printer.thermal-z, 3));
+                    color: Theme.muted;
+                    font-size: Theme.font-small;
+                    horizontal-alignment: center;
+                }
+                StepSelector {
+                    values: UiSettings.z-offset-steps;
+                    selected <=> UiSettings.z-offset-step;
+                    changed => { UiSettings.steps-changed(); }
+                }
+                Note { text: @tr("Adjust while the first layer prints."); }
+            }
+            // Read only: the value the button writes into the configuration.
+            if root.step.key == "apply_offset": VerticalLayout {
+                Text { text: @tr("Babystep"); color: Theme.muted; font-size: Theme.font-small; overflow: elide; }
+                Text {
+                    overflow: elide;
+                    text: Units.length(Printer.z-offset, 3);
+                    color: Theme.foreground;
+                    font-size: Theme.font-large;
+                    font-weight: 600;
+                }
+            }
             if root.step.key == "save_config": VerticalLayout {
                 Note {
                     text: Printer.save-config-pending ? Printer.pending-config : @tr("Nothing to save.");
@@ -252,7 +293,8 @@ export component StepPanel inherits Rectangle {
             if root.step.key != "tune" && root.step.key != "measure_screws": Rectangle { vertical-stretch: 1; }
         }
 
-        if Printer.setup-values.length > 0 && root.step.key != "tune": ValueTable { }
+        // Nothing to compare at the first layer; the babystep column needs the height.
+        if Printer.setup-values.length > 0 && root.step.key != "tune" && root.step.key != "first_layer": ValueTable { }
         if root.step.hint != "": Note {
             text: root.step.hint;
             wrap: no-wrap;
@@ -362,6 +404,30 @@ export component StepPanel inherits Rectangle {
                 text: @tr("Measure");
                 enabled: root.step.available;
                 clicked => { Actions.calibrate-bed-mesh(); }
+            }
+            if root.step.key == "apply_offset" && Printer.z-offset-tap: IconButton {
+                width: 200px;
+                horizontal: true;
+                icon: Icons.calibration-probe;
+                text: @tr("Apply to probe");
+                enabled: root.step.available && Printer.can-apply-z-offset;
+                clicked => { Actions.apply-z-offset(); }
+            }
+            if root.step.key == "apply_offset" && Printer.z-offset-tap: IconButton {
+                width: 200px;
+                horizontal: true;
+                icon: Icons.calibration-z-offset;
+                text: @tr("Apply to tap");
+                enabled: root.step.available && Printer.can-apply-z-offset;
+                clicked => { Actions.apply-z-offset-to-tap(); }
+            }
+            if root.step.key == "apply_offset" && !Printer.z-offset-tap: IconButton {
+                width: 200px;
+                horizontal: true;
+                icon: Printer.has-probe ? Icons.calibration-probe : Icons.calibration-z-offset;
+                text: @tr("Apply offset");
+                enabled: root.step.available && Printer.can-apply-z-offset;
+                clicked => { Actions.apply-z-offset(); }
             }
             if root.step.key == "save_config": SaveConfigButton {
                 width: 220px;

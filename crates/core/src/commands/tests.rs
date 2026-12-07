@@ -140,6 +140,17 @@ fn the_z_offset_goes_to_the_probe_if_there_is_one() {
     assert_eq!(resolved(Command::ApplyZOffset, &["extruder"]), Ok(vec![Command::ApplyZOffsetToEndstop]));
     assert_eq!(script(Command::ApplyZOffsetToProbe), "Z_OFFSET_APPLY_PROBE");
     assert_eq!(script(Command::ApplyZOffsetToEndstop), "Z_OFFSET_APPLY_ENDSTOP");
+    assert_eq!(script(Command::ApplyZOffsetToTap), "Z_OFFSET_APPLY_PROBE METHOD=tap");
+}
+
+#[test]
+fn beside_a_z_endstop_an_eddy_probe_leaves_the_z_height_to_the_endstop() {
+    let mut sources = printer(&["probe", "probe_eddy_current eddy"]);
+    let status = PrinterStatus::default();
+    assert_eq!(Command::ApplyZOffset.resolve(&sources, &status), Ok(vec![Command::ApplyZOffsetToProbe]));
+    sources.klipper.calibration.z_endstop = true;
+    assert_eq!(Command::ApplyZOffset.resolve(&sources, &status), Ok(vec![Command::ApplyZOffsetToEndstop]));
+    assert_eq!(Command::CalibrateZ.resolve(&sources, &status), Ok(vec![Command::ZEndstopCalibrate]));
 }
 
 #[test]

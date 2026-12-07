@@ -1,7 +1,7 @@
 //! Simulated printer: heaters, toolhead and print job.
 
 use crate::afc::Afc;
-use crate::calibration::Calibration;
+use crate::calibration::{Calibration, CalibrationCommand};
 use crate::devices::{DeviceInputs, Devices};
 use crate::files::{GcodeFile, LAYER_HEIGHT};
 use crate::gcode::{
@@ -326,6 +326,11 @@ impl Printer {
         lines
     }
 
+    /// Whether the machine has a probe (`[probe]` or `[probe_eddy_current]`), so Klipper has `Z_OFFSET_APPLY_PROBE`.
+    pub fn has_probe(&self) -> bool {
+        self.calibration.has_probe()
+    }
+
     /// Whether a filament changer tells Moonraker the active spool.
     pub fn has_mmu(&self) -> bool {
         self.mmu.is_some() || self.afc.is_some()
@@ -371,6 +376,7 @@ impl Printer {
             z_offset: 0.0,
             calibration: {
                 let calibration = Calibration::new(profile.probe, profile.eddy, profile.bed_mesh, profile.bed_screws);
+                let calibration = if profile.eddy_tap { calibration.with_eddy_tap() } else { calibration };
                 if profile.round_bed { calibration.with_round_mesh() } else { calibration }
             },
             pid_config: PidConfig::new(),
@@ -561,6 +567,10 @@ impl Printer {
             Command::SaveConfig => {
                 self.pid_config.save(&self.calibration.pending_json());
                 self.calibration.save();
+            }
+            Command::Calibration(CalibrationCommand::ZOffsetApplyProbe { tap }) => {
+                let text = self.calibration.apply_z_offset(self.z_offset, tap)?;
+                self.responses.push(text);
             }
             Command::Calibration(command) => {
                 let homed = self.homed.iter().all(|homed| *homed);

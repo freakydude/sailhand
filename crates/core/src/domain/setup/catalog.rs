@@ -6,6 +6,7 @@ use crate::commands::{Command, CommandError};
 use crate::sources::PrinterStatus;
 use crate::sources::klipper::Leveling;
 use crate::sources::klipper::Setup;
+use crate::sources::klipper::ZReference;
 use crate::sources::klipper::commands as klipper;
 
 /// Where the paper test writes its offset: `PROBE_CALIBRATE` under the probe's own section name (klippy `probe.py`
@@ -49,6 +50,8 @@ impl HelperId {
 pub enum StepId {
     Home,
     PaperTest,
+    FirstLayer,
+    ApplyOffset,
     Eddy,
     Level,
     MeasureScrews,
@@ -64,6 +67,8 @@ impl StepId {
         match self {
             Self::Home => "home",
             Self::PaperTest => "paper_test",
+            Self::FirstLayer => "first_layer",
+            Self::ApplyOffset => "apply_offset",
             Self::Eddy => "eddy",
             Self::Level => "level",
             Self::MeasureScrews => "measure_screws",
@@ -79,6 +84,8 @@ impl StepId {
         [
             Self::Home,
             Self::PaperTest,
+            Self::FirstLayer,
+            Self::ApplyOffset,
             Self::Eddy,
             Self::Level,
             Self::MeasureScrews,
@@ -99,7 +106,8 @@ pub enum Group {
     ZAndBed,
 }
 
-/// How a step runs: one command, a Klipper mode the dialog guides, a long run, `SAVE_CONFIG`, or only looking.
+/// How a step runs: one command, a Klipper mode the dialog guides, a long run, `SAVE_CONFIG`, only looking, or a
+/// value adjusted live (the babystep while the first layer prints).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StepKind {
     Command,
@@ -107,6 +115,7 @@ pub enum StepKind {
     Run,
     Save,
     View,
+    Live,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -151,14 +160,12 @@ pub fn catalog(setup: &Setup, status: &PrinterStatus) -> Vec<Helper> {
     if !targets.is_empty() {
         add(HelperId::Heaters, Group::Basics, targets.clone(), vec![(Tune, Run), (SaveConfig, Save)]);
     }
-    // An Eddy probe registers no `PROBE_CALIBRATE`; its paper test is part of the Eddy probe helper.
-    if setup.eddy_probe.is_none() && (setup.probe || setup.calibration.z_endstop) {
-        add(
-            HelperId::ZHeight,
-            Group::ZAndBed,
-            Vec::new(),
-            vec![(Home, Command), (PaperTest, Mode), (SaveConfig, Save)],
-        );
+    if let Some(reference) = setup.z_reference() {
+        // An Eddy probe registers no `PROBE_CALIBRATE`; its paper test is part of the Eddy probe helper.
+        let mut steps =
+            if reference == ZReference::Eddy { Vec::new() } else { vec![(Home, Command), (PaperTest, Mode)] };
+        steps.extend([(FirstLayer, Live), (ApplyOffset, Command), (SaveConfig, Save)]);
+        add(HelperId::ZHeight, Group::ZAndBed, Vec::new(), steps);
     }
     if setup.eddy_probe.is_some() {
         add(HelperId::EddyProbe, Group::ZAndBed, Vec::new(), vec![(Eddy, Mode), (SaveConfig, Save)]);
@@ -202,22 +209,26 @@ fn command_of(step: StepId, targets: &[String]) -> Option<Command> {
     Some(match step {
         StepId::Home => Command::Home { x: true, y: true, z: true },
         StepId::PaperTest => Command::CalibrateZ,
+        StepId::ApplyOffset => Command::ApplyZOffset,
         StepId::Level => Command::Level,
         StepId::MeasureScrews => Command::CalculateScrewsTilt,
         StepId::AdjustScrews => Command::AdjustBedScrews,
         StepId::MeasureMesh => Command::CalibrateBedMesh,
         StepId::Tune => Command::PidCalibrate { heater: targets.first().cloned().unwrap_or_default(), target: 0.0 },
         StepId::SaveConfig => Command::SaveConfig,
-        // Only opens the dialog or the list; what they send is locked there.
-        StepId::Eddy | StepId::MeshProfiles => return None,
+        // Only opens the dialog or the list; what they send is locked there. The babystep is Tune's, open in a print.
+        StepId::Eddy | StepId::MeshProfiles | StepId::FirstLayer => return None,
     })
 }
 
 fn builtin_of(step: StepId, setup: &Setup) -> &'static str {
     match step {
         StepId::Home => klipper::HOME,
-        StepId::PaperTest if setup.probe => klipper::PROBE_CALIBRATE,
+        StepId::PaperTest if setup.z_reference() == Some(ZReference::Probe) => klipper::PROBE_CALIBRATE,
         StepId::PaperTest => klipper::Z_ENDSTOP_CALIBRATE,
+        StepId::FirstLayer => klipper::SET_GCODE_OFFSET,
+        StepId::ApplyOffset if setup.z_reference() == Some(ZReference::Endstop) => klipper::APPLY_Z_OFFSET_TO_ENDSTOP,
+        StepId::ApplyOffset => klipper::APPLY_Z_OFFSET_TO_PROBE,
         StepId::Eddy => klipper::EDDY_CALIBRATE,
         StepId::Level if setup.leveling == Some(Leveling::QuadGantry) => klipper::QUAD_GANTRY_LEVEL,
         StepId::Level => klipper::Z_TILT_ADJUST,
@@ -230,8 +241,39 @@ fn builtin_of(step: StepId, setup: &Setup) -> &'static str {
     }
 }
 
+/// Whether there is a babystep to apply: Klipper answers "Nothing to do" to 0 (`manual_probe.py` l.123,
+/// `probe_eddy_current.py` l.319) and checks no print.
+pub fn can_apply_z_offset(status: &PrinterStatus) -> bool {
+    status.motion.homing_origin[2] != 0.0
+}
+
+/// Whether an Eddy probe sets the Z zero and is set up for `tap` probes (`tap_threshold` in its file): the babystep
+/// can then go to its correction `tap_z_offset` beside the `calibrate` table.
+pub fn offers_tap_offset(setup: &Setup, status: &PrinterStatus) -> bool {
+    setup.z_reference() == Some(ZReference::Eddy)
+        && status.calibration.eddy.as_ref().is_some_and(|eddy| eddy.tap_threshold.current.is_some())
+}
+
+/// Whether an applied babystep waits in the Eddy probe's section: a shifted table or a new `tap_z_offset`.
+pub fn eddy_offset_pending(status: &PrinterStatus) -> bool {
+    status.calibration.eddy.as_ref().is_some_and(|eddy| {
+        let section = eddy.section();
+        eddy.table_shift.is_some()
+            || status.calibration.pending.iter().any(|pending| {
+                pending.section.eq_ignore_ascii_case(&section)
+                    && pending.options.iter().flatten().any(|(option, _)| option == TAP_Z_OFFSET)
+            })
+    })
+}
+
+/// The option of an Eddy probe that `Z_OFFSET_APPLY_PROBE METHOD=tap` sets (`probe_eddy_current.py` l.314).
+pub const TAP_Z_OFFSET: &str = "tap_z_offset";
+
 /// Whether a section `SAVE_CONFIG` would write belongs to the helper.
 fn has_pending(helper: HelperId, setup: &Setup, status: &PrinterStatus, targets: &[String]) -> bool {
+    if helper == HelperId::ZHeight && eddy_offset_pending(status) {
+        return true;
+    }
     status.calibration.pending.iter().any(|pending| {
         let section = pending.section.as_str();
         match helper {
@@ -247,7 +289,9 @@ fn has_pending(helper: HelperId, setup: &Setup, status: &PrinterStatus, targets:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sources::klipper::{CalibrationSetup, Heater, KlippyState, PendingSection, PidValues, PrintState};
+    use crate::sources::klipper::{
+        CalibrationSetup, EddyProbe, Heater, KlippyState, PendingSection, PidValues, PrintState,
+    };
 
     fn setup_with(calibration: CalibrationSetup) -> Setup {
         Setup { calibration, ..Setup::default() }
@@ -344,12 +388,58 @@ mod tests {
     }
 
     #[test]
-    fn an_eddy_probe_has_no_z_height_helper_and_its_step_stays_open_in_a_print() {
+    fn z_height_has_the_first_layer_and_applying_and_a_paper_test_where_klipper_offers_one() {
+        let later = [StepId::FirstLayer, StepId::ApplyOffset, StepId::SaveConfig];
+        let probe = Setup { probe: true, ..Setup::default() };
+        let helpers = catalog(&probe, &PrinterStatus::default());
+        assert_eq!(steps_of(&helpers[0]), [&[StepId::Home, StepId::PaperTest][..], &later].concat());
+        assert_eq!(helpers[0].steps[1].builtin, "PROBE_CALIBRATE");
+        assert_eq!(helpers[0].steps[3].builtin, "Z_OFFSET_APPLY_PROBE");
+
+        let mut eddy_and_endstop = Setup { probe: true, eddy_probe: Some("eddy".into()), ..Setup::default() };
+        eddy_and_endstop.calibration.z_endstop = true;
+        let helpers = catalog(&eddy_and_endstop, &PrinterStatus::default());
+        assert_eq!(helpers[0].id, HelperId::ZHeight);
+        assert_eq!(helpers[0].steps[1].builtin, "Z_ENDSTOP_CALIBRATE");
+        assert_eq!(helpers[0].steps[3].builtin, "Z_OFFSET_APPLY_ENDSTOP");
+    }
+
+    #[test]
+    fn an_eddy_probe_measures_its_z_heights_itself_and_applying_stays_open_in_a_print() {
         let setup = Setup { probe: true, eddy_probe: Some("eddy".into()), ..Setup::default() };
-        let helpers = catalog(&setup, &printing(PrintState::Paused));
-        assert_eq!(helpers.len(), 1);
-        assert_eq!(helpers[0].id, HelperId::EddyProbe);
-        assert_eq!(helpers[0].steps[0].availability, Availability::Ready);
+        let helpers = catalog(&setup, &printing(PrintState::Printing));
+        let ids: Vec<HelperId> = helpers.iter().map(|helper| helper.id).collect();
+        assert_eq!(ids, [HelperId::ZHeight, HelperId::EddyProbe]);
+        assert_eq!(steps_of(&helpers[0]), [StepId::FirstLayer, StepId::ApplyOffset, StepId::SaveConfig]);
+        assert!(helpers[0].steps[..2].iter().all(|step| step.availability == Availability::Ready));
+        assert_eq!(helpers[0].steps[2].availability, Availability::Locked(CommandError::PrintRunning));
+        assert_eq!(helpers[1].steps[0].availability, Availability::Ready);
+    }
+
+    #[test]
+    fn only_a_babystep_can_be_applied_and_tap_needs_its_threshold() {
+        let mut status = PrinterStatus::default();
+        assert!(!can_apply_z_offset(&status));
+        status.motion.homing_origin[2] = -0.05;
+        assert!(can_apply_z_offset(&status));
+        let mut setup = Setup { probe: true, eddy_probe: Some("eddy".into()), ..Setup::default() };
+        assert!(!offers_tap_offset(&setup, &status));
+        let mut eddy = EddyProbe { name: "eddy".into(), ..EddyProbe::default() };
+        eddy.tap_threshold.current = Some("0.582".into());
+        status.calibration.eddy = Some(eddy);
+        assert!(offers_tap_offset(&setup, &status));
+        setup.calibration.z_endstop = true;
+        assert!(!offers_tap_offset(&setup, &status), "the Z endstop sets the zero");
+    }
+
+    #[test]
+    fn an_applied_tap_offset_is_pending_for_z_height() {
+        let setup = Setup { probe: true, eddy_probe: Some("eddy".into()), ..Setup::default() };
+        let mut status = PrinterStatus::default();
+        status.calibration.eddy = Some(EddyProbe { name: "eddy".into(), ..EddyProbe::default() });
+        let options = Some(vec![(TAP_Z_OFFSET.to_owned(), "0.050".to_owned())]);
+        status.calibration.pending = vec![PendingSection { section: "probe_eddy_current eddy".into(), options }];
+        assert!(catalog(&setup, &status).iter().all(|helper| helper.pending), "Z height and Eddy probe");
     }
 
     #[test]

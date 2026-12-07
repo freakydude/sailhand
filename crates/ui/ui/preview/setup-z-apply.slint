@@ -1,0 +1,17 @@
+// Preview: Routines > Setup, Z height, step Apply offset with the babystep beside the configuration.
+
+import { AppWindow } from "../app.slint";
+import { Printer, SetupNav } from "../state.slint";
+import { Sample } from "sample.slint";
+
+export component SetupZApplyPreview inherits AppWindow {
+    init => {
+        Sample.calibration();
+        Sample.z-height-steps();
+        SetupNav.step = "apply_offset";
+        Printer.z-offset = -0.05;
+        Printer.can-apply-z-offset = true;
+        Printer.setup-values = [{ name: "z_offset", result: "0.500", config: "0.550" }];
+        Printer.setup-has-config = true;
+    }
+}

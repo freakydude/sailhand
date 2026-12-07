@@ -2,7 +2,7 @@
 
 use crate::commands::{Command, CommandError};
 use crate::sources::PrinterStatus;
-use crate::sources::klipper::{CalibrationMode, CentreOf, Leveling, Setup, centre_target, moves};
+use crate::sources::klipper::{CalibrationMode, CentreOf, Leveling, Setup, ZReference, centre_target, moves};
 
 pub(super) fn level(setup: &Setup) -> Result<Vec<Command>, CommandError> {
     match setup.leveling {
@@ -12,21 +12,22 @@ pub(super) fn level(setup: &Setup) -> Result<Vec<Command>, CommandError> {
     }
 }
 
+/// The babystep goes where the Z zero comes from, the same value the paper test sets.
 pub(super) fn apply_z_offset(setup: &Setup) -> Vec<Command> {
-    vec![if setup.probe { Command::ApplyZOffsetToProbe } else { Command::ApplyZOffsetToEndstop }]
+    vec![match setup.z_reference() {
+        Some(ZReference::Probe | ZReference::Eddy) => Command::ApplyZOffsetToProbe,
+        Some(ZReference::Endstop) | None => Command::ApplyZOffsetToEndstop,
+    }]
 }
 
 pub(super) fn calibrate_z(setup: &Setup) -> Result<Vec<Command>, CommandError> {
-    // An Eddy probe has no `PROBE_CALIBRATE` (`probe_eddy_current.py` l.1055, `can_set_z_offset=False`; `probe.py`
-    // l.56-60): its own command measures the Z heights.
-    if let Some(chip) = &setup.eddy_probe {
-        Ok(vec![Command::EddyCalibrate { chip: chip.clone() }])
-    } else if setup.probe {
-        Ok(vec![Command::ProbeCalibrate])
-    } else if setup.calibration.z_endstop {
-        Ok(vec![Command::ZEndstopCalibrate])
-    } else {
-        Err(CommandError::NoZCalibration)
+    match (setup.z_reference(), &setup.eddy_probe) {
+        (Some(ZReference::Endstop), _) => Ok(vec![Command::ZEndstopCalibrate]),
+        (Some(ZReference::Probe), _) => Ok(vec![Command::ProbeCalibrate]),
+        // An Eddy probe has no `PROBE_CALIBRATE` (`probe_eddy_current.py` l.1056, `can_set_z_offset=False`; `probe.py`
+        // l.56-60): its own command measures the Z heights.
+        (Some(ZReference::Eddy), Some(chip)) => Ok(vec![Command::EddyCalibrate { chip: chip.clone() }]),
+        _ => Err(CommandError::NoZCalibration),
     }
 }
 

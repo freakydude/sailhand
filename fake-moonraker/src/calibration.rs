@@ -12,6 +12,12 @@ use std::collections::BTreeMap;
 
 /// Largest step of a bisecting `TESTZ`, as in `manual_probe.py`.
 const BISECT_MAX: f64 = 0.2;
+/// What Klipper prints after `configfile.set` (probe.py l.100-103, pe l.309-313).
+const SAVE_CONFIG_HINT_RESTART: &str =
+    "The SAVE_CONFIG command will update the printer config file\nwith the above and restart the printer.";
+/// What the Eddy probe prints after saving its table (pe l.119-121).
+const SAVE_CONFIG_HINT_EDDY: &str =
+    "The SAVE_CONFIG command will update the printer config file\nand restart the printer.";
 /// Height the nozzle waits at when a manual probe starts.
 const START_HEIGHT: f64 = 2.0;
 /// The configured `z_offset` of the simulated probe.
@@ -32,9 +38,17 @@ const SAVED_MESHES: [(&str, f64); 2] = [(DEFAULT_MESH, 0.0), ("pei-textured", 0.
 #[derive(Debug, Clone, PartialEq)]
 pub enum CalibrationCommand {
     ProbeCalibrate,
-    EddyDriveCurrent { chip: String },
-    EddyCalibrate { chip: String },
+    EddyDriveCurrent {
+        chip: String,
+    },
+    EddyCalibrate {
+        chip: String,
+    },
     EddyTap(TapStep),
+    /// `Z_OFFSET_APPLY_PROBE`; `tap` is `METHOD=tap` (only the Eddy probe looks at it).
+    ZOffsetApplyProbe {
+        tap: bool,
+    },
     ManualProbe,
     TestZ(TestZ),
     Accept,
@@ -42,11 +56,21 @@ pub enum CalibrationCommand {
     Abort,
     BedScrewsAdjust,
     ScrewsTiltCalculate,
-    BedMeshCalibrate { profile: Option<String>, probe_count: Option<(usize, usize)>, round_probe_count: Option<usize> },
-    BedMeshLoad { profile: String },
+    BedMeshCalibrate {
+        profile: Option<String>,
+        probe_count: Option<(usize, usize)>,
+        round_probe_count: Option<usize>,
+    },
+    BedMeshLoad {
+        profile: String,
+    },
     BedMeshClear,
-    BedMeshSave { profile: String },
-    BedMeshRemove { profile: String },
+    BedMeshSave {
+        profile: String,
+    },
+    BedMeshRemove {
+        profile: String,
+    },
 }
 
 /// `TESTZ Z=`: a relative move, `+`/`-` halfway to the nearest height tried, `++`/`--` all the way.
@@ -144,6 +168,8 @@ pub struct Calibration {
     /// The probe is an Eddy current probe: Klipper registers no `PROBE_CALIBRATE` for it (pe l.1055,
     /// `can_set_z_offset=False`; probe.py l.56-60).
     eddy: Option<EddyProbe>,
+    /// The `z_offset` of `[probe]` as the file holds it (`SAVE_CONFIG` changes it).
+    probe_z_offset: f64,
     bed_mesh: bool,
     screws: bool,
     manual_probe: Option<ManualProbe>,
@@ -161,9 +187,26 @@ pub struct Calibration {
 impl Calibration {
     /// `screws` adds both `[bed_screws]` and `[screws_tilt_adjust]`; a bed mesh starts with saved profiles.
     pub fn new(probe: bool, eddy: bool, bed_mesh: bool, screws: bool) -> Self {
-        let mut calibration = Self { probe, eddy: eddy.then(EddyProbe::default), bed_mesh, screws, ..Self::default() };
+        let mut calibration = Self {
+            probe,
+            eddy: eddy.then(EddyProbe::default),
+            probe_z_offset: PROBE_Z_OFFSET,
+            bed_mesh,
+            screws,
+            ..Self::default()
+        };
         calibration.configure_mesh(false);
         calibration
+    }
+
+    pub fn has_probe(&self) -> bool {
+        self.probe
+    }
+
+    /// `tap_threshold` is configured in the Eddy section from the start (`--eddy-tap`).
+    pub fn with_eddy_tap(mut self) -> Self {
+        self.eddy = self.eddy.map(EddyProbe::with_tap_threshold);
+        self
     }
 
     /// A round bed: `[bed_mesh]` has `mesh_radius` instead of `mesh_min`/`mesh_max`, and the saved profiles follow.
@@ -258,6 +301,37 @@ impl Calibration {
         Ok(())
     }
 
+    /// `Z_OFFSET_APPLY_PROBE`: puts the babystep (`gcode_move` `homing_origin` z) into the probe's config and
+    /// returns the console text. Klipper registers it only with `can_set_z_offset` (probe.py l.58-67) or on an Eddy
+    /// probe (pe l.115-117) and does not look at the print state.
+    /// - probe.py l.171-185: `offset == 0` answers "Nothing to do: Z Offset is 0"; else `z_offset - offset`, "%.3f".
+    /// - pe l.316-329: the same zero check, then `METHOD=tap` (case-insensitive) moves `tap_z_offset`, else the
+    ///   `calibrate` table.
+    pub fn apply_z_offset(&mut self, babystep: f64, tap: bool) -> Result<String, CommandError> {
+        if !self.probe {
+            return Err(CommandError::new("Unknown command:\"Z_OFFSET_APPLY_PROBE\""));
+        }
+        if babystep == 0.0 {
+            return Ok("Nothing to do: Z Offset is 0".to_owned());
+        }
+        let Some(eddy) = &self.eddy else {
+            let z_offset = format!("{:.3}", self.probe_z_offset - babystep);
+            let text = format!("probe: z_offset: {z_offset}\n{SAVE_CONFIG_HINT_RESTART}");
+            self.set_pending("probe", Map::from_iter([("z_offset".to_owned(), json!(z_offset))]));
+            return Ok(text);
+        };
+        let section = EddyProbe::section_name();
+        if tap {
+            let (option, value) = eddy.shifted_tap_z_offset(babystep);
+            let text = format!("{section}: tap_z_offset: {value}\n{SAVE_CONFIG_HINT_RESTART}");
+            self.set_eddy_pending((option, value));
+            return Ok(text);
+        }
+        let table = eddy.shifted_table(babystep);
+        self.set_eddy_pending(table);
+        Ok(SAVE_CONFIG_HINT_EDDY.to_owned())
+    }
+
     /// Puts options of a section on the list of `SAVE_CONFIG` (`configfile.set`), keeping what is there.
     pub fn set_pending(&mut self, section: &str, options: Map<String, Value>) {
         self.pending.entry(section.to_owned()).or_default().get_or_insert_with(Map::new).extend(options);
@@ -325,6 +399,11 @@ impl Calibration {
 
     /// `SAVE_CONFIG` writes everything pending.
     pub fn save(&mut self) {
+        let probe_z_offset =
+            self.pending.get("probe").and_then(Option::as_ref).and_then(|options| options.get("z_offset"));
+        if let Some(z_offset) = probe_z_offset.and_then(Value::as_str).and_then(|text| text.parse().ok()) {
+            self.probe_z_offset = z_offset;
+        }
         let written = self.pending.remove(EddyProbe::section_name()).flatten();
         if let (Some(eddy), Some(options)) = (self.eddy.as_mut(), written) {
             eddy.write(&options);
@@ -433,7 +512,7 @@ impl Calibration {
         } else if self.probe {
             sections.insert(
                 "probe".to_owned(),
-                json!({ "x_offset": 23.0, "y_offset": -22.5, "z_offset": PROBE_Z_OFFSET, "speed": 5.0 }),
+                json!({ "x_offset": 23.0, "y_offset": -22.5, "z_offset": self.probe_z_offset, "speed": 5.0 }),
             );
         }
         if self.bed_mesh {
@@ -463,6 +542,7 @@ fn command_name(command: &CalibrationCommand) -> &'static str {
         CalibrationCommand::EddyDriveCurrent { .. } => "LDC_CALIBRATE_DRIVE_CURRENT",
         CalibrationCommand::EddyCalibrate { .. } => "PROBE_EDDY_CURRENT_CALIBRATE",
         CalibrationCommand::EddyTap(_) => "PROBE_EDDY_CURRENT_TAP_CALIBRATE",
+        CalibrationCommand::ZOffsetApplyProbe { .. } => "Z_OFFSET_APPLY_PROBE",
         CalibrationCommand::ManualProbe => "MANUAL_PROBE",
         CalibrationCommand::TestZ(_) => "TESTZ",
         CalibrationCommand::Accept => "ACCEPT",

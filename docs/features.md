@@ -76,7 +76,9 @@ its steps; each can be run on its own, in any order. Sailhand only starts Klippe
 
 - Each step keeps its last result per printer (the time beside it) until it runs again; values still waiting for
   `SAVE_CONFIG` show as pending, also when the console or Mainsail started the run.
-- Z height: home, the paper test of the probe or the Z endstop, save config.
+- Z height: home, the paper test of the probe or the Z endstop, the first layer (babysteps while it prints), apply
+  offset (also during a print; with an Eddy probe to its table or, with tap set up, to `tap_z_offset`), save config.
+  With an Eddy probe the paper test is part of its own helper.
 - Eddy probe (`[probe_eddy_current]`): the steps of Klipper's Eddy probe guide (drive current, Z heights, tap
   threshold), each with the configured and the pending value.
 - Leveling: quad gantry level or Z tilt, bed screws by `SCREWS_TILT_CALCULATE` (turns per screw) or the paper test

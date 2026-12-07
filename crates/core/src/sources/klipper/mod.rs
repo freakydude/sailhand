@@ -47,6 +47,6 @@ pub use macros::{
 pub use motion::{Axis, Bed, BedPoint, HomedAxes, Motion};
 pub use pending::{PendingMoves, PendingTargets};
 pub(crate) use setup::HEATERS_LISTS;
-pub use setup::{Setup, lists_command, renamed_builtins, tool_commands};
+pub use setup::{Setup, ZReference, lists_command, renamed_builtins, tool_commands};
 pub(in crate::sources) use status::KlipperParts;
 pub use status::{Activity, KlippyState, label};

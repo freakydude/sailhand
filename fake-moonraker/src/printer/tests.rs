@@ -935,3 +935,123 @@ fn only_the_voron_profile_replaces_the_bed_mesh_command_by_a_macro() {
     );
     assert!(Printer::with_profile(1.0, MachineProfile::basic()).renamed_macros().is_empty());
 }
+
+fn apply_probe_offset(printer: &mut Printer, script: &str) -> String {
+    run(printer, script).unwrap();
+    printer.take_console().join("\n")
+}
+
+fn eddy_section(printer: &Printer, part: &str) -> Value {
+    printer.configfile_json()[part]["probe_eddy_current eddy"].clone()
+}
+
+#[test]
+fn z_offset_apply_probe_does_nothing_without_a_babystep() {
+    for profile in [MachineProfile::basic(), MachineProfile::voron()] {
+        let mut printer = Printer::with_profile(1.0, profile);
+
+        let text = apply_probe_offset(&mut printer, "Z_OFFSET_APPLY_PROBE");
+
+        assert_eq!(text, "Nothing to do: Z Offset is 0");
+        assert_eq!(printer.configfile_json()["save_config_pending"], false);
+    }
+}
+
+#[test]
+fn z_offset_apply_probe_moves_the_probe_z_offset_by_the_babystep() {
+    let mut printer = Printer::with_profile(1.0, MachineProfile::basic());
+    run(&mut printer, "SET_GCODE_OFFSET Z_ADJUST=-0.013").unwrap();
+
+    let text = apply_probe_offset(&mut printer, "Z_OFFSET_APPLY_PROBE");
+
+    assert_eq!(
+        text,
+        "probe: z_offset: 1.013\nThe SAVE_CONFIG command will update the printer config file\nwith the above and restart the printer."
+    );
+    assert_eq!(printer.configfile_json()["save_config_pending_items"]["probe"]["z_offset"], "1.013");
+    assert_eq!(printer.configfile_json()["settings"]["probe"]["z_offset"], 1.0);
+
+    run(&mut printer, "SAVE_CONFIG").unwrap();
+
+    assert_eq!(printer.configfile_json()["settings"]["probe"]["z_offset"], 1.013);
+}
+
+#[test]
+fn z_offset_apply_probe_is_allowed_during_a_print_and_unknown_without_a_probe() {
+    let mut printer = Printer::with_profile(1.0, MachineProfile::basic());
+    let file = Catalog::demo().find("calibration_cube.gcode").unwrap().clone();
+    printer.start_print(&file).unwrap();
+    run(&mut printer, "SET_GCODE_OFFSET Z_ADJUST=0.1").unwrap();
+
+    run(&mut printer, "Z_OFFSET_APPLY_PROBE").unwrap();
+
+    assert_eq!(printer.configfile_json()["save_config_pending_items"]["probe"]["z_offset"], "0.900");
+    let no_probe = MachineProfile { probe: false, ..MachineProfile::basic() };
+    assert!(run(&mut Printer::with_profile(1.0, no_probe), "Z_OFFSET_APPLY_PROBE").is_err());
+}
+
+#[test]
+fn z_offset_apply_probe_shifts_the_eddy_table_by_the_babystep() {
+    let mut printer = Printer::with_profile(1.0, MachineProfile::voron());
+    let before = eddy_section(&printer, "settings")["calibrate"].as_str().unwrap().to_owned();
+    run(&mut printer, "SET_GCODE_OFFSET Z=0.1").unwrap();
+
+    let text = apply_probe_offset(&mut printer, "Z_OFFSET_APPLY_PROBE");
+
+    assert_eq!(text, "The SAVE_CONFIG command will update the printer config file\nand restart the printer.");
+    let pending = printer.configfile_json()["save_config_pending_items"]["probe_eddy_current eddy"].clone();
+    assert!(pending.get("tap_z_offset").is_none());
+    let table = pending["calibrate"].as_str().unwrap();
+    assert!(table.starts_with("\n-0.050000:3300000.000,0.100000:3304200.000,"), "{table}");
+    assert_eq!(table.split([',', '\n']).filter(|point| point.contains(':')).count(), 48);
+    assert_ne!(table, before);
+
+    run(&mut printer, "SAVE_CONFIG").unwrap();
+
+    assert_eq!(eddy_section(&printer, "settings")["calibrate"], table);
+    assert_eq!(eddy_section(&printer, "config")["calibrate"], table);
+}
+
+#[test]
+fn z_offset_apply_probe_with_method_tap_sets_tap_z_offset_and_saving_keeps_it() {
+    let mut printer = Printer::with_profile(1.0, MachineProfile::voron());
+    assert_eq!(eddy_section(&printer, "settings")["tap_z_offset"], 0.0);
+    assert!(eddy_section(&printer, "config").get("tap_z_offset").is_none());
+    run(&mut printer, "SET_GCODE_OFFSET Z_ADJUST=0.025").unwrap();
+
+    let text = apply_probe_offset(&mut printer, "Z_OFFSET_APPLY_PROBE METHOD=TAP");
+
+    assert_eq!(
+        text,
+        "probe_eddy_current eddy: tap_z_offset: -0.025\nThe SAVE_CONFIG command will update the printer config file\nwith the above and restart the printer."
+    );
+    let pending = printer.configfile_json()["save_config_pending_items"]["probe_eddy_current eddy"].clone();
+    assert_eq!(pending["tap_z_offset"], "-0.025");
+    assert!(pending.get("calibrate").is_none());
+    assert_eq!(eddy_section(&printer, "settings")["tap_z_offset"], 0.0);
+
+    run(&mut printer, "SAVE_CONFIG").unwrap();
+
+    assert_eq!(eddy_section(&printer, "settings")["tap_z_offset"], -0.025);
+    assert_eq!(eddy_section(&printer, "config")["tap_z_offset"], "-0.025");
+
+    // The next run starts from the saved value, as Klipper reads it from `configfile.settings`.
+    run(&mut printer, "Z_OFFSET_APPLY_PROBE METHOD=tap").unwrap();
+    assert_eq!(
+        printer.configfile_json()["save_config_pending_items"]["probe_eddy_current eddy"]["tap_z_offset"],
+        "-0.050"
+    );
+}
+
+#[test]
+fn eddy_tap_configures_the_tap_threshold_from_the_start() {
+    let plain = Printer::with_profile(1.0, MachineProfile::voron());
+    assert_eq!(eddy_section(&plain, "settings")["tap_threshold"], 0.0);
+    assert!(eddy_section(&plain, "config").get("tap_threshold").is_none());
+
+    let tap = Printer::with_profile(1.0, MachineProfile::voron().with_eddy_tap().unwrap());
+
+    assert_eq!(eddy_section(&tap, "settings")["tap_threshold"], 0.582);
+    assert_eq!(eddy_section(&tap, "config")["tap_threshold"], "0.582");
+    assert!(MachineProfile::basic().with_eddy_tap().is_err());
+}

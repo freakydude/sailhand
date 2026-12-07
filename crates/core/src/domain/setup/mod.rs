@@ -6,6 +6,7 @@ pub mod results;
 pub mod stored;
 
 pub use catalog::{
-    Availability, Group, Helper, HelperId, Step, StepId, StepKind, Z_OFFSET_SECTIONS, catalog, is_eddy_section,
+    Availability, Group, Helper, HelperId, Step, StepId, StepKind, TAP_Z_OFFSET, Z_OFFSET_SECTIONS, can_apply_z_offset,
+    catalog, eddy_offset_pending, is_eddy_section, offers_tap_offset,
 };
-pub use results::{ResultKey, ResultWatcher, SetupResults, StepResult, stored_screws};
+pub use results::{ResultKey, ResultWatcher, SetupResults, StepResult, TABLE_SHIFT, stored_screws};

@@ -102,6 +102,10 @@ export global Printer {
     // `z_thermal_adjust`: the Z shift it applies on top of the babystep; shown only when the module is on.
     in property <bool> has-thermal-z;
     in property <float> thermal-z;
+    // The babystep can go into the configuration (it is not 0; Klipper allows it during a print as well).
+    in property <bool> can-apply-z-offset;
+    // An Eddy probe with tap is configured: the babystep can go into `tap_z_offset` as well as into `z_offset`.
+    in property <bool> z-offset-tap;
     in property <float> speed-factor: 100;
     in property <float> live-velocity;
     in property <float> live-flow;

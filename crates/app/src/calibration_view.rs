@@ -6,7 +6,7 @@ use crate::items::replace_rows;
 use crate::{BedMeshMap, EddyValue, MeshCellItem, MeshFrameItem, Printer, ScrewItem};
 use sailhand_core::sources::klipper::{
     BedMesh, CalibrationMode, CalibrationState, EddyOption, EddyProbe, PendingSection, ScrewAdjustment, Setup,
-    tap_height_fits,
+    ZReference, tap_height_fits,
 };
 use slint::{ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
@@ -33,11 +33,11 @@ impl CalibrationView {
     }
 
     pub fn show(&self, printer: &Printer, setup: &Setup, calibration: &CalibrationState) {
-        let offered = &setup.calibration;
-        printer.set_z_calibration(match (setup.probe, offered.z_endstop) {
-            (true, _) => "probe".into(),
-            (false, true) => "endstop".into(),
-            (false, false) => SharedString::new(),
+        // The paper test's target, as the core resolves it; an Eddy probe has its own.
+        printer.set_z_calibration(match setup.z_reference() {
+            Some(ZReference::Probe) => "probe".into(),
+            Some(ZReference::Endstop) => "endstop".into(),
+            Some(ZReference::Eddy) | None => SharedString::new(),
         });
 
         let mesh = calibration.bed_mesh.as_ref();

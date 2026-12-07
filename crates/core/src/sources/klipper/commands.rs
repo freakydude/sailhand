@@ -16,9 +16,12 @@ const MOVE_STATE: &str = "sailhand_move";
 pub const DISABLE_MOTORS: &str = "M84";
 pub const QUAD_GANTRY_LEVEL: &str = "QUAD_GANTRY_LEVEL";
 pub const Z_TILT_ADJUST: &str = "Z_TILT_ADJUST";
+pub const SET_GCODE_OFFSET: &str = "SET_GCODE_OFFSET";
 pub const RESET_Z_OFFSET: &str = "SET_GCODE_OFFSET Z=0 MOVE=1";
 pub const APPLY_Z_OFFSET_TO_PROBE: &str = "Z_OFFSET_APPLY_PROBE";
 pub const APPLY_Z_OFFSET_TO_ENDSTOP: &str = "Z_OFFSET_APPLY_ENDSTOP";
+/// An Eddy probe's `Z_OFFSET_APPLY_PROBE` changes `tap_z_offset` with it (`probe_eddy_current.py` l.316-323).
+pub const APPLY_Z_OFFSET_TO_TAP: &str = "Z_OFFSET_APPLY_PROBE METHOD=tap";
 pub const SAVE_CONFIG: &str = "SAVE_CONFIG";
 pub const BED_MESH_CALIBRATE: &str = "BED_MESH_CALIBRATE";
 pub const BED_MESH_CLEAR: &str = "BED_MESH_CLEAR";

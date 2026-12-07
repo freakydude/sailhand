@@ -37,6 +37,7 @@ use sailhand_core::domain::machine_tree::LaneId;
 use sailhand_core::domain::prepared_job::PreparedJob;
 use sailhand_core::domain::print_hints;
 use sailhand_core::domain::routines::{Routine, routine_of};
+use sailhand_core::domain::setup;
 use sailhand_core::domain::setup::{ResultWatcher, SetupResults};
 use sailhand_core::domain::spools::{self, Lane};
 use sailhand_core::domain::temperature_limits::{BarReading, HeaterWatch};
@@ -412,6 +413,7 @@ impl Presenter {
         printer.set_axes_area(axes_view::axes_area(motion, &status.job));
         replace_rows(&self.axis_entries, axes_view::axis_entries(motion));
         printer.set_z_offset(motion.homing_origin[2] as f32);
+        printer.set_can_apply_z_offset(setup::can_apply_z_offset(status));
         printer.set_has_thermal_z(motion.thermal_z_adjust.is_some());
         printer.set_thermal_z(motion.thermal_z_adjust.unwrap_or_default() as f32);
         printer.set_speed_factor((motion.speed_factor * 100.0) as f32);
@@ -1078,8 +1080,7 @@ impl Presenter {
     /// [`routine_of`] for the printer shown now.
     fn routine_of(&self, command: &Command) -> Option<Routine> {
         let snapshot = &self.cache.borrow().snapshot;
-        let eddy = snapshot.sources.klipper.eddy_probe.is_some();
-        routine_of(command, snapshot.status.calibration.mode.as_ref(), eddy)
+        routine_of(command, snapshot.status.calibration.mode.as_ref(), &snapshot.sources.klipper)
     }
 
     /// The routine of this display that waits for its answer, newest first: what Klipper says now belongs to it.

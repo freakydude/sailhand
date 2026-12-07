@@ -3,7 +3,7 @@
 
 use super::setup::{HelperId, StepId};
 use crate::commands::Command;
-use crate::sources::klipper::CalibrationMode;
+use crate::sources::klipper::{CalibrationMode, Setup, ZReference};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Routine {
@@ -21,8 +21,8 @@ impl Routine {
 
 /// The routine a command of this display belongs to; `None` for everything else (moves, heaters, the console).
 /// `mode` is the interactive mode Klipper waits in: accepting or aborting belongs to the helper that started it. With
-/// an Eddy probe (`eddy`) the paper test is part of the Eddy probe helper.
-pub fn routine_of(command: &Command, mode: Option<&CalibrationMode>, eddy: bool) -> Option<Routine> {
+/// an Eddy probe setting the Z zero the paper test is part of the Eddy probe helper.
+pub fn routine_of(command: &Command, mode: Option<&CalibrationMode>, setup: &Setup) -> Option<Routine> {
     use HelperId::*;
     use StepId::*;
     match command {
@@ -38,22 +38,28 @@ pub fn routine_of(command: &Command, mode: Option<&CalibrationMode>, eddy: bool)
         }
         Command::SaveBedMesh { .. } | Command::RemoveBedMesh { .. } => Routine::setup(BedMesh, MeshProfiles),
         Command::CalibrateZ | Command::ProbeCalibrate | Command::ZEndstopCalibrate | Command::TestZ { .. } => {
-            z_offset_routine(eddy)
+            z_offset_routine(setup.z_reference() == Some(ZReference::Eddy))
         }
+        Command::ApplyZOffset
+        | Command::ApplyZOffsetToProbe
+        | Command::ApplyZOffsetToEndstop
+        | Command::ApplyZOffsetToTap => Routine::setup(ZHeight, ApplyOffset),
         Command::CalibrateEddyDriveCurrent
         | Command::EddyCalibrate { .. }
         | Command::EddyDriveCurrent { .. }
         | Command::MoveToBedCentre { .. }
         | Command::EddyTapCalibrate { .. } => Routine::setup(EddyProbe, Eddy),
         Command::AcceptCalibration | Command::AbortCalibration => match mode? {
-            CalibrationMode::ManualProbe { .. } => z_offset_routine(eddy),
+            // `manual_probe` does not tell who started it; beside a Z endstop the Eddy probe's calibration is the one
+            // whose accepting can fail ("Failed calibration", `probe_eddy_current.py` l.290-292).
+            CalibrationMode::ManualProbe { .. } => z_offset_routine(setup.eddy_probe.is_some()),
             CalibrationMode::BedScrews { .. } => Routine::setup(Leveling, AdjustScrews),
         },
         _ => None,
     }
 }
 
-/// Where a paper test belongs: an Eddy probe has no Z height helper.
+/// Where a paper test belongs: the Eddy probe measures its Z heights itself.
 fn z_offset_routine(eddy: bool) -> Option<Routine> {
     if eddy {
         Routine::setup(HelperId::EddyProbe, StepId::Eddy)
@@ -65,6 +71,14 @@ fn z_offset_routine(eddy: bool) -> Option<Routine> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn plain() -> Setup {
+        Setup::default()
+    }
+
+    fn eddy_only() -> Setup {
+        Setup { probe: true, eddy_probe: Some("eddy".into()), ..Setup::default() }
+    }
 
     fn setup(helper: HelperId, step: StepId) -> Option<Routine> {
         Routine::setup(helper, step)
@@ -81,16 +95,20 @@ mod tests {
     #[test]
     fn macros_calibrations_and_other_commands() {
         assert_eq!(
-            routine_of(&Command::RunMacro { name: "HEAT_SOAK".into() }, None, false),
+            routine_of(&Command::RunMacro { name: "HEAT_SOAK".into() }, None, &plain()),
             Some(Routine::Macro("HEAT_SOAK".into()))
         );
         assert_eq!(
-            routine_of(&Command::PidCalibrate { heater: "extruder".into(), target: 230.0 }, None, false),
+            routine_of(&Command::PidCalibrate { heater: "extruder".into(), target: 230.0 }, None, &plain()),
             Some(Routine::Setup { helper: HelperId::Heaters, step: StepId::Tune, target: Some("extruder".into()) })
         );
-        assert_eq!(routine_of(&Command::SaveConfig, None, false), None, "Save config belongs to whatever is pending");
-        assert_eq!(routine_of(&Command::Home { x: true, y: true, z: true }, None, false), None);
-        assert_eq!(routine_of(&Command::CoolDown, None, false), None);
+        assert_eq!(
+            routine_of(&Command::SaveConfig, None, &plain()),
+            None,
+            "Save config belongs to whatever is pending"
+        );
+        assert_eq!(routine_of(&Command::Home { x: true, y: true, z: true }, None, &plain()), None);
+        assert_eq!(routine_of(&Command::CoolDown, None, &plain()), None);
     }
 
     #[test]
@@ -111,26 +129,37 @@ mod tests {
             (Command::ProbeCalibrate, setup(HelperId::ZHeight, StepId::PaperTest)),
             (Command::ZEndstopCalibrate, setup(HelperId::ZHeight, StepId::PaperTest)),
             (Command::CalibrateEddyDriveCurrent, setup(HelperId::EddyProbe, StepId::Eddy)),
+            (Command::ApplyZOffsetToTap, setup(HelperId::ZHeight, StepId::ApplyOffset)),
         ];
         for (command, expected) in cases {
-            assert_eq!(routine_of(&command, None, false), expected, "{command:?}");
+            assert_eq!(routine_of(&command, None, &plain()), expected, "{command:?}");
         }
     }
 
     #[test]
     fn with_an_eddy_probe_the_paper_test_leads_to_its_helper() {
         let eddy = setup(HelperId::EddyProbe, StepId::Eddy);
-        assert_eq!(routine_of(&Command::CalibrateZ, None, true), eddy);
-        assert_eq!(routine_of(&Command::AcceptCalibration, Some(&manual_probe()), true), eddy);
+        assert_eq!(routine_of(&Command::CalibrateZ, None, &eddy_only()), eddy);
+        assert_eq!(routine_of(&Command::AcceptCalibration, Some(&manual_probe()), &eddy_only()), eddy);
+    }
+
+    #[test]
+    fn beside_a_z_endstop_the_paper_test_is_z_heights_but_accepting_stays_with_the_eddy_probe() {
+        let mut printer = eddy_only();
+        printer.calibration.z_endstop = true;
+        let paper = setup(HelperId::ZHeight, StepId::PaperTest);
+        assert_eq!(routine_of(&Command::ZEndstopCalibrate, None, &printer), paper);
+        let eddy = setup(HelperId::EddyProbe, StepId::Eddy);
+        assert_eq!(routine_of(&Command::AcceptCalibration, Some(&manual_probe()), &printer), eddy);
     }
 
     #[test]
     fn accepting_and_aborting_belong_to_the_running_mode() {
         let paper = setup(HelperId::ZHeight, StepId::PaperTest);
         let screws = setup(HelperId::Leveling, StepId::AdjustScrews);
-        assert_eq!(routine_of(&Command::AcceptCalibration, Some(&manual_probe()), false), paper);
-        assert_eq!(routine_of(&Command::AbortCalibration, Some(&manual_probe()), false), paper);
-        assert_eq!(routine_of(&Command::AcceptCalibration, Some(&bed_screws()), false), screws);
-        assert_eq!(routine_of(&Command::AbortCalibration, None, false), None);
+        assert_eq!(routine_of(&Command::AcceptCalibration, Some(&manual_probe()), &plain()), paper);
+        assert_eq!(routine_of(&Command::AbortCalibration, Some(&manual_probe()), &plain()), paper);
+        assert_eq!(routine_of(&Command::AcceptCalibration, Some(&bed_screws()), &plain()), screws);
+        assert_eq!(routine_of(&Command::AbortCalibration, None, &plain()), None);
     }
 }

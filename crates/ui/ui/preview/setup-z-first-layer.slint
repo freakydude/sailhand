@@ -1,0 +1,14 @@
+// Preview: Routines > Setup, Z height, step First layer with the babystep.
+
+import { AppWindow } from "../app.slint";
+import { Printer, SetupNav } from "../state.slint";
+import { Sample } from "sample.slint";
+
+export component SetupZFirstLayerPreview inherits AppWindow {
+    init => {
+        Sample.calibration();
+        Sample.z-height-steps();
+        SetupNav.step = "first_layer";
+        Printer.z-offset = -0.05;
+    }
+}

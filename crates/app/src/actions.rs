@@ -71,6 +71,7 @@ fn bind_motion(window: &AppWindow, actions: &Actions, service: &PrinterService, 
     }));
     actions.on_reset_z_offset(send(service, || Command::ResetZOffset));
     actions.on_apply_z_offset(send(service, || Command::ApplyZOffset));
+    actions.on_apply_z_offset_to_tap(send(service, || Command::ApplyZOffsetToTap));
     actions.on_save_config(send(service, || Command::SaveConfig));
     actions.on_set_speed_factor(with(service, |service, percent: f32| {
         service.send(Command::SetSpeedFactor { percent: f64::from(percent) })

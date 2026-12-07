@@ -43,6 +43,8 @@ export global Actions {
     callback adjust-z-offset(float);
     callback reset-z-offset();
     callback apply-z-offset();
+    // The same babystep into the `tap_z_offset` of an Eddy probe with tap.
+    callback apply-z-offset-to-tap();
     callback save-config();
     callback calibrate-bed-mesh();
     callback load-bed-mesh(string);

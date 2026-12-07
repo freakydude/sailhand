@@ -1,9 +1,9 @@
 //! The last result of each setup step, noticed from changes in the printer status.
 
-use super::catalog::{HelperId, StepId, Z_OFFSET_SECTIONS, is_eddy_section};
+use super::catalog::{HelperId, StepId, TAP_Z_OFFSET, Z_OFFSET_SECTIONS, is_eddy_section};
 use crate::domain::pid_tuning::pending_values;
 use crate::sources::PrinterStatus;
-use crate::sources::klipper::{PendingSection, ScrewAdjustment, Setup};
+use crate::sources::klipper::{CalibrationMode, PendingSection, ScrewAdjustment, Setup};
 use std::collections::BTreeMap;
 
 /// Which step of which helper a result belongs to; `target` is the heater (or later extruder, tool) it was found for.
@@ -53,6 +53,11 @@ const MESH_PROFILE: &str = "profile";
 /// Highest minus lowest point of the mesh in mm.
 const MESH_RANGE: &str = "range";
 const MESH_RANGE_DECIMALS: usize = 3;
+/// The value of an applied babystep that shifted the Eddy probe's table: the babystep, as no single option shows it.
+pub const TABLE_SHIFT: &str = "babystep";
+/// The option of the Eddy probe's table (`probe_eddy_current.py` `_save_calibration`).
+const EDDY_TABLE: &str = "calibrate";
+const TABLE_SHIFT_DECIMALS: usize = 3;
 const LEVEL_APPLIED: &str = "applied";
 const YES: &str = "yes";
 
@@ -87,6 +92,10 @@ struct Observed {
     screws: Vec<ScrewAdjustment>,
     mesh: Option<MeshSummary>,
     leveling_applied: Option<bool>,
+    /// Klipper waits in `manual_probe`: a Z value that appears now or right after comes from that paper test.
+    manual_probe: bool,
+    /// See [`crate::sources::klipper::EddyProbe::table_shift`].
+    table_shift: Option<f64>,
 }
 
 #[derive(PartialEq)]
@@ -107,6 +116,8 @@ impl Observed {
             screws: calibration.screws.clone(),
             mesh,
             leveling_applied: status.leveling_applied,
+            manual_probe: matches!(calibration.mode, Some(CalibrationMode::ManualProbe { .. })),
+            table_shift: calibration.eddy.as_ref().and_then(|eddy| eddy.table_shift),
         }
     }
 
@@ -140,7 +151,8 @@ fn result(
     (ResultKey { helper, step, target }, StepResult { at, section, values })
 }
 
-/// New or changed pending sections of a paper test, an Eddy calibration or a PID tuning; other sections are none.
+/// New or changed pending sections of a paper test, an applied babystep, an Eddy calibration or a PID tuning; other
+/// sections are none.
 fn pending_results(
     previous: &Observed,
     current: &Observed,
@@ -148,27 +160,64 @@ fn pending_results(
     status: &PrinterStatus,
     now: i64,
 ) -> Vec<(ResultKey, StepResult)> {
-    current
-        .pending
+    let mut results = Vec::new();
+    for pending in &current.pending {
+        let Some(options) = pending.options.as_ref() else { continue };
+        let section = pending.section.as_str();
+        if previous.options_of(section) == Some(options) {
+            continue;
+        }
+        let owned = Some(section.to_owned());
+        if Z_OFFSET_SECTIONS.contains(&section) {
+            // Klipper's `Z_OFFSET_APPLY_*` writes the same option as the paper test; only the mode tells them apart.
+            let step =
+                if previous.manual_probe || current.manual_probe { StepId::PaperTest } else { StepId::ApplyOffset };
+            results.push(result(HelperId::ZHeight, step, None, now, owned, options.clone()));
+        } else if is_eddy_section(setup, section) {
+            results.extend(eddy_results(previous.options_of(section), options, current.table_shift, now, section));
+        } else if pending_values(status, section).is_some() {
+            let target = Some(section.to_owned());
+            results.push(result(HelperId::Heaters, StepId::Tune, target, now, owned, pid_options(options)));
+        }
+    }
+    results
+}
+
+/// The Eddy probe's section changed: an applied babystep (shifted table, new `tap_z_offset`) belongs to Z height,
+/// the rest to the Eddy probe's own calibration.
+fn eddy_results(
+    previous: Option<&Vec<(String, String)>>,
+    options: &[(String, String)],
+    table_shift: Option<f64>,
+    now: i64,
+    section: &str,
+) -> Vec<(ResultKey, StepResult)> {
+    let changed = |name: &str| {
+        let value = |options: &[(String, String)]| options.iter().find(|(option, _)| option == name).cloned();
+        value(options).is_some() && value(options) != previous.and_then(|previous| value(previous))
+    };
+    // A result holds everything a babystep left waiting, so the next one does not drop the earlier.
+    let mut applied: Vec<(String, String)> = table_shift
+        .map(|shift| (TABLE_SHIFT.to_owned(), format!("{shift:.TABLE_SHIFT_DECIMALS$}")))
+        .into_iter()
+        .collect();
+    applied.extend(options.iter().filter(|(option, _)| option == TAP_Z_OFFSET).cloned());
+    let applied_changed = (table_shift.is_some() && changed(EDDY_TABLE)) || changed(TAP_Z_OFFSET);
+    let own: Vec<(String, String)> = options
         .iter()
-        .filter_map(|pending| {
-            let options = pending.options.as_ref()?;
-            let section = pending.section.as_str();
-            if previous.options_of(section) == Some(options) {
-                return None;
-            }
-            let (helper, step, target, values) = if Z_OFFSET_SECTIONS.contains(&section) {
-                (HelperId::ZHeight, StepId::PaperTest, None, options.clone())
-            } else if is_eddy_section(setup, section) {
-                (HelperId::EddyProbe, StepId::Eddy, None, options.clone())
-            } else if pending_values(status, section).is_some() {
-                (HelperId::Heaters, StepId::Tune, Some(section.to_owned()), pid_options(options))
-            } else {
-                return None;
-            };
-            Some(result(helper, step, target, now, Some(section.to_owned()), values))
-        })
-        .collect()
+        .filter(|(option, _)| option != TAP_Z_OFFSET && !(option == EDDY_TABLE && table_shift.is_some()))
+        .cloned()
+        .collect();
+    let own_changed = own.iter().any(|(option, _)| changed(option));
+    let section = Some(section.to_owned());
+    let mut results = Vec::new();
+    if applied_changed {
+        results.push(result(HelperId::ZHeight, StepId::ApplyOffset, None, now, section.clone(), applied));
+    }
+    if own_changed {
+        results.push(result(HelperId::EddyProbe, StepId::Eddy, None, now, section, own));
+    }
+    results
 }
 
 /// Kp, Ki and Kd in this order, with the names and values as Klipper reports them.
@@ -292,10 +341,17 @@ mod tests {
         assert_eq!(watcher.observe(&Setup::default(), &status, 10), [], "still the same value");
     }
 
+    /// Klipper waits in the paper test.
+    fn paper_testing(mut status: PrinterStatus) -> PrinterStatus {
+        status.calibration.mode = Some(CalibrationMode::ManualProbe { z: 0.6, lower: None, upper: None });
+        status
+    }
+
     #[test]
     fn a_new_pending_z_offset_is_a_paper_test_result() {
         let setup = Setup::default();
-        let mut watcher = watching(&setup, &with_pending(vec![pending("probe", &[("z_offset", "0.550")])]));
+        let before = paper_testing(with_pending(vec![pending("probe", &[("z_offset", "0.550")])]));
+        let mut watcher = watching(&setup, &before);
         let status = with_pending(vec![pending("probe", &[("z_offset", "0.600")])]);
         let expected = StepResult { at: 100, section: Some("probe".into()), values: values(&[("z_offset", "0.600")]) };
         assert_eq!(
@@ -307,13 +363,54 @@ mod tests {
     #[test]
     fn a_new_endstop_position_is_a_paper_test_result() {
         let setup = Setup::default();
-        let mut watcher = watching(&setup, &PrinterStatus::default());
+        let mut watcher = watching(&setup, &paper_testing(PrinterStatus::default()));
         let status = with_pending(vec![pending("stepper_z", &[("position_endstop", "0.420")])]);
         let results = watcher.observe(&setup, &status, 5);
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].0, key(HelperId::ZHeight, StepId::PaperTest, None));
         assert_eq!(results[0].1.section.as_deref(), Some("stepper_z"));
         assert_eq!(results[0].1.values, values(&[("position_endstop", "0.420")]));
+    }
+
+    #[test]
+    fn a_new_z_value_outside_the_paper_test_is_an_applied_babystep() {
+        let setup = Setup::default();
+        let mut watcher = watching(&setup, &PrinterStatus::default());
+        let status = with_pending(vec![pending("probe", &[("z_offset", "0.500")])]);
+        let results = watcher.observe(&setup, &status, 5);
+        assert_eq!(results[0].0, key(HelperId::ZHeight, StepId::ApplyOffset, None));
+        assert_eq!(results[0].1.values, values(&[("z_offset", "0.500")]));
+    }
+
+    fn eddy_setup() -> Setup {
+        Setup { probe: true, eddy_probe: Some("eddy".into()), ..Setup::default() }
+    }
+
+    fn with_eddy(options: &[(&str, &str)], table_shift: Option<f64>) -> PrinterStatus {
+        let mut status = with_pending(vec![pending("probe_eddy_current eddy", options)]);
+        let eddy = crate::sources::klipper::EddyProbe { name: "eddy".into(), table_shift, ..Default::default() };
+        status.calibration.eddy = Some(eddy);
+        status
+    }
+
+    #[test]
+    fn a_shifted_eddy_table_or_tap_offset_is_applied_and_a_new_table_a_calibration() {
+        let setup = eddy_setup();
+        let mut watcher = watching(&setup, &PrinterStatus::default());
+        let results = watcher.observe(&setup, &with_eddy(&[("calibrate", "shifted")], Some(-0.05)), 1);
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].0, key(HelperId::ZHeight, StepId::ApplyOffset, None));
+        assert_eq!(results[0].1.values, values(&[("babystep", "-0.050")]));
+
+        let tap = with_eddy(&[("calibrate", "shifted"), ("tap_z_offset", "0.050")], Some(-0.05));
+        let results = watcher.observe(&setup, &tap, 2);
+        assert_eq!(results.len(), 1, "the tap offset is new, the shift stays in the result");
+        assert_eq!(results[0].1.values, values(&[("babystep", "-0.050"), ("tap_z_offset", "0.050")]));
+
+        let mut watcher = watching(&setup, &PrinterStatus::default());
+        let results = watcher.observe(&setup, &with_eddy(&[("calibrate", "measured")], None), 3);
+        assert_eq!(results[0].0, key(HelperId::EddyProbe, StepId::Eddy, None));
+        assert_eq!(results[0].1.values, values(&[("calibrate", "measured")]));
     }
 
     #[test]

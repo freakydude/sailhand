@@ -181,6 +181,8 @@ pub struct MachineProfile {
     /// The probe is an Eddy current probe (`[probe_eddy_current eddy]`, as on Frank's Voron): no `PROBE_CALIBRATE`, but
     /// the setup steps of `docs/Eddy_Probe.md`.
     pub eddy: bool,
+    /// The Eddy section has `tap_threshold` configured from the start (`--eddy-tap`, as on Frank's Voron).
+    pub eddy_tap: bool,
     /// An encoder on the Happy Hare machine (`mmu.encoder`, `mmu.sensors.encoder`).
     pub encoder: bool,
     /// Moonraker's `[history]` component is loaded (it is by default in a normal install; `server.history.*` exists
@@ -272,6 +274,7 @@ impl MachineProfile {
             error_gcode_pause: false,
             buffer: BufferKind::Proportional,
             eddy: false,
+            eddy_tap: false,
             encoder: false,
             history: true,
             gcode_help: true,
@@ -305,6 +308,7 @@ impl MachineProfile {
             error_gcode_pause: false,
             buffer: BufferKind::Proportional,
             eddy: true,
+            eddy_tap: false,
             encoder: false,
             history: true,
             gcode_help: true,
@@ -338,6 +342,7 @@ impl MachineProfile {
             error_gcode_pause: false,
             buffer: BufferKind::Proportional,
             eddy: false,
+            eddy_tap: false,
             encoder: false,
             history: true,
             gcode_help: true,
@@ -436,6 +441,14 @@ impl MachineProfile {
     /// A round bed, as on a delta: the bed mesh has a radius and only the points inside the circle are probed.
     pub fn with_round_bed(self) -> Self {
         Self { round_bed: true, ..self }
+    }
+
+    /// The Eddy probe has `tap_threshold` configured (pe l.782). Only for profiles with an Eddy probe.
+    pub fn with_eddy_tap(self) -> Result<Self, String> {
+        if !self.eddy {
+            return Err("--eddy-tap only applies to the profile voron".to_owned());
+        }
+        Ok(Self { eddy_tap: true, ..self })
     }
 
     /// Long but realistic names and texts everywhere the UI shows them (`--long-names`).

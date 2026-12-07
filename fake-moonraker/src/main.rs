@@ -11,7 +11,7 @@ const DEFAULT_TIME_SCALE: f64 = 10.0;
 const DEFAULT_MMU_GATES: usize = 4;
 const USAGE: &str = "Usage: fake-moonraker [--port <port>] [--time-scale <factor>] \
     [--profile basic|voron|happy-hare|ercf|happy-hare-encoder|happy-hare-co|happy-hare-to|toolchanger|toolchanger-required|happy-hare-units|toolchanger-mmu|toolchanger-mixed|afc|afc-toolchanger] \
-    [--gates <1-16>, only for the Happy Hare profiles] [--auth <user>:<password>] [--tls] [--no-history] [--no-gcode-help] [--round-bed] \
+    [--gates <1-16>, only for the Happy Hare profiles] [--auth <user>:<password>] [--tls] [--no-history] [--no-gcode-help] [--eddy-tap, only for the profile voron] [--round-bed] \
     [--long-names, long but realistic names and texts, with every profile] \
     [--spoolman-mode off|readonly|push|pull, only for the Happy Hare profiles] \
     [--no-spoolman, only for the profiles afc, afc-toolchanger, toolchanger and toolchanger-required]";
@@ -46,6 +46,7 @@ struct Options {
     spoolman_mode: Option<SpoolmanMode>,
     no_spoolman: bool,
     long_names: bool,
+    eddy_tap: bool,
 }
 
 impl Options {
@@ -55,6 +56,11 @@ impl Options {
         let profile = if self.no_gcode_help { profile.without_gcode_help() } else { profile };
         let profile = if self.round_bed { profile.with_round_bed() } else { profile };
         let profile = if self.long_names { profile.with_long_names() } else { profile };
+        let profile = match (self.eddy_tap, &self.profile) {
+            (true, Profile::Voron) => profile.with_eddy_tap()?,
+            (true, _) => return Err("--eddy-tap only applies to the profile voron".to_owned()),
+            (false, _) => profile,
+        };
         let profile = match self.spoolman_mode {
             Some(mode) => profile.with_spoolman_mode(mode)?,
             None => profile,
@@ -96,6 +102,7 @@ fn parse_options(mut args: impl Iterator<Item = String>) -> Result<Options, Stri
         spoolman_mode: None,
         no_spoolman: false,
         long_names: false,
+        eddy_tap: false,
     };
 
     while let Some(flag) = args.next() {
@@ -118,6 +125,10 @@ fn parse_options(mut args: impl Iterator<Item = String>) -> Result<Options, Stri
             }
             "--no-spoolman" => {
                 options.no_spoolman = true;
+                continue;
+            }
+            "--eddy-tap" => {
+                options.eddy_tap = true;
                 continue;
             }
             "--long-names" => {
@@ -227,6 +238,25 @@ async fn main() -> ExitCode {
         Err(message) => {
             eprintln!("{message}\n{USAGE}");
             ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn profile_of(args: &[&str]) -> Result<MachineProfile, String> {
+        parse_options(args.iter().map(|arg| (*arg).to_owned()))?.machine_profile()
+    }
+
+    #[test]
+    fn eddy_tap_is_valid_for_the_voron_profile_only() {
+        assert!(profile_of(&["--profile", "voron", "--eddy-tap"]).unwrap().eddy_tap);
+        assert!(profile_of(&["--eddy-tap"]).unwrap().eddy_tap);
+        assert!(!profile_of(&["--profile", "voron"]).unwrap().eddy_tap);
+        for profile in ["basic", "happy-hare", "toolchanger", "afc"] {
+            assert!(profile_of(&["--profile", profile, "--eddy-tap"]).is_err(), "{profile}");
         }
     }
 }

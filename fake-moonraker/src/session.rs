@@ -399,6 +399,7 @@ const AFC_COMMANDS: [&str; 12] = [
 const AFC_TOOLCHANGER_PREFIX: &str = "AFC_Toolchanger ";
 const AFC_TOOLCHANGER_COMMANDS: [&str; 1] = ["AFC_UNSELECT_TOOL"];
 
+const Z_OFFSET_APPLY_PROBE_COMMAND: &str = "Z_OFFSET_APPLY_PROBE";
 const MMU_SPOOLMAN_COMMAND: &str = "MMU_SPOOLMAN";
 
 /// Klipper's command list: a few of its own commands, every macro, and Happy Hare's tool commands (one per gate).
@@ -415,6 +416,10 @@ fn gcode_help(backend: &Backend) -> Value {
     // Klipper lists the renamed original with this text (`gcode_macro.py` `handle_connect`, l.169).
     for (name, original) in backend.with_printer(|printer| printer.renamed_macros()) {
         help.insert(original.to_owned(), json!(format!("Renamed builtin of '{name}'")));
+    }
+    if backend.with_printer(|printer| printer.has_probe()) {
+        // probe.py l.170 (`[probe]`) and pe l.315 (Eddy probe).
+        help.insert(Z_OFFSET_APPLY_PROBE_COMMAND.to_owned(), json!("Adjust the probe's z_offset"));
     }
     for command in backend.with_printer(|printer| printer.toolchanger_commands()) {
         help.insert(command.to_owned(), json!("Klipper command"));
@@ -683,6 +688,18 @@ mod tests {
         assert_eq!(entry["type"], "response");
         assert_eq!(entry["message"].as_str().unwrap().lines().count(), 9);
         assert!(entry["message"].as_str().unwrap().starts_with("Available commands:\nG0, G1"));
+    }
+
+    #[test]
+    fn profiles_with_a_probe_list_z_offset_apply_probe_in_gcode_help() {
+        for profile in [MachineProfile::basic(), MachineProfile::voron(), MachineProfile::happy_hare(4)] {
+            let backend = Backend::with_profile(1.0, profile);
+            let mut session = Session::new(1);
+
+            let reply = exchange(&mut session, &backend, call("printer.gcode.help", json!({})));
+
+            assert_eq!(reply["result"]["Z_OFFSET_APPLY_PROBE"], "Adjust the probe's z_offset");
+        }
     }
 
     #[test]
