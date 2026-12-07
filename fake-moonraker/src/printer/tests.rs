@@ -1055,3 +1055,39 @@ fn eddy_tap_configures_the_tap_threshold_from_the_start() {
     assert_eq!(eddy_section(&tap, "config")["tap_threshold"], "0.582");
     assert!(MachineProfile::basic().with_eddy_tap().is_err());
 }
+
+#[test]
+fn only_the_voron_profile_configures_axis_twist_and_exclude_object_without_listing_twist() {
+    let voron = Printer::with_profile(1.0, MachineProfile::voron());
+    let settings = &voron.configfile_json()["settings"];
+    assert_eq!(settings["axis_twist_compensation"]["calibrate_y"], 150.0);
+    assert!(settings["exclude_object"].is_object());
+    // The module has no `get_status`, so `printer.objects.list` does not show it.
+    assert!(!names(&voron).contains(&"axis_twist_compensation".to_owned()));
+    let basic = Printer::with_profile(1.0, MachineProfile::basic());
+    assert!(basic.configfile_json()["settings"].get("axis_twist_compensation").is_none());
+    assert!(basic.configfile_json()["settings"].get("exclude_object").is_none());
+}
+
+#[test]
+fn axis_twist_and_adaptive_mesh_work_through_g_code() {
+    let mut voron = Printer::with_profile(1.0, MachineProfile::voron());
+    run(&mut voron, "G28").unwrap();
+    run(&mut voron, "AXIS_TWIST_COMPENSATION_CALIBRATE SAMPLE_COUNT=2").unwrap();
+    for _ in 0..2 {
+        run(&mut voron, "TESTZ Z=-0.1\nACCEPT").unwrap();
+    }
+    let console = voron.take_console().join("\n");
+    assert!(console.contains("Probing point 2 of 2") && console.contains("Calibration complete"), "{console}");
+    assert!(voron.configfile_json()["save_config_pending_items"]["axis_twist_compensation"].is_object());
+
+    run(&mut voron, "SAVE_CONFIG").unwrap();
+    run(&mut voron, "BED_MESH_CALIBRATE ADAPTIVE=1").unwrap();
+    assert!(voron.take_console().is_empty(), "no objects defined yet");
+    assert_eq!(voron.status()["bed_mesh"]["profile_name"], "default");
+
+    let mut basic = Printer::with_profile(1.0, MachineProfile::basic());
+    run(&mut basic, "G28\nBED_MESH_CALIBRATE ADAPTIVE=1").unwrap();
+    assert_eq!(basic.take_console(), ["Exclude objects not enabled. Using full mesh..."]);
+    assert!(run(&mut basic, "AXIS_TWIST_COMPENSATION_CALIBRATE").is_err());
+}

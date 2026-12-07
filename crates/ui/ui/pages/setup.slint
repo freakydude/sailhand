@@ -8,7 +8,7 @@ import { Theme } from "../theme.slint";
 import { Units } from "../units.slint";
 import { Icons } from "../icons.slint";
 import { StateIcons } from "../state-icons.slint";
-import { Dialogs, Place, Printer, SetupHelperItem, SetupNav, SetupStepItem } from "../state.slint";
+import { Dialogs, Place, Printer, SetupHelperItem, SetupInputItem, SetupNav, SetupStepItem } from "../state.slint";
 import { Severity } from "../structs.slint";
 import { Highlight } from "../components/jump.slint";
 import { ButtonKind, IconButton, ScrollList, TextWithValue } from "../components/controls.slint";
@@ -243,6 +243,7 @@ component HelperView inherits VerticalLayout {
     in property <float> pid-target;
     callback open-targets();
     callback edit-pid-target();
+    callback edit-input(SetupInputItem);
     property <length> list-width: 220px;
     property <length> row-step: Theme.row-height-small + Theme.spacing;
 
@@ -319,6 +320,7 @@ component HelperView inherits VerticalLayout {
                     step: step;
                     pid-target: root.pid-target;
                     edit-pid-target => { root.edit-pid-target(); }
+                    edit-input(input) => { root.edit-input(input); }
                 }
             }
         }
@@ -330,6 +332,8 @@ export component SetupTab inherits Rectangle {
     // bed, nothing for another heater). Typed values are forgotten with the heater.
     property <string> object: Printer.history-object;
     property <bool> typed;
+    // The core input the keypad edits.
+    property <SetupInputItem> input;
     property <float> typed-target;
     property <float> pid-target: root.typed ? root.typed-target : Printer.history-pid-target;
     property <int> dismissals: Dialogs.dismissals;
@@ -344,6 +348,11 @@ export component SetupTab inherits Rectangle {
         edit-pid-target => {
             pid-entry.text = root.pid-target > 0 ? round(root.pid-target) : "";
             pid-entry.open = true;
+        }
+        edit-input(input) => {
+            root.input = input;
+            input-entry.text = input.shown != "" ? input.value.to-fixed(input.decimals) : "";
+            input-entry.open = true;
         }
     }
 
@@ -393,6 +402,18 @@ export component SetupTab inherits Rectangle {
             if (text.is-float()) {
                 root.typed-target = text.to-float();
                 root.typed = true;
+            }
+        }
+    }
+
+    input-entry := NumberEntryDialog {
+        unit: root.input.unit;
+        title: root.input.label;
+        hint: root.input.max > root.input.min ? root.input.min.to-fixed(root.input.decimals) + " – " + root.input.max.to-fixed(root.input.decimals) + (root.input.unit != "" ? " " + root.input.unit : "") : "";
+        hint-warning: self.text.is-float() && root.input.max > root.input.min && (self.text.to-float() < root.input.min || self.text.to-float() > root.input.max);
+        accepted(text) => {
+            if (text.is-float()) {
+                Actions.setup-input(root.input.key, text.to-float());
             }
         }
     }

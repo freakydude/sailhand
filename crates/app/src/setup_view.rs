@@ -4,17 +4,21 @@
 use crate::calibration_view::screw_item;
 use crate::history_view::label;
 use crate::items::replace_rows;
-use crate::{AppWindow, Printer, ScrewItem, SetupHelperItem, SetupNav, SetupStepItem, SetupValueItem};
+use crate::setup_detail;
+use crate::{AppWindow, Printer, ScrewItem, SetupActionItem, SetupHelperItem, SetupNav, SetupStepItem, SetupValueItem};
 use chrono::{DateTime, Local, TimeZone};
+use sailhand_core::Command;
 use sailhand_core::domain::pid_tuning::PidTuning;
 use sailhand_core::domain::setup::stored_screws;
 use sailhand_core::domain::setup::{
-    Availability, Group, Helper, HelperId, ResultKey, SetupResults, Step, StepId, StepResult, TABLE_SHIFT,
-    TAP_Z_OFFSET, Z_OFFSET_SECTIONS, catalog, is_eddy_section, offers_tap_offset,
+    Availability, Group, Helper, HelperId, ResultKey, SetupResults, Step, StepDetail, StepId, StepInputs, StepResult,
+    TABLE_SHIFT, TAP_Z_OFFSET, Z_OFFSET_SECTIONS, catalog, eddy_step_values, find_action, is_eddy_section,
+    mesh_profile_not_loaded, offers_tap_offset, step_detail,
 };
 use sailhand_core::sources::PrinterStatus;
 use sailhand_core::sources::klipper::{Leveling, ScrewAdjustment, Setup, ZReference};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use std::cell::RefCell;
 use std::fmt::Display;
 use std::rc::Rc;
 
@@ -42,6 +46,10 @@ pub struct SetupView {
     targets: Rc<VecModel<SharedString>>,
     target_labels: Rc<VecModel<SharedString>>,
     screws: Rc<VecModel<ScrewItem>>,
+    actions: Rc<VecModel<SetupActionItem>>,
+    notes: Rc<VecModel<SharedString>>,
+    output: Rc<VecModel<SharedString>>,
+    inputs: RefCell<StepInputs>,
 }
 
 impl SetupView {
@@ -52,6 +60,9 @@ impl SetupView {
         printer.set_setup_targets(ModelRc::from(self.targets.clone()));
         printer.set_setup_target_labels(ModelRc::from(self.target_labels.clone()));
         printer.set_setup_screws(ModelRc::from(self.screws.clone()));
+        printer.set_setup_actions(ModelRc::from(self.actions.clone()));
+        printer.set_setup_notes(ModelRc::from(self.notes.clone()));
+        printer.set_setup_output(ModelRc::from(self.output.clone()));
     }
 
     /// Shows what this printer offers and corrects the choice where it points at something that is gone.
@@ -78,6 +89,9 @@ impl SetupView {
             ),
             None => Default::default(),
         };
+        let detail = open.map(|helper| self.detail(helper, &choice, setup, status)).unwrap_or_default();
+        replace_rows(&self.actions, detail.actions.iter().map(setup_detail::action_item).collect());
+        replace_rows(&self.notes, detail.notes.iter().map(|note| setup_detail::note_text(*note).into()).collect());
         let (screws, measured) = screw_rows(&context);
         replace_rows(&self.screws, screws.iter().map(screw_item).collect());
         let printer = window.global::<Printer>();
@@ -89,6 +103,33 @@ impl SetupView {
         let labels = targets.iter().map(|object| label(status, object).into()).collect();
         replace_rows(&self.targets, targets.into_iter().map(Into::into).collect());
         replace_rows(&self.target_labels, labels);
+    }
+
+    /// The command of the open step's action `key`, if the step has it and a print allows it now.
+    pub fn action_command(
+        &self,
+        window: &AppWindow,
+        setup: &Setup,
+        status: &PrinterStatus,
+        key: &str,
+    ) -> Option<Command> {
+        let nav = window.global::<SetupNav>();
+        let choice =
+            Choice { helper: nav.get_helper().into(), step: nav.get_step().into(), target: nav.get_target().into() };
+        let helpers = catalog(setup, status);
+        let helper = helpers.iter().find(|helper| helper.id.key() == choice.helper)?;
+        let detail = self.detail(helper, &choice, setup, status);
+        let action = find_action(&detail, key)?;
+        (action.availability == Availability::Ready).then(|| action.command.clone())
+    }
+
+    fn detail(&self, helper: &Helper, choice: &Choice, setup: &Setup, status: &PrinterStatus) -> StepDetail {
+        helper
+            .steps
+            .iter()
+            .find(|step| step.id.key() == choice.step)
+            .map(|step| step_detail(setup, status, helper, step, &choice.target, &self.inputs.borrow()))
+            .unwrap_or_default()
     }
 
     /// A jump from a message: `helper/step/target`, parts left empty where the message does not name them.
@@ -156,7 +197,7 @@ where
             group: group_title(helper.group).into(),
             title: helper_title(helper.id).into(),
             state: helper_state(helper, status, results, now).into(),
-            attention: helper.pending,
+            attention: helper.pending || (helper.id == HelperId::BedMesh && mesh_profile_not_loaded(status)),
         })
         .collect()
 }
@@ -194,6 +235,7 @@ where
         },
         HelperId::BedMesh => match status.calibration.bed_mesh.as_ref().map(|mesh| mesh.active.as_str()) {
             Some(active) if !active.is_empty() => active.to_owned(),
+            _ if mesh_profile_not_loaded(status) => "Profile not loaded".to_owned(),
             _ => "No mesh loaded".to_owned(),
         },
         other => results.latest_of(other).map(|result| time_text(result.at, now)).unwrap_or_default(),
@@ -217,11 +259,16 @@ fn step_title(step: StepId, setup: &Setup) -> &'static str {
         StepId::PaperTest => "Paper test",
         StepId::FirstLayer => "First layer",
         StepId::ApplyOffset => "Apply offset",
-        StepId::Eddy => "Calibrate",
+        StepId::DriveCurrent => "Drive current",
+        StepId::FirstSetup => "First setup",
+        StepId::ZHeights => "Z heights",
+        StepId::TapThreshold => "Tap",
+        StepId::Drift => "Drift",
         StepId::Level if setup.leveling == Some(Leveling::QuadGantry) => "Quad gantry level",
         StepId::Level => "Z tilt",
         StepId::MeasureScrews => "Measure screws",
         StepId::AdjustScrews => "Adjust screws",
+        StepId::AxisTwist => "Axis twist",
         StepId::MeasureMesh => "Measure",
         StepId::MeshProfiles => "Profiles",
         StepId::Tune => "Tune",
@@ -299,6 +346,7 @@ fn lock_text(step: &Step) -> &'static str {
     match step.availability {
         Availability::Ready => "",
         Availability::Locked(_) => LOCKED_TEXT,
+        Availability::NeedsInput => "",
     }
 }
 
@@ -314,9 +362,17 @@ fn result_text(step: StepId, result: &StepResult) -> String {
             _ => String::new(),
         },
         StepId::MeasureScrews => format!("{} screws", result.values.len()),
+        StepId::AxisTwist => twist_text(value("z_compensations"), "X")
+            .or_else(|| twist_text(value("zy_compensations"), "Y"))
+            .unwrap_or_default(),
         StepId::Level => "applied".to_owned(),
         _ => result.values.first().map(|(name, value)| format!("{name} {value}")).unwrap_or_default(),
     }
+}
+
+/// `X · 3 points` from the list of compensations of an axis.
+fn twist_text(compensations: Option<&str>, axis: &str) -> Option<String> {
+    compensations.map(|list| format!("{axis} · {} points", list.split(',').count()))
 }
 
 /// [`live_values`] without what the other Z height step found: the paper test and applying write the same option.
@@ -353,12 +409,12 @@ fn live_values<Tz: TimeZone>(
             values.extend(applied_eddy_values(context.status));
             values
         }
-        StepId::Eddy => {
+        StepId::DriveCurrent | StepId::ZHeights | StepId::TapThreshold => {
             // An applied babystep waits in the same section but belongs to Z height.
             let shifted = applied_eddy_values(context.status).iter().any(|(name, _)| name == TABLE_SHIFT);
             let mut values = section_options(&|section| is_eddy_section(context.setup, section));
-            values.retain(|(option, _)| option != TAP_Z_OFFSET && !(shifted && option == EDDY_TABLE));
-            values
+            values.retain(|(option, _)| !(shifted && option == EDDY_TABLE));
+            eddy_step_values(step.id, &values)
         }
         StepId::Tune if helper.targets.iter().any(|candidate| candidate == target) => {
             match PidTuning::of(context.status, target).and_then(|tuning| tuning.pending) {
@@ -454,7 +510,15 @@ where
     if step.id == StepId::Tune {
         return tune_items(helper, &choice.target, context);
     }
-    if !matches!(step.id, StepId::PaperTest | StepId::ApplyOffset | StepId::Eddy | StepId::MeasureMesh) {
+    if !matches!(
+        step.id,
+        StepId::PaperTest
+            | StepId::ApplyOffset
+            | StepId::DriveCurrent
+            | StepId::ZHeights
+            | StepId::TapThreshold
+            | StepId::MeasureMesh
+    ) {
         return Vec::new();
     }
     let mut values = own_live_values(helper, step, &choice.target, context);

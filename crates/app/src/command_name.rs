@@ -67,7 +67,9 @@ pub fn command_name(command: &Command) -> String {
         Command::LoadFilament => "Load Filament".to_owned(),
         Command::UnloadFilament => "Unload Filament".to_owned(),
         Command::RunMacro { name } => name.clone(),
-        Command::RunGcode { script } => script.lines().next().unwrap_or_default().to_owned(),
+        Command::RunGcode { script } | Command::SetupScript { script, .. } => {
+            script.lines().next().unwrap_or_default().to_owned()
+        }
         Command::ExcludeObject { .. } => "Exclude Object".to_owned(),
         Command::SetFilamentSensor { .. } => "Set Filament Sensor".to_owned(),
         Command::MmuSelectGate { .. } => "MMU Select Gate".to_owned(),

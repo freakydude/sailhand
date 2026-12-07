@@ -1,0 +1,66 @@
+// The choice of the bed mesh to measure: the whole bed, or around the objects of the last file (adaptive). Opened from
+// the Routines › Setup step "Measure mesh" when the core offers the adaptive run (`measure_adaptive`).
+
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Actions, MeshMeasureDialog, Printer } from "../state.slint";
+import { IconButton, Note } from "controls.slint";
+import { DialogHeader, DialogPanel, Scrim } from "dialog.slint";
+
+export component MeshMeasureDialogView inherits Scrim {
+    property <bool> ready: Printer.ready;
+    visible: MeshMeasureDialog.open;
+
+    changed ready => {
+        if (!root.ready) { MeshMeasureDialog.open = false; }
+    }
+
+    DialogPanel {
+        width: 440px;
+        height: 2 * Theme.dialog-padding + 3 * Theme.touch + 2 * Theme.spacing + 40px;
+        x: (parent.width - self.width) / 2;
+        y: Theme.dialog-inset;
+        VerticalLayout {
+            padding: Theme.dialog-padding;
+            spacing: Theme.spacing;
+            DialogHeader {
+                title: @tr("Measure mesh");
+                close => { MeshMeasureDialog.open = false; }
+            }
+            HorizontalLayout {
+                spacing: Theme.spacing;
+                IconButton {
+                    horizontal-stretch: 1;
+                    height: 2 * Theme.touch;
+                    icon: Icons.calibration-bed-mesh;
+                    text: @tr("Full");
+                    clicked => {
+                        MeshMeasureDialog.open = false;
+                        Actions.calibrate-bed-mesh();
+                    }
+                }
+                // The core's action decides: without it there is no choice, and its `enabled` greys the button.
+                Rectangle {
+                    horizontal-stretch: 1;
+                    height: 2 * Theme.touch;
+                    for action in Printer.setup-actions: Rectangle {
+                        width: parent.width;
+                        height: parent.height;
+                        if action.key == "measure_adaptive": IconButton {
+                            width: parent.width;
+                            height: parent.height;
+                            icon: Icons.calibration-bed-mesh;
+                            text: @tr("Adaptive");
+                            enabled: action.enabled;
+                            clicked => {
+                                MeshMeasureDialog.open = false;
+                                Actions.setup-action("measure_adaptive");
+                            }
+                        }
+                    }
+                }
+            }
+            Note { text: @tr("Adaptive measures around the objects of the last file. A mesh over objects is used once and not saved."); }
+        }
+    }
+}

@@ -18,6 +18,10 @@ use std::sync::Arc;
 /// The sections a probe with a `z_offset` is configured in.
 const PROBE_SECTIONS: [&str; 4] = ["probe", "bltouch", "smart_effector", "load_cell_probe"];
 const HEATER_FIELDS: &[&str] = &["temperature", "target", "power"];
+/// The object of a probe's drift calibration, named like the probe (`temperature_probe.py` l.126-134).
+pub const DRIFT_PREFIX: &str = "temperature_probe ";
+/// The Z endstop pin of a probe that homes Z (`docs/Eddy_Probe.md` l.363-365).
+const PROBE_Z_ENDSTOP: &str = "probe:z_virtual_endstop";
 /// The lists of `heaters` that tell the sensors apart from the heaters, see [`heaters::listed_sensors`].
 pub(crate) const HEATERS_LISTS: &[&str] = &["available_heaters", "available_sensors", "available_monitors"];
 
@@ -75,6 +79,19 @@ pub struct Setup {
     pub z_position_endstop: Option<f64>,
     /// Klipper commands a macro replaced (`rename_existing`), in upper case; from `printer.gcode.help`.
     pub renamed_builtins: BTreeSet<String>,
+    /// Every command Klipper lists in `printer.gcode.help`, in upper case; empty until asked.
+    pub known_commands: BTreeSet<String>,
+    /// `[temperature_probe <name>]` with the name of the Eddy probe: its drift calibration
+    /// (`temperature_probe.py` l.126-134).
+    pub eddy_drift: bool,
+    /// `[stepper_z]` homes with `probe:z_virtual_endstop`: the probe needs its Z heights before Z can home
+    /// (`docs/Eddy_Probe.md` l.361-370).
+    pub z_homes_by_probe: bool,
+    /// `[force_move]` with `enable_force_move: True`: only then `SET_KINEMATIC_POSITION` exists
+    /// (`klippy/extras/force_move.py` l.42-47).
+    pub force_move: bool,
+    /// `max_temp` of the Eddy probe's `[temperature_probe]` (°C).
+    pub drift_max_temp: Option<f64>,
 }
 
 /// What sets the nozzle's Z zero, and so where a paper test or an applied babystep writes its value.
@@ -108,7 +125,8 @@ impl Setup {
     pub fn from_objects<'a>(names: impl IntoIterator<Item = &'a str>) -> Self {
         let mut setup = Self::default();
         let mut leveling_objects = Vec::new();
-        for name in names {
+        let objects: Vec<&str> = names.into_iter().collect();
+        for &name in &objects {
             setup.calibration.note_object(name);
             let (kind, instance) = name.split_once(' ').map_or((name, None), |(kind, instance)| (kind, Some(instance)));
             match (kind, instance) {
@@ -131,6 +149,7 @@ impl Setup {
             }
         }
         setup.leveling = Leveling::detect(&leveling_objects);
+        setup.eddy_drift = setup.eddy_probe.as_ref().is_some_and(|name| setup.has_drift_object(&objects, name));
         setup.macros.sort();
         setup
     }
@@ -153,6 +172,24 @@ impl Setup {
             self.eddy_probe = eddy::configured_name(settings).map(str::to_owned);
             self.probe |= self.eddy_probe.is_some();
         }
+        let text = |object: &str, key: &str| section(object).and_then(|values| values.get(key)).and_then(Value::as_str);
+        self.z_homes_by_probe =
+            text("stepper_z", "endstop_pin").is_some_and(|pin| pin.trim().starts_with(PROBE_Z_ENDSTOP));
+        self.force_move = section("force_move")
+            .and_then(|values| values.get("enable_force_move"))
+            .and_then(Value::as_bool)
+            .unwrap_or_default();
+        self.drift_max_temp =
+            self.eddy_probe.as_ref().and_then(|name| value(&format!("{DRIFT_PREFIX}{name}"), "max_temp"));
+    }
+
+    fn has_drift_object(&self, objects: &[&str], eddy: &str) -> bool {
+        objects.iter().any(|object| object.strip_prefix(DRIFT_PREFIX) == Some(eddy))
+    }
+
+    /// Whether Klipper lists `command` in `printer.gcode.help`.
+    pub fn knows_command(&self, command: &str) -> bool {
+        self.known_commands.contains(&command.to_ascii_uppercase())
     }
 
     pub fn white_channel(&self, led: &str) -> WhiteChannel {
@@ -248,7 +285,13 @@ impl Setup {
             subscription.add(heater, None);
         }
         for sensor in &self.temperature_sensors {
-            subscription.add(sensor, Some(&["temperature", "measured_min_temp", "measured_max_temp"]));
+            // A probe's drift calibration runs while `in_calibration` (`temperature_probe.py` l.446-462).
+            let fields: &[&str] = if sensor.starts_with(DRIFT_PREFIX) {
+                &["temperature", "measured_min_temp", "measured_max_temp", "in_calibration"]
+            } else {
+                &["temperature", "measured_min_temp", "measured_max_temp"]
+            };
+            subscription.add(sensor, Some(fields));
         }
         for fan in &self.fans {
             subscription.add(fan, Some(&["speed", "rpm"]));
@@ -283,6 +326,11 @@ pub fn renamed_builtins(help: &Value) -> BTreeSet<String> {
         .filter_map(|text| text.strip_prefix(MARK)?.strip_suffix('\''))
         .map(str::to_ascii_uppercase)
         .collect()
+}
+
+/// Every command of the answer of `printer.gcode.help`, in upper case.
+pub fn command_names(help: &Value) -> BTreeSet<String> {
+    help.as_object().into_iter().flat_map(|commands| commands.keys()).map(|key| key.to_ascii_uppercase()).collect()
 }
 
 /// The tool numbers of the `T<n>` commands in the answer of `printer.gcode.help` (command → help text), sorted.

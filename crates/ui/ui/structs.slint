@@ -71,6 +71,30 @@ export struct SetupValueItem {
     config: string,
 }
 
+// A button the core adds to the open Setup step beside its fixed ones. `icon` is a word (probe, mesh, home, heat,
+// extrude, set, buzz, save, run); a non-empty `confirm-title` asks first, with the text and the button given.
+export struct SetupActionItem {
+    key: string,
+    label: string,
+    icon: string,
+    enabled: bool,
+    confirm-title: string,
+    confirm-text: string,
+    confirm-button: string,
+}
+
+// A number the person enters for the open Setup step; `shown` is the formatted value, empty until entered.
+export struct SetupInputItem {
+    key: string,
+    label: string,
+    value: float,
+    shown: string,
+    unit: string,
+    min: float,
+    max: float,
+    decimals: int,
+}
+
 export struct HeaterItem {
     object: string,
     label: string,

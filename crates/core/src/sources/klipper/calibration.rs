@@ -4,6 +4,7 @@
 
 use super::bed_mesh::{self, BedMesh};
 use super::eddy::EddyProbe;
+use super::setup::DRIFT_PREFIX;
 use crate::sources::fields::{count, number, text};
 use crate::sources::objects::ObjectStore;
 use serde_json::Value;
@@ -19,6 +20,29 @@ pub struct CalibrationSetup {
     pub bed_screws: bool,
     /// `[stepper_z]` with `position_endstop`: only then Klipper registers `Z_ENDSTOP_CALIBRATE` (`manual_probe.py`).
     pub z_endstop: bool,
+    /// `[exclude_object]`: `BED_MESH_CALIBRATE ADAPTIVE=1` measures only around the objects of the file
+    /// (`bed_mesh.py` l.454-463).
+    pub exclude_object: bool,
+    /// The axes `AXIS_TWIST_COMPENSATION_CALIBRATE` can measure: X needs `calibrate_start_x`, `calibrate_end_x` and
+    /// `calibrate_y`, Y the same the other way round (`axis_twist_compensation.py` l.28-45, l.180-186).
+    pub axis_twist: Vec<TwistAxis>,
+}
+
+/// An axis of `[axis_twist_compensation]`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TwistAxis {
+    X,
+    Y,
+}
+
+impl TwistAxis {
+    /// The value of `AXIS=`; Klipper takes only upper case.
+    pub fn letter(self) -> &'static str {
+        match self {
+            Self::X => "X",
+            Self::Y => "Y",
+        }
+    }
 }
 
 impl CalibrationSetup {
@@ -28,12 +52,23 @@ impl CalibrationSetup {
             "bed_mesh" => self.bed_mesh = true,
             "screws_tilt_adjust" => self.screws_tilt = true,
             "bed_screws" => self.bed_screws = true,
+            "exclude_object" => self.exclude_object = true,
             _ => {}
         }
     }
 
     pub(super) fn apply_settings(&mut self, settings: Option<&Value>) {
         self.z_endstop = settings.and_then(|settings| settings.pointer("/stepper_z/position_endstop")).is_some();
+        let twist = settings.and_then(|settings| settings.get("axis_twist_compensation"));
+        let has_all = |keys: [&str; 3]| twist.is_some_and(|twist| keys.iter().all(|key| twist.get(key).is_some()));
+        self.axis_twist = [
+            (TwistAxis::X, ["calibrate_start_x", "calibrate_end_x", "calibrate_y"]),
+            (TwistAxis::Y, ["calibrate_start_y", "calibrate_end_y", "calibrate_x"]),
+        ]
+        .into_iter()
+        .filter(|(_, keys)| has_all(*keys))
+        .map(|(axis, _)| axis)
+        .collect();
     }
 }
 
@@ -63,8 +98,9 @@ pub struct ScrewAdjustment {
     pub turns: String,
 }
 
-/// A screw that needs less than this many clock minutes (`00:10`, a sixth of a turn) counts as level.
-const LEVEL_BELOW_MINUTES: u32 = 10;
+/// A screw that needs less than this many clock minutes counts as level: Klipper's guide repeats the measurement until
+/// every adjustment is under 6 minutes (`docs/Manual_Level.md` l.192-193).
+const LEVEL_BELOW_MINUTES: u32 = 6;
 
 impl ScrewAdjustment {
     /// The turn in clock minutes (`01:15` is 75); `None` if the text is not `HH:MM`.
@@ -73,7 +109,7 @@ impl ScrewAdjustment {
         Some(hours.parse::<u32>().ok()? * 60 + minutes.parse::<u32>().ok()?)
     }
 
-    /// Whether the screw needs so little that it counts as done: under `00:10`. The base screw is never turned.
+    /// Whether the screw needs so little that it counts as done: under `00:06`. The base screw is never turned.
     pub fn is_level(&self) -> bool {
         !self.is_base && self.turn_minutes().is_some_and(|minutes| minutes < LEVEL_BELOW_MINUTES)
     }
@@ -104,6 +140,11 @@ pub struct CalibrationState {
     pub pending: Vec<PendingSection>,
     /// The setup of an Eddy current probe, if the printer has one.
     pub eddy: Option<EddyProbe>,
+    /// The drift calibration of the Eddy probe runs (`temperature_probe <name>`.`in_calibration`); between its paper
+    /// tests it waits for `TEMPERATURE_PROBE_NEXT` or `TEMPERATURE_PROBE_COMPLETE`.
+    pub drift_running: bool,
+    /// The temperature of the Eddy probe's drift sensor (°C).
+    pub drift_temperature: Option<f64>,
 }
 
 impl CalibrationState {
@@ -117,7 +158,17 @@ impl CalibrationState {
             screws: read_screws(store.object("screws_tilt_adjust"), section("screws_tilt_adjust")),
             pending: read_pending(store.object("configfile")),
             eddy: EddyProbe::read(store.names(), store.object("configfile")),
+            drift_running: false,
+            drift_temperature: None,
         }
+        .with_drift(store)
+    }
+
+    fn with_drift(mut self, store: &ObjectStore) -> Self {
+        let drift = self.eddy.as_ref().and_then(|eddy| store.object(&format!("{DRIFT_PREFIX}{}", eddy.name)));
+        self.drift_running = drift.and_then(|drift| drift.get("in_calibration")).and_then(Value::as_bool) == Some(true);
+        self.drift_temperature = drift.and_then(|drift| drift.get("temperature")).and_then(Value::as_f64);
+        self
     }
 }
 
@@ -305,8 +356,8 @@ mod tests {
             turns: turns.into(),
         };
         assert!(screw(false, "00:00").is_level());
-        assert!(screw(false, "00:09").is_level());
-        assert!(!screw(false, "00:10").is_level());
+        assert!(screw(false, "00:05").is_level());
+        assert!(!screw(false, "00:06").is_level());
         assert!(!screw(false, "01:00").is_level());
         assert!(!screw(false, "").is_level());
         assert!(!screw(true, "00:00").is_level());

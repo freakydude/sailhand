@@ -1,9 +1,11 @@
 //! The last result of each setup step, noticed from changes in the printer status.
 
-use super::catalog::{HelperId, StepId, TAP_Z_OFFSET, Z_OFFSET_SECTIONS, is_eddy_section};
+use super::catalog::{
+    AXIS_TWIST_SECTION, HelperId, StepId, TAP_Z_OFFSET, Z_OFFSET_SECTIONS, is_drift_section, is_eddy_section,
+};
 use crate::domain::pid_tuning::pending_values;
 use crate::sources::PrinterStatus;
-use crate::sources::klipper::{CalibrationMode, PendingSection, ScrewAdjustment, Setup};
+use crate::sources::klipper::{CalibrationMode, PendingSection, ScrewAdjustment, Setup, table_span};
 use std::collections::BTreeMap;
 
 /// Which step of which helper a result belongs to; `target` is the heater (or later extruder, tool) it was found for.
@@ -57,6 +59,15 @@ const MESH_RANGE_DECIMALS: usize = 3;
 pub const TABLE_SHIFT: &str = "babystep";
 /// The option of the Eddy probe's table (`probe_eddy_current.py` `_save_calibration`).
 const EDDY_TABLE: &str = "calibrate";
+/// The Eddy options of the other steps (`ldc1612.py` l.68-73, `probe_eddy_current.py` l.433-437).
+const DRIVE_CURRENT: &str = "reg_drive_current";
+const TAP_THRESHOLD: &str = "tap_threshold";
+/// What a Z heights result keeps of the table.
+pub const TABLE_POINTS: &str = "points";
+pub const TABLE_RANGE: &str = "range";
+/// The options of a drift calibration (`temperature_probe.py` l.649-650).
+const DRIFT_TABLE: &str = "drift_calibration";
+pub const DRIFT_MIN_TEMP: &str = "drift_calibration_min_temp";
 const TABLE_SHIFT_DECIMALS: usize = 3;
 const LEVEL_APPLIED: &str = "applied";
 const YES: &str = "yes";
@@ -173,6 +184,10 @@ fn pending_results(
             let step =
                 if previous.manual_probe || current.manual_probe { StepId::PaperTest } else { StepId::ApplyOffset };
             results.push(result(HelperId::ZHeight, step, None, now, owned, options.clone()));
+        } else if is_drift_section(setup, section) {
+            results.extend(drift_result(options, section, now));
+        } else if section == AXIS_TWIST_SECTION {
+            results.push(result(HelperId::BedMesh, StepId::AxisTwist, None, now, owned, options.clone()));
         } else if is_eddy_section(setup, section) {
             results.extend(eddy_results(previous.options_of(section), options, current.table_shift, now, section));
         } else if pending_values(status, section).is_some() {
@@ -208,16 +223,58 @@ fn eddy_results(
         .filter(|(option, _)| option != TAP_Z_OFFSET && !(option == EDDY_TABLE && table_shift.is_some()))
         .cloned()
         .collect();
-    let own_changed = own.iter().any(|(option, _)| changed(option));
-    let section = Some(section.to_owned());
+    let owned = Some(section.to_owned());
     let mut results = Vec::new();
     if applied_changed {
-        results.push(result(HelperId::ZHeight, StepId::ApplyOffset, None, now, section.clone(), applied));
+        results.push(result(HelperId::ZHeight, StepId::ApplyOffset, None, now, owned.clone(), applied));
     }
-    if own_changed {
-        results.push(result(HelperId::EddyProbe, StepId::Eddy, None, now, section, own));
+    for step in [StepId::DriveCurrent, StepId::ZHeights, StepId::TapThreshold] {
+        let mine: Vec<&(String, String)> = own.iter().filter(|(option, _)| eddy_step_of(option) == step).collect();
+        if mine.iter().any(|(option, _)| changed(option)) {
+            let values = mine.into_iter().flat_map(|(option, value)| eddy_values(option, value)).collect();
+            results.push(result(HelperId::EddyProbe, step, None, now, owned.clone(), values));
+        }
     }
     results
+}
+
+/// The step of the Eddy probe that writes `option` (`ldc1612.py` l.68-73, `probe_eddy_current.py` l.132, l.433-437).
+fn eddy_step_of(option: &str) -> StepId {
+    match option {
+        DRIVE_CURRENT => StepId::DriveCurrent,
+        TAP_THRESHOLD => StepId::TapThreshold,
+        _ => StepId::ZHeights,
+    }
+}
+
+/// What a result keeps of an option: the Z heights table only as its count and span, never the whole table.
+fn eddy_values(option: &str, value: &str) -> Vec<(String, String)> {
+    if option != EDDY_TABLE {
+        return vec![(option.to_owned(), value.to_owned())];
+    }
+    table_span(value).map_or_else(Vec::new, |(points, lowest, highest)| {
+        vec![
+            (TABLE_POINTS.to_owned(), points.to_string()),
+            (TABLE_RANGE.to_owned(), format!("{lowest:.TABLE_SHIFT_DECIMALS$}-{highest:.TABLE_SHIFT_DECIMALS$}")),
+        ]
+    })
+}
+
+/// What `step` of the Eddy probe shows of the probe's options: its own, the table only as count and span.
+pub fn eddy_step_values(step: StepId, options: &[(String, String)]) -> Vec<(String, String)> {
+    options
+        .iter()
+        .filter(|(option, _)| option != TAP_Z_OFFSET && eddy_step_of(option) == step)
+        .flat_map(|(option, value)| eddy_values(option, value))
+        .collect()
+}
+
+/// A finished drift calibration of the Eddy probe (`temperature_probe.py` l.649-650): the lowest temperature it covers.
+fn drift_result(options: &[(String, String)], section: &str, now: i64) -> Option<(ResultKey, StepResult)> {
+    options.iter().any(|(option, _)| option == DRIFT_TABLE).then(|| {
+        let values = options.iter().filter(|(option, _)| option == DRIFT_MIN_TEMP).cloned().collect();
+        result(HelperId::EddyProbe, StepId::Drift, None, now, Some(section.to_owned()), values)
+    })
 }
 
 /// Kp, Ki and Kd in this order, with the names and values as Klipper reports them.
@@ -408,9 +465,10 @@ mod tests {
         assert_eq!(results[0].1.values, values(&[("babystep", "-0.050"), ("tap_z_offset", "0.050")]));
 
         let mut watcher = watching(&setup, &PrinterStatus::default());
-        let results = watcher.observe(&setup, &with_eddy(&[("calibrate", "measured")], None), 3);
-        assert_eq!(results[0].0, key(HelperId::EddyProbe, StepId::Eddy, None));
-        assert_eq!(results[0].1.values, values(&[("calibrate", "measured")]));
+        let table = "0.5:3300.1,1.0:3200.2,\n4.0:3000.3";
+        let results = watcher.observe(&setup, &with_eddy(&[("calibrate", table)], None), 3);
+        assert_eq!(results[0].0, key(HelperId::EddyProbe, StepId::ZHeights, None));
+        assert_eq!(results[0].1.values, values(&[("points", "3"), ("range", "0.500-4.000")]), "never the whole table");
     }
 
     #[test]
@@ -490,14 +548,44 @@ mod tests {
     }
 
     #[test]
-    fn a_pending_eddy_section_is_an_eddy_result() {
+    fn a_pending_twist_compensation_is_an_axis_twist_result() {
+        let setup = Setup::default();
+        let mut watcher = watching(&setup, &with_pending(Vec::new()));
+        let twist = with_pending(vec![pending(AXIS_TWIST_SECTION, &[("z_compensations", "0.01, 0, -0.01")])]);
+        let found = watcher.observe(&setup, &twist, 5);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].0, key(HelperId::BedMesh, StepId::AxisTwist, None));
+        assert_eq!(found[0].1.values, values(&[("z_compensations", "0.01, 0, -0.01")]));
+    }
+
+    #[test]
+    fn each_eddy_option_is_the_result_of_its_step() {
         let setup = Setup { eddy_probe: Some("btt".into()), ..Setup::default() };
         let mut watcher = watching(&setup, &PrinterStatus::default());
-        let options = [("reg_drive_current", "15"), ("calibrate", "0.05:3.1")];
+        let options = [("reg_drive_current", "15"), ("tap_threshold", "0.582")];
         let status = with_pending(vec![pending("probe_eddy_current btt", &options)]);
+        let section = Some("probe_eddy_current btt".to_owned());
+        let at = |values| StepResult { at: 50, section: section.clone(), values };
+        assert_eq!(
+            watcher.observe(&setup, &status, 50),
+            [
+                (key(HelperId::EddyProbe, StepId::DriveCurrent, None), at(values(&[("reg_drive_current", "15")]))),
+                (key(HelperId::EddyProbe, StepId::TapThreshold, None), at(values(&[("tap_threshold", "0.582")]))),
+            ]
+        );
+    }
 
-        let expected = StepResult { at: 50, section: Some("probe_eddy_current btt".into()), values: values(&options) };
-        assert_eq!(watcher.observe(&setup, &status, 50), [(key(HelperId::EddyProbe, StepId::Eddy, None), expected)]);
+    #[test]
+    fn a_drift_calibration_keeps_its_lowest_temperature() {
+        let setup = Setup { eddy_probe: Some("btt".into()), ..Setup::default() };
+        let mut watcher = watching(&setup, &PrinterStatus::default());
+        let options = [("drift_calibration", "\n1, 2, 3\n4, 5, 6"), ("drift_calibration_min_temp", "31.5")];
+        let status = with_pending(vec![pending("temperature_probe btt", &options)]);
+        let found = watcher.observe(&setup, &status, 7);
+        assert_eq!(found[0].0, key(HelperId::EddyProbe, StepId::Drift, None));
+        assert_eq!(found[0].1.values, values(&[("drift_calibration_min_temp", "31.5")]));
+        let catalog = crate::domain::setup::catalog(&setup, &status);
+        assert!(catalog.iter().any(|helper| helper.id == HelperId::EddyProbe && helper.pending));
     }
 
     #[test]

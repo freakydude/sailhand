@@ -27,6 +27,7 @@ pub(super) fn parse(name: &str, args: &[&str]) -> Result<Option<Command>, Comman
         "ADJUSTED" => Ok(Command::Calibration(CalibrationCommand::Adjusted)),
         "ABORT" => Ok(Command::Calibration(CalibrationCommand::Abort)),
         "BED_SCREWS_ADJUST" => Ok(Command::Calibration(CalibrationCommand::BedScrewsAdjust)),
+        "AXIS_TWIST_COMPENSATION_CALIBRATE" => axis_twist_calibrate(args).map(Command::Calibration),
         "SCREWS_TILT_CALCULATE" => Ok(Command::Calibration(CalibrationCommand::ScrewsTiltCalculate)),
         "BED_MESH_CALIBRATE" | "_BED_MESH_CALIBRATE" => bed_mesh_calibrate(args).map(Command::Calibration),
         // Klipper takes the first of `LOAD`, `SAVE` and `REMOVE` (`bed_mesh.py`).
@@ -44,6 +45,24 @@ fn bed_mesh_calibrate(args: &[&str]) -> Result<CalibrationCommand, CommandError>
         profile: named_text(args, "PROFILE"),
         probe_count,
         round_probe_count: named_index(args, "ROUND_PROBE_COUNT")?,
+        adaptive: named_index(args, "ADAPTIVE")?.is_some_and(|adaptive| adaptive != 0),
+    })
+}
+
+/// `AXIS` is case-sensitive and defaults to `X` (`axis_twist_compensation.py` l.161-162).
+fn axis_twist_calibrate(args: &[&str]) -> Result<CalibrationCommand, CommandError> {
+    let sample_count = match named_text(args, "SAMPLE_COUNT") {
+        None => crate::axis_twist::DEFAULT_SAMPLE_COUNT,
+        Some(text) => text.trim().parse().map_err(|_| {
+            // gcode.py l.76
+            CommandError::new(format!(
+                "Error on 'AXIS_TWIST_COMPENSATION_CALIBRATE': unable to parse SAMPLE_COUNT={text}"
+            ))
+        })?,
+    };
+    Ok(CalibrationCommand::AxisTwistCalibrate {
+        axis: named_text(args, "AXIS").unwrap_or_else(|| "X".to_owned()),
+        sample_count,
     })
 }
 

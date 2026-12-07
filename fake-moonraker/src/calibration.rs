@@ -4,6 +4,7 @@
 //! `klippy/extras/manual_probe.py`, `bed_screws.py`, `bed_mesh.py` and `configfile.py` (read 2026-10-28 and
 //! 2026-10-29); measured values are made up.
 
+use crate::axis_twist::{self, Compensation};
 use crate::bed_mesh::{MeshGrid, MeshPoints};
 use crate::eddy_probe::{EddyProbe, TapStep};
 use crate::gcode::CommandError;
@@ -30,7 +31,14 @@ pub const SCREWS: [(&str, [f64; 2]); 4] = [
     ("back right", [227.0, 272.5]),
 ];
 /// `SCREWS_TILT_CALCULATE` results per screw: sign and turns; the first screw is the base.
-const SCREW_TILT: [(&str, &str); 4] = [("CW", "00:00"), ("CW", "00:18"), ("CCW", "01:05"), ("CW", "00:02")];
+const SCREW_TILT: [(&str, f64); 4] = [("CW", 0.0), ("CW", 18.0), ("CCW", 65.0), ("CW", 2.0)];
+/// What is left of each deviation after the person turned the screws once (assumed: the person turned the screws as
+/// told; a quarter, so that every screw is under `00:06` after the third run).
+const SCREW_RESIDUE: f64 = 0.25;
+/// Minutes of `SCREW_TILT` per turn (`screws_tilt_adjust.py` l.114-115: `minutes = round(decimal_part * 60)`).
+const MINUTES_PER_TURN: f64 = 60.0;
+/// The id in the name of an adaptive mesh, `adaptive-%X` of `id(self)` (`bed_mesh.py` l.1323); made up.
+const ADAPTIVE_ID_BASE: u64 = 0x7F3A_2C10_9D50;
 const DEFAULT_MESH: &str = "default";
 /// Profiles saved before the start, each with its own tilt of the made-up surface.
 const SAVED_MESHES: [(&str, f64); 2] = [(DEFAULT_MESH, 0.0), ("pei-textured", 0.03)];
@@ -60,6 +68,13 @@ pub enum CalibrationCommand {
         profile: Option<String>,
         probe_count: Option<(usize, usize)>,
         round_probe_count: Option<usize>,
+        /// `ADAPTIVE=1` (`bed_mesh.py` l.454).
+        adaptive: bool,
+    },
+    /// `AXIS_TWIST_COMPENSATION_CALIBRATE AXIS= SAMPLE_COUNT=` (`axis_twist_compensation.py` l.158-162).
+    AxisTwistCalibrate {
+        axis: String,
+        sample_count: i64,
     },
     BedMeshLoad {
         profile: String,
@@ -105,6 +120,8 @@ enum ProbePurpose {
     EddyHeights,
     /// `MANUAL_PROBE`: the height is only reported.
     Height,
+    /// A point of `AXIS_TWIST_COMPENSATION_CALIBRATE`.
+    AxisTwist,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -154,6 +171,18 @@ struct BedScrews {
     accepted: i64,
 }
 
+/// What `exclude_object` knows when `BED_MESH_CALIBRATE ADAPTIVE=1` asks (`bed_mesh.py` l.456-461).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub enum ExcludeObjects {
+    /// No `[exclude_object]` section.
+    #[default]
+    Disabled,
+    /// The polygon points of the objects defined by the file, one entry per object; empty without definitions.
+    Defined { objects: usize, points: Vec<[f64; 2]> },
+    /// Objects without `POLYGON`: Klipper's `obj["polygon"]` raises a `KeyError` (l.469).
+    WithoutPolygon,
+}
+
 /// What the simulated printer has and where its helpers stand.
 /// A measured mesh: its grid and the heights.
 #[derive(Debug, Clone, PartialEq)]
@@ -173,6 +202,19 @@ pub struct Calibration {
     bed_mesh: bool,
     screws: bool,
     manual_probe: Option<ManualProbe>,
+    /// `[axis_twist_compensation]` is configured (X axis).
+    axis_twist: bool,
+    twist_run: Option<axis_twist::Run>,
+    /// What `SAVE_CONFIG` wrote into the section.
+    twist_saved: Option<Compensation>,
+    /// The result waiting for `SAVE_CONFIG`.
+    twist_saved_pending: Option<Compensation>,
+    exclude_objects: ExcludeObjects,
+    adaptive_runs: u64,
+    /// `SCREWS_TILT_CALCULATE` runs so far; each shows smaller adjustments.
+    screw_runs: i32,
+    /// Console lines written since the last call.
+    console: Vec<String>,
     bed_screws: Option<BedScrews>,
     screw_results: bool,
     /// Name and points; like Klipper, the active mesh stays when its profile is removed.
@@ -197,6 +239,22 @@ impl Calibration {
         };
         calibration.configure_mesh(false);
         calibration
+    }
+
+    /// `[axis_twist_compensation]` with `calibrate_start_x`, `calibrate_end_x` and `calibrate_y`.
+    pub fn with_axis_twist(mut self) -> Self {
+        self.axis_twist = self.probe;
+        self
+    }
+
+    /// What `exclude_object` holds right now; the printer sets it before every command.
+    pub fn set_exclude_objects(&mut self, exclude_objects: ExcludeObjects) {
+        self.exclude_objects = exclude_objects;
+    }
+
+    /// The console lines the helpers wrote since the last call.
+    pub fn take_console(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.console)
     }
 
     pub fn has_probe(&self) -> bool {
@@ -256,6 +314,12 @@ impl Calibration {
             CalibrationCommand::Abort if self.manual_probe.is_some() || self.bed_screws.is_some() => {
                 self.manual_probe = None;
                 self.bed_screws = None;
+                if self.twist_run.take().is_some() {
+                    self.console.push(axis_twist::Run::cancelled_line());
+                }
+            }
+            CalibrationCommand::AxisTwistCalibrate { axis, sample_count } if self.axis_twist => {
+                self.start_axis_twist(&axis, sample_count, homed)?
             }
             CalibrationCommand::BedScrewsAdjust if self.screws => {
                 if self.is_waiting() {
@@ -266,17 +330,25 @@ impl Calibration {
             }
             CalibrationCommand::ScrewsTiltCalculate if self.screws && self.probe => {
                 must_be_homed(homed)?;
+                if self.screw_results {
+                    self.screw_runs += 1;
+                }
                 self.screw_results = true;
             }
-            CalibrationCommand::BedMeshCalibrate { profile, probe_count, round_probe_count }
+            CalibrationCommand::BedMeshCalibrate { profile, probe_count, round_probe_count, adaptive }
                 if self.bed_mesh && self.probe =>
             {
                 must_be_homed(homed)?;
                 let profile = profile.unwrap_or_else(|| DEFAULT_MESH.to_owned());
                 let grid = self.configured_grid().with_counts(probe_count, round_probe_count);
-                let mesh = Mesh { grid, points: grid.heights(-0.01) };
-                self.store_mesh(&profile, mesh.clone());
-                self.active_mesh = Some((profile, mesh));
+                match self.adaptive_grid(adaptive, grid)? {
+                    Some(adapted) => self.keep_adaptive_mesh(adapted),
+                    None => {
+                        let mesh = Mesh { grid, points: grid.heights(-0.01) };
+                        self.store_mesh(&profile, mesh.clone());
+                        self.active_mesh = Some((profile, mesh));
+                    }
+                }
             }
             CalibrationCommand::BedMeshLoad { profile } if self.bed_mesh => {
                 let Some(mesh) = self.meshes.get(&profile) else {
@@ -354,6 +426,75 @@ impl Calibration {
         self.meshes.insert(profile.to_owned(), mesh);
     }
 
+    /// `set_adaptive_mesh` (`bed_mesh.py` l.453-463): `None` means the full mesh, which Klipper saves as a profile.
+    fn adaptive_grid(&mut self, adaptive: bool, grid: MeshGrid) -> Result<Option<MeshGrid>, CommandError> {
+        if !adaptive {
+            return Ok(None);
+        }
+        match &self.exclude_objects {
+            ExcludeObjects::Disabled => {
+                self.console.push("Exclude objects not enabled. Using full mesh...".to_owned()); // l.458
+                Ok(None)
+            }
+            ExcludeObjects::Defined { objects: 0, .. } => Ok(None), // l.461-462: nothing defined, no message
+            ExcludeObjects::Defined { objects, points } => {
+                let (adapted, lines) = grid.adapted(*objects, points);
+                self.console.extend(lines);
+                Ok(Some(adapted))
+            }
+            // gcode.py l.230: any other exception is reported like this (the command text is made up as typed).
+            ExcludeObjects::WithoutPolygon => {
+                Err(CommandError::new("Internal error on command:\"BED_MESH_CALIBRATE\""))
+            }
+        }
+    }
+
+    /// An adaptive run leaves `_profile_name` at `None` (l.561): the mesh is active under `adaptive-<id>`, is no
+    /// profile (l.787-788) and nothing is pending.
+    fn keep_adaptive_mesh(&mut self, grid: MeshGrid) {
+        self.adaptive_runs += 1;
+        let name = format!("adaptive-{:X}", ADAPTIVE_ID_BASE + self.adaptive_runs * 0x1F0);
+        self.active_mesh = Some((name, Mesh { grid, points: grid.heights(-0.01) }));
+    }
+
+    /// atc l.158-242; Klipper moves first, so the homing error comes after the checks of the arguments.
+    fn start_axis_twist(&mut self, axis: &str, sample_count: i64, homed: bool) -> Result<(), CommandError> {
+        let run = axis_twist::Run::start(axis, sample_count)?;
+        if self.is_waiting() {
+            return Err(CommandError::new("Already in a manual Z probe. Use ABORT to abort it."));
+        }
+        must_be_homed(homed)?;
+        self.console.extend(run.point_lines(START_HEIGHT));
+        self.twist_run = Some(run);
+        self.manual_probe = Some(ManualProbe::new(ProbePurpose::AxisTwist));
+        Ok(())
+    }
+
+    /// `ACCEPT` of a point (mp l.287-297: an unchanged or raised nozzle cancels, atc l.301-306).
+    fn accept_axis_twist(&mut self, z: f64) {
+        let Some(run) = self.twist_run.take() else { return };
+        if z >= START_HEIGHT {
+            self.console.push(
+                "Manual probe failed! Use TESTZ commands to position the\nnozzle prior to running ACCEPT.".to_owned(),
+            );
+            self.console.push(axis_twist::Run::cancelled_line());
+            return;
+        }
+        let (next, step) = run.accept(START_HEIGHT, z);
+        match step {
+            axis_twist::Step::Next(lines) => {
+                self.console.extend(lines);
+                self.manual_probe = Some(ManualProbe::new(ProbePurpose::AxisTwist));
+            }
+            axis_twist::Step::Done(lines, compensation) => {
+                self.console.extend(lines);
+                self.set_pending(axis_twist::SECTION, compensation.options());
+                self.twist_saved_pending = Some(compensation);
+            }
+        }
+        self.twist_run = next;
+    }
+
     fn start_probe(&mut self, purpose: ProbePurpose, homed: bool) -> Result<(), CommandError> {
         if self.is_waiting() {
             return Err(CommandError::new("Already in a manual Z probe. Use ABORT to abort it."));
@@ -371,6 +512,9 @@ impl Calibration {
         let Some(probe) = self.manual_probe.take() else { return };
         if probe.purpose == ProbePurpose::EddyHeights {
             self.set_eddy_pending(EddyProbe::measured_table());
+        }
+        if probe.purpose == ProbePurpose::AxisTwist {
+            self.accept_axis_twist(probe.z);
         }
         if probe.purpose == ProbePurpose::ProbeOffset {
             // The probe triggered at the start height; the nozzle touched the paper at `z`.
@@ -407,6 +551,9 @@ impl Calibration {
         let written = self.pending.remove(EddyProbe::section_name()).flatten();
         if let (Some(eddy), Some(options)) = (self.eddy.as_mut(), written) {
             eddy.write(&options);
+        }
+        if self.pending.contains_key(axis_twist::SECTION) {
+            self.twist_saved = self.twist_saved_pending.take();
         }
         self.pending.clear();
     }
@@ -483,7 +630,9 @@ impl Calibration {
     /// The raw text of the file for the sections where it differs from `settings` (Eddy: no defaults).
     pub fn raw_config_sections(&self) -> Map<String, Value> {
         let eddy = self.eddy.as_ref().map(|eddy| (EddyProbe::section_name().to_owned(), eddy.raw()));
-        eddy.into_iter().collect()
+        let twist =
+            self.axis_twist.then(|| (axis_twist::SECTION.to_owned(), axis_twist::raw(self.twist_saved.as_ref())));
+        eddy.into_iter().chain(twist).collect()
     }
 
     fn screw_tilt_json(&self) -> Value {
@@ -491,8 +640,11 @@ impl Calibration {
             SCREW_TILT
                 .iter()
                 .enumerate()
-                .map(|(index, (sign, adjust))| {
-                    let z = 2.5 - index as f64 * 0.04;
+                .map(|(index, (sign, minutes))| {
+                    // Assumed: the person turned the screws as told after each run.
+                    let residue = SCREW_RESIDUE.powi(self.screw_runs);
+                    let z = 2.5 - index as f64 * 0.04 * residue;
+                    let adjust = format_turns(minutes * residue);
                     (
                         format!("screw{}", index + 1),
                         json!({ "z": z, "sign": sign, "adjust": adjust, "is_base": index == 0 }),
@@ -518,6 +670,9 @@ impl Calibration {
         if self.bed_mesh {
             sections.insert("bed_mesh".to_owned(), self.configured_grid().config_section());
         }
+        if self.axis_twist {
+            sections.insert(axis_twist::SECTION.to_owned(), axis_twist::settings(self.twist_saved.as_ref()));
+        }
         if self.screws {
             let mut screws = Map::new();
             for (index, (name, position)) in SCREWS.iter().enumerate() {
@@ -530,6 +685,13 @@ impl Calibration {
         }
         sections
     }
+}
+
+/// `%02d:%02d` of full turns and minutes (`screws_tilt_adjust.py` l.113-121); `minutes` counts from a full turn of 60.
+fn format_turns(minutes: f64) -> String {
+    let rounded = minutes.round() as i64;
+    let per_turn = MINUTES_PER_TURN as i64;
+    format!("{:02}:{:02}", rounded / per_turn, rounded % per_turn)
 }
 
 fn must_be_homed(homed: bool) -> Result<(), CommandError> {
@@ -551,6 +713,7 @@ fn command_name(command: &CalibrationCommand) -> &'static str {
         CalibrationCommand::BedScrewsAdjust => "BED_SCREWS_ADJUST",
         CalibrationCommand::ScrewsTiltCalculate => "SCREWS_TILT_CALCULATE",
         CalibrationCommand::BedMeshCalibrate { .. } => "BED_MESH_CALIBRATE",
+        CalibrationCommand::AxisTwistCalibrate { .. } => "AXIS_TWIST_COMPENSATION_CALIBRATE",
         CalibrationCommand::BedMeshLoad { .. }
         | CalibrationCommand::BedMeshSave { .. }
         | CalibrationCommand::BedMeshRemove { .. } => "BED_MESH_PROFILE",
@@ -614,7 +777,12 @@ mod tests {
         let mut calibration = printer();
         calibration
             .apply(
-                CalibrationCommand::BedMeshCalibrate { profile: None, probe_count: None, round_probe_count: None },
+                CalibrationCommand::BedMeshCalibrate {
+                    profile: None,
+                    probe_count: None,
+                    round_probe_count: None,
+                    adaptive: false,
+                },
                 true,
             )
             .unwrap();
@@ -638,6 +806,7 @@ mod tests {
                     profile: Some("dense".into()),
                     probe_count: Some((30, 40)),
                     round_probe_count: Some(31),
+                    adaptive: false,
                 },
                 true,
             )
@@ -660,6 +829,7 @@ mod tests {
                     profile: None,
                     probe_count: Some((30, 40)),
                     round_probe_count: Some(31),
+                    adaptive: false,
                 },
                 true,
             )
@@ -734,5 +904,130 @@ mod tests {
         assert_eq!(calibration.pending_json()["probe_eddy_current eddy"]["tap_threshold"], "0.582");
         calibration.save();
         assert_eq!(raw(&calibration)["tap_threshold"], "0.582");
+    }
+
+    fn twist_printer() -> Calibration {
+        Calibration::new(true, true, true, true).with_axis_twist()
+    }
+
+    fn twist(axis: &str, sample_count: i64) -> CalibrationCommand {
+        CalibrationCommand::AxisTwistCalibrate { axis: axis.to_owned(), sample_count }
+    }
+
+    #[test]
+    fn axis_twist_walks_through_the_points_and_leaves_the_result_pending() {
+        let mut calibration = twist_printer();
+        assert_eq!(calibration.config_sections()["axis_twist_compensation"]["calibrate_start_x"], 30.0);
+        assert!(calibration.config_sections()["axis_twist_compensation"].get("z_compensations").is_none());
+        calibration.apply(twist("X", 3), true).unwrap();
+        assert!(calibration.take_console()[0].ends_with("Probing point 1 of 3"));
+        for (point, drop) in [(2, 0.1), (3, 0.2), (0, 0.15)] {
+            assert_eq!(calibration.status()["manual_probe"]["is_active"], true);
+            calibration.apply(CalibrationCommand::TestZ(TestZ::By(-drop)), true).unwrap();
+            calibration.apply(CalibrationCommand::Accept, true).unwrap();
+            let lines = calibration.take_console();
+            if point != 0 {
+                assert!(lines[0].ends_with(&format!("Probing point {point} of 3")), "{lines:?}");
+                assert!(!calibration.has_pending());
+            } else {
+                assert!(lines[1].contains("Calibration complete, offsets: ["), "{lines:?}");
+            }
+        }
+        assert_eq!(calibration.status()["manual_probe"]["is_active"], false);
+        let pending = &calibration.pending_json()["axis_twist_compensation"];
+        assert_eq!(pending["compensation_start_x"], "30.0");
+        assert_eq!(pending["compensation_end_x"], "270.0");
+        assert_eq!(pending["z_compensations"].as_str().unwrap().split(", ").count(), 3);
+        calibration.save();
+        let saved = &calibration.config_sections()["axis_twist_compensation"];
+        assert_eq!(saved["z_compensations"].as_array().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn axis_twist_abort_ends_without_pending_and_wrong_calls_fail_like_klipper() {
+        let mut calibration = twist_printer();
+        assert!(calibration.apply(twist("X", 3), false).unwrap_err().message().contains("Must home"));
+        assert!(calibration.apply(twist("Y", 3), true).unwrap_err().message().contains("calibrate_start_y"));
+        assert!(calibration.apply(twist("x", 3), true).unwrap_err().message().contains("Invalid axis"));
+        assert!(calibration.apply(twist("X", 1), true).unwrap_err().message().contains("at least 2"));
+        assert!(calibration.take_console().is_empty());
+        calibration.apply(twist("X", 3), true).unwrap();
+        calibration.take_console();
+        calibration.apply(CalibrationCommand::Abort, true).unwrap();
+        assert!(calibration.take_console()[0].contains("Probe cancelled, calibration aborted"));
+        assert!(!calibration.has_pending());
+        assert_eq!(calibration.status()["manual_probe"]["is_active"], false);
+        assert!(printer().apply(twist("X", 3), true).is_err(), "no section, no command");
+    }
+
+    fn adaptive() -> CalibrationCommand {
+        CalibrationCommand::BedMeshCalibrate {
+            profile: None,
+            probe_count: None,
+            round_probe_count: None,
+            adaptive: true,
+        }
+    }
+
+    #[test]
+    fn adaptive_mesh_without_objects_is_the_full_mesh_and_a_profile() {
+        let mut calibration = printer();
+        calibration.set_exclude_objects(ExcludeObjects::Defined { objects: 0, points: Vec::new() });
+        calibration.apply(adaptive(), true).unwrap();
+        assert!(calibration.take_console().is_empty());
+        assert_eq!(calibration.status()["bed_mesh"]["profile_name"], "default");
+        assert!(calibration.has_pending());
+    }
+
+    #[test]
+    fn adaptive_mesh_without_the_module_says_so_and_takes_the_full_mesh() {
+        let mut calibration = printer();
+        calibration.apply(adaptive(), true).unwrap();
+        assert_eq!(calibration.take_console(), ["Exclude objects not enabled. Using full mesh..."]);
+        assert_eq!(calibration.status()["bed_mesh"]["profile_name"], "default");
+        assert!(calibration.has_pending());
+    }
+
+    #[test]
+    fn adaptive_mesh_covers_the_objects_and_is_no_profile() {
+        let mut calibration = printer();
+        let points = vec![[70.0, 70.0], [230.0, 70.0], [230.0, 175.0], [70.0, 175.0]];
+        calibration.set_exclude_objects(ExcludeObjects::Defined { objects: 4, points });
+        calibration.apply(adaptive(), true).unwrap();
+        let lines = calibration.take_console();
+        assert_eq!(lines[0], "Found 4 objects");
+        assert_eq!(lines[1], "Original mesh bounds: ((30.0, 30.0),(270.0, 270.0))");
+        assert_eq!(lines[3], "Adapted mesh bounds: ([70.0, 70.0],[230.0, 175.0])");
+        assert_eq!(lines[5], "Adapted probe count: (4,3)");
+        let status = calibration.status();
+        assert!(status["bed_mesh"]["profile_name"].as_str().unwrap().starts_with("adaptive-"));
+        assert_eq!(status["bed_mesh"]["mesh_min"], json!([70.0, 70.0]));
+        assert_eq!(status["bed_mesh"]["profiles"].as_object().unwrap().len(), 2, "only the saved profiles");
+        assert!(!calibration.has_pending());
+    }
+
+    #[test]
+    fn objects_without_polygon_fail_adaptive_meshes() {
+        let mut calibration = printer();
+        calibration.set_exclude_objects(ExcludeObjects::WithoutPolygon);
+        assert!(calibration.apply(adaptive(), true).is_err());
+    }
+
+    #[test]
+    fn every_screw_run_shows_smaller_adjustments() {
+        let mut calibration = printer();
+        let mut adjusts = Vec::new();
+        for _ in 0..3 {
+            calibration.apply(CalibrationCommand::ScrewsTiltCalculate, true).unwrap();
+            let results = &calibration.status()["screws_tilt_adjust"]["results"];
+            adjusts.push(
+                (2..=4)
+                    .map(|n| results[format!("screw{n}")]["adjust"].as_str().unwrap().to_owned())
+                    .collect::<Vec<_>>(),
+            );
+        }
+        assert_eq!(adjusts[0], ["00:18", "01:05", "00:02"]);
+        assert_eq!(adjusts[1], ["00:05", "00:16", "00:01"]);
+        assert!(adjusts[2].iter().all(|adjust| adjust.as_str() < "00:06"), "{adjusts:?}");
     }
 }

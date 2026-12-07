@@ -130,6 +130,13 @@ fn bind_temperatures(
     actions.on_follow_pid(with_presenter(presenter, |presenter, object: SharedString| presenter.follow_pid(&object)));
     actions.on_unfollow_pid(run_presenter(presenter, Presenter::unfollow_pid));
     actions.on_setup_chosen(run_presenter(presenter, Presenter::setup_chosen));
+    let setup_service = service.clone();
+    let setup_presenter = Rc::clone(presenter);
+    actions.on_setup_action(move |key| {
+        if let Some(command) = setup_presenter.setup_action(&key) {
+            setup_service.send(command);
+        }
+    });
     actions.on_open_setup(with_presenter(presenter, |presenter, name: SharedString| presenter.open_setup(&name)));
     let pid_service = service.clone();
     actions.on_pid_tune(move |heater, target| {

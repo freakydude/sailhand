@@ -875,6 +875,13 @@ impl Presenter {
         }
     }
 
+    /// The command behind a button of the open setup step, if it may run now.
+    pub fn setup_action(&self, key: &str) -> Option<Command> {
+        let window = self.window.upgrade()?;
+        let snapshot = self.snapshot();
+        self.setup.action_command(&window, &snapshot.sources.klipper, &snapshot.status, key)
+    }
+
     /// A message leads to a helper, step and target: `helper/step/target`.
     pub fn open_setup(&self, name: &str) {
         if let Some(window) = self.window.upgrade() {

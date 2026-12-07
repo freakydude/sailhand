@@ -7,7 +7,7 @@ import { Theme } from "../theme.slint";
 import { Units } from "../units.slint";
 import { Icons } from "../icons.slint";
 import { StateIcons } from "../state-icons.slint";
-import { Confirm, EddyDialog, MeshDialogs, Printer, ScrewItem, SetupStepItem, UiSettings } from "../state.slint";
+import { Confirm, EddyDialog, MeshDialogs, MeshMeasureDialog, Printer, ScrewItem, SetupActionItem, SetupInputItem, SetupStepItem, UiSettings } from "../state.slint";
 import { Actions } from "../actions.slint";
 import { ButtonKind, IconButton, Note, ScrollList, StepSelector } from "../components/controls.slint";
 import { Adjuster } from "../components/adjuster.slint";
@@ -165,13 +165,83 @@ component ValueTable inherits VerticalLayout {
     }
 }
 
+// The console lines of the step's last run (`Printer.setup-output`), small and monospace like the console page.
+component StepOutput inherits Rectangle {
+    property <length> line-height: Theme.font-small + 6px;
+    background: Theme.surface-raised;
+    border-radius: Theme.radius;
+    vertical-stretch: 1;
+    min-height: 2 * root.line-height;
+    VerticalLayout {
+        padding: Theme.spacing-small;
+        lines := ScrollList {
+            vertical-stretch: 1;
+            content-height: Printer.setup-output.length * root.line-height;
+            for line[index] in Printer.setup-output: Text {
+                y: index * root.line-height;
+                width: lines.row-width;
+                height: root.line-height;
+                text: line;
+                color: Theme.foreground;
+                font-size: Theme.font-small;
+                font-family: "monospace";
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+// A number the person enters, built like the PID target field; a tap asks the page for the keypad.
+component InputField inherits Rectangle {
+    in property <SetupInputItem> input;
+    callback tapped();
+    width: 176px;
+    height: Theme.touch;
+    border-radius: Theme.radius;
+    background: touch.pressed ? Theme.surface-active : Theme.surface-raised;
+    accessible-role: button;
+    accessible-label: root.input.label;
+    touch := TouchArea {
+        clicked => { root.tapped(); }
+    }
+    VerticalLayout {
+        alignment: center;
+        Text { text: root.input.label; color: Theme.muted; font-size: Theme.font-small; horizontal-alignment: center; overflow: elide; }
+        Text {
+            overflow: elide;
+            text: root.input.shown != "" ? root.input.shown : "-";
+            color: root.input.shown != "" ? Theme.accent : Theme.muted;
+            font-size: Theme.font-large;
+            font-weight: 600;
+            horizontal-alignment: center;
+        }
+    }
+}
+
 export component StepPanel inherits Rectangle {
     in property <SetupStepItem> step;
     // The target of a tuning (what the person typed, else what the core offers); 0 when there is none.
     in property <float> pid-target;
     // The panel only asks: the keypad lies over the whole page.
     callback edit-pid-target();
+    // The number of a core input was tapped; the keypad lies over the whole page too.
+    callback edit-input(SetupInputItem);
     property <bool> tune-running: Printer.history-pid-running-target > 0;
+    // The icon word of a core action (`SetupActionItem.icon`); a word it does not know shows a calibration icon.
+    pure function action-icon(word: string) -> image {
+        if (word == "probe") { return Icons.calibration-probe; }
+        if (word == "mesh") { return Icons.calibration-bed-mesh; }
+        if (word == "home") { return Icons.motion-home; }
+        if (word == "heat") { return Icons.thermal-heating; }
+        if (word == "extrude") { return Icons.filament-extrude; }
+        if (word == "set") { return Icons.calibration-z-offset; }
+        if (word == "buzz") { return Icons.calibration-vibration; }
+        if (word == "save") { return Icons.ui-save; }
+        return Icons.calibration-wizard;
+    }
+    // The panel is about 470 px wide at 800 px; the buttons shrink to fit.
+    property <length> action-width: 160px;
     background: Theme.surface;
     border-radius: Theme.radius;
 
@@ -183,6 +253,15 @@ export component StepPanel inherits Rectangle {
         VerticalLayout {
             vertical-stretch: 1;
             spacing: Theme.spacing;
+            if root.step.key != "tune" && Printer.setup-inputs.length > 0: HorizontalLayout {
+                spacing: Theme.spacing;
+                alignment: start;
+                for input in Printer.setup-inputs: InputField {
+                    input: input;
+                    tapped => { root.edit-input(input); }
+                }
+            }
+            if root.step.key != "tune" && Printer.setup-output.length > 0: StepOutput { }
             if root.step.key == "measure_screws": ScrewResults { vertical-stretch: 1; }
             if root.step.key == "measure_mesh" && Printer.bed-mesh-map.shown: MeshMapTile { }
             if root.step.key == "mesh_profiles": MeshProfilesTile { }
@@ -295,6 +374,10 @@ export component StepPanel inherits Rectangle {
 
         // Nothing to compare at the first layer; the babystep column needs the height.
         if Printer.setup-values.length > 0 && root.step.key != "tune" && root.step.key != "first_layer": ValueTable { }
+        for note in Printer.setup-notes: Note {
+            text: note;
+            wrap: no-wrap;
+        }
         if root.step.hint != "": Note {
             text: root.step.hint;
             wrap: no-wrap;
@@ -368,7 +451,7 @@ export component StepPanel inherits Rectangle {
                 width: 200px;
                 horizontal: true;
                 icon: Icons.calibration-probe;
-                text: root.step.title;
+                text: Printer.setup-screws-measured != "" ? @tr("Measure again") : root.step.title;
                 enabled: root.step.available;
                 clicked => { Actions.calculate-screws-tilt(); }
             }
@@ -397,13 +480,31 @@ export component StepPanel inherits Rectangle {
                 enabled: Printer.bed-mesh-active != "" && root.step.available;
                 clicked => { Actions.clear-bed-mesh(); }
             }
-            if root.step.key == "measure_mesh": IconButton {
+            // With the core's adaptive action the button opens the dialog: the same button, drawn once more on top.
+            if root.step.key == "measure_mesh": Rectangle {
                 width: 160px;
-                horizontal: true;
-                icon: Icons.calibration-bed-mesh;
-                text: @tr("Measure");
-                enabled: root.step.available;
-                clicked => { Actions.calibrate-bed-mesh(); }
+                IconButton {
+                    width: parent.width;
+                    height: parent.height;
+                    horizontal: true;
+                    icon: Icons.calibration-bed-mesh;
+                    text: @tr("Measure");
+                    enabled: root.step.available;
+                    clicked => { Actions.calibrate-bed-mesh(); }
+                }
+                for action in Printer.setup-actions: Rectangle {
+                    width: parent.width;
+                    height: parent.height;
+                    if action.key == "measure_adaptive": IconButton {
+                        width: parent.width;
+                        height: parent.height;
+                        horizontal: true;
+                        icon: Icons.calibration-bed-mesh;
+                        text: @tr("Measure");
+                        enabled: root.step.available;
+                        clicked => { MeshMeasureDialog.open = true; }
+                    }
+                }
             }
             if root.step.key == "apply_offset" && Printer.z-offset-tap: IconButton {
                 width: 200px;
@@ -431,6 +532,28 @@ export component StepPanel inherits Rectangle {
             }
             if root.step.key == "save_config": SaveConfigButton {
                 width: 220px;
+            }
+            // The buttons the core adds; the adaptive mesh lives in the dialog of the Measure button.
+            for action in Printer.setup-actions: Rectangle {
+                // Gives way when fixed buttons share the row, so nothing leaves the panel.
+                preferred-width: action.key != "measure_adaptive" ? root.action-width : 0px;
+                min-width: action.key != "measure_adaptive" ? 96px : 0px;
+                if action.key != "measure_adaptive": IconButton {
+                    width: parent.width;
+                    height: parent.height;
+                    horizontal: true;
+                    icon: root.action-icon(action.icon);
+                    text: action.label;
+                    enabled: action.enabled && root.step.available;
+                    clicked => {
+                        if (action.confirm-title != "") {
+                            Confirm.ask(action.confirm-title, action.confirm-text, "setup-action", action.key, false);
+                            Confirm.confirm-text = action.confirm-button;
+                        } else {
+                            Actions.setup-action(action.key);
+                        }
+                    }
+                }
             }
         }
     }

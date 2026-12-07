@@ -1,0 +1,23 @@
+// Preview: Routines > Setup, the generic parts of a step: two actions (one asks first), two inputs (one empty),
+// two notes and four console lines.
+
+import { AppWindow } from "../app.slint";
+import { Printer } from "../state.slint";
+import { Sample } from "sample.slint";
+
+export component SetupGenericPreview inherits AppWindow {
+    init => {
+        Sample.calibration();
+        Sample.z-height-steps();
+        Printer.setup-actions = [
+            { key: "probe_accuracy", label: "Probe accuracy", icon: "probe", enabled: true },
+            { key: "set_offset", label: "Set offset", icon: "set", enabled: true, confirm-title: "Set offset", confirm-text: "Writes the value into the configuration.", confirm-button: "Set" },
+        ];
+        Printer.setup-inputs = [
+            { key: "samples", label: "Samples", value: 10, shown: "10", min: 1, max: 50, decimals: 0 },
+            { key: "height", label: "Height", value: 0, shown: "", unit: "mm", min: 0, max: 5, decimals: 2 },
+        ];
+        Printer.setup-notes = ["Heat the nozzle first.", "The probe must be clean."];
+        Printer.setup-output = ["probe at -3.000,0.000 is z=1.512300", "probe at 0.000,3.000 is z=1.510100", "probe at 3.000,0.000 is z=1.511800", "probe accuracy: range 0.002200"];
+    }
+}

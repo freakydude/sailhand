@@ -2,8 +2,9 @@
 //! stands in for a Klipper command.
 
 use super::super::pid_tuning::tunable_heaters;
-use crate::commands::{Command, CommandError};
+use crate::commands::{Command, CommandError, SetupEffect};
 use crate::sources::PrinterStatus;
+use crate::sources::klipper::DRIFT_PREFIX;
 use crate::sources::klipper::Leveling;
 use crate::sources::klipper::Setup;
 use crate::sources::klipper::ZReference;
@@ -17,6 +18,11 @@ pub const Z_OFFSET_SECTIONS: [&str; 5] = ["probe", "bltouch", "smart_effector", 
 /// lower case, `save_config_pending_items` keeps it).
 pub fn is_eddy_section(setup: &Setup, section: &str) -> bool {
     setup.eddy_probe.as_ref().is_some_and(|name| section.eq_ignore_ascii_case(&format!("probe_eddy_current {name}")))
+}
+
+/// Whether `section` is the drift calibration of the printer's Eddy probe (`temperature_probe <name>`).
+pub fn is_drift_section(setup: &Setup, section: &str) -> bool {
+    setup.eddy_probe.as_ref().is_some_and(|name| section.eq_ignore_ascii_case(&format!("{DRIFT_PREFIX}{name}")))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -52,9 +58,14 @@ pub enum StepId {
     PaperTest,
     FirstLayer,
     ApplyOffset,
-    Eddy,
+    DriveCurrent,
+    FirstSetup,
+    ZHeights,
+    TapThreshold,
+    Drift,
     Level,
     MeasureScrews,
+    AxisTwist,
     AdjustScrews,
     MeasureMesh,
     MeshProfiles,
@@ -69,9 +80,14 @@ impl StepId {
             Self::PaperTest => "paper_test",
             Self::FirstLayer => "first_layer",
             Self::ApplyOffset => "apply_offset",
-            Self::Eddy => "eddy",
+            Self::DriveCurrent => "drive_current",
+            Self::FirstSetup => "first_setup",
+            Self::ZHeights => "z_heights",
+            Self::TapThreshold => "tap_threshold",
+            Self::Drift => "drift",
             Self::Level => "level",
             Self::MeasureScrews => "measure_screws",
+            Self::AxisTwist => "axis_twist",
             Self::AdjustScrews => "adjust_screws",
             Self::MeasureMesh => "measure_mesh",
             Self::MeshProfiles => "mesh_profiles",
@@ -86,9 +102,14 @@ impl StepId {
             Self::PaperTest,
             Self::FirstLayer,
             Self::ApplyOffset,
-            Self::Eddy,
+            Self::DriveCurrent,
+            Self::FirstSetup,
+            Self::ZHeights,
+            Self::TapThreshold,
+            Self::Drift,
             Self::Level,
             Self::MeasureScrews,
+            Self::AxisTwist,
             Self::AdjustScrews,
             Self::MeasureMesh,
             Self::MeshProfiles,
@@ -122,6 +143,8 @@ pub enum StepKind {
 pub enum Availability {
     Ready,
     Locked(CommandError),
+    /// A value the step needs is not entered or out of range.
+    NeedsInput,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -168,7 +191,7 @@ pub fn catalog(setup: &Setup, status: &PrinterStatus) -> Vec<Helper> {
         add(HelperId::ZHeight, Group::ZAndBed, Vec::new(), steps);
     }
     if setup.eddy_probe.is_some() {
-        add(HelperId::EddyProbe, Group::ZAndBed, Vec::new(), vec![(Eddy, Mode), (SaveConfig, Save)]);
+        add(HelperId::EddyProbe, Group::ZAndBed, Vec::new(), eddy_steps(setup, status));
     }
     if setup.leveling.is_some() || setup.calibration.screws_tilt || setup.calibration.bed_screws {
         let mut steps = vec![(Home, Command)];
@@ -184,14 +207,44 @@ pub fn catalog(setup: &Setup, status: &PrinterStatus) -> Vec<Helper> {
         add(HelperId::Leveling, Group::ZAndBed, Vec::new(), steps);
     }
     if setup.calibration.bed_mesh {
-        add(
-            HelperId::BedMesh,
-            Group::ZAndBed,
-            Vec::new(),
-            vec![(Home, Command), (MeasureMesh, Command), (MeshProfiles, View), (SaveConfig, Save)],
-        );
+        // Klipper's order: the twist before the mesh (`docs/Axis_Twist_Compensation.md` l.24-54).
+        let mut steps = vec![(Home, Command)];
+        if !setup.calibration.axis_twist.is_empty() {
+            steps.push((AxisTwist, Mode));
+        }
+        steps.extend([(MeasureMesh, Command), (MeshProfiles, View), (SaveConfig, Save)]);
+        add(HelperId::BedMesh, Group::ZAndBed, Vec::new(), steps);
     }
     helpers
+}
+
+/// The order of Klipper's guide: drive current, Z heights (first without homing, if Z homes by the probe), tap, drift
+/// (`docs/Eddy_Probe.md`, as reordered in Klipper3d/klipper#7451). Tap and drift only where Klipper has the commands.
+fn eddy_steps(setup: &Setup, status: &PrinterStatus) -> Vec<(StepId, StepKind)> {
+    let mut steps = vec![(StepId::DriveCurrent, StepKind::Command)];
+    if needs_first_setup(setup, status) {
+        steps.push((StepId::FirstSetup, StepKind::Command));
+    }
+    steps.push((StepId::ZHeights, StepKind::Mode));
+    if setup.knows_command(klipper::EDDY_TAP_CALIBRATE) {
+        steps.push((StepId::TapThreshold, StepKind::Command));
+    }
+    if setup.eddy_drift && setup.knows_command(klipper::DRIFT_CALIBRATE) {
+        steps.push((StepId::Drift, StepKind::Run));
+    }
+    steps.push((StepId::SaveConfig, StepKind::Save));
+    steps
+}
+
+/// Z homes by the Eddy probe, which has no Z heights yet: Z cannot home before they are measured
+/// (`docs/Eddy_Probe.md` l.361-412).
+pub fn needs_first_setup(setup: &Setup, status: &PrinterStatus) -> bool {
+    setup.z_homes_by_probe
+        && status
+            .calibration
+            .eddy
+            .as_ref()
+            .is_some_and(|eddy| eddy.calibration_points.current.is_none() && eddy.calibration_points.pending.is_none())
 }
 
 fn build_step(id: StepId, kind: StepKind, setup: &Setup, status: &PrinterStatus, targets: &[String]) -> Step {
@@ -214,10 +267,17 @@ fn command_of(step: StepId, targets: &[String]) -> Option<Command> {
         StepId::MeasureScrews => Command::CalculateScrewsTilt,
         StepId::AdjustScrews => Command::AdjustBedScrews,
         StepId::MeasureMesh => Command::CalibrateBedMesh,
+        StepId::AxisTwist => {
+            Command::SetupScript { script: klipper::AXIS_TWIST_CALIBRATE.into(), effect: SetupEffect::Moves }
+        }
         StepId::Tune => Command::PidCalibrate { heater: targets.first().cloned().unwrap_or_default(), target: 0.0 },
         StepId::SaveConfig => Command::SaveConfig,
-        // Only opens the dialog or the list; what they send is locked there. The babystep is Tune's, open in a print.
-        StepId::Eddy | StepId::MeshProfiles | StepId::FirstLayer => return None,
+        StepId::DriveCurrent => Command::CalibrateEddyDriveCurrent,
+        StepId::FirstSetup | StepId::ZHeights | StepId::TapThreshold | StepId::Drift => {
+            Command::SetupScript { script: String::new(), effect: SetupEffect::Moves }
+        }
+        // Only opens the list; what it sends is locked there. The babystep is Tune's, open in a print.
+        StepId::MeshProfiles | StepId::FirstLayer => return None,
     })
 }
 
@@ -229,12 +289,17 @@ fn builtin_of(step: StepId, setup: &Setup) -> &'static str {
         StepId::FirstLayer => klipper::SET_GCODE_OFFSET,
         StepId::ApplyOffset if setup.z_reference() == Some(ZReference::Endstop) => klipper::APPLY_Z_OFFSET_TO_ENDSTOP,
         StepId::ApplyOffset => klipper::APPLY_Z_OFFSET_TO_PROBE,
-        StepId::Eddy => klipper::EDDY_CALIBRATE,
+        StepId::DriveCurrent => klipper::EDDY_DRIVE_CURRENT,
+        StepId::ZHeights => klipper::EDDY_CALIBRATE,
+        StepId::TapThreshold => klipper::EDDY_TAP_CALIBRATE,
+        StepId::Drift => klipper::DRIFT_CALIBRATE,
+        StepId::FirstSetup => "",
         StepId::Level if setup.leveling == Some(Leveling::QuadGantry) => klipper::QUAD_GANTRY_LEVEL,
         StepId::Level => klipper::Z_TILT_ADJUST,
         StepId::MeasureScrews => klipper::SCREWS_TILT_CALCULATE,
         StepId::AdjustScrews => klipper::BED_SCREWS_ADJUST,
         StepId::MeasureMesh => klipper::BED_MESH_CALIBRATE,
+        StepId::AxisTwist => klipper::AXIS_TWIST_CALIBRATE,
         StepId::Tune => klipper::PID_CALIBRATE,
         StepId::SaveConfig => klipper::SAVE_CONFIG,
         StepId::MeshProfiles => "",
@@ -266,6 +331,9 @@ pub fn eddy_offset_pending(status: &PrinterStatus) -> bool {
     })
 }
 
+/// The section `AXIS_TWIST_COMPENSATION_CALIBRATE` leaves its values in (`axis_twist_compensation.py` l.330-348).
+pub const AXIS_TWIST_SECTION: &str = "axis_twist_compensation";
+
 /// The option of an Eddy probe that `Z_OFFSET_APPLY_PROBE METHOD=tap` sets (`probe_eddy_current.py` l.314).
 pub const TAP_Z_OFFSET: &str = "tap_z_offset";
 
@@ -278,8 +346,8 @@ fn has_pending(helper: HelperId, setup: &Setup, status: &PrinterStatus, targets:
         let section = pending.section.as_str();
         match helper {
             HelperId::ZHeight => Z_OFFSET_SECTIONS.contains(&section),
-            HelperId::EddyProbe => is_eddy_section(setup, section),
-            HelperId::BedMesh => section.starts_with("bed_mesh "),
+            HelperId::EddyProbe => is_eddy_section(setup, section) || is_drift_section(setup, section),
+            HelperId::BedMesh => section.starts_with("bed_mesh ") || section == AXIS_TWIST_SECTION,
             HelperId::Heaters => targets.iter().any(|target| target == section),
             HelperId::Leveling => false,
         }
@@ -413,7 +481,11 @@ mod tests {
         assert_eq!(steps_of(&helpers[0]), [StepId::FirstLayer, StepId::ApplyOffset, StepId::SaveConfig]);
         assert!(helpers[0].steps[..2].iter().all(|step| step.availability == Availability::Ready));
         assert_eq!(helpers[0].steps[2].availability, Availability::Locked(CommandError::PrintRunning));
-        assert_eq!(helpers[1].steps[0].availability, Availability::Ready);
+        assert_eq!(
+            helpers[1].steps[0].availability,
+            Availability::Locked(CommandError::PrintMovesMachine),
+            "drive current"
+        );
     }
 
     #[test]

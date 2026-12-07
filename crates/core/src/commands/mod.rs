@@ -19,6 +19,19 @@ use crate::sources::moonraker_server::wled::{self, StripAction};
 use crate::sources::moonraker_server::{files, machine, power, update_manager};
 use crate::sources::{PrinterStatus, led_effect, spoolman, toolchanger};
 
+/// What a setup script does to the machine, and so what a print refuses ([`Command::refusal_during_print`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SetupEffect {
+    /// Moves or probes: refused for the whole print, pause included.
+    Moves,
+    /// Moves only the extruder: refused while the print moves, allowed in a pause.
+    Extrudes,
+    /// Heats or blocks Klipper (a tuning run): refused while a print runs.
+    Heats,
+    /// Only asks or sets a value Klipper takes at once.
+    Quiet,
+}
+
 /// A command triggered by a person. The UI only knows this level, not G-code or JSON-RPC.
 ///
 /// Some commands state an intent (`Jog`, `MoveTo`, `Drive`, `Level`, `ApplyPreset`, `CoolDown`, `StepHeater`, `ApplyZOffset`, `LoadFilament`,
@@ -220,6 +233,12 @@ pub enum Command {
     /// A blank script is ignored.
     RunGcode {
         script: String,
+    },
+    /// A script of a setup step (Routines › Setup): its responses are kept like a macro run's, and `effect` says
+    /// what a print refuses.
+    SetupScript {
+        script: String,
+        effect: SetupEffect,
     },
     /// Skips an object of the running print (Klipper `exclude_object`).
     ExcludeObject {
@@ -452,7 +471,7 @@ impl Command {
             Self::AbortCalibration => run_gcode(klipper::ABORT),
             Self::Extrude { length, speed } => run_gcode(klipper::extrude(*length, *speed)),
             Self::RunMacro { name } => run_gcode(name.clone()),
-            Self::RunGcode { script } => run_gcode(script.clone()),
+            Self::RunGcode { script } | Self::SetupScript { script, .. } => run_gcode(script.clone()),
             Self::ExcludeObject { name } => run_gcode(klipper::exclude_object(name)?),
             Self::SetFilamentSensor { sensor, enabled } => {
                 let (_, name) = sensor.split_once(' ')?;
@@ -573,6 +592,7 @@ impl Command {
                 | Self::FirmwareRestart
                 | Self::RestartService { .. }
                 | Self::PidCalibrate { .. }
+                | Self::SetupScript { effect: SetupEffect::Heats, .. }
                 | Self::RebootHost
                 | Self::ShutdownHost
                 | Self::Upgrade { .. }
@@ -604,6 +624,7 @@ impl Command {
                 | Self::ClearBedMesh
                 | Self::CalculateScrewsTilt
                 | Self::AdjustBedScrews
+                | Self::SetupScript { effect: SetupEffect::Moves, .. }
         )
     }
 
@@ -637,6 +658,7 @@ impl Command {
                 | Self::CalibrateBedMesh
                 | Self::CalculateScrewsTilt
                 | Self::AdjustBedScrews
+                | Self::SetupScript { effect: SetupEffect::Moves | SetupEffect::Extrudes, .. }
                 | Self::Extrude { .. }
                 | Self::LoadFilament
                 | Self::UnloadFilament

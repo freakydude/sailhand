@@ -161,6 +161,12 @@ fn table_points(table: &str) -> usize {
     table.split([',', '\n']).filter(|point| point.contains(':')).count()
 }
 
+/// The number of points of a `calibrate` table and its lowest and highest Z (mm); `None` if it does not parse.
+pub fn table_span(table: &str) -> Option<(usize, f64, f64)> {
+    let pairs = table_pairs(table)?;
+    Some((pairs.len(), pairs.first()?.0, pairs.last()?.0))
+}
+
 /// The `z:frequency` pairs of a table, lowest Z first; `None` if a point does not parse.
 fn table_pairs(table: &str) -> Option<Vec<(f64, f64)>> {
     let mut pairs = table

@@ -24,6 +24,8 @@ pub const APPLY_Z_OFFSET_TO_ENDSTOP: &str = "Z_OFFSET_APPLY_ENDSTOP";
 pub const APPLY_Z_OFFSET_TO_TAP: &str = "Z_OFFSET_APPLY_PROBE METHOD=tap";
 pub const SAVE_CONFIG: &str = "SAVE_CONFIG";
 pub const BED_MESH_CALIBRATE: &str = "BED_MESH_CALIBRATE";
+/// Measures the twist of an axis (`[axis_twist_compensation]`); the start clears that axis's compensation at once.
+pub const AXIS_TWIST_CALIBRATE: &str = "AXIS_TWIST_COMPENSATION_CALIBRATE";
 pub const BED_MESH_CLEAR: &str = "BED_MESH_CLEAR";
 pub const SCREWS_TILT_CALCULATE: &str = "SCREWS_TILT_CALCULATE";
 pub const BED_SCREWS_ADJUST: &str = "BED_SCREWS_ADJUST";
@@ -32,6 +34,14 @@ pub const Z_ENDSTOP_CALIBRATE: &str = "Z_ENDSTOP_CALIBRATE";
 pub const PID_CALIBRATE: &str = "PID_CALIBRATE";
 pub const HOME: &str = "G28";
 pub const EDDY_CALIBRATE: &str = "PROBE_EDDY_CURRENT_CALIBRATE";
+pub const EDDY_DRIVE_CURRENT: &str = "LDC_CALIBRATE_DRIVE_CURRENT";
+pub const EDDY_TAP_CALIBRATE: &str = "PROBE_EDDY_CURRENT_TAP_CALIBRATE";
+/// Drift calibration of a probe; `PROBE=` and `TARGET=` are required (`temperature_probe.py` l.357, `gcode.py`
+/// l.317-322).
+pub const DRIFT_CALIBRATE: &str = "TEMPERATURE_PROBE_CALIBRATE";
+/// Registered only while a drift calibration runs (`temperature_probe.py` l.369-377).
+pub const DRIFT_NEXT: &str = "TEMPERATURE_PROBE_NEXT";
+pub const DRIFT_COMPLETE: &str = "TEMPERATURE_PROBE_COMPLETE";
 /// Klipper registers these only while `manual_probe` or `bed_screws` waits.
 pub const ACCEPT: &str = "ACCEPT";
 pub const ADJUSTED: &str = "ADJUSTED";
@@ -220,7 +230,7 @@ pub fn pid_calibrate(heater: &str, target: f64) -> String {
 
 /// Measures the drive current of the sensor; Klipper then asks for `SAVE_CONFIG` (`reg_drive_current`).
 pub fn eddy_drive_current(chip: &str) -> Option<String> {
-    eddy_command("LDC_CALIBRATE_DRIVE_CURRENT", chip, "")
+    eddy_command(EDDY_DRIVE_CURRENT, chip, "")
 }
 
 /// Measures the Z heights; Klipper waits in `manual_probe` for the paper test, then drives for minutes (`calibrate`).
@@ -231,7 +241,7 @@ pub fn eddy_calibrate(chip: &str) -> Option<String> {
 /// One step of the tap calibration (`tap_threshold` is set by `verify`); Klipper checks the order. It takes no `CHIP`
 /// (`probe_eddy_current.py` l.340, `TAP=` only).
 pub fn eddy_tap(step: EddyTap) -> String {
-    format!("PROBE_EDDY_CURRENT_TAP_CALIBRATE TAP={}", step.parameter())
+    format!("{EDDY_TAP_CALIBRATE} TAP={}", step.parameter())
 }
 
 pub fn test_z(step: TestZ) -> String {

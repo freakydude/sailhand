@@ -47,6 +47,10 @@ export global Actions {
     callback apply-z-offset-to-tap();
     callback save-config();
     callback calibrate-bed-mesh();
+    // A button of the open Setup step that the core added (`Printer.setup-actions`), by its key.
+    callback setup-action(key: string);
+    // A number typed for the open Setup step (`Printer.setup-inputs`), by its key.
+    callback setup-input(key: string, value: float);
     callback load-bed-mesh(string);
     callback clear-bed-mesh();
     callback save-bed-mesh(string);

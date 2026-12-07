@@ -190,6 +190,8 @@ pub struct MachineProfile {
     pub history: bool,
     /// Klipper answers `printer.gcode.help`; when off, the method is unknown (see `without_gcode_help`).
     pub gcode_help: bool,
+    /// `[axis_twist_compensation]` with the X axis configured (`axis_twist.rs`).
+    pub axis_twist_compensation: bool,
     /// A round bed: `[bed_mesh]` with `mesh_radius` (`bed_mesh.py` `_init_mesh_config`) instead of a rectangle.
     pub round_bed: bool,
     /// Long names and texts on the wire (`long_names.rs`), to find where the UI overflows.
@@ -279,6 +281,7 @@ impl MachineProfile {
             history: true,
             gcode_help: true,
             round_bed: false,
+            axis_twist_compensation: false,
             long_names: false,
         }
     }
@@ -313,6 +316,7 @@ impl MachineProfile {
             history: true,
             gcode_help: true,
             round_bed: false,
+            axis_twist_compensation: true,
             long_names: false,
         }
     }
@@ -347,6 +351,7 @@ impl MachineProfile {
             history: true,
             gcode_help: true,
             round_bed: false,
+            axis_twist_compensation: false,
             long_names: false,
         }
     }

@@ -44,11 +44,11 @@ pub fn routine_of(command: &Command, mode: Option<&CalibrationMode>, setup: &Set
         | Command::ApplyZOffsetToProbe
         | Command::ApplyZOffsetToEndstop
         | Command::ApplyZOffsetToTap => Routine::setup(ZHeight, ApplyOffset),
-        Command::CalibrateEddyDriveCurrent
-        | Command::EddyCalibrate { .. }
-        | Command::EddyDriveCurrent { .. }
-        | Command::MoveToBedCentre { .. }
-        | Command::EddyTapCalibrate { .. } => Routine::setup(EddyProbe, Eddy),
+        Command::CalibrateEddyDriveCurrent | Command::EddyDriveCurrent { .. } => {
+            Routine::setup(EddyProbe, DriveCurrent)
+        }
+        Command::EddyCalibrate { .. } | Command::MoveToBedCentre { .. } => Routine::setup(EddyProbe, ZHeights),
+        Command::EddyTapCalibrate { .. } => Routine::setup(EddyProbe, TapThreshold),
         Command::AcceptCalibration | Command::AbortCalibration => match mode? {
             // `manual_probe` does not tell who started it; beside a Z endstop the Eddy probe's calibration is the one
             // whose accepting can fail ("Failed calibration", `probe_eddy_current.py` l.290-292).
@@ -62,7 +62,7 @@ pub fn routine_of(command: &Command, mode: Option<&CalibrationMode>, setup: &Set
 /// Where a paper test belongs: the Eddy probe measures its Z heights itself.
 fn z_offset_routine(eddy: bool) -> Option<Routine> {
     if eddy {
-        Routine::setup(HelperId::EddyProbe, StepId::Eddy)
+        Routine::setup(HelperId::EddyProbe, StepId::ZHeights)
     } else {
         Routine::setup(HelperId::ZHeight, StepId::PaperTest)
     }
@@ -128,7 +128,7 @@ mod tests {
             (Command::CalibrateZ, setup(HelperId::ZHeight, StepId::PaperTest)),
             (Command::ProbeCalibrate, setup(HelperId::ZHeight, StepId::PaperTest)),
             (Command::ZEndstopCalibrate, setup(HelperId::ZHeight, StepId::PaperTest)),
-            (Command::CalibrateEddyDriveCurrent, setup(HelperId::EddyProbe, StepId::Eddy)),
+            (Command::CalibrateEddyDriveCurrent, setup(HelperId::EddyProbe, StepId::DriveCurrent)),
             (Command::ApplyZOffsetToTap, setup(HelperId::ZHeight, StepId::ApplyOffset)),
         ];
         for (command, expected) in cases {
@@ -138,7 +138,7 @@ mod tests {
 
     #[test]
     fn with_an_eddy_probe_the_paper_test_leads_to_its_helper() {
-        let eddy = setup(HelperId::EddyProbe, StepId::Eddy);
+        let eddy = setup(HelperId::EddyProbe, StepId::ZHeights);
         assert_eq!(routine_of(&Command::CalibrateZ, None, &eddy_only()), eddy);
         assert_eq!(routine_of(&Command::AcceptCalibration, Some(&manual_probe()), &eddy_only()), eddy);
     }
@@ -149,7 +149,7 @@ mod tests {
         printer.calibration.z_endstop = true;
         let paper = setup(HelperId::ZHeight, StepId::PaperTest);
         assert_eq!(routine_of(&Command::ZEndstopCalibrate, None, &printer), paper);
-        let eddy = setup(HelperId::EddyProbe, StepId::Eddy);
+        let eddy = setup(HelperId::EddyProbe, StepId::ZHeights);
         assert_eq!(routine_of(&Command::AcceptCalibration, Some(&manual_probe()), &printer), eddy);
     }
 

@@ -65,6 +65,20 @@ pub fn count() -> usize {
     PRINT_OBJECTS.len()
 }
 
+/// How many objects the file defined (the length of `objects`).
+pub fn defined_count(definitions: Definitions) -> usize {
+    if definitions == Definitions::None { 0 } else { PRINT_OBJECTS.len() }
+}
+
+/// All polygon points of the defined objects; `None` when the objects have no `POLYGON`.
+pub fn polygon_points(definitions: Definitions) -> Option<Vec<[f64; 2]>> {
+    match definitions {
+        Definitions::None => Some(Vec::new()),
+        Definitions::NamesOnly => None,
+        Definitions::Located => Some(PRINT_OBJECTS.iter().flat_map(|object| object.polygon.iter().copied()).collect()),
+    }
+}
+
 /// The `objects` field of `exclude_object`.
 pub fn objects(definitions: Definitions) -> Value {
     let entry = |object: &PrintObject| match definitions {

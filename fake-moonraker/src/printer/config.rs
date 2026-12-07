@@ -67,6 +67,9 @@ impl Printer {
                 json!({ "min_temp": MIN_HEATER_TEMPERATURE, "max_temp": MAX_CHAMBER_TARGET, "control": "watermark" }),
             );
         }
+        if self.profile.exclude_object {
+            sections.insert("exclude_object".to_owned(), json!({}));
+        }
         if self.profile.quad_gantry_level {
             sections.insert("quad_gantry_level".to_owned(), json!({ "max_adjust": 10 }));
         }

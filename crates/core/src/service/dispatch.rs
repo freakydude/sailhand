@@ -54,7 +54,8 @@ impl Session<'_> {
         if let Some(script) = gcode_script(&call) {
             self.outputs.event(Event::ConsoleLine(console_line(ConsoleKind::Command, script)));
         }
-        let macro_run = matches!(command, Command::RunMacro { .. }).then(|| self.start_macro_run(&call));
+        let macro_run = matches!(command, Command::RunMacro { .. } | Command::SetupScript { .. })
+            .then(|| self.start_macro_run(&call));
         let target_set = match &command {
             Command::SetHeaterTarget { heater, target } => {
                 self.pending_targets.request(heater, *target, Instant::now());

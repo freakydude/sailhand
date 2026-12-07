@@ -1,7 +1,7 @@
 //! Simulated printer: heaters, toolhead and print job.
 
 use crate::afc::Afc;
-use crate::calibration::{Calibration, CalibrationCommand};
+use crate::calibration::{Calibration, CalibrationCommand, ExcludeObjects};
 use crate::devices::{DeviceInputs, Devices};
 use crate::files::{GcodeFile, LAYER_HEIGHT};
 use crate::gcode::{
@@ -321,6 +321,7 @@ impl Printer {
     /// The console lines the plugins wrote since the last call (`RESPOND`, Happy Hare's and AFC's log messages).
     pub fn take_console(&mut self) -> Vec<String> {
         let mut lines = std::mem::take(&mut self.responses);
+        lines.extend(self.calibration.take_console());
         lines.extend(self.mmu.as_mut().map(HappyHare::take_console).unwrap_or_default());
         lines.extend(self.afc.as_mut().map(Afc::take_console).unwrap_or_default());
         lines
@@ -377,6 +378,8 @@ impl Printer {
             calibration: {
                 let calibration = Calibration::new(profile.probe, profile.eddy, profile.bed_mesh, profile.bed_screws);
                 let calibration = if profile.eddy_tap { calibration.with_eddy_tap() } else { calibration };
+                let calibration =
+                    if profile.axis_twist_compensation { calibration.with_axis_twist() } else { calibration };
                 if profile.round_bed { calibration.with_round_mesh() } else { calibration }
             },
             pid_config: PidConfig::new(),
@@ -574,6 +577,7 @@ impl Printer {
             }
             Command::Calibration(command) => {
                 let homed = self.homed.iter().all(|homed| *homed);
+                self.calibration.set_exclude_objects(self.exclude_objects_for_mesh());
                 self.calibration.apply(command, homed)?;
             }
             Command::QuadGantryLevel => self.level_gantry()?,
@@ -821,6 +825,19 @@ impl Printer {
         if !self.excluded_objects.contains(&name) {
             self.excluded_objects.push(name);
             self.excluded_objects.sort();
+        }
+    }
+
+    /// What `BED_MESH_CALIBRATE ADAPTIVE=1` finds in `exclude_object` (`bed_mesh.py` l.456-462).
+    fn exclude_objects_for_mesh(&self) -> ExcludeObjects {
+        if !self.profile.exclude_object {
+            return ExcludeObjects::Disabled;
+        }
+        match print_objects::polygon_points(self.object_definitions()) {
+            Some(points) => {
+                ExcludeObjects::Defined { objects: print_objects::defined_count(self.object_definitions()), points }
+            }
+            None => ExcludeObjects::WithoutPolygon,
         }
     }
 

@@ -1,0 +1,15 @@
+// Preview: Routines > Setup, Measure mesh with the choice between the full and the adaptive mesh.
+
+import { AppWindow } from "../app.slint";
+import { MeshMeasureDialog, Printer, SetupNav } from "../state.slint";
+import { Sample } from "sample.slint";
+
+export component SetupMeshMeasureDialogPreview inherits AppWindow {
+    init => {
+        Sample.calibration();
+        Sample.leveling-steps();
+        SetupNav.step = "measure_mesh";
+        Printer.setup-actions = [{ key: "measure_adaptive", label: "Adaptive", icon: "mesh", enabled: true }];
+        MeshMeasureDialog.open = true;
+    }
+}
