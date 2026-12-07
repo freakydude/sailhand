@@ -2,6 +2,7 @@
 //! beside the config. The core decides what exists and what is locked (`domain::setup`); this formats it.
 
 use crate::calibration_view::screw_item;
+use crate::format;
 use crate::history_view::label;
 use crate::items::replace_rows;
 use crate::setup_detail;
@@ -18,6 +19,7 @@ use sailhand_core::domain::setup::{
     StepInputs, StepResult, TABLE_SHIFT, TAP_Z_OFFSET, Z_OFFSET_SECTIONS, catalog, eddy_step_values, find_action,
     is_eddy_section, mesh_profile_not_loaded, offers_tap_offset, step_detail,
 };
+use sailhand_core::domain::setup::{DRIFT_MIN_TEMP, TABLE_POINTS, TABLE_RANGE};
 use sailhand_core::sources::PrinterStatus;
 use sailhand_core::sources::klipper::{Leveling, ScrewAdjustment, Setup, ZReference};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
@@ -380,6 +382,14 @@ fn result_text(step: StepId, result: &StepResult) -> String {
             _ => String::new(),
         },
         StepId::MeasureScrews => format!("{} screws", result.values.len()),
+        StepId::ZHeights => match (value(TABLE_POINTS), value(TABLE_RANGE)) {
+            (Some(points), Some(range)) => format!("{points} points · {range} mm"),
+            _ => String::new(),
+        },
+        StepId::Drift => value(DRIFT_MIN_TEMP)
+            .and_then(|celsius| celsius.parse::<f64>().ok())
+            .map(|celsius| format!("from {}", format::temperature(celsius, 1)))
+            .unwrap_or_default(),
         StepId::AxisTwist => twist_text(value("z_compensations"), "X")
             .or_else(|| twist_text(value("zy_compensations"), "Y"))
             .unwrap_or_default(),
@@ -774,6 +784,16 @@ mod tests {
         let (screws, measured) = screw_rows(&context);
 
         assert_eq!((screws.len(), measured.as_str()), (2, "Measured 12:43"));
+    }
+
+    #[test]
+    fn eddy_results_are_short_lines() {
+        let heights = result(0, &[("points", "12"), ("range", "0.500-4.000")]);
+        assert_eq!(result_text(StepId::ZHeights, &heights), "12 points · 0.500-4.000 mm");
+        let drift = result(0, &[("drift_calibration_min_temp", "31.5")]);
+        assert_eq!(result_text(StepId::Drift, &drift), format!("from {}", format::temperature(31.5, 1)));
+        let current = result(0, &[("reg_drive_current", "15")]);
+        assert_eq!(result_text(StepId::DriveCurrent, &current), "reg_drive_current 15");
     }
 
     #[test]
