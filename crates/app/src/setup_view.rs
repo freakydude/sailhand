@@ -5,15 +5,18 @@ use crate::calibration_view::screw_item;
 use crate::history_view::label;
 use crate::items::replace_rows;
 use crate::setup_detail;
-use crate::{AppWindow, Printer, ScrewItem, SetupActionItem, SetupHelperItem, SetupNav, SetupStepItem, SetupValueItem};
+use crate::{
+    AppWindow, Printer, ScrewItem, SetupActionItem, SetupHelperItem, SetupInputItem, SetupNav, SetupStepItem,
+    SetupValueItem,
+};
 use chrono::{DateTime, Local, TimeZone};
 use sailhand_core::Command;
 use sailhand_core::domain::pid_tuning::PidTuning;
 use sailhand_core::domain::setup::stored_screws;
 use sailhand_core::domain::setup::{
-    Availability, Group, Helper, HelperId, ResultKey, SetupResults, Step, StepDetail, StepId, StepInputs, StepResult,
-    TABLE_SHIFT, TAP_Z_OFFSET, Z_OFFSET_SECTIONS, catalog, eddy_step_values, find_action, is_eddy_section,
-    mesh_profile_not_loaded, offers_tap_offset, step_detail,
+    Availability, Group, Helper, HelperId, InputId, InputKey, ResultKey, SetupResults, Step, StepDetail, StepId,
+    StepInputs, StepResult, TABLE_SHIFT, TAP_Z_OFFSET, Z_OFFSET_SECTIONS, catalog, eddy_step_values, find_action,
+    is_eddy_section, mesh_profile_not_loaded, offers_tap_offset, step_detail,
 };
 use sailhand_core::sources::PrinterStatus;
 use sailhand_core::sources::klipper::{Leveling, ScrewAdjustment, Setup, ZReference};
@@ -47,6 +50,7 @@ pub struct SetupView {
     target_labels: Rc<VecModel<SharedString>>,
     screws: Rc<VecModel<ScrewItem>>,
     actions: Rc<VecModel<SetupActionItem>>,
+    input_fields: Rc<VecModel<SetupInputItem>>,
     notes: Rc<VecModel<SharedString>>,
     output: Rc<VecModel<SharedString>>,
     inputs: RefCell<StepInputs>,
@@ -61,6 +65,7 @@ impl SetupView {
         printer.set_setup_target_labels(ModelRc::from(self.target_labels.clone()));
         printer.set_setup_screws(ModelRc::from(self.screws.clone()));
         printer.set_setup_actions(ModelRc::from(self.actions.clone()));
+        printer.set_setup_inputs(ModelRc::from(self.input_fields.clone()));
         printer.set_setup_notes(ModelRc::from(self.notes.clone()));
         printer.set_setup_output(ModelRc::from(self.output.clone()));
     }
@@ -91,6 +96,7 @@ impl SetupView {
         };
         let detail = open.map(|helper| self.detail(helper, &choice, setup, status)).unwrap_or_default();
         replace_rows(&self.actions, detail.actions.iter().map(setup_detail::action_item).collect());
+        replace_rows(&self.input_fields, detail.inputs.iter().map(setup_detail::input_item).collect());
         replace_rows(&self.notes, detail.notes.iter().map(|note| setup_detail::note_text(*note).into()).collect());
         let (screws, measured) = screw_rows(&context);
         replace_rows(&self.screws, screws.iter().map(screw_item).collect());
@@ -103,6 +109,18 @@ impl SetupView {
         let labels = targets.iter().map(|object| label(status, object).into()).collect();
         replace_rows(&self.targets, targets.into_iter().map(Into::into).collect());
         replace_rows(&self.target_labels, labels);
+    }
+
+    /// Keeps a number entered at the open step; an unknown key or a step without helper is ignored.
+    pub fn set_input(&self, window: &AppWindow, key: &str, value: f64) {
+        let nav = window.global::<SetupNav>();
+        let (Some(input), Some(helper), Some(step)) =
+            (InputId::from_key(key), HelperId::from_key(&nav.get_helper()), StepId::from_key(&nav.get_step()))
+        else {
+            return;
+        };
+        let target = Some(nav.get_target().to_string()).filter(|target| !target.is_empty());
+        self.inputs.borrow_mut().0.insert(InputKey { helper, step, target, input }, value);
     }
 
     /// The command of the open step's action `key`, if the step has it and a print allows it now.

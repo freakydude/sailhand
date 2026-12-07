@@ -1,8 +1,9 @@
 //! The extras of the open setup step (`domain::setup::step_detail`): its buttons, entry fields and notes, worded for
 //! the UI.
 
-use crate::SetupActionItem;
-use sailhand_core::domain::setup::{ActionId, Availability, StepAction, StepNote};
+use crate::format;
+use crate::{SetupActionItem, SetupInputItem};
+use sailhand_core::domain::setup::{ActionId, Availability, InputId, StepAction, StepInput, StepNote};
 
 /// A button with its label, icon word and, where the core asks first, the question.
 pub fn action_item(action: &StepAction) -> SetupActionItem {
@@ -104,5 +105,37 @@ pub fn note_text(note: StepNote) -> &'static str {
         StepNote::DriftSamples => "Each sample is a paper test. Complete keeps the result from 3 samples.",
         StepNote::ScrewsLevel => "Every screw is under 6 minutes: the bed is level.",
         StepNote::ScrewsMeasureAgain => "Turn the screws as shown, then measure again.",
+    }
+}
+
+/// An entry field; `shown` stays empty until a value is entered. No bound from Klipper: the keypad shows none.
+pub fn input_item(input: &StepInput) -> SetupInputItem {
+    let (label, unit) = match input.id {
+        InputId::DriftTarget => ("Target", "°C"),
+    };
+    SetupInputItem {
+        key: input.id.key().into(),
+        label: label.into(),
+        value: input.value.unwrap_or_default() as f32,
+        shown: input.value.map(|value| format::temperature(value, 0)).unwrap_or_default().into(),
+        unit: unit.into(),
+        min: input.min.unwrap_or_default() as f32,
+        max: input.max.unwrap_or_default() as f32,
+        decimals: 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_entered_target_is_shown_and_an_empty_one_is_not() {
+        let mut input = StepInput { id: InputId::DriftTarget, value: None, min: Some(36.0), max: Some(120.0) };
+        let empty = input_item(&input);
+        assert_eq!((empty.key.as_str(), empty.shown.as_str(), empty.unit.as_str()), ("drift_target", "", "°C"));
+        assert_eq!((empty.min, empty.max), (36.0, 120.0));
+        input.value = Some(70.0);
+        assert_eq!(input_item(&input).shown, format::temperature(70.0, 0));
     }
 }

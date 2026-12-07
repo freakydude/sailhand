@@ -875,6 +875,14 @@ impl Presenter {
         }
     }
 
+    /// A number entered at the open setup step: kept, and the step shown with it.
+    pub fn setup_input(&self, key: &str, value: f64) {
+        if let Some(window) = self.window.upgrade() {
+            self.setup.set_input(&window, key, value);
+        }
+        self.show_setup(&self.snapshot());
+    }
+
     /// The command behind a button of the open setup step, if it may run now.
     pub fn setup_action(&self, key: &str) -> Option<Command> {
         let window = self.window.upgrade()?;
