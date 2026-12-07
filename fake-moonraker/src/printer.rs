@@ -105,6 +105,8 @@ const MACRO_TEMPLATES: [(&str, &str); 13] = [
     ),
     (crate::gcode::DEMO_HEAT_SOAK, crate::gcode::DEMO_HEAT_SOAK_BODY),
 ];
+/// The macro that replaces the Klipper command of the same name, and the name the original keeps (`rename_existing`).
+pub(crate) const BED_MESH_MACRO: (&str, &str) = ("BED_MESH_CALIBRATE", "_BED_MESH_CALIBRATE");
 /// Klipper's message after a move outside the axis limits, for `FAKE_PRINT_ERROR`.
 const PRINT_ERROR_MESSAGE: &str = "Move out of range: 310.000 150.000 12.400 [482.120]";
 const AXIS_MINIMUM: [f64; 4] = [0.0; 4];

@@ -110,6 +110,7 @@ impl Sources {
         self.klipper.has_unselect_tool = klipper::lists_command(help, toolchanger::commands::DROP);
         self.klipper.has_afc_unselect_tool = klipper::lists_command(help, afc::DROP_HEAD);
         self.klipper.has_afc_reset_mapping = klipper::lists_command(help, afc::RESET_MAPPING);
+        self.klipper.renamed_builtins = klipper::renamed_builtins(help);
     }
 
     /// Parameters for `printer.objects.subscribe`: every source adds its objects, only `available` ones are kept.

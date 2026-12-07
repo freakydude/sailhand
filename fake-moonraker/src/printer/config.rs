@@ -92,6 +92,10 @@ impl Printer {
             }
             sections.insert(format!("gcode_macro {name}"), section);
         }
+        for (name, renamed) in self.renamed_macros() {
+            let gcode = format!("{renamed} {{rawparams}}");
+            sections.insert(format!("gcode_macro {name}"), json!({ "gcode": gcode, "rename_existing": renamed }));
+        }
         sections.extend(self.filament_sensor_sections());
         sections.extend(self.calibration.config_sections());
         if let Some(toolchanger) = &self.toolchanger {
@@ -163,5 +167,12 @@ fn raw_value(value: &Value) -> String {
     match value {
         Value::String(text) => text.clone(),
         other => other.to_string(),
+    }
+}
+
+impl Printer {
+    /// The macros that replace a Klipper command, as (macro, name of the original); empty without the profile option.
+    pub(crate) fn renamed_macros(&self) -> Vec<(&'static str, &'static str)> {
+        if self.profile.bed_mesh_macro { vec![BED_MESH_MACRO] } else { Vec::new() }
     }
 }

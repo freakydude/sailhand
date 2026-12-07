@@ -1,0 +1,367 @@
+// The right side of a Setup helper: what the chosen step shows and does, picked by the step's key. Below it always the
+// comparison of the last run with the configuration, the hint (which macro runs) and, for a step that cannot run now,
+// why. The core says what is available and why not; nothing here decides it. Klipper runs each procedure; the modes
+// it waits in open their own dialog.
+
+import { Theme } from "../theme.slint";
+import { Units } from "../units.slint";
+import { Icons } from "../icons.slint";
+import { StateIcons } from "../state-icons.slint";
+import { Confirm, EddyDialog, MeshDialogs, Printer, ScrewItem, SetupStepItem } from "../state.slint";
+import { Actions } from "../actions.slint";
+import { ButtonKind, IconButton, Note, ScrollList } from "../components/controls.slint";
+import { MeshMap } from "../components/bed-mesh.slint";
+import { SaveConfigButton } from "../components/save-config-button.slint";
+import { TemperatureChart } from "../components/history.slint";
+
+component ScrewRow inherits HorizontalLayout {
+    in property <ScrewItem> screw;
+    spacing: Theme.spacing;
+    height: 32px;
+    Text {
+        horizontal-stretch: 1;
+        text: root.screw.name;
+        color: Theme.foreground;
+        font-size: Theme.font-normal;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    // A screw that needs under 00:10 is done: a tick in the success colour instead of a direction.
+    if !root.screw.is-base: Image {
+        source: root.screw.level ? Icons.ui-check : root.screw.clockwise ? Icons.calibration-screw-clockwise : Icons.calibration-screw-counterclockwise;
+        colorize: StateIcons.ok-color(root.screw.level, Theme.foreground);
+        width: Theme.icon;
+        height: Theme.icon;
+        cross-axis-self-alignment: center;
+        accessible-role: image;
+        accessible-label: root.screw.level ? @tr("level") : root.screw.clockwise ? @tr("clockwise") : @tr("counterclockwise");
+    }
+    Text {
+        overflow: elide;
+        text: root.screw.is-base ? @tr("base") : root.screw.turns;
+        color: StateIcons.ok-color(root.screw.level && !root.screw.is-base, root.screw.is-base ? Theme.muted : Theme.foreground);
+        font-size: Theme.font-normal;
+        font-weight: root.screw.is-base ? 400 : 700;
+        vertical-alignment: center;
+    }
+}
+
+// The screw rows scroll: `screws_tilt_adjust` takes any number of screws, a large bed has nine.
+component ScrewResults inherits VerticalLayout {
+    property <length> row-step: 32px;
+    spacing: Theme.spacing;
+    screws := ScrollList {
+        vertical-stretch: 1;
+        content-height: Printer.screw-results.length * root.row-step;
+        for screw[index] in Printer.screw-results: ScrewRow {
+            y: index * root.row-step;
+            width: screws.row-width;
+            screw: screw;
+        }
+    }
+    if Printer.screw-results.length > 0: Note {
+        text: @tr("Turns as on a clock: 01:15 is one and a quarter turns.");
+        wrap: no-wrap;
+    }
+}
+
+// A tile in the panel: a tap opens a dialog. Looking is allowed during a print, so it is never disabled.
+component PanelTile inherits Rectangle {
+    callback clicked;
+    height: Theme.touch;
+    background: touch.pressed ? Theme.surface-active : Theme.surface-raised;
+    border-radius: Theme.radius;
+    accessible-role: button;
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+    @children
+}
+
+// The thumbnail of the active mesh opens its map.
+component MeshMapTile inherits PanelTile {
+    clicked => { MeshDialogs.map-open = true; }
+    HorizontalLayout {
+        padding: Theme.spacing-medium;
+        spacing: Theme.spacing;
+        Rectangle {
+            width: 44px;
+            MeshMap {
+                width: min(parent.width, parent.height * Printer.bed-mesh-map.aspect);
+                height: self.width / Printer.bed-mesh-map.aspect;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Text {
+                text: @tr("Range {}", Printer.bed-mesh-map.range);
+                color: Theme.foreground;
+                font-size: Theme.font-normal;
+                font-weight: 700;
+                overflow: elide;
+            }
+            Note {
+                text: Printer.bed-mesh-map.averaged > 0 ? @tr("{n} point averaged" | "{n} points averaged" % Printer.bed-mesh-map.averaged) : @tr("Tap for the map");
+                wrap: no-wrap;
+            }
+        }
+    }
+}
+
+// The profile selector opens the saved profiles.
+component MeshProfilesTile inherits PanelTile {
+    clicked => { MeshDialogs.profiles-open = true; }
+    HorizontalLayout {
+        padding-left: Theme.dialog-padding;
+        padding-right: Theme.padding;
+        spacing: Theme.spacing;
+        Text {
+            horizontal-stretch: 1;
+            text: Printer.bed-mesh-active != "" ? Printer.bed-mesh-active : @tr("No mesh active");
+            color: Printer.bed-mesh-active != "" ? Theme.foreground : Theme.muted;
+            font-size: Theme.font-large;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Note {
+            text: @tr("{} saved", Printer.bed-mesh-profiles.length);
+            vertical-alignment: center;
+            wrap: no-wrap;
+        }
+        Image {
+            source: Icons.ui-chevron-down;
+            colorize: Theme.foreground;
+            width: Theme.icon-large;
+            height: Theme.icon-large;
+            cross-axis-self-alignment: center;
+        }
+    }
+}
+
+// What the last run found beside what the configuration has, one row per value (Kp, Ki, Kd; z_offset).
+component ValueTable inherits VerticalLayout {
+    property <length> row-height: 24px;
+    in property <length> column-width: 110px;
+    spacing: Theme.spacing-tight;
+    HorizontalLayout {
+        spacing: Theme.spacing;
+        height: root.row-height;
+        Rectangle { horizontal-stretch: 1; }
+        Text { width: root.column-width; text: @tr("Result"); color: Theme.muted; font-size: Theme.font-small; vertical-alignment: center; overflow: elide; }
+        Text { width: root.column-width; text: @tr("Config"); color: Theme.muted; font-size: Theme.font-small; vertical-alignment: center; overflow: elide; }
+    }
+    for value in Printer.setup-values: HorizontalLayout {
+        spacing: Theme.spacing;
+        height: root.row-height;
+        Text { horizontal-stretch: 1; text: value.name; color: Theme.foreground; font-size: Theme.font-normal; vertical-alignment: center; overflow: elide; }
+        Text { width: root.column-width; text: value.result; color: Theme.foreground; font-size: Theme.font-normal; font-weight: 700; vertical-alignment: center; overflow: elide; }
+        Text { width: root.column-width; text: value.config != "" ? value.config : "-"; color: Theme.muted; font-size: Theme.font-normal; vertical-alignment: center; overflow: elide; }
+    }
+}
+
+export component StepPanel inherits Rectangle {
+    in property <SetupStepItem> step;
+    // The target of a tuning (what the person typed, else what the core offers); 0 when there is none.
+    in property <float> pid-target;
+    // The panel only asks: the keypad lies over the whole page.
+    callback edit-pid-target();
+    property <bool> tune-running: Printer.history-pid-running-target > 0;
+    background: Theme.surface;
+    border-radius: Theme.radius;
+
+    VerticalLayout {
+        padding: Theme.padding;
+        spacing: Theme.spacing;
+
+        // What the step shows; the buttons come at the bottom.
+        VerticalLayout {
+            vertical-stretch: 1;
+            spacing: Theme.spacing;
+            if root.step.key == "measure_screws": ScrewResults { vertical-stretch: 1; }
+            if root.step.key == "measure_mesh" && Printer.bed-mesh-map.shown: MeshMapTile { }
+            if root.step.key == "mesh_profiles": MeshProfilesTile { }
+            // The chart needs the height: the values and the tuning stand beside it.
+            if root.step.key == "tune": HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: Theme.spacing;
+                TemperatureChart { horizontal-stretch: 1; }
+                VerticalLayout {
+                    width: 176px;
+                    spacing: Theme.spacing;
+                    if Printer.setup-values.length > 0: ValueTable {
+                        column-width: 62px;
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                    if Printer.history-pid-available && !root.tune-running: VerticalLayout {
+                        spacing: Theme.spacing;
+                        // The target is a field like on the heater row.
+                        Rectangle {
+                            height: Theme.touch;
+                            border-radius: Theme.radius;
+                            background: target-touch.pressed ? Theme.surface-active : Theme.surface-raised;
+                            accessible-role: button;
+                            accessible-label: @tr("PID target");
+                            target-touch := TouchArea {
+                                clicked => { root.edit-pid-target(); }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Text { text: @tr("PID target"); color: Theme.muted; font-size: Theme.font-small; horizontal-alignment: center; overflow: elide; }
+                                Text {
+                                    overflow: elide;
+                                    text: root.pid-target > 0 ? Units.temperature(root.pid-target, 0) : "-";
+                                    color: root.pid-target > 0 ? Theme.accent : Theme.muted;
+                                    font-size: Theme.font-large;
+                                    font-weight: 600;
+                                    horizontal-alignment: center;
+                                }
+                            }
+                        }
+                        IconButton {
+                            height: Theme.touch;
+                            horizontal: true;
+                            icon: Icons.calibration-pid;
+                            text: @tr("PID tune");
+                            kind: ButtonKind.accent;
+                            enabled: root.pid-target > 0 && root.step.available;
+                            clicked => {
+                                Confirm.ask(@tr("PID tune {}", Printer.history-title),
+                                    @tr("Heats to {} °C and takes several minutes. Klipper accepts no other command meanwhile; only the emergency stop ends it early.", round(root.pid-target)),
+                                    "pid-tune", round(root.pid-target), false);
+                                Confirm.confirm-text = @tr("Start");
+                            }
+                        }
+                    }
+                }
+            }
+            if root.step.key == "save_config": VerticalLayout {
+                Note {
+                    text: Printer.save-config-pending ? Printer.pending-config : @tr("Nothing to save.");
+                    wrap: no-wrap;
+                }
+                if Printer.save-config-pending: Note {
+                    text: @tr("Takes effect after Save config, which restarts Klipper.");
+                    wrap: no-wrap;
+                }
+            }
+            if root.step.key != "tune" && root.step.key != "measure_screws": Rectangle { vertical-stretch: 1; }
+        }
+
+        if Printer.setup-values.length > 0 && root.step.key != "tune": ValueTable { }
+        if root.step.hint != "": Note {
+            text: root.step.hint;
+            wrap: no-wrap;
+        }
+        if !root.step.available && root.step.lock != "": Note {
+            text: root.step.lock;
+            wrap: no-wrap;
+        }
+
+        // Our own PID_CALIBRATE has not been answered: Klipper is busy.
+        if root.step.key == "tune" && Printer.history-pid-available && root.tune-running: HorizontalLayout {
+            min-height: Theme.touch;
+            spacing: Theme.spacing-large;
+            Image {
+                source: Icons.calibration-pid;
+                colorize: Theme.foreground;
+                width: Theme.icon-large;
+                height: Theme.icon-large;
+                cross-axis-self-alignment: center;
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Text {
+                    overflow: elide;
+                    text: @tr("PID_CALIBRATE at {}", Units.temperature(Printer.history-pid-running-target, 0));
+                    color: Theme.foreground;
+                    font-size: Theme.font-normal;
+                    font-weight: 600;
+                }
+                Note { text: @tr("Klipper accepts no other command until it ends. Only the emergency stop ends it early."); }
+            }
+        }
+
+        // The buttons sit at the right like Start or Exclude; a step that cannot run now keeps them, greyed. The tuning has
+        // its own beside the chart.
+        if root.step.key != "tune": HorizontalLayout {
+            spacing: Theme.spacing;
+            height: Theme.touch;
+            Rectangle { horizontal-stretch: 1; }
+
+            if root.step.key == "home": IconButton {
+                width: 200px;
+                horizontal: true;
+                icon: Icons.motion-home;
+                text: @tr("Home all");
+                done: Printer.homed-xy && Printer.homed-z;
+                done-icon: Icons.motion-home-done;
+                enabled: root.step.available;
+                clicked => { Actions.home(true, true, true); }
+            }
+            if root.step.key == "paper_test": IconButton {
+                width: 200px;
+                horizontal: true;
+                icon: Printer.z-calibration == "probe" ? Icons.calibration-probe : Icons.calibration-z-offset;
+                text: Printer.z-calibration == "probe" ? @tr("Probe Z offset") : @tr("Z endstop");
+                enabled: root.step.available;
+                clicked => { Actions.calibrate-z(); }
+            }
+            if root.step.key == "level": IconButton {
+                width: 200px;
+                horizontal: true;
+                icon: Icons.calibration-gantry-level;
+                text: root.step.title;
+                done: Printer.leveling-state == "applied";
+                done-icon: Icons.calibration-gantry-level-done;
+                enabled: root.step.available;
+                clicked => { Actions.level(); }
+            }
+            if root.step.key == "measure_screws": IconButton {
+                width: 200px;
+                horizontal: true;
+                icon: Icons.calibration-probe;
+                text: root.step.title;
+                enabled: root.step.available;
+                clicked => { Actions.calculate-screws-tilt(); }
+            }
+            if root.step.key == "adjust_screws": IconButton {
+                width: 200px;
+                horizontal: true;
+                icon: Icons.calibration-bed-screws;
+                text: root.step.title;
+                enabled: root.step.available;
+                clicked => { Actions.adjust-bed-screws(); }
+            }
+            // An Eddy probe has no paper test of its own: its setup is a dialog with the steps of Klipper's guide.
+            if root.step.key == "eddy": IconButton {
+                width: 200px;
+                horizontal: true;
+                icon: Icons.calibration-probe;
+                text: root.step.title;
+                enabled: root.step.available;
+                clicked => { EddyDialog.open = true; }
+            }
+            if root.step.key == "measure_mesh": IconButton {
+                width: 160px;
+                horizontal: true;
+                icon: Icons.ui-delete;
+                text: @tr("Clear");
+                enabled: Printer.bed-mesh-active != "" && root.step.available;
+                clicked => { Actions.clear-bed-mesh(); }
+            }
+            if root.step.key == "measure_mesh": IconButton {
+                width: 160px;
+                horizontal: true;
+                icon: Icons.calibration-bed-mesh;
+                text: @tr("Measure");
+                enabled: root.step.available;
+                clicked => { Actions.calibrate-bed-mesh(); }
+            }
+            if root.step.key == "save_config": SaveConfigButton {
+                width: 220px;
+            }
+        }
+    }
+}

@@ -2,10 +2,9 @@
 //! Moonraker keeps in its temperature store (`server.temperature_store`) is shown; objects it does not keep (for
 //! example stepper drivers) have no history.
 
-use crate::{AppWindow, ChartLabel, Navigation, PidHeaterItem, PidValueItem, Printer, chart, format, items};
-use sailhand_core::domain::pid_tuning::PidTuning;
+use crate::{AppWindow, ChartLabel, Navigation, Printer, chart, format, items};
+use sailhand_core::domain::pid_tuning::{PidTuning, tunable_heaters};
 use sailhand_core::sources::PrinterStatus;
-use sailhand_core::sources::klipper::PidValues;
 use sailhand_core::sources::moonraker_server::temperature_store::TemperatureSeries;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::cell::{Cell, RefCell};
@@ -25,10 +24,7 @@ pub struct HistoryView {
     window: slint::Weak<AppWindow>,
     shown: RefCell<Option<Shown>>,
     seconds_since_refresh: Cell<u32>,
-    pid_result: Rc<VecModel<PidValueItem>>,
-    /// The heaters the PID tab lists: every one that can be tuned.
-    pid_heaters: Rc<VecModel<PidHeaterItem>>,
-    /// The PID tab is on the screen and the chart follows a heater of its list without the dialog.
+    /// The Heaters helper is on the screen and the chart follows a heater of its list without the dialog.
     following: Cell<bool>,
     /// The target of this display's `PID_CALIBRATE` for the shown heater while Klipper has not answered it.
     pid_running: Cell<Option<f64>>,
@@ -36,16 +32,10 @@ pub struct HistoryView {
 
 impl HistoryView {
     pub fn new(window: &AppWindow) -> Self {
-        let pid_result = Rc::<VecModel<PidValueItem>>::default();
-        window.global::<Printer>().set_history_pid_result(ModelRc::from(pid_result.clone()));
-        let pid_heaters = Rc::<VecModel<PidHeaterItem>>::default();
-        window.global::<Printer>().set_pid_heaters(ModelRc::from(pid_heaters.clone()));
         Self {
             window: window.as_weak(),
             shown: RefCell::default(),
             seconds_since_refresh: Cell::default(),
-            pid_result,
-            pid_heaters,
             following: Cell::default(),
             pid_running: Cell::default(),
         }
@@ -127,15 +117,6 @@ impl HistoryView {
     /// own, also when the tuning was started elsewhere.
     pub fn show_pid(&self, status: &PrinterStatus) {
         let Some(window) = self.window.upgrade() else { return };
-        let heaters = tunable_heaters(status)
-            .into_iter()
-            .map(|object| PidHeaterItem {
-                label: label(status, &object).into(),
-                value: current_text(status, &object).into(),
-                object: object.into(),
-            })
-            .collect();
-        items::replace_rows(&self.pid_heaters, heaters);
         let shown = self.shown.borrow();
         let Some(shown) = shown.as_ref() else { return };
         let printer = window.global::<Printer>();
@@ -144,10 +125,6 @@ impl HistoryView {
         let Some(tuning) = tuning else { return };
         printer.set_history_pid_target(tuning.default_target.unwrap_or_default() as f32);
         printer.set_history_pid_range(status.heater(&shown.object).map(items::target_range).unwrap_or_default());
-        printer.set_history_pid_current(tuning.current.map(current_values_text).unwrap_or_default().into());
-        printer.set_history_pid_has_result(tuning.pending.is_some());
-        let result = tuning.pending.map(|pending| pid_items(pending, tuning.current)).unwrap_or_default();
-        items::replace_rows(&self.pid_result, result);
     }
 
     pub fn close(&self) {
@@ -208,41 +185,13 @@ impl HistoryView {
     }
 }
 
-/// The heaters `PID_CALIBRATE` can tune, in the order Klipper reports them (the nozzle first).
-fn tunable_heaters(status: &PrinterStatus) -> Vec<String> {
-    status
-        .heaters
-        .iter()
-        .filter(|heater| PidTuning::of(status, &heater.object).is_some())
-        .map(|heater| heater.object.clone())
-        .collect()
-}
-
-/// `Kp 21.527 · Ki 1.063 · Kd 108.982`: the digits Klipper writes (`PID_CALIBRATE` rounds to three decimals).
-fn current_values_text(values: PidValues) -> String {
-    format!("Kp {:.3} · Ki {:.3} · Kd {:.3}", values.kp, values.ki, values.kd)
-}
-
-fn pid_items(pending: PidValues, current: Option<PidValues>) -> Vec<PidValueItem> {
-    let item = |name: &str, pending: f64, current: Option<f64>| PidValueItem {
-        name: name.into(),
-        current: current.map(|value| format!("{value:.3}")).unwrap_or_default().into(),
-        pending: format!("{pending:.3}").into(),
-    };
-    vec![
-        item("Kp", pending.kp, current.map(|values| values.kp)),
-        item("Ki", pending.ki, current.map(|values| values.ki)),
-        item("Kd", pending.kd, current.map(|values| values.kd)),
-    ]
-}
-
 fn labels(labels: Vec<(String, f32)>) -> ModelRc<ChartLabel> {
     let labels: Vec<ChartLabel> =
         labels.into_iter().map(|(text, position)| ChartLabel { text: SharedString::from(text), position }).collect();
     ModelRc::from(Rc::new(VecModel::from(labels)))
 }
 
-fn label(status: &PrinterStatus, object: &str) -> String {
+pub(crate) fn label(status: &PrinterStatus, object: &str) -> String {
     status
         .heater(object)
         .map(|heater| heater.label.clone())
@@ -291,20 +240,5 @@ mod tests {
         assert_eq!(current_text(&status, "extruder"), "212.4 / 215 °C");
         assert_eq!(current_text(&status, "tmc2240 stepper_x"), "–");
         assert_eq!(label(&status, "tmc2240 stepper_x"), "Stepper X");
-    }
-
-    #[test]
-    fn pid_values_show_three_decimals_and_the_old_ones_beside_the_new() {
-        let current = PidValues { kp: 21.527, ki: 1.063, kd: 108.982 };
-        let found = PidValues { kp: 23.104, ki: 1.152, kd: 115.84 };
-        assert_eq!(current_values_text(current), "Kp 21.527 · Ki 1.063 · Kd 108.982");
-
-        let items = pid_items(found, Some(current));
-        assert_eq!(
-            (items[0].name.as_str(), items[0].current.as_str(), items[0].pending.as_str()),
-            ("Kp", "21.527", "23.104")
-        );
-        assert_eq!(items[2].pending.as_str(), "115.840");
-        assert_eq!(pid_items(found, None)[1].current.as_str(), "", "no old value for a heater without PID");
     }
 }

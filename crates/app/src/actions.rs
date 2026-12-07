@@ -128,6 +128,8 @@ fn bind_temperatures(
     actions.on_close_history(run_presenter(presenter, Presenter::close_history));
     actions.on_follow_pid(with_presenter(presenter, |presenter, object: SharedString| presenter.follow_pid(&object)));
     actions.on_unfollow_pid(run_presenter(presenter, Presenter::unfollow_pid));
+    actions.on_setup_chosen(run_presenter(presenter, Presenter::setup_chosen));
+    actions.on_open_setup(with_presenter(presenter, |presenter, name: SharedString| presenter.open_setup(&name)));
     let pid_service = service.clone();
     actions.on_pid_tune(move |heater, target| {
         pid_service.send(Command::PidCalibrate { heater: heater.into(), target: f64::from(target) });

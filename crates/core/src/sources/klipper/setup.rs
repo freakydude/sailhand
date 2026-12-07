@@ -12,7 +12,7 @@ use super::tuning::TuningConfig;
 use crate::sources::fields::section;
 use crate::sources::subscription::Subscription;
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 const HEATER_FIELDS: &[&str] = &["temperature", "target", "power"];
@@ -67,6 +67,8 @@ pub struct Setup {
     pub eddy_probe: Option<String>,
     /// `[save_variables]` is configured, so `SAVE_VARIABLE` keeps values across restarts.
     pub save_variables: bool,
+    /// Klipper commands a macro replaced (`rename_existing`), in upper case; from `printer.gcode.help`.
+    pub renamed_builtins: BTreeSet<String>,
 }
 
 impl Setup {
@@ -233,6 +235,19 @@ pub fn lists_command(help: &Value, command: &str) -> bool {
     help.as_object().is_some_and(|commands| commands.keys().any(|key| key.eq_ignore_ascii_case(command)))
 }
 
+/// The commands a macro replaced: Klipper lists the renamed original as `Renamed builtin of 'X'`
+/// (`gcode_macro.py` `handle_connect`, Klipper3d/klipper master l.169); the result holds the upper-case `X`.
+pub fn renamed_builtins(help: &Value) -> BTreeSet<String> {
+    const MARK: &str = "Renamed builtin of '";
+    help.as_object()
+        .into_iter()
+        .flat_map(|commands| commands.values())
+        .filter_map(Value::as_str)
+        .filter_map(|text| text.strip_prefix(MARK)?.strip_suffix('\''))
+        .map(str::to_ascii_uppercase)
+        .collect()
+}
+
 /// The tool numbers of the `T<n>` commands in the answer of `printer.gcode.help` (command → help text), sorted.
 pub fn tool_commands(help: &Value) -> Vec<usize> {
     let mut tools: Vec<usize> = help
@@ -250,6 +265,15 @@ pub fn tool_commands(help: &Value) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn renamed_builtins_are_read_from_the_help_text() {
+        let help = serde_json::json!({
+            "_BED_MESH_CALIBRATE": "Renamed builtin of 'BED_MESH_CALIBRATE'",
+            "G28": "Klipper command"
+        });
+        assert_eq!(renamed_builtins(&help), BTreeSet::from(["BED_MESH_CALIBRATE".to_owned()]));
+    }
 
     #[test]
     fn the_white_channel_of_an_led_with_capitals_is_found_in_the_lower_case_section() {

@@ -5,7 +5,7 @@
 import "../../../assets/fonts/NotoSans-Regular.ttf";
 import "../../../assets/fonts/NotoSans-Bold.ttf";
 import { Theme } from "theme.slint";
-import { Actions, Backlight, Confirm, Dialogs, EddyDialog, MeshDialogs, MmuDialogs, Navigation, Network, Page, Printer, PrinterChoice, SpoolPicker, UiSettings } from "state.slint";
+import { Actions, Backlight, Confirm, Dialogs, EddyDialog, MeshDialogs, MmuDialogs, Navigation, Network, Page, Printer, PrinterChoice, SetupNav, SpoolPicker, UiSettings } from "state.slint";
 import { NavRail, StatusBar } from "components/chrome.slint";
 import { CalibrationDialog } from "components/calibration-dialog.slint";
 import { ConfirmDialog } from "components/confirm-dialog.slint";
@@ -29,10 +29,10 @@ import { SettingsPage } from "pages/settings.slint";
 import { PrintersPage } from "pages/printers.slint";
 import { ConnectionPage } from "pages/connection.slint";
 
-export { Actions, Backlight, Confirm, Dialogs, EddyDialog, MeshDialogs, MmuDialogs, Navigation, Network, Page, Printer, PrinterChoice, SpoolPicker, Theme, UiSettings }
+export { Actions, Backlight, Confirm, Dialogs, EddyDialog, MeshDialogs, MmuDialogs, Navigation, Network, Page, Printer, PrinterChoice, SetupNav, SpoolPicker, Theme, UiSettings }
 export { PromptDialog, AccentClash, AccentPreset } from "state.slint";
 export { LaneWord, PromptButtonItem, PromptRowItem, PromptStyle } from "structs.slint";
-export { AxesAreaItem, AxisEntryItem, ChartLabel, PidValueItem, PidHeaterItem, FilamentPathItem, PathPartItem, PathPartKind, FileItem, HeaterItem, HeadItem, SensorItem, FanItem, LedItem, LedEffectItem, TuningItem, FilamentSensorItem, PathSensorRow, MmuGateItem, MmuGatePage, MmuPageRange, MmuSensorItem, AfcHubReturnItem, AfcToolItem, SpoolItem, PrintObjectItem, BedMapItem, BedMeshMap, MeshCellItem, MeshFrameItem, ConsoleItem, MessageItem, MacroItem, MacroRun, MacroRunState, MacroParamItem, PowerItem, UpdateItem, PresetItem, ChoiceItem, PrinterItem, ScrewItem, EddyValue, WifiItem, AdapterStatus, AdapterItem, HostInterfaceItem } from "state.slint";
+export { AxesAreaItem, AxisEntryItem, ChartLabel, SetupHelperItem, SetupStepItem, SetupValueItem, FilamentPathItem, PathPartItem, PathPartKind, FileItem, HeaterItem, HeadItem, SensorItem, FanItem, LedItem, LedEffectItem, TuningItem, FilamentSensorItem, PathSensorRow, MmuGateItem, MmuGatePage, MmuPageRange, MmuSensorItem, AfcHubReturnItem, AfcToolItem, SpoolItem, PrintObjectItem, BedMapItem, BedMeshMap, MeshCellItem, MeshFrameItem, ConsoleItem, MessageItem, MacroItem, MacroRun, MacroRunState, MacroParamItem, PowerItem, UpdateItem, PresetItem, ChoiceItem, PrinterItem, ScrewItem, EddyValue, WifiItem, AdapterStatus, AdapterItem, HostInterfaceItem } from "state.slint";
 
 export component AppWindow inherits Window {
     title: "Sailhand";
@@ -63,7 +63,8 @@ export component AppWindow inherits Window {
     property <bool> printer-ready: Printer.ready;
     property <bool> motion-locked: Printer.motion-locked;
 
-    // The PID tab shows the history of a heater like the dialog: while it is on the screen, Rust follows that heater.
+    // The Heaters helper of Setup shows the history of a heater like the dialog: while it is on the screen, Rust follows
+    // that heater (`Navigation.pid-shown` is set by the Routines page).
     property <bool> pid-visible: Navigation.page == Page.routines && Navigation.pid-shown;
 
     changed network-visible => { Network.watch(self.network-visible); }

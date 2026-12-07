@@ -412,6 +412,10 @@ fn gcode_help(backend: &Backend) -> Value {
     for name in macros.filter_map(|key| key.strip_prefix("gcode_macro ")) {
         help.insert(name.to_ascii_uppercase(), json!("G-Code macro"));
     }
+    // Klipper lists the renamed original with this text (`gcode_macro.py` `handle_connect`, l.169).
+    for (name, original) in backend.with_printer(|printer| printer.renamed_macros()) {
+        help.insert(original.to_owned(), json!(format!("Renamed builtin of '{name}'")));
+    }
     for command in backend.with_printer(|printer| printer.toolchanger_commands()) {
         help.insert(command.to_owned(), json!("Klipper command"));
     }

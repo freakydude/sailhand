@@ -37,11 +37,38 @@ export struct ScaleItem {
     max-text: string,
 }
 
-// A heater the PID tab offers; `value` is its reading, e.g. "212.4 / 215 °C".
-export struct PidHeaterItem {
-    object: string,
-    label: string,
-    value: string,
+// A helper of the Routines > Setup list: `group` is the area it is listed under (the core orders the list so that a
+// group's helpers follow each other), `state` the short status at the right ("2 heaters", "default"), `attention` a
+// state that asks for a look (a pale tint).
+export struct SetupHelperItem {
+    key: string,
+    group: string,
+    title: string,
+    state: string,
+    attention: bool,
+}
+
+// A step of the open helper. `result` and `time` are the last result ("z_offset 0.550", "12:43"), `available` says
+// whether the step can run now, `lock` why not ("Locked during a print") and `hint` a note on what runs ("Runs your
+// macro BED_MESH_CALIBRATE"); the core decides all of it.
+export struct SetupStepItem {
+    key: string,
+    number: int,
+    title: string,
+    result: string,
+    time: string,
+    available: bool,
+    lock: string,
+    hint: string,
+}
+
+// One value of the comparison under a step: what the last run found (`result`) beside what the configuration has
+// (`config`); `active` is reserved for the values Sailhand sets itself and is not shown yet.
+export struct SetupValueItem {
+    name: string,
+    result: string,
+    active: string,
+    config: string,
 }
 
 export struct HeaterItem {
@@ -381,14 +408,6 @@ export struct ChartLabel {
     position: float,
 }
 
-// A PID value of a heater: what printer.cfg has now and what `PID_CALIBRATE` found, as text; `pending` is empty
-// without a result.
-export struct PidValueItem {
-    name: string,
-    current: string,
-    pending: string,
-}
-
 // A spool of Spoolman in the picker. `place`: where it sits ("Gate 2", "In use") or empty.
 export struct SpoolItem {
     id: int,
@@ -532,8 +551,9 @@ export struct ConsoleItem {
 }
 
 // Where a person deals with an incident; a message jumps there (`Navigation.go(place, name)`). The name tells which
-// one: the heater of `heater` and `routine-pid`, the macro of `routine-macro`, the message of `console` (its id).
-export enum Place { none, connection, print, afc-service, changer-service, changer-heads, spools, heater, console, macro-settings, routine-macro, routine-bed, routine-pid }
+// one: the heater of `heater`, the macro of `routine-macro`, the message of `console` (its id), the setup helper
+// of `routine-setup` ("<helper>/<step>/<target>", empty parts allowed).
+export enum Place { none, connection, print, afc-service, changer-service, changer-heads, spools, heater, console, macro-settings, routine-macro, routine-setup }
 
 export struct MessageItem {
     id: int,

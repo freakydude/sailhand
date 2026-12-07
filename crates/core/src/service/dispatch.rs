@@ -18,12 +18,8 @@ impl Session<'_> {
     pub(super) fn execute(&mut self, command: Command) {
         log::debug!("command {command:?}");
         let status = self.current_status();
-        if command.moves_machine() && status.print_moving() {
-            self.refuse(command, CommandError::PrintMovesMachine);
-            return;
-        }
-        if command.loses_print_position() && status.print_running() {
-            self.refuse(command, CommandError::PrintNeedsPosition);
+        if let Some(error) = command.refusal_during_print(&status) {
+            self.refuse(command, error);
             return;
         }
         let commands = match command.clone().resolve(&self.sources, &status) {

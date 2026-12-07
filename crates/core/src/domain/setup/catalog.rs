@@ -1,0 +1,378 @@
+//! What each helper offers on this printer: its steps in order, whether a print locks a step, and the macro that
+//! stands in for a Klipper command.
+
+use super::super::pid_tuning::tunable_heaters;
+use crate::commands::{Command, CommandError};
+use crate::sources::PrinterStatus;
+use crate::sources::klipper::Leveling;
+use crate::sources::klipper::Setup;
+use crate::sources::klipper::commands as klipper;
+
+/// Where the paper test writes its offset: `PROBE_CALIBRATE` under the probe's own section name (klippy `probe.py`
+/// `probe_calibrate_finalize`, `config.get_name()`), `Z_ENDSTOP_CALIBRATE` under the Z stepper.
+pub const Z_OFFSET_SECTIONS: [&str; 5] = ["probe", "bltouch", "smart_effector", "load_cell_probe", "stepper_z"];
+
+/// Whether `section` is the one of the printer's Eddy probe; the name may differ in case (`configfile.settings` is
+/// lower case, `save_config_pending_items` keeps it).
+pub fn is_eddy_section(setup: &Setup, section: &str) -> bool {
+    setup.eddy_probe.as_ref().is_some_and(|name| section.eq_ignore_ascii_case(&format!("probe_eddy_current {name}")))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum HelperId {
+    Heaters,
+    ZHeight,
+    EddyProbe,
+    Leveling,
+    BedMesh,
+}
+
+impl HelperId {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::ZHeight => "z_height",
+            Self::EddyProbe => "eddy_probe",
+            Self::Leveling => "leveling",
+            Self::BedMesh => "bed_mesh",
+            Self::Heaters => "heaters",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        [Self::ZHeight, Self::EddyProbe, Self::Leveling, Self::BedMesh, Self::Heaters]
+            .into_iter()
+            .find(|helper| helper.key() == key)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum StepId {
+    Home,
+    PaperTest,
+    Eddy,
+    Level,
+    MeasureScrews,
+    AdjustScrews,
+    MeasureMesh,
+    MeshProfiles,
+    Tune,
+    SaveConfig,
+}
+
+impl StepId {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Home => "home",
+            Self::PaperTest => "paper_test",
+            Self::Eddy => "eddy",
+            Self::Level => "level",
+            Self::MeasureScrews => "measure_screws",
+            Self::AdjustScrews => "adjust_screws",
+            Self::MeasureMesh => "measure_mesh",
+            Self::MeshProfiles => "mesh_profiles",
+            Self::Tune => "tune",
+            Self::SaveConfig => "save_config",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        [
+            Self::Home,
+            Self::PaperTest,
+            Self::Eddy,
+            Self::Level,
+            Self::MeasureScrews,
+            Self::AdjustScrews,
+            Self::MeasureMesh,
+            Self::MeshProfiles,
+            Self::Tune,
+            Self::SaveConfig,
+        ]
+        .into_iter()
+        .find(|step| step.key() == key)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Group {
+    Basics,
+    ZAndBed,
+}
+
+/// How a step runs: one command, a Klipper mode the dialog guides, a long run, `SAVE_CONFIG`, or only looking.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepKind {
+    Command,
+    Mode,
+    Run,
+    Save,
+    View,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Availability {
+    Ready,
+    Locked(CommandError),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Step {
+    pub id: StepId,
+    pub kind: StepKind,
+    pub availability: Availability,
+    /// The Klipper command the step sends; empty for a step that only looks.
+    pub builtin: &'static str,
+    /// Set when a macro of the printer replaces `builtin` (`rename_existing`).
+    pub macro_hint: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Helper {
+    pub id: HelperId,
+    pub group: Group,
+    /// What the helper is run for (heaters); empty if there is only the printer.
+    pub targets: Vec<String>,
+    pub steps: Vec<Step>,
+    /// `SAVE_CONFIG` has a value of this helper waiting.
+    pub pending: bool,
+}
+
+/// The helpers this printer has, Basics first, with the steps it can run now or after the print.
+pub fn catalog(setup: &Setup, status: &PrinterStatus) -> Vec<Helper> {
+    let targets = tunable_heaters(status);
+    let mut helpers = Vec::new();
+    let mut add = |id, group, targets: Vec<String>, steps: Vec<(StepId, StepKind)>| {
+        let steps = steps.into_iter().map(|(step, kind)| build_step(step, kind, setup, status, &targets)).collect();
+        let pending = has_pending(id, setup, status, &targets);
+        helpers.push(Helper { id, group, targets, steps, pending });
+    };
+    use StepId::*;
+    use StepKind::*;
+    if !targets.is_empty() {
+        add(HelperId::Heaters, Group::Basics, targets.clone(), vec![(Tune, Run), (SaveConfig, Save)]);
+    }
+    // An Eddy probe registers no `PROBE_CALIBRATE`; its paper test is part of the Eddy probe helper.
+    if setup.eddy_probe.is_none() && (setup.probe || setup.calibration.z_endstop) {
+        add(
+            HelperId::ZHeight,
+            Group::ZAndBed,
+            Vec::new(),
+            vec![(Home, Command), (PaperTest, Mode), (SaveConfig, Save)],
+        );
+    }
+    if setup.eddy_probe.is_some() {
+        add(HelperId::EddyProbe, Group::ZAndBed, Vec::new(), vec![(Eddy, Mode), (SaveConfig, Save)]);
+    }
+    if setup.leveling.is_some() || setup.calibration.screws_tilt || setup.calibration.bed_screws {
+        let mut steps = vec![(Home, Command)];
+        if setup.leveling.is_some() {
+            steps.push((Level, Command));
+        }
+        if setup.calibration.screws_tilt {
+            steps.push((MeasureScrews, Command));
+        }
+        if setup.calibration.bed_screws {
+            steps.push((AdjustScrews, Mode));
+        }
+        add(HelperId::Leveling, Group::ZAndBed, Vec::new(), steps);
+    }
+    if setup.calibration.bed_mesh {
+        add(
+            HelperId::BedMesh,
+            Group::ZAndBed,
+            Vec::new(),
+            vec![(Home, Command), (MeasureMesh, Command), (MeshProfiles, View), (SaveConfig, Save)],
+        );
+    }
+    helpers
+}
+
+fn build_step(id: StepId, kind: StepKind, setup: &Setup, status: &PrinterStatus, targets: &[String]) -> Step {
+    let builtin = builtin_of(id, setup);
+    let availability = match command_of(id, targets) {
+        Some(command) => command.refusal_during_print(status).map_or(Availability::Ready, Availability::Locked),
+        None => Availability::Ready,
+    };
+    let macro_hint = (!builtin.is_empty() && setup.renamed_builtins.contains(builtin)).then(|| builtin.to_owned());
+    Step { id, kind, availability, builtin, macro_hint }
+}
+
+/// The command the step sends first, to ask what a print allows; `None` for a step that only looks.
+fn command_of(step: StepId, targets: &[String]) -> Option<Command> {
+    Some(match step {
+        StepId::Home => Command::Home { x: true, y: true, z: true },
+        StepId::PaperTest => Command::CalibrateZ,
+        StepId::Level => Command::Level,
+        StepId::MeasureScrews => Command::CalculateScrewsTilt,
+        StepId::AdjustScrews => Command::AdjustBedScrews,
+        StepId::MeasureMesh => Command::CalibrateBedMesh,
+        StepId::Tune => Command::PidCalibrate { heater: targets.first().cloned().unwrap_or_default(), target: 0.0 },
+        StepId::SaveConfig => Command::SaveConfig,
+        // Only opens the dialog or the list; what they send is locked there.
+        StepId::Eddy | StepId::MeshProfiles => return None,
+    })
+}
+
+fn builtin_of(step: StepId, setup: &Setup) -> &'static str {
+    match step {
+        StepId::Home => klipper::HOME,
+        StepId::PaperTest if setup.probe => klipper::PROBE_CALIBRATE,
+        StepId::PaperTest => klipper::Z_ENDSTOP_CALIBRATE,
+        StepId::Eddy => klipper::EDDY_CALIBRATE,
+        StepId::Level if setup.leveling == Some(Leveling::QuadGantry) => klipper::QUAD_GANTRY_LEVEL,
+        StepId::Level => klipper::Z_TILT_ADJUST,
+        StepId::MeasureScrews => klipper::SCREWS_TILT_CALCULATE,
+        StepId::AdjustScrews => klipper::BED_SCREWS_ADJUST,
+        StepId::MeasureMesh => klipper::BED_MESH_CALIBRATE,
+        StepId::Tune => klipper::PID_CALIBRATE,
+        StepId::SaveConfig => klipper::SAVE_CONFIG,
+        StepId::MeshProfiles => "",
+    }
+}
+
+/// Whether a section `SAVE_CONFIG` would write belongs to the helper.
+fn has_pending(helper: HelperId, setup: &Setup, status: &PrinterStatus, targets: &[String]) -> bool {
+    status.calibration.pending.iter().any(|pending| {
+        let section = pending.section.as_str();
+        match helper {
+            HelperId::ZHeight => Z_OFFSET_SECTIONS.contains(&section),
+            HelperId::EddyProbe => is_eddy_section(setup, section),
+            HelperId::BedMesh => section.starts_with("bed_mesh "),
+            HelperId::Heaters => targets.iter().any(|target| target == section),
+            HelperId::Leveling => false,
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sources::klipper::{CalibrationSetup, Heater, KlippyState, PendingSection, PidValues, PrintState};
+
+    fn setup_with(calibration: CalibrationSetup) -> Setup {
+        Setup { calibration, ..Setup::default() }
+    }
+
+    fn steps_of(helper: &Helper) -> Vec<StepId> {
+        helper.steps.iter().map(|step| step.id).collect()
+    }
+
+    fn tunable(object: &str) -> Heater {
+        let pid = PidValues { kp: 1.0, ki: 1.0, kd: 1.0 };
+        Heater { object: object.into(), pid: Some(pid), ..Heater::default() }
+    }
+
+    fn printing(state: PrintState) -> PrinterStatus {
+        let mut status = PrinterStatus { klippy_state: KlippyState::Ready, ..PrinterStatus::default() };
+        status.job.state = state;
+        status
+    }
+
+    #[test]
+    fn only_configured_helpers_appear() {
+        let setup = setup_with(CalibrationSetup { bed_mesh: true, ..CalibrationSetup::default() });
+        let helpers = catalog(&setup, &PrinterStatus::default());
+        assert_eq!(helpers.len(), 1);
+        assert_eq!(helpers[0].id, HelperId::BedMesh);
+        assert_eq!(
+            steps_of(&helpers[0]),
+            [StepId::Home, StepId::MeasureMesh, StepId::MeshProfiles, StepId::SaveConfig]
+        );
+    }
+
+    #[test]
+    fn leveling_lists_only_the_steps_the_printer_has() {
+        let setup = Setup {
+            leveling: Some(Leveling::QuadGantry),
+            calibration: CalibrationSetup { screws_tilt: true, ..CalibrationSetup::default() },
+            ..Setup::default()
+        };
+        let helpers = catalog(&setup, &PrinterStatus::default());
+        assert_eq!(steps_of(&helpers[0]), [StepId::Home, StepId::Level, StepId::MeasureScrews]);
+    }
+
+    #[test]
+    fn heaters_come_first_and_carry_their_targets() {
+        let setup = setup_with(CalibrationSetup { bed_mesh: true, ..CalibrationSetup::default() });
+        let status =
+            PrinterStatus { heaters: vec![tunable("extruder"), tunable("heater_bed")], ..PrinterStatus::default() };
+        let helpers = catalog(&setup, &status);
+        assert_eq!(helpers[0].id, HelperId::Heaters);
+        assert_eq!(helpers[0].group, Group::Basics);
+        assert_eq!(helpers[0].targets, ["extruder", "heater_bed"]);
+        assert_eq!(helpers[1].id, HelperId::BedMesh);
+    }
+
+    #[test]
+    fn a_paused_print_locks_moving_steps_but_not_the_views() {
+        let setup = setup_with(CalibrationSetup { bed_mesh: true, ..CalibrationSetup::default() });
+        let mut status = printing(PrintState::Paused);
+        status.heaters = vec![tunable("extruder")];
+        let helpers = catalog(&setup, &status);
+        let availability =
+            |helper: &Helper, id| helper.steps.iter().find(|step| step.id == id).unwrap().availability.clone();
+        let mesh = helpers.iter().find(|helper| helper.id == HelperId::BedMesh).unwrap();
+        let heaters = &helpers[0];
+        assert_eq!(availability(mesh, StepId::Home), Availability::Locked(CommandError::PrintNeedsPosition));
+        assert_eq!(availability(mesh, StepId::MeasureMesh), Availability::Locked(CommandError::PrintNeedsPosition));
+        assert_eq!(availability(mesh, StepId::MeshProfiles), Availability::Ready);
+        assert_eq!(availability(heaters, StepId::Tune), Availability::Locked(CommandError::PrintRunning));
+    }
+
+    #[test]
+    fn pending_marks_the_helper_it_belongs_to() {
+        let setup = Setup {
+            probe: true,
+            calibration: CalibrationSetup { bed_mesh: true, ..Default::default() },
+            ..Setup::default()
+        };
+        let mut status = PrinterStatus::default();
+        status.calibration.pending = vec![PendingSection { section: "probe".into(), options: Some(Vec::new()) }];
+        let helpers = catalog(&setup, &status);
+        let pending: Vec<HelperId> = helpers.iter().filter(|helper| helper.pending).map(|helper| helper.id).collect();
+        assert_eq!(pending, [HelperId::ZHeight]);
+    }
+
+    #[test]
+    fn a_step_whose_command_is_a_macro_says_so() {
+        let mut setup = setup_with(CalibrationSetup { bed_mesh: true, ..CalibrationSetup::default() });
+        setup.renamed_builtins.insert("BED_MESH_CALIBRATE".into());
+        let helpers = catalog(&setup, &PrinterStatus::default());
+        let hint = |id| helpers[0].steps.iter().find(|step| step.id == id).unwrap().macro_hint.clone();
+        assert_eq!(hint(StepId::MeasureMesh).as_deref(), Some("BED_MESH_CALIBRATE"));
+        assert_eq!(hint(StepId::Home), None);
+    }
+
+    #[test]
+    fn an_eddy_probe_has_no_z_height_helper_and_its_step_stays_open_in_a_print() {
+        let setup = Setup { probe: true, eddy_probe: Some("eddy".into()), ..Setup::default() };
+        let helpers = catalog(&setup, &printing(PrintState::Paused));
+        assert_eq!(helpers.len(), 1);
+        assert_eq!(helpers[0].id, HelperId::EddyProbe);
+        assert_eq!(helpers[0].steps[0].availability, Availability::Ready);
+    }
+
+    #[test]
+    fn a_bltouch_offset_belongs_to_z_height_and_the_eddy_section_ignores_case() {
+        let setup = Setup { probe: true, ..Setup::default() };
+        let mut status = PrinterStatus::default();
+        status.calibration.pending = vec![PendingSection { section: "bltouch".into(), options: Some(Vec::new()) }];
+        assert!(catalog(&setup, &status)[0].pending);
+        let eddy = Setup { eddy_probe: Some("btt".into()), ..Setup::default() };
+        assert!(is_eddy_section(&eddy, "probe_eddy_current BTT"));
+    }
+
+    #[test]
+    fn refusal_during_print_matches_what_dispatch_refused() {
+        let running = printing(PrintState::Printing);
+        let paused = printing(PrintState::Paused);
+        let jog = Command::Jog { axis: crate::sources::klipper::Axis::X, distance: 1.0 };
+        assert_eq!(jog.refusal_during_print(&running), Some(CommandError::PrintMovesMachine));
+        let home = Command::Home { x: true, y: true, z: true };
+        assert_eq!(home.refusal_during_print(&paused), Some(CommandError::PrintNeedsPosition));
+        assert_eq!(Command::SaveConfig.refusal_during_print(&running), Some(CommandError::PrintRunning));
+        let load = Command::LoadBedMesh { profile: "default".into() };
+        assert_eq!(load.refusal_during_print(&paused), Some(CommandError::PrintNeedsPosition));
+        assert_eq!(Command::SaveBedMesh { profile: "default".into() }.refusal_during_print(&paused), None);
+    }
+}

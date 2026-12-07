@@ -10,6 +10,7 @@ pub use store::{SettingsError, SettingsFile, SettingsStore};
 
 use crate::app_update::UpdateChannel;
 use crate::backlight::BacklightSettings;
+use crate::domain::setup::SetupResults;
 use crate::moonraker::Endpoint;
 use crate::step_choices::StepChoices;
 use serde::Serialize;
@@ -77,6 +78,13 @@ pub struct SavedPrinter {
     /// The heater or sensor shown as the chamber in the status bar; the same pattern as `light`
     /// ([`crate::domain::chamber::chamber`]).
     pub chamber: Option<String>,
+    /// The last result of each setup step, kept in the block below SAVE_CONFIG.
+    #[serde(skip)]
+    pub setup_results: SetupResults,
+    /// Lines of the setup results this version cannot read (a later one wrote them, or a hand broke them): kept as
+    /// they are, after the readable ones.
+    #[serde(skip)]
+    pub setup_unread: Vec<(String, String)>,
 }
 
 impl Settings {

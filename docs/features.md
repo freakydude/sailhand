@@ -63,31 +63,34 @@ configuration are marked and can be reset.
 
 ## Routines
 
-Tabs Macros, Bed and PID, where the printer has content for them. During a print Bed and PID are greyed out.
+Tabs Macros and Setup. Setup is never greyed out; during a print only the steps that move the machine or interrupt the
+print are locked.
 
 **Macros:** the printer's macros with **Run** and the card of the last run from this display (since when, how long,
 failed and why, Klipper's answers during the run). Macros with parameters open a form with Klipper's defaults as
 placeholders. Hide macros on System → Settings → Macros. A running macro cannot be stopped except by the emergency
 stop.
 
-**Bed:** Klipper's calibration commands with their results. Sailhand only starts them.
+**Setup:** one helper per topic the printer has: Heaters, Z height, Eddy probe, Leveling and Bed mesh. A helper lists
+its steps; each can be run on its own, in any order. Sailhand only starts Klipper's commands.
 
-- Bed screws: `SCREWS_TILT_CALCULATE` with turns per screw, or the paper test `BED_SCREWS_ADJUST`.
-- Z offset of the probe or the Z endstop; a dialog guides through the paper test.
+- Each step keeps its last result per printer (the time beside it) until it runs again; values still waiting for
+  `SAVE_CONFIG` show as pending, also when the console or Mainsail started the run.
+- Z height: home, the paper test of the probe or the Z endstop, save config.
+- Eddy probe (`[probe_eddy_current]`): the steps of Klipper's Eddy probe guide (drive current, Z heights, tap
+  threshold), each with the configured and the pending value.
+- Leveling: quad gantry level or Z tilt, bed screws by `SCREWS_TILT_CALCULATE` (turns per screw) or the paper test
+  `BED_SCREWS_ADJUST`.
 - Bed mesh: measure, a coloured map of the active mesh, load, save and remove profiles, clear.
-- What `SAVE_CONFIG` would write.
-- Eddy current probe (`[probe_eddy_current]`): the steps of Klipper's Eddy probe guide (drive current, Z heights,
-  tap threshold), each with the configured and the pending value.
+- Heaters: every heater with `control: pid`, its temperature chart, a target (230 °C nozzle, 70 °C bed) and **PID
+  tune**. New values, also from the console or Mainsail, show beside the old ones with **Save config**.
+- A step whose command a macro replaces (`rename_existing`) says "Runs your macro …".
 
-**PID:** heaters with `control: pid`, the temperature chart of the chosen one, a target (230 °C nozzle, 70 °C bed),
-the current values and **PID tune**. New values, also from the console or Mainsail, show beside the old ones with
-**Save config**.
-
-| ![Routines › Bed](screenshots/calibrate.png)                 | ![Bed mesh map](screenshots/bed-mesh.png)                   |
-| ------------------------------------------------------------ | ----------------------------------------------------------- |
-| Routines › Bed: bed screws, Z height and the bed mesh        | The map of the active bed mesh, with a faulty region framed |
-| ![Eddy probe setup](screenshots/eddy-probe.png)              | ![PID tuning result](screenshots/pid-tune.png)              |
-| Eddy probe setup: drive current, Z heights and tap threshold | Routines › PID: the new values beside the old ones          |
+| ![Routines › Setup](screenshots/calibrate.png)                    | ![Bed mesh map](screenshots/bed-mesh.png)                   |
+| ----------------------------------------------------------------- | ----------------------------------------------------------- |
+| Routines › Setup › Z height: the paper test and its result        | The map of the active bed mesh, with a faulty region framed |
+| ![Eddy probe setup](screenshots/eddy-probe.png)                   | ![PID tuning result](screenshots/pid-tune.png)              |
+| Eddy probe setup: drive current, Z heights and tap threshold      | Setup › Heaters: the new values beside the old ones         |
 
 ## Thermal
 

@@ -37,6 +37,16 @@ impl PidTuning {
     }
 }
 
+/// The heaters `PID_CALIBRATE` can tune, in the order Klipper reports them (the nozzle first).
+pub fn tunable_heaters(status: &PrinterStatus) -> Vec<String> {
+    status
+        .heaters
+        .iter()
+        .filter(|heater| PidTuning::of(status, &heater.object).is_some())
+        .map(|heater| heater.object.clone())
+        .collect()
+}
+
 /// 230 °C for a nozzle, 70 °C for the bed, nothing for another heater; kept inside what the heater takes.
 pub fn default_target(heater: &Heater) -> Option<f64> {
     let usual = if heater.is_nozzle() {

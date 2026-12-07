@@ -1,0 +1,530 @@
+//! Routines › Setup: the helper list, the steps of the open helper with their last results, and the values shown
+//! beside the config. The core decides what exists and what is locked (`domain::setup`); this formats it.
+
+use crate::history_view::label;
+use crate::items::replace_rows;
+use crate::{AppWindow, Printer, SetupHelperItem, SetupNav, SetupStepItem, SetupValueItem};
+use chrono::{DateTime, Local, TimeZone};
+use sailhand_core::domain::pid_tuning::PidTuning;
+use sailhand_core::domain::setup::{
+    Availability, Group, Helper, HelperId, ResultKey, SetupResults, Step, StepId, StepResult, Z_OFFSET_SECTIONS,
+    catalog, is_eddy_section,
+};
+use sailhand_core::sources::PrinterStatus;
+use sailhand_core::sources::klipper::{Leveling, Setup};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use std::fmt::Display;
+use std::rc::Rc;
+
+const LOCKED_TEXT: &str = "Locked during a print";
+const PENDING_TEXT: &str = "pending";
+const NAME_SEPARATOR: char = '/';
+
+/// What is chosen in the tab: helper, step and target by their keys; an empty helper is the list.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Choice {
+    helper: String,
+    step: String,
+    target: String,
+}
+
+#[derive(Default)]
+pub struct SetupView {
+    helpers: Rc<VecModel<SetupHelperItem>>,
+    steps: Rc<VecModel<SetupStepItem>>,
+    values: Rc<VecModel<SetupValueItem>>,
+    targets: Rc<VecModel<SharedString>>,
+    target_labels: Rc<VecModel<SharedString>>,
+}
+
+impl SetupView {
+    pub fn bind(&self, printer: &Printer) {
+        printer.set_setup_helpers(ModelRc::from(self.helpers.clone()));
+        printer.set_setup_steps(ModelRc::from(self.steps.clone()));
+        printer.set_setup_values(ModelRc::from(self.values.clone()));
+        printer.set_setup_targets(ModelRc::from(self.targets.clone()));
+        printer.set_setup_target_labels(ModelRc::from(self.target_labels.clone()));
+    }
+
+    /// Shows what this printer offers and corrects the choice where it points at something that is gone.
+    pub fn show(&self, window: &AppWindow, setup: &Setup, status: &PrinterStatus, results: &SetupResults) {
+        let helpers = catalog(setup, status);
+        let nav = window.global::<SetupNav>();
+        let chosen =
+            Choice { helper: nav.get_helper().into(), step: nav.get_step().into(), target: nav.get_target().into() };
+        let choice = corrected(&helpers, chosen.clone());
+        if choice != chosen {
+            nav.set_helper(choice.helper.as_str().into());
+            nav.set_step(choice.step.as_str().into());
+            nav.set_target(choice.target.as_str().into());
+        }
+        let now = Local::now();
+        replace_rows(&self.helpers, helper_items(&helpers, status, results, &now));
+        let open = helpers.iter().find(|helper| helper.id.key() == choice.helper);
+        let context = Context { setup, status, results, now: &now };
+        let (steps, values, targets) = match open {
+            Some(helper) => (
+                step_items(helper, &choice.target, &context),
+                value_items(helper, &choice, &context),
+                helper.targets.clone(),
+            ),
+            None => Default::default(),
+        };
+        replace_rows(&self.steps, steps);
+        replace_rows(&self.values, values);
+        let labels = targets.iter().map(|object| label(status, object).into()).collect();
+        replace_rows(&self.targets, targets.into_iter().map(Into::into).collect());
+        replace_rows(&self.target_labels, labels);
+    }
+
+    /// A jump from a message: `helper/step/target`, parts left empty where the message does not name them.
+    pub fn open(&self, window: &AppWindow, name: &str) {
+        let choice = choice_of_name(name);
+        let nav = window.global::<SetupNav>();
+        nav.set_helper(choice.helper.as_str().into());
+        nav.set_step(choice.step.as_str().into());
+        nav.set_target(choice.target.as_str().into());
+    }
+
+    /// The heater the Heaters helper shows, if it is open.
+    pub fn heater_in_view(window: &AppWindow) -> Option<String> {
+        let nav = window.global::<SetupNav>();
+        let target = nav.get_target();
+        (nav.get_helper() == HelperId::Heaters.key() && !target.is_empty()).then(|| target.into())
+    }
+}
+
+/// The inputs the texts of one screen are made from.
+struct Context<'a, Tz: TimeZone> {
+    setup: &'a Setup,
+    status: &'a PrinterStatus,
+    results: &'a SetupResults,
+    now: &'a DateTime<Tz>,
+}
+
+fn choice_of_name(name: &str) -> Choice {
+    let mut parts = name.splitn(3, NAME_SEPARATOR).map(str::to_owned);
+    Choice {
+        helper: parts.next().unwrap_or_default(),
+        step: parts.next().unwrap_or_default(),
+        target: parts.next().unwrap_or_default(),
+    }
+}
+
+/// The choice with what is gone left out: an unknown helper means the list, an unknown step the first one, an
+/// unknown target the first one (none for a helper without targets).
+fn corrected(helpers: &[Helper], mut choice: Choice) -> Choice {
+    let Some(helper) = helpers.iter().find(|helper| helper.id.key() == choice.helper) else {
+        return Choice::default();
+    };
+    if !helper.steps.iter().any(|step| step.id.key() == choice.step) {
+        choice.step = helper.steps.first().map(|step| step.id.key().to_owned()).unwrap_or_default();
+    }
+    if !helper.targets.contains(&choice.target) {
+        choice.target = helper.targets.first().cloned().unwrap_or_default();
+    }
+    choice
+}
+
+fn helper_items<Tz: TimeZone>(
+    helpers: &[Helper],
+    status: &PrinterStatus,
+    results: &SetupResults,
+    now: &DateTime<Tz>,
+) -> Vec<SetupHelperItem>
+where
+    Tz::Offset: Display,
+{
+    helpers
+        .iter()
+        .map(|helper| SetupHelperItem {
+            key: helper.id.key().into(),
+            group: group_title(helper.group).into(),
+            title: helper_title(helper.id).into(),
+            state: helper_state(helper, status, results, now).into(),
+            attention: helper.pending,
+        })
+        .collect()
+}
+
+fn group_title(group: Group) -> &'static str {
+    match group {
+        Group::Basics => "Basics",
+        Group::ZAndBed => "Z and bed",
+    }
+}
+
+fn helper_title(helper: HelperId) -> &'static str {
+    match helper {
+        HelperId::Heaters => "Heaters",
+        HelperId::ZHeight => "Z height",
+        HelperId::EddyProbe => "Eddy probe",
+        HelperId::Leveling => "Leveling",
+        HelperId::BedMesh => "Bed mesh",
+    }
+}
+
+fn helper_state<Tz: TimeZone>(
+    helper: &Helper,
+    status: &PrinterStatus,
+    results: &SetupResults,
+    now: &DateTime<Tz>,
+) -> String
+where
+    Tz::Offset: Display,
+{
+    match helper.id {
+        HelperId::Heaters => match helper.targets.len() {
+            1 => "1 heater".to_owned(),
+            count => format!("{count} heaters"),
+        },
+        HelperId::BedMesh => match status.calibration.bed_mesh.as_ref().map(|mesh| mesh.active.as_str()) {
+            Some(active) if !active.is_empty() => active.to_owned(),
+            _ => "No mesh loaded".to_owned(),
+        },
+        other => results.latest_of(other).map(|result| time_text(result.at, now)).unwrap_or_default(),
+    }
+}
+
+/// `12:43` for a time today, else `Dec 7`.
+fn time_text<Tz: TimeZone>(at: i64, now: &DateTime<Tz>) -> String
+where
+    Tz::Offset: Display,
+{
+    let Some(at) = DateTime::from_timestamp(at, 0).map(|at| at.with_timezone(&now.timezone())) else {
+        return String::new();
+    };
+    if at.date_naive() == now.date_naive() { at.format("%H:%M").to_string() } else { at.format("%b %-d").to_string() }
+}
+
+fn step_title(step: StepId, setup: &Setup) -> &'static str {
+    match step {
+        StepId::Home => "Home",
+        StepId::PaperTest => "Paper test",
+        StepId::Eddy => "Calibrate",
+        StepId::Level if setup.leveling == Some(Leveling::QuadGantry) => "Quad gantry level",
+        StepId::Level => "Z tilt",
+        StepId::MeasureScrews => "Measure screws",
+        StepId::AdjustScrews => "Adjust screws",
+        StepId::MeasureMesh => "Measure",
+        StepId::MeshProfiles => "Profiles",
+        StepId::Tune => "Tune",
+        StepId::SaveConfig => "Save config",
+    }
+}
+
+fn step_items<Tz: TimeZone>(helper: &Helper, target: &str, context: &Context<Tz>) -> Vec<SetupStepItem>
+where
+    Tz::Offset: Display,
+{
+    helper
+        .steps
+        .iter()
+        .enumerate()
+        .map(|(index, step)| {
+            let stored = context.results.get(&result_key(helper, step.id, target));
+            let live = live_values(helper, step, target, context);
+            SetupStepItem {
+                key: step.id.key().into(),
+                number: i32::try_from(index + 1).unwrap_or(i32::MAX),
+                title: step_title(step.id, context.setup).into(),
+                result: match stored {
+                    _ if differs(&live, stored) => PENDING_TEXT.to_owned(),
+                    Some(result) => result_text(step.id, result),
+                    None => String::new(),
+                }
+                .into(),
+                time: stored
+                    .filter(|_| !differs(&live, stored))
+                    .map(|result| time_text(result.at, context.now))
+                    .unwrap_or_default()
+                    .into(),
+                available: step.availability == Availability::Ready,
+                lock: lock_text(step).into(),
+                hint: step.macro_hint.as_ref().map(|name| format!("Runs your macro {name}")).unwrap_or_default().into(),
+            }
+        })
+        .collect()
+}
+
+fn result_key(helper: &Helper, step: StepId, target: &str) -> ResultKey {
+    let target = (!helper.targets.is_empty() && !target.is_empty()).then(|| target.to_owned());
+    ResultKey { helper: helper.id, step, target }
+}
+
+fn lock_text(step: &Step) -> &'static str {
+    match step.availability {
+        Availability::Ready => "",
+        Availability::Locked(_) => LOCKED_TEXT,
+    }
+}
+
+/// The short line of a step in the list.
+fn result_text(step: StepId, result: &StepResult) -> String {
+    let value = |name: &str| {
+        result.values.iter().find(|(key, _)| key.eq_ignore_ascii_case(name)).map(|(_, value)| value.as_str())
+    };
+    match step {
+        StepId::Tune => value("pid_kp").map(|kp| format!("Kp {kp}")).unwrap_or_default(),
+        StepId::MeasureMesh => match (value("profile"), value("range")) {
+            (Some(profile), Some(range)) => format!("{profile} · {range} mm"),
+            _ => String::new(),
+        },
+        StepId::MeasureScrews => format!("{} screws", result.values.len()),
+        StepId::Level => "applied".to_owned(),
+        _ => result.values.first().map(|(name, value)| format!("{name} {value}")).unwrap_or_default(),
+    }
+}
+
+/// What the printer holds for `SAVE_CONFIG` now for this step, as (name, value); the values the step shows first.
+fn live_values<Tz: TimeZone>(
+    helper: &Helper,
+    step: &Step,
+    target: &str,
+    context: &Context<Tz>,
+) -> Vec<(String, String)> {
+    let pending = &context.status.calibration.pending;
+    let section_options = |matches: &dyn Fn(&str) -> bool| {
+        pending
+            .iter()
+            .find(|pending| matches(&pending.section))
+            .and_then(|pending| pending.options.clone())
+            .unwrap_or_default()
+    };
+    match step.id {
+        StepId::PaperTest => section_options(&|section| Z_OFFSET_SECTIONS.contains(&section)),
+        StepId::Eddy => section_options(&|section| is_eddy_section(context.setup, section)),
+        StepId::Tune if helper.targets.iter().any(|candidate| candidate == target) => {
+            match PidTuning::of(context.status, target).and_then(|tuning| tuning.pending) {
+                Some(values) => vec![
+                    ("Kp".to_owned(), format!("{:.3}", values.kp)),
+                    ("Ki".to_owned(), format!("{:.3}", values.ki)),
+                    ("Kd".to_owned(), format!("{:.3}", values.kd)),
+                ],
+                None => Vec::new(),
+            }
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Whether the values waiting now are others than the result kept (or there is none): they came while Sailhand did
+/// not watch.
+fn differs(live: &[(String, String)], stored: Option<&StepResult>) -> bool {
+    let plain = |name: &str| name.to_ascii_lowercase().trim_start_matches("pid_").to_owned();
+    live.iter().any(|(name, value)| {
+        !stored.is_some_and(|result| {
+            result.values.iter().any(|(kept, old)| plain(kept) == plain(name) && old.trim() == value.trim())
+        })
+    })
+}
+
+/// The Result | Config table of the chosen step.
+fn value_items<Tz: TimeZone>(helper: &Helper, choice: &Choice, context: &Context<Tz>) -> Vec<SetupValueItem>
+where
+    Tz::Offset: Display,
+{
+    let Some(step) = helper.steps.iter().find(|step| step.id.key() == choice.step) else { return Vec::new() };
+    let item = |name: &str, result: &str, config: &str| SetupValueItem {
+        name: name.into(),
+        result: result.into(),
+        active: SharedString::new(),
+        config: config.into(),
+    };
+    if step.id == StepId::Tune {
+        return tune_items(helper, &choice.target, context);
+    }
+    if !matches!(step.id, StepId::PaperTest | StepId::Eddy | StepId::MeasureMesh) {
+        return Vec::new();
+    }
+    let live = live_values(helper, step, &choice.target, context);
+    if !live.is_empty() {
+        return live.iter().map(|(name, value)| item(name, value, "")).collect();
+    }
+    let stored = context.results.get(&result_key(helper, step.id, &choice.target));
+    stored.map(|result| result.values.iter().map(|(name, value)| item(name, value, "")).collect()).unwrap_or_default()
+}
+
+/// Kp, Ki and Kd: what `PID_CALIBRATE` found (waiting for `SAVE_CONFIG`, else the last one kept) beside printer.cfg.
+fn tune_items<Tz: TimeZone>(helper: &Helper, target: &str, context: &Context<Tz>) -> Vec<SetupValueItem>
+where
+    Tz::Offset: Display,
+{
+    let tuning = PidTuning::of(context.status, target);
+    let current = tuning.as_ref().and_then(|tuning| tuning.current);
+    let stored = context.results.get(&result_key(helper, StepId::Tune, target));
+    let kept = |name: &str| {
+        stored
+            .and_then(|result| result.values.iter().find(|(key, _)| key.eq_ignore_ascii_case(name)))
+            .map(|(_, value)| value.clone())
+            .unwrap_or_default()
+    };
+    let pending = tuning.and_then(|tuning| tuning.pending);
+    let row = |name: &str, key: &str, found: Option<f64>, config: Option<f64>| SetupValueItem {
+        name: name.into(),
+        result: found.map(|value| format!("{value:.3}")).unwrap_or_else(|| kept(key)).into(),
+        active: SharedString::new(),
+        config: config.map(|value| format!("{value:.3}")).unwrap_or_default().into(),
+    };
+    vec![
+        row("Kp", "pid_kp", pending.map(|values| values.kp), current.map(|values| values.kp)),
+        row("Ki", "pid_ki", pending.map(|values| values.ki), current.map(|values| values.ki)),
+        row("Kd", "pid_kd", pending.map(|values| values.kd), current.map(|values| values.kd)),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{FixedOffset, Utc};
+    use sailhand_core::sources::klipper::{CalibrationSetup, Heater, PendingSection, PidValues};
+
+    fn now() -> DateTime<FixedOffset> {
+        FixedOffset::east_opt(0).unwrap().with_ymd_and_hms(2026, 12, 7, 14, 0, 0).unwrap()
+    }
+
+    fn at(hour: u32, day: u32) -> i64 {
+        Utc.with_ymd_and_hms(2026, 12, day, hour, 43, 0).unwrap().timestamp()
+    }
+
+    fn result(at: i64, values: &[(&str, &str)]) -> StepResult {
+        StepResult {
+            at,
+            section: None,
+            values: values.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect(),
+        }
+    }
+
+    fn heater(object: &str, pid: Option<PidValues>) -> Heater {
+        Heater { object: object.into(), pid, ..Heater::default() }
+    }
+
+    fn heater_status(pending: Vec<PendingSection>) -> PrinterStatus {
+        let current = PidValues { kp: 21.527, ki: 1.063, kd: 108.982 };
+        let mut status = PrinterStatus { heaters: vec![heater("extruder", Some(current))], ..PrinterStatus::default() };
+        status.calibration.pending = pending;
+        status
+    }
+
+    fn pending_pid(kp: &str) -> PendingSection {
+        let options = [("pid_Kp", kp), ("pid_Ki", "1.152"), ("pid_Kd", "115.840")];
+        PendingSection {
+            section: "extruder".into(),
+            options: Some(options.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect()),
+        }
+    }
+
+    fn z_height_setup() -> Setup {
+        Setup { probe: true, ..Setup::default() }
+    }
+
+    fn the_helper(setup: &Setup, status: &PrinterStatus, id: HelperId) -> Helper {
+        catalog(setup, status).into_iter().find(|helper| helper.id == id).unwrap()
+    }
+
+    #[test]
+    fn steps_show_the_last_result_and_its_time() {
+        let setup = z_height_setup();
+        let status = PrinterStatus::default();
+        let mut results = SetupResults::default();
+        let key = ResultKey { helper: HelperId::ZHeight, step: StepId::PaperTest, target: None };
+        results.0.insert(key.clone(), result(at(12, 7), &[("z_offset", "0.550")]));
+        let helper = the_helper(&setup, &status, HelperId::ZHeight);
+        let context = Context { setup: &setup, status: &status, results: &results, now: &now() };
+
+        let steps = step_items(&helper, "", &context);
+
+        let paper = steps.iter().find(|step| step.key == "paper_test").unwrap();
+        assert_eq!((paper.time.as_str(), paper.result.as_str()), ("12:43", "z_offset 0.550"));
+        results.0.insert(key, result(at(12, 5), &[("z_offset", "0.550")]));
+        let context = Context { setup: &setup, status: &status, results: &results, now: &now() };
+        let steps = step_items(&helper, "", &context);
+        assert_eq!(steps.iter().find(|step| step.key == "paper_test").unwrap().time.as_str(), "Dec 5");
+        assert_eq!(steps[0].time.as_str(), "", "a step without a result shows no time");
+    }
+
+    #[test]
+    fn pid_values_show_found_beside_config() {
+        let status = heater_status(vec![pending_pid("23.104")]);
+        let setup = Setup::default();
+        let results = SetupResults::default();
+        let context = Context { setup: &setup, status: &status, results: &results, now: &now() };
+        let helper = the_helper(&setup, &status, HelperId::Heaters);
+        let choice = Choice { helper: "heaters".into(), step: "tune".into(), target: "extruder".into() };
+
+        let values = value_items(&helper, &choice, &context);
+
+        let row =
+            |index: usize| (values[index].name.as_str(), values[index].result.as_str(), values[index].config.as_str());
+        assert_eq!(row(0), ("Kp", "23.104", "21.527"));
+        assert_eq!(row(2), ("Kd", "115.840", "108.982"));
+        let steps = step_items(&helper, "extruder", &context);
+        assert_eq!(steps[0].result.as_str(), PENDING_TEXT, "values waiting at connect show as pending");
+    }
+
+    #[test]
+    fn values_that_came_unwatched_show_as_pending_over_an_older_result() {
+        let status = heater_status(vec![pending_pid("23.104")]);
+        let setup = Setup::default();
+        let mut results = SetupResults::default();
+        let key = ResultKey { helper: HelperId::Heaters, step: StepId::Tune, target: Some("extruder".into()) };
+        results.0.insert(key.clone(), result(at(12, 5), &[("pid_Kp", "22.000")]));
+        let helper = the_helper(&setup, &status, HelperId::Heaters);
+        let context = Context { setup: &setup, status: &status, results: &results, now: &now() };
+        assert_eq!(step_items(&helper, "extruder", &context)[0].result.as_str(), PENDING_TEXT);
+        let same = [("pid_Kp", "23.104"), ("pid_Ki", "1.152"), ("pid_Kd", "115.840")];
+        results.0.insert(key, result(at(12, 5), &same));
+        let context = Context { setup: &setup, status: &status, results: &results, now: &now() };
+        assert_eq!(step_items(&helper, "extruder", &context)[0].result.as_str(), "Kp 23.104");
+    }
+
+    #[test]
+    fn a_vanished_target_falls_back_to_the_first() {
+        let setup = Setup::default();
+        let status = heater_status(Vec::new());
+        let helpers = catalog(&setup, &status);
+        let choice = Choice { helper: "heaters".into(), step: "gone".into(), target: "heater_generic chamber".into() };
+
+        let corrected = corrected(&helpers, choice);
+
+        assert_eq!(corrected, Choice { helper: "heaters".into(), step: "tune".into(), target: "extruder".into() });
+        let unknown = Choice { helper: "bed_mesh".into(), ..Choice::default() };
+        assert_eq!(super::corrected(&helpers, unknown), Choice::default(), "a helper this printer lacks is the list");
+    }
+
+    #[test]
+    fn a_jump_name_opens_helper_step_and_target() {
+        assert_eq!(
+            choice_of_name("heaters/tune/heater_generic chamber"),
+            Choice { helper: "heaters".into(), step: "tune".into(), target: "heater_generic chamber".into() }
+        );
+        assert_eq!(
+            choice_of_name("bed_mesh/measure_mesh/"),
+            Choice { helper: "bed_mesh".into(), step: "measure_mesh".into(), target: String::new() }
+        );
+        assert_eq!(choice_of_name(""), Choice::default());
+    }
+
+    #[test]
+    fn the_state_of_a_helper_is_its_count_profile_or_last_time() {
+        let setup = Setup {
+            probe: true,
+            calibration: CalibrationSetup { bed_mesh: true, ..CalibrationSetup::default() },
+            ..Setup::default()
+        };
+        let status = heater_status(Vec::new());
+        let mut results = SetupResults::default();
+        results.0.insert(
+            ResultKey { helper: HelperId::ZHeight, step: StepId::PaperTest, target: None },
+            result(at(12, 7), &[("z_offset", "0.550")]),
+        );
+        let helpers = catalog(&setup, &status);
+
+        let items = helper_items(&helpers, &status, &results, &now());
+
+        let state = |key: &str| items.iter().find(|item| item.key == key).unwrap().state.to_string();
+        assert_eq!(state("heaters"), "1 heater");
+        assert_eq!(state("bed_mesh"), "No mesh loaded");
+        assert_eq!(state("z_height"), "12:43");
+    }
+}

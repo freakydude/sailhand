@@ -11,6 +11,7 @@ use crate::{
 use sailhand_core::Snapshot;
 use sailhand_core::app_update::UpdateChannel;
 use sailhand_core::backlight::{BacklightService, BacklightSettings, usable_brightness};
+use sailhand_core::domain::setup::SetupResults;
 use sailhand_core::domain::{chamber, light};
 use sailhand_core::settings::{
     Accent, AccentPreset, MAX_SHOWN_PRESETS, SavedPrinter, Settings, SettingsFile, TemperaturePreset,
@@ -67,6 +68,13 @@ impl SettingsController {
         });
         controller.apply_hidden_macros();
         controller.apply_display_choices();
+        controller.apply_setup_results();
+        let weak = Rc::downgrade(&controller);
+        controller.presenter.on_setup_results(move |endpoint, results| {
+            if let Some(controller) = weak.upgrade() {
+                controller.keep_setup_results(endpoint, results);
+            }
+        });
         let weak = Rc::downgrade(&controller);
         controller.presenter.on_printer_ready(move |snapshot| {
             if let Some(controller) = weak.upgrade() {
@@ -285,6 +293,7 @@ impl SettingsController {
         }
         self.apply_hidden_macros();
         self.apply_display_choices();
+        self.apply_setup_results();
         self.network.set_endpoint(&endpoint);
         self.service.connect_to(endpoint);
         self.presenter.show_notice(&format!("Connecting to {name}"), false);
@@ -378,6 +387,26 @@ impl SettingsController {
         });
         if self.apply_display_choices() {
             self.presenter.show_again();
+        }
+    }
+
+    /// Hands the last setup results of the printer in use to the presenter.
+    fn apply_setup_results(&self) {
+        let active = self.active_address();
+        let results =
+            self.settings.borrow().printer(&active).map(|printer| printer.setup_results.clone()).unwrap_or_default();
+        self.presenter.set_setup_results(&active, results);
+    }
+
+    /// A new result was noticed: the printer's results are saved, unless it is not a saved printer.
+    fn keep_setup_results(&self, endpoint: &str, results: &SetupResults) {
+        let known = self.settings.borrow().printer(endpoint).is_some_and(|printer| printer.setup_results != *results);
+        if known {
+            self.update(|settings| {
+                if let Some(printer) = settings.printer_mut(endpoint) {
+                    printer.setup_results = results.clone();
+                }
+            });
         }
     }
 

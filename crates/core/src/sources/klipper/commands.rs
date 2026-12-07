@@ -26,6 +26,9 @@ pub const SCREWS_TILT_CALCULATE: &str = "SCREWS_TILT_CALCULATE";
 pub const BED_SCREWS_ADJUST: &str = "BED_SCREWS_ADJUST";
 pub const PROBE_CALIBRATE: &str = "PROBE_CALIBRATE";
 pub const Z_ENDSTOP_CALIBRATE: &str = "Z_ENDSTOP_CALIBRATE";
+pub const PID_CALIBRATE: &str = "PID_CALIBRATE";
+pub const HOME: &str = "G28";
+pub const EDDY_CALIBRATE: &str = "PROBE_EDDY_CURRENT_CALIBRATE";
 /// Klipper registers these only while `manual_probe` or `bed_screws` waits.
 pub const ACCEPT: &str = "ACCEPT";
 pub const ADJUSTED: &str = "ADJUSTED";
@@ -67,13 +70,13 @@ pub fn firmware_restart() -> Call {
 /// `G28` for all axes or none selected, else only the selected ones.
 pub fn home(x: bool, y: bool, z: bool) -> String {
     if x && y && z || !(x || y || z) {
-        return "G28".to_owned();
+        return HOME.to_owned();
     }
     let axes: Vec<&str> = [(x, "X"), (y, "Y"), (z, "Z")]
         .into_iter()
         .filter_map(|(selected, letter)| selected.then_some(letter))
         .collect();
-    format!("G28 {}", axes.join(" "))
+    format!("{HOME} {}", axes.join(" "))
 }
 
 /// Moves to G-code coordinates and leaves the positioning mode (G90/G91) and the feed rate as they were, like
@@ -209,7 +212,7 @@ fn eddy_command(command: &str, chip: &str, parameters: &str) -> Option<String> {
 /// nozzle's are `heater_bed` and `extruder`.
 pub fn pid_calibrate(heater: &str, target: f64) -> String {
     let name = heater.rsplit(' ').next().unwrap_or(heater);
-    format!("PID_CALIBRATE HEATER={name} TARGET={}", number(target))
+    format!("{PID_CALIBRATE} HEATER={name} TARGET={}", number(target))
 }
 
 /// Measures the drive current of the sensor; Klipper then asks for `SAVE_CONFIG` (`reg_drive_current`).
@@ -219,7 +222,7 @@ pub fn eddy_drive_current(chip: &str) -> Option<String> {
 
 /// Measures the Z heights; Klipper waits in `manual_probe` for the paper test, then drives for minutes (`calibrate`).
 pub fn eddy_calibrate(chip: &str) -> Option<String> {
-    eddy_command("PROBE_EDDY_CURRENT_CALIBRATE", chip, "")
+    eddy_command(EDDY_CALIBRATE, chip, "")
 }
 
 /// One step of the tap calibration (`tap_threshold` is set by `verify`); Klipper checks the order. It takes no `CHIP`

@@ -17,6 +17,7 @@ use crate::mmu_view::{JobFile, MmuView, SpoolContext};
 use crate::objects_view::ObjectsView;
 use crate::prompt_view::PromptView;
 use crate::sensors_view::PathSensorsView;
+use crate::setup_view::SetupView;
 use crate::spool_view::{SpoolView, SpoolmanLine};
 use crate::status_view::StatusView;
 use crate::{
@@ -36,6 +37,7 @@ use sailhand_core::domain::machine_tree::LaneId;
 use sailhand_core::domain::prepared_job::PreparedJob;
 use sailhand_core::domain::print_hints;
 use sailhand_core::domain::routines::{Routine, routine_of};
+use sailhand_core::domain::setup::{ResultWatcher, SetupResults};
 use sailhand_core::domain::spools::{self, Lane};
 use sailhand_core::domain::temperature_limits::{BarReading, HeaterWatch};
 use sailhand_core::domain::{chamber, estimates, light, pause};
@@ -57,6 +59,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 type SnapshotObserver = Box<dyn Fn(&Snapshot)>;
+type ResultsObserver = Box<dyn Fn(&str, &SetupResults)>;
 
 /// The light and the chamber chosen in the settings of the printer in use; `None` while there is no entry (found by
 /// name then), an empty name for none. See [`sailhand_core::settings::SavedPrinter::light`].
@@ -113,6 +116,11 @@ pub struct Presenter {
     path_sensors: PathSensorsView,
     print_objects: ObjectsView,
     calibration: CalibrationView,
+    setup: SetupView,
+    /// The last setup results of the printer in use (by its address), as the settings keep them.
+    setup_results: RefCell<(String, SetupResults)>,
+    result_watcher: RefCell<ResultWatcher>,
+    results_observer: RefCell<Option<ResultsObserver>>,
     mmu: MmuView,
     files: FilesView,
     spools: SpoolView,
@@ -156,6 +164,10 @@ impl Presenter {
             path_sensors: PathSensorsView::default(),
             print_objects: ObjectsView::default(),
             calibration: CalibrationView::default(),
+            setup: SetupView::default(),
+            setup_results: RefCell::default(),
+            result_watcher: RefCell::default(),
+            results_observer: RefCell::default(),
             mmu: MmuView::default(),
             files: FilesView::default(),
             spools: SpoolView::default(),
@@ -187,6 +199,7 @@ impl Presenter {
         presenter.path_sensors.bind(&printer);
         presenter.print_objects.bind(&printer);
         presenter.calibration.bind(&printer);
+        presenter.setup.bind(&printer);
         presenter.mmu.bind(&printer);
         presenter.files.bind(&printer);
         presenter.spools.bind(&printer);
@@ -272,6 +285,7 @@ impl Presenter {
         let ready = snapshot.connection == ConnectionState::Connected && status.klippy_state == KlippyState::Ready;
 
         self.show_connection(&printer, snapshot, ready);
+        self.watch_results(snapshot, ready);
         if ready && let Some(observer) = self.ready_observer.borrow().as_ref() {
             observer(snapshot);
         }
@@ -301,6 +315,7 @@ impl Presenter {
     fn forget_printer(&self, printer: &Printer) {
         *self.cache.borrow_mut() = Cache::default();
         *self.heater_watch.borrow_mut() = HeaterWatch::default();
+        self.result_watcher.borrow_mut().reset();
         // The log notes each origin when it changes; the new printer's are noted anew.
         self.origins.borrow_mut().clear();
         self.mmu.forget();
@@ -498,6 +513,7 @@ impl Presenter {
         printer.set_can_z_tilt(klipper.leveling == Some(Leveling::ZTilt));
         printer.set_has_probe(klipper.probe);
         self.calibration.show(printer, klipper, &status.calibration);
+        self.show_setup(snapshot);
         let macros = match filament::handling(&snapshot.sources, status) {
             FilamentHandling::Macros(macros) => Some(macros),
             FilamentHandling::Mmu | FilamentHandling::None => None,
@@ -601,16 +617,18 @@ impl Presenter {
         self.history.close();
     }
 
-    /// The PID tab chose a heater (empty: the one before, else the first): its history is shown there, not in the
+    /// The Heaters helper shows a heater (empty: the one chosen there, else the one before, else the first): its history is shown there, not in the
     /// dialog.
     pub fn follow_pid(&self, object: &str) {
+        let chosen = self.window.upgrade().and_then(|window| SetupView::heater_in_view(&window));
+        let object = if object.is_empty() { chosen.as_deref().unwrap_or_default() } else { object };
         if self.history.follow(object, &self.cache.borrow().snapshot.status) {
             self.show_pid_runs();
             self.service.query(Query::TemperatureHistory);
         }
     }
 
-    /// The PID tab is gone.
+    /// The Heaters helper is gone.
     pub fn unfollow_pid(&self) {
         self.history.unfollow();
     }
@@ -724,7 +742,7 @@ impl Presenter {
                 let shown = format!("{}: {message}", command_name(&command));
                 let seen = matches!(&command, Command::RunMacro { name } if self.macros.is_selected(name))
                     && self.run_card_visible();
-                self.status.command_failed(&shown, &message, seen, routine_of(&command));
+                self.status.command_failed(&shown, &message, seen, self.routine_of(&command));
             }
             Event::LoginFailed(message) => {
                 if let Some(window) = self.window.upgrade() {
@@ -805,6 +823,62 @@ impl Presenter {
         if let Some(light) = light::main_light(&snapshot.sources, choices.light.as_deref()) {
             self.service.send(Command::ToggleLight { light: light.to_owned() });
         }
+    }
+
+    /// The last setup results of the printer at `endpoint`, from the settings; only that printer's statuses are
+    /// watched for new ones.
+    pub fn set_setup_results(&self, endpoint: &str, results: SetupResults) {
+        *self.setup_results.borrow_mut() = (endpoint.to_owned(), results);
+        self.result_watcher.borrow_mut().reset();
+        self.show_again();
+    }
+
+    /// Called with the printer's address and all its setup results whenever a new result was noticed.
+    pub fn on_setup_results(&self, handler: impl Fn(&str, &SetupResults) + 'static) {
+        *self.results_observer.borrow_mut() = Some(Box::new(handler));
+    }
+
+    /// Notices what a setup step found from this status, as long as it is the printer the results belong to.
+    fn watch_results(&self, snapshot: &Snapshot, ready: bool) {
+        let mut watcher = self.result_watcher.borrow_mut();
+        if !ready || snapshot.endpoint != self.setup_results.borrow().0 {
+            watcher.reset();
+            return;
+        }
+        let found = watcher.observe(&snapshot.sources.klipper, &snapshot.status, unix_now());
+        if found.is_empty() {
+            return;
+        }
+        drop(watcher);
+        let results = {
+            let mut stored = self.setup_results.borrow_mut();
+            stored.1.0.extend(found);
+            stored.1.clone()
+        };
+        if let Some(observer) = self.results_observer.borrow().as_ref() {
+            observer(&snapshot.endpoint, &results);
+        }
+    }
+
+    fn show_setup(&self, snapshot: &Snapshot) {
+        let Some(window) = self.window.upgrade() else { return };
+        self.setup.show(&window, &snapshot.sources.klipper, &snapshot.status, &self.setup_results.borrow().1);
+    }
+
+    /// The tab chose a helper, step or target: shows it, and the Heaters helper follows its heater.
+    pub fn setup_chosen(&self) {
+        self.show_setup(&self.snapshot());
+        if let Some(object) = self.window.upgrade().and_then(|window| SetupView::heater_in_view(&window)) {
+            self.follow_pid(&object);
+        }
+    }
+
+    /// A message leads to a helper, step and target: `helper/step/target`.
+    pub fn open_setup(&self, name: &str) {
+        if let Some(window) = self.window.upgrade() {
+            self.setup.open(&window, name);
+        }
+        self.setup_chosen();
     }
 
     /// Called with every snapshot of a ready printer, so the settings can note what was found on it once.
@@ -1001,9 +1075,16 @@ impl Presenter {
         }
     }
 
+    /// [`routine_of`] for the printer shown now.
+    fn routine_of(&self, command: &Command) -> Option<Routine> {
+        let snapshot = &self.cache.borrow().snapshot;
+        let eddy = snapshot.sources.klipper.eddy_probe.is_some();
+        routine_of(command, snapshot.status.calibration.mode.as_ref(), eddy)
+    }
+
     /// The routine of this display that waits for its answer, newest first: what Klipper says now belongs to it.
     fn running_routine(&self) -> Option<Routine> {
-        self.running_commands.borrow().iter().rev().find_map(|(_, command, _)| routine_of(command))
+        self.running_commands.borrow().iter().rev().find_map(|(_, command, _)| self.routine_of(command))
     }
 
     /// Moonraker is configured for Spoolman and reported that it does not reach it.
@@ -1262,6 +1343,11 @@ impl Presenter {
             None => printer.set_has_job_thumbnail(false),
         }
     }
+}
+
+/// Seconds since 1970, the time of a setup result.
+fn unix_now() -> i64 {
+    chrono::Utc::now().timestamp()
 }
 
 /// The snapshot comes from another printer than the shown one; the empty address is the display before its first

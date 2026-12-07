@@ -149,6 +149,9 @@ pub struct MachineProfile {
     /// The user macros `T<n>` of a `klipper-toolchanger` declare `active` and set Moonraker's active spool on a tool
     /// change (assumed user macro, as in Moonraker's docs "Setting the active spool from Klipper"). Only with Spoolman.
     pub macro_active_spool: bool,
+    /// A user macro `BED_MESH_CALIBRATE` with `rename_existing: _BED_MESH_CALIBRATE`, as many Voron configs have it
+    /// (assumed; the macro itself does the work of the renamed original).
+    pub bed_mesh_macro: bool,
     /// Extra fans, LEDs with the led_effect plugin, a WLED strip of Moonraker, more temperature sensors and firmware
     /// retraction.
     pub devices: bool,
@@ -256,6 +259,7 @@ impl MachineProfile {
             spoolman: false,
             spoolman_mode: SpoolmanMode::Off,
             macro_active_spool: false,
+            bed_mesh_macro: false,
             devices: false,
             filament_sensors: 0,
             runout_sensor: true,
@@ -288,6 +292,7 @@ impl MachineProfile {
             spoolman: true,
             spoolman_mode: SpoolmanMode::Off,
             macro_active_spool: false,
+            bed_mesh_macro: true,
             devices: true,
             filament_sensors: 2,
             runout_sensor: false,
@@ -320,6 +325,7 @@ impl MachineProfile {
             spoolman: true,
             spoolman_mode: SpoolmanMode::Push,
             macro_active_spool: false,
+            bed_mesh_macro: false,
             devices: true,
             filament_sensors: 5,
             runout_sensor: false,
@@ -353,6 +359,7 @@ impl MachineProfile {
             initialize_on: InitializeOn::Home,
             error_gcode_pause: true,
             macro_active_spool: false,
+            bed_mesh_macro: false,
             ..Self::toolchanger()
         }
     }

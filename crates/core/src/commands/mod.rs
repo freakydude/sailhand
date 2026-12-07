@@ -17,7 +17,7 @@ use crate::sources::klipper::tuning::TuningKey;
 use crate::sources::klipper::{Axis, CentreOf, EddyTap, TestZ};
 use crate::sources::moonraker_server::wled::{self, StripAction};
 use crate::sources::moonraker_server::{files, machine, power, update_manager};
-use crate::sources::{led_effect, spoolman, toolchanger};
+use crate::sources::{PrinterStatus, led_effect, spoolman, toolchanger};
 
 /// A command triggered by a person. The UI only knows this level, not G-code or JSON-RPC.
 ///
@@ -543,6 +543,20 @@ impl Command {
                 | Self::AssignToolSpool { .. }
                 | Self::RefreshLaneSpool { .. }
         )
+    }
+
+    /// Why this command is refused while a print runs, if it is: the same three checks, in the same order, whether the
+    /// command is carried out or a button for it is only drawn.
+    pub fn refusal_during_print(&self, status: &PrinterStatus) -> Option<CommandError> {
+        if self.moves_machine() && status.print_moving() {
+            Some(CommandError::PrintMovesMachine)
+        } else if self.loses_print_position() && status.print_running() {
+            Some(CommandError::PrintNeedsPosition)
+        } else if self.interrupts_print() && status.print_running() {
+            Some(CommandError::PrintRunning)
+        } else {
+            None
+        }
     }
 
     /// Restarts, reboots and updates end a running print (`SAVE_CONFIG` restarts Klipper: klippy/configfile.py

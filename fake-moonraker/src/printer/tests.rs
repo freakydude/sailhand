@@ -924,3 +924,14 @@ fn happy_hares_sensors_switch_too_and_report_none_in_the_map_of_the_selected_gat
     assert!(status["mmu"]["sensors"]["filament_compression"].is_null());
     assert!(!status["mmu"]["sensors"]["mmu_exit"].is_null());
 }
+
+#[test]
+fn only_the_voron_profile_replaces_the_bed_mesh_command_by_a_macro() {
+    let voron = Printer::with_profile(1.0, MachineProfile::voron());
+    assert_eq!(voron.renamed_macros(), [("BED_MESH_CALIBRATE", "_BED_MESH_CALIBRATE")]);
+    assert_eq!(
+        voron.configfile_json()["settings"]["gcode_macro BED_MESH_CALIBRATE"]["rename_existing"],
+        "_BED_MESH_CALIBRATE"
+    );
+    assert!(Printer::with_profile(1.0, MachineProfile::basic()).renamed_macros().is_empty());
+}

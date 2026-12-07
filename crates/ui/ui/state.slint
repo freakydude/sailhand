@@ -2,10 +2,10 @@
 
 import { Icons } from "icons.slint";
 import { Theme } from "theme.slint";
-import { Severity, LaneWord, Page, Place, AxesAreaItem, AxisEntryItem, HeaterItem, HeadItem, SensorItem, FanItem, LedItem, LedEffectItem, TuningItem, FilamentSensorItem, PathSensorRow, BarColors, MmuGateItem, MmuGatePage, MmuPageRange, ToolMatchItem, ChartLabel, PidValueItem, PidHeaterItem, FilamentPathItem, PathPartItem, PathPartKind, SpoolItem, MmuSensorItem, AfcHubReturnItem, AfcToolItem, PrintObjectItem, BedMapItem, BedMeshMap, MeshCellItem, MeshFrameItem, ScrewItem, EddyValue, FileItem, ConsoleItem, MessageItem, MacroItem, MacroRun, MacroRunState, MacroParamItem, PowerItem, UpdateItem, PresetItem, ChoiceItem, PrinterItem, WifiItem, AdapterStatus, AdapterItem, HostInterfaceItem } from "structs.slint";
+import { Severity, LaneWord, Page, Place, AxesAreaItem, AxisEntryItem, HeaterItem, HeadItem, SensorItem, FanItem, LedItem, LedEffectItem, TuningItem, FilamentSensorItem, PathSensorRow, BarColors, MmuGateItem, MmuGatePage, MmuPageRange, ToolMatchItem, ChartLabel, SetupHelperItem, SetupStepItem, SetupValueItem, FilamentPathItem, PathPartItem, PathPartKind, SpoolItem, MmuSensorItem, AfcHubReturnItem, AfcToolItem, PrintObjectItem, BedMapItem, BedMeshMap, MeshCellItem, MeshFrameItem, ScrewItem, EddyValue, FileItem, ConsoleItem, MessageItem, MacroItem, MacroRun, MacroRunState, MacroParamItem, PowerItem, UpdateItem, PresetItem, ChoiceItem, PrinterItem, WifiItem, AdapterStatus, AdapterItem, HostInterfaceItem } from "structs.slint";
 import { Actions } from "actions.slint";
 
-export { Severity, LaneWord, Page, Place, AxesAreaItem, AxisEntryItem, HeaterItem, HeadItem, SensorItem, FanItem, LedItem, LedEffectItem, TuningItem, FilamentSensorItem, PathSensorRow, BarColors, MmuGateItem, MmuGatePage, MmuPageRange, ToolMatchItem, ChartLabel, PidValueItem, PidHeaterItem, FilamentPathItem, PathPartItem, PathPartKind, SpoolItem, MmuSensorItem, AfcHubReturnItem, AfcToolItem, PrintObjectItem, BedMapItem, BedMeshMap, MeshCellItem, MeshFrameItem, ScrewItem, EddyValue, FileItem, ConsoleItem, MessageItem, MacroItem, MacroRun, MacroRunState, MacroParamItem, PowerItem, UpdateItem, PresetItem, ChoiceItem, PrinterItem, WifiItem, AdapterStatus, AdapterItem, HostInterfaceItem } from "structs.slint";
+export { Severity, LaneWord, Page, Place, AxesAreaItem, AxisEntryItem, HeaterItem, HeadItem, SensorItem, FanItem, LedItem, LedEffectItem, TuningItem, FilamentSensorItem, PathSensorRow, BarColors, MmuGateItem, MmuGatePage, MmuPageRange, ToolMatchItem, ChartLabel, SetupHelperItem, SetupStepItem, SetupValueItem, FilamentPathItem, PathPartItem, PathPartKind, SpoolItem, MmuSensorItem, AfcHubReturnItem, AfcToolItem, PrintObjectItem, BedMapItem, BedMeshMap, MeshCellItem, MeshFrameItem, ScrewItem, EddyValue, FileItem, ConsoleItem, MessageItem, MacroItem, MacroRun, MacroRunState, MacroParamItem, PowerItem, UpdateItem, PresetItem, ChoiceItem, PrinterItem, WifiItem, AdapterStatus, AdapterItem, HostInterfaceItem } from "structs.slint";
 export { Actions } from "actions.slint";
 
 
@@ -175,19 +175,22 @@ export global Printer {
     in property <string> history-grid-path;
     in property <[ChartLabel]> history-temperature-labels;
     in property <[ChartLabel]> history-time-labels;
-    // The heaters that can be PID tuned (not a sensor, not a fan): the list of the Routines > PID tab.
-    in property <[PidHeaterItem]> pid-heaters;
+    // Routines > Setup: the helpers of the printer (the list, grouped), the steps of the open helper (`SetupNav.helper`),
+    // the comparison under the open step (what the last run found beside the configuration), and the targets of the
+    // helper (the heaters of Heaters; object names, with their readable labels in `setup-target-labels`).
+    in property <[SetupHelperItem]> setup-helpers;
+    in property <[SetupStepItem]> setup-steps;
+    in property <[SetupValueItem]> setup-values;
+    in property <[string]> setup-targets;
+    in property <[string]> setup-target-labels;
     // PID tuning of the heater the history follows: it can be tuned, the target to start with (0: the person types
     // it), the target range as a note for the keypad, the values in printer.cfg ("Kp 21.527 · …", empty if it has
     // none) and the values Klipper keeps for SAVE_CONFIG, whoever ran `PID_CALIBRATE`.
     in property <bool> history-pid-available;
     in property <float> history-pid-target;
     in property <string> history-pid-range;
-    in property <string> history-pid-current;
     // The target of this display's own PID_CALIBRATE that Klipper has not answered yet; 0 when none.
     in property <float> history-pid-running-target;
-    in property <bool> history-pid-has-result;
-    in property <[PidValueItem]> history-pid-result;
     in property <bool> can-extrude;
     // Lengths for extruding by hand; those above the limit (`max_extrude_only_distance`) are shown disabled.
     in property <[float]> extrude-lengths: [5, 10, 25, 50, 100];
@@ -317,9 +320,6 @@ export global Printer {
     in property <string> leveling-state;
 
     // Calibration (see CalibrationSetup and CalibrationState in the core)
-    in property <bool> has-bed-mesh;
-    in property <bool> has-screws-tilt;
-    in property <bool> has-bed-screws;
     // How the Z height is found by paper test: probe | endstop, empty if neither.
     in property <string> z-calibration;
     // The active mesh profile, empty without one.
@@ -714,8 +714,8 @@ export enum ChangerTab { heads, tools, service, sensors }
 export enum MotionTab { axes, tune, expert }
 
 // Tabs of the Routines page (what starts a procedure); a tab the printer has nothing for falls back to the first one
-// that has content, and while printing only Macros work.
-export enum RoutinesTab { macros, bed, pid }
+// that has content. Setup is open during a print too; only its steps lock.
+export enum RoutinesTab { macros, setup }
 
 // Tabs of the Thermal page; a tab the printer has nothing for falls back to the heaters.
 export enum HeatTab { heaters, fans, sensors }
@@ -723,6 +723,38 @@ export enum HeatTab { heaters, fans, sensors }
 // Sections of the Settings tab; Network is `Page.network` (it is watched while shown), the others live on
 // `Page.settings`. A section without content falls back to the first one that has some.
 export enum SettingsSection { display, colours, status-bar, access, logs, macros, about }
+
+// What the Routines > Setup tab shows: the open helper (empty: the list of helpers), its step and its target (a heater
+// of Heaters). It stays set while the app runs, so the tab opens where it was left. Taps change it only through the
+// functions, which tell Rust (`Actions.setup-chosen`); Rust fills in the step or target the helper starts with and
+// sets it from a jump (`Actions.open-setup`).
+export global SetupNav {
+    in-out property <string> helper;
+    in-out property <string> step;
+    in-out property <string> target;
+
+    // The first step of the helper is meant: the step stays empty until Rust has chosen it.
+    public function choose-helper(key: string) {
+        self.helper = key;
+        self.step = "";
+        Actions.setup-chosen();
+    }
+
+    public function choose-step(key: string) {
+        self.step = key;
+        Actions.setup-chosen();
+    }
+
+    public function choose-target(object: string) {
+        self.target = object;
+        Actions.setup-chosen();
+    }
+
+    public function back-to-list() {
+        self.helper = "";
+        Actions.setup-chosen();
+    }
+}
 
 export global Navigation {
     in-out property <Page> page: Page.print;
@@ -740,9 +772,10 @@ export global Navigation {
     in-out property <SettingsSection> settings-section;
     // Motion page; the page shows Tune instead while a print locks the axes, so the choice comes back afterwards.
     in-out property <MotionTab> motion-tab;
-    // Routines page; like `motion-tab` the page shows Macros instead while a print locks the axes.
+    // Routines page.
     in-out property <RoutinesTab> routines-tab;
-    // Set by the Routines page: its PID tab is on the screen, so the temperature history follows the chosen heater.
+    // Set by the Routines page: the Heaters helper of its Setup tab is open, so the temperature history follows the
+    // chosen heater.
     in-out property <bool> pid-shown;
     // Motion > Axes shows the live pad instead of the buttons; back to the buttons whenever the page opens.
     in-out property <bool> axes-live;
@@ -807,13 +840,11 @@ export global Navigation {
             self.routines-tab = RoutinesTab.macros;
             self.page = Page.routines;
             Actions.select-macro(name);
-        } else if (place == Place.routine-bed) {
-            self.routines-tab = RoutinesTab.bed;
+        } else if (place == Place.routine-setup) {
+            self.routines-tab = RoutinesTab.setup;
             self.page = Page.routines;
-        } else if (place == Place.routine-pid) {
-            self.routines-tab = RoutinesTab.pid;
-            self.page = Page.routines;
-            Actions.follow-pid(name);
+            // Rust splits "<helper>/<step>/<target>" and sets `SetupNav`.
+            Actions.open-setup(name);
         } else if (place == Place.macro-settings) {
             self.settings-section = SettingsSection.macros;
             self.page = Page.settings;
@@ -822,9 +853,8 @@ export global Navigation {
             self.page = Page.temperature;
         }
         self.highlight-name = name;
-        // Only where an element lights up for it; the Bed tab is the place itself, and the console without a message
-        // has no row to show.
-        self.highlight = place == Place.routine-bed || (place == Place.console && name == "") ? Place.none : place;
+        // Only where an element lights up for it; the console without a message has no row to show.
+        self.highlight = place == Place.console && name == "" ? Place.none : place;
     }
 
     public function highlight-done() {

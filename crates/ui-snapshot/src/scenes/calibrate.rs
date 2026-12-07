@@ -1,7 +1,8 @@
-//! The Bed tab of the Routines page and the bed mesh dialogs.
+//! The Setup tab of the Routines page: the helpers for Z height, leveling and the bed mesh, the Eddy probe, and the
+//! dialogs they open.
 
 use crate::session::Session;
-use sailhand::{Actions, EddyDialog, MeshDialogs, Navigation, Page, RoutinesTab};
+use sailhand::{Actions, EddyDialog, MeshDialogs, Navigation, RoutinesTab};
 use sailhand_core::sources::klipper::{CalibrationMode, EddyTap, TestZ};
 use sailhand_core::{Command, Snapshot};
 use slint::ComponentHandle;
@@ -14,24 +15,34 @@ const NAV_MOVE: (f32, f32) = (38.0, 121.0);
 /// changes are saved, so the scenes after it start without pending ones.
 pub(super) fn calibrate(session: &mut Session) -> Result<(), String> {
     let offered = session.presenter.snapshot().sources.klipper.calibration;
-    session.window.global::<Navigation>().set_routines_tab(RoutinesTab::Bed);
-    session.show_page(Page::Routines, "calibrate")?;
     if offered.bed_mesh {
+        session.open_setup("bed_mesh/measure_mesh/");
         session.service.send(Command::CalibrateBedMesh);
         session.wait_until("bed mesh", |snapshot| {
             snapshot.status.calibration.bed_mesh.as_ref().is_some_and(|mesh| !mesh.active.is_empty())
         })?;
+        session.pump(Duration::from_millis(300));
+        session.capture("setup-bed-mesh")?;
+        // A printer whose `BED_MESH_CALIBRATE` is a macro (the voron profile) says so at the step.
+        if !session.presenter.snapshot().sources.klipper.renamed_builtins.is_empty() {
+            session.capture("setup-macro-hint")?;
+        }
     }
     if offered.screws_tilt {
+        session.open_setup("leveling/measure_screws/");
         session.service.send(Command::CalculateScrewsTilt);
         session.wait_until("screw results", |snapshot| !snapshot.status.calibration.screws.is_empty())?;
+        session.pump(Duration::from_millis(300));
+        session.capture("setup-leveling-results")?;
     }
-    session.pump(Duration::from_millis(300));
-    session.capture("calibrate-results")?;
     if offered.bed_mesh {
+        session.open_setup("bed_mesh/measure_mesh/");
         bed_mesh_dialogs(session)?;
     }
 
+    // With an Eddy probe the paper test belongs to its helper.
+    let eddy = session.presenter.snapshot().sources.klipper.eddy_probe.is_some();
+    session.open_setup(if eddy { "eddy_probe/eddy/" } else { "z_height/paper_test/" });
     session.service.send(Command::CalibrateZ);
     session.wait_until("manual probe", |snapshot| snapshot.status.calibration.mode.is_some())?;
     session.service.send(Command::TestZ { step: TestZ::By(-1.0) });
@@ -44,13 +55,15 @@ pub(super) fn calibrate(session: &mut Session) -> Result<(), String> {
     session.service.send(Command::AcceptCalibration);
     session.wait_until("probe accepted", |snapshot| snapshot.status.calibration.mode.is_none())?;
     session.pump(Duration::from_millis(300));
-    session.capture("calibrate-pending")?;
+    session.capture(if eddy { "setup-eddy" } else { "setup-z-height" })?;
 
     if session.presenter.snapshot().sources.klipper.eddy_probe.is_some() {
+        session.open_setup("eddy_probe/eddy/");
         eddy_dialog(session)?;
     }
 
     if offered.bed_screws {
+        session.open_setup("leveling/adjust_screws/");
         session.service.send(Command::AdjustBedScrews);
         session.wait_until("bed screws", |snapshot| snapshot.status.calibration.mode.is_some())?;
         session.service.send(Command::AcceptCalibration);
@@ -74,9 +87,6 @@ pub(super) fn calibrate(session: &mut Session) -> Result<(), String> {
     Ok(())
 }
 
-/// The Eddy probe button of the level card (800x480, no fitting).
-const EDDY_BUTTON: (f32, f32) = (178.0, 302.0);
-
 /// The setup dialog of an Eddy probe after the steps that need no paper: drive current and the tap steps, so the
 /// pending list shows two values. The paper test of the Z heights was run above (`CalibrateZ` is its command).
 fn eddy_dialog(session: &mut Session) -> Result<(), String> {
@@ -87,54 +97,25 @@ fn eddy_dialog(session: &mut Session) -> Result<(), String> {
     session.wait_until("tap threshold pending", |snapshot| {
         snapshot.status.calibration.eddy.as_ref().is_some_and(|eddy| eddy.tap_threshold.pending.is_some())
     })?;
-    if session.has_reference_layout() {
-        let (x, y) = EDDY_BUTTON;
-        session.tap(x, y);
-    } else {
-        session.window.global::<EddyDialog>().set_open(true);
-    }
+    session.window.global::<EddyDialog>().set_open(true);
     session.pump(Duration::from_millis(300));
-    if !session.window.global::<EddyDialog>().get_open() {
-        return Err("a tap on the Eddy probe button did not open the dialog".into());
-    }
     session.capture("calibrate-eddy")?;
     session.window.global::<EddyDialog>().set_open(false);
     Ok(())
 }
 
-/// The tiles of the bed mesh card on the Bed tab (800x480, no fitting): the map and the profile selector.
-const MESH_MAP_TILE: (f32, f32) = (660.0, 178.0);
-
-const MESH_PROFILE_TILE: (f32, f32) = (660.0, 240.0);
-
 /// The map of the measured mesh with its faulty region, then the profiles: one saved under a new name and removed
 /// again, so the scenes after it see the profiles they started with.
 pub(super) fn bed_mesh_dialogs(session: &mut Session) -> Result<(), String> {
-    if session.has_reference_layout() {
-        let (x, y) = MESH_MAP_TILE;
-        session.tap(x, y);
-    } else {
-        session.window.global::<MeshDialogs>().set_map_open(true);
-    }
+    session.window.global::<MeshDialogs>().set_map_open(true);
     session.pump(Duration::from_millis(300));
-    if !session.window.global::<MeshDialogs>().get_map_open() {
-        return Err("a tap on the mesh thumbnail did not open the map".into());
-    }
     session.capture("calibrate-mesh")?;
     session.window.global::<MeshDialogs>().set_map_open(false);
 
-    if session.has_reference_layout() {
-        let (x, y) = MESH_PROFILE_TILE;
-        session.tap(x, y);
-    } else {
-        session.window.global::<MeshDialogs>().set_profiles_open(true);
-    }
+    session.window.global::<MeshDialogs>().set_profiles_open(true);
     session.window.global::<Actions>().invoke_save_bed_mesh("smooth-pei".into());
     session.wait_until("profile saved", |snapshot| has_mesh_profile(snapshot, "smooth-pei"))?;
     session.pump(Duration::from_millis(300));
-    if !session.window.global::<MeshDialogs>().get_profiles_open() {
-        return Err("a tap on the profile selector did not open the profiles".into());
-    }
     session.capture("calibrate-mesh-profiles")?;
     session.window.global::<Actions>().invoke_remove_bed_mesh("smooth-pei".into());
     session.wait_until("profile removed", |snapshot| !has_mesh_profile(snapshot, "smooth-pei"))?;

@@ -36,9 +36,6 @@ impl CalibrationView {
 
     pub fn show(&self, printer: &Printer, setup: &Setup, calibration: &CalibrationState) {
         let offered = &setup.calibration;
-        printer.set_has_bed_mesh(offered.bed_mesh);
-        printer.set_has_screws_tilt(offered.screws_tilt);
-        printer.set_has_bed_screws(offered.bed_screws);
         printer.set_z_calibration(match (setup.probe, offered.z_endstop) {
             (true, _) => "probe".into(),
             (false, true) => "endstop".into(),

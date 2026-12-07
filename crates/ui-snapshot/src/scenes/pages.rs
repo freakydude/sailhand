@@ -125,10 +125,8 @@ pub(super) fn pages(session: &mut Session) -> Result<(), String> {
             live_pad(session)?;
         }
         if page == Page::Routines {
-            for (tab, name) in [(RoutinesTab::Bed, "routines-bed"), (RoutinesTab::Pid, "routines-pid")] {
-                session.window.global::<Navigation>().set_routines_tab(tab);
-                session.show_page(Page::Routines, name)?;
-            }
+            session.open_setup("");
+            session.capture("setup-list")?;
             session.window.global::<Navigation>().set_routines_tab(RoutinesTab::Macros);
         }
         if page == Page::Filament && session.presenter.snapshot().status.mmu.is_some() {

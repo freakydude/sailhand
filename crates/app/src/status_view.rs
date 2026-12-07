@@ -225,8 +225,7 @@ fn place(incident: &Incident) -> Place {
     match incident.target() {
         Target::Place(place) => place_of(&place),
         Target::Routine(Routine::Macro(_)) => Place::RoutineMacro,
-        Target::Routine(Routine::Bed) => Place::RoutineBed,
-        Target::Routine(Routine::Pid(_)) => Place::RoutinePid,
+        Target::Routine(Routine::Setup { .. }) => Place::RoutineSetup,
         Target::Console { .. } => Place::Console,
     }
 }
@@ -234,9 +233,12 @@ fn place(incident: &Incident) -> Place {
 /// Which one at that place: the macro, the heater, or for the console the incident itself (its id).
 fn place_name(incident: &Incident) -> String {
     match incident.target() {
-        Target::Routine(Routine::Macro(name) | Routine::Pid(name)) => name.clone(),
+        Target::Routine(Routine::Macro(name)) => name.clone(),
+        Target::Routine(Routine::Setup { helper, step, target }) => {
+            format!("{}/{}/{}", helper.key(), step.key(), target.as_deref().unwrap_or_default())
+        }
         Target::Console { .. } => incident.id.to_string(),
-        Target::Place(_) | Target::Routine(Routine::Bed) => String::new(),
+        Target::Place(_) => String::new(),
     }
 }
 
