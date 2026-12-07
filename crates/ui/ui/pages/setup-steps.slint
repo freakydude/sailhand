@@ -7,7 +7,7 @@ import { Theme } from "../theme.slint";
 import { Units } from "../units.slint";
 import { Icons } from "../icons.slint";
 import { StateIcons } from "../state-icons.slint";
-import { Confirm, EddyDialog, MeshDialogs, MeshMeasureDialog, Printer, ScrewItem, SetupActionItem, SetupInputItem, SetupStepItem, UiSettings } from "../state.slint";
+import { Confirm, MeshDialogs, MeshMeasureDialog, Printer, ScrewItem, SetupActionItem, SetupInputItem, SetupStepItem, UiSettings } from "../state.slint";
 import { Actions } from "../actions.slint";
 import { ButtonKind, IconButton, Note, ScrollList, StepSelector } from "../components/controls.slint";
 import { Adjuster } from "../components/adjuster.slint";
@@ -462,15 +462,6 @@ export component StepPanel inherits Rectangle {
                 text: root.step.title;
                 enabled: root.step.available;
                 clicked => { Actions.adjust-bed-screws(); }
-            }
-            // An Eddy probe has no paper test of its own: its setup is a dialog with the steps of Klipper's guide.
-            if root.step.key == "eddy": IconButton {
-                width: 200px;
-                horizontal: true;
-                icon: Icons.calibration-probe;
-                text: root.step.title;
-                enabled: root.step.available;
-                clicked => { EddyDialog.open = true; }
             }
             if root.step.key == "measure_mesh": IconButton {
                 width: 160px;

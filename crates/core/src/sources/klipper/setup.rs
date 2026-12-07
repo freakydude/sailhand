@@ -179,8 +179,10 @@ impl Setup {
             .and_then(|values| values.get("enable_force_move"))
             .and_then(Value::as_bool)
             .unwrap_or_default();
-        self.drift_max_temp =
-            self.eddy_probe.as_ref().and_then(|name| value(&format!("{DRIFT_PREFIX}{name}"), "max_temp"));
+        // Klipper does not list `probe_eddy_current` (see `configured_name`): the drift section is matched here too.
+        let drift_section = self.eddy_probe.as_ref().map(|name| format!("{DRIFT_PREFIX}{name}"));
+        self.eddy_drift |= drift_section.as_deref().and_then(section).is_some();
+        self.drift_max_temp = drift_section.and_then(|drift| value(&drift, "max_temp"));
     }
 
     fn has_drift_object(&self, objects: &[&str], eddy: &str) -> bool {
@@ -399,6 +401,19 @@ mod tests {
         by_section.apply_settings(Some(&serde_json::json!({ "probe_eddy_current eddy": {} })));
         assert_eq!(by_section.eddy_probe.as_deref(), Some("eddy"));
         assert_eq!(Setup::from_objects(["probe"]).eddy_probe, None);
+    }
+
+    #[test]
+    fn the_drift_calibration_is_found_when_the_eddy_probe_is_known_by_its_section_only() {
+        let mut setup = Setup::from_objects(["probe", "temperature_probe eddy"]);
+        assert!(!setup.eddy_drift, "the Eddy probe is not known yet");
+        setup.apply_settings(Some(&serde_json::json!({ "probe_eddy_current eddy": {}, "temperature_probe eddy": {} })));
+        assert!(setup.eddy_drift);
+        let mut other = Setup::from_objects(["probe", "temperature_probe chamber"]);
+        other.apply_settings(Some(
+            &serde_json::json!({ "probe_eddy_current eddy": {}, "temperature_probe chamber": {} }),
+        ));
+        assert!(!other.eddy_drift, "a temperature probe named like another probe");
     }
 
     #[test]

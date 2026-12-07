@@ -100,6 +100,14 @@ impl MacroView {
         *self.run_clock.borrow_mut() = clock;
     }
 
+    /// The console lines of the newest run among these macros, one entry per line of text.
+    pub fn newest_run_lines(&self, names: &[String]) -> Vec<String> {
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let runs = self.runs.borrow();
+        let lines = runs.newest_of(&names).map(|run| run.lines.iter()).into_iter().flatten();
+        lines.flat_map(|line| line.message.lines()).map(str::to_owned).collect()
+    }
+
     /// Called with the printer's macros after a connection, so the settings can forget vanished ones.
     pub fn on_loaded(&self, handler: impl Fn(&[String]) + 'static) {
         *self.loaded.borrow_mut() = Some(Box::new(handler));

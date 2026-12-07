@@ -68,6 +68,15 @@ pub enum Command {
     SaveGcodeState(String),
     RestoreGcodeState(String),
     Move(Move),
+    /// `SET_KINEMATIC_POSITION` (only with `[force_move] enable_force_move`): the toolhead is where the line says,
+    /// without moving, and the listed axes count as homed or not.
+    SetKinematicPosition {
+        x: Option<f64>,
+        y: Option<f64>,
+        z: Option<f64>,
+        set_homed: Vec<Axis>,
+        clear_homed: Vec<Axis>,
+    },
     DisableSteppers,
     SetGcodeOffset {
         z: Option<f64>,
@@ -448,6 +457,12 @@ fn parse_line(line: &str) -> Result<Command, CommandError> {
     if let Some(command) = respond::parse(line, &name, &args)? {
         return Ok(command);
     }
+    if let Some(command) = motion::parse_with_line(line, &name, &args)? {
+        return Ok(command);
+    }
+    if let Some(command) = calibration::parse_with_line(line, &name, &args)? {
+        return Ok(command);
+    }
 
     let groups = [
         motion::parse,
@@ -583,6 +598,43 @@ mod tests {
     }
 
     #[test]
+    fn parses_the_drift_and_first_setup_commands() {
+        let commands = parse_script(
+            "TEMPERATURE_PROBE_CALIBRATE PROBE=eddy TARGET=60\nTEMPERATURE_PROBE_NEXT\nTEMPERATURE_PROBE_COMPLETE\n\
+             PROBE_EDDY_CURRENT_CALIBRATE CHIP=eddy MANUAL_METHOD=tap\nSET_STEPPER_ENABLE STEPPER=stepper_z\n\
+             SET_KINEMATIC_POSITION Z=25",
+        )
+        .unwrap();
+        assert_eq!(
+            commands[0],
+            Command::Calibration(CalibrationCommand::DriftCalibrate {
+                line: "TEMPERATURE_PROBE_CALIBRATE PROBE=eddy TARGET=60".into(),
+                probe: Some("eddy".into()),
+                target: Some("60".into()),
+                step: None,
+            })
+        );
+        assert_eq!(commands[1], Command::Calibration(CalibrationCommand::DriftNext));
+        assert_eq!(commands[2], Command::Calibration(CalibrationCommand::DriftComplete));
+        assert_eq!(
+            commands[3],
+            Command::Calibration(CalibrationCommand::EddyCalibrate { chip: "eddy".into(), method: Some("tap".into()) })
+        );
+        assert_eq!(commands[4], Command::Ignored);
+        assert_eq!(
+            commands[5],
+            Command::SetKinematicPosition {
+                x: None,
+                y: None,
+                z: Some(25.0),
+                set_homed: vec![Axis::X, Axis::Y, Axis::Z],
+                clear_homed: vec![],
+            }
+        );
+        assert!(parse_script("SET_STEPPER_ENABLE").is_err());
+    }
+
+    #[test]
     fn parses_the_eddy_setup_commands() {
         let commands = parse_script(
             "LDC_CALIBRATE_DRIVE_CURRENT CHIP=eddy\nPROBE_EDDY_CURRENT_CALIBRATE CHIP=eddy\nPROBE_EDDY_CURRENT_TAP_CALIBRATE TAP=verify",
@@ -592,7 +644,7 @@ mod tests {
             commands,
             vec![
                 Command::Calibration(CalibrationCommand::EddyDriveCurrent { chip: "eddy".into() }),
-                Command::Calibration(CalibrationCommand::EddyCalibrate { chip: "eddy".into() }),
+                Command::Calibration(CalibrationCommand::EddyCalibrate { chip: "eddy".into(), method: None }),
                 Command::Calibration(CalibrationCommand::EddyTap(TapStep::Verify)),
             ]
         );

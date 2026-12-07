@@ -6,6 +6,7 @@
 
 use crate::axis_twist::{self, Compensation};
 use crate::bed_mesh::{MeshGrid, MeshPoints};
+use crate::eddy_drift::{self, DriftProbe, Outcome};
 use crate::eddy_probe::{EddyProbe, TapStep};
 use crate::gcode::CommandError;
 use serde_json::{Map, Value, json};
@@ -49,9 +50,21 @@ pub enum CalibrationCommand {
     EddyDriveCurrent {
         chip: String,
     },
+    /// `method` is `MANUAL_METHOD`: absent or `manual` for the paper test, `tap` for the tap probe.
     EddyCalibrate {
         chip: String,
+        method: Option<String>,
     },
+    /// `TEMPERATURE_PROBE_CALIBRATE`: the arguments stay text, as Klipper checks them one by one (tp l.334-366).
+    DriftCalibrate {
+        line: String,
+        probe: Option<String>,
+        target: Option<String>,
+        step: Option<String>,
+    },
+    /// `TEMPERATURE_PROBE_NEXT` and `_COMPLETE` exist only while a drift calibration runs (tp l.369-377, l.252-254).
+    DriftNext,
+    DriftComplete,
     EddyTap(TapStep),
     /// `Z_OFFSET_APPLY_PROBE`; `tap` is `METHOD=tap` (only the Eddy probe looks at it).
     ZOffsetApplyProbe {
@@ -118,6 +131,8 @@ enum ProbePurpose {
     /// `PROBE_EDDY_CURRENT_CALIBRATE`: on `ACCEPT` the measurement of the Z heights follows and the `calibrate` table
     /// becomes pending (pe l.118-132; Klipper takes minutes, here it is instant).
     EddyHeights,
+    /// A sample of the drift calibration (tp l.208-237, l.406-426).
+    DriftSample,
     /// `MANUAL_PROBE`: the height is only reported.
     Height,
     /// A point of `AXIS_TWIST_COMPENSATION_CALIBRATE`.
@@ -197,6 +212,8 @@ pub struct Calibration {
     /// The probe is an Eddy current probe: Klipper registers no `PROBE_CALIBRATE` for it (pe l.1055,
     /// `can_set_z_offset=False`; probe.py l.56-60).
     eddy: Option<EddyProbe>,
+    /// `[temperature_probe eddy]`, which comes with the Eddy probe (same name, tp l.121-135).
+    drift: Option<DriftProbe>,
     /// The `z_offset` of `[probe]` as the file holds it (`SAVE_CONFIG` changes it).
     probe_z_offset: f64,
     bed_mesh: bool,
@@ -232,6 +249,7 @@ impl Calibration {
         let mut calibration = Self {
             probe,
             eddy: eddy.then(EddyProbe::default),
+            drift: eddy.then(DriftProbe::default),
             probe_z_offset: PROBE_Z_OFFSET,
             bed_mesh,
             screws,
@@ -259,6 +277,13 @@ impl Calibration {
 
     pub fn has_probe(&self) -> bool {
         self.probe
+    }
+
+    /// The Eddy probe was never set up: no `calibrate` table, no `reg_drive_current` (`--eddy-fresh`). Apply before
+    /// `with_eddy_tap`.
+    pub fn with_eddy_fresh(mut self) -> Self {
+        self.eddy = self.eddy.map(|_| EddyProbe::fresh());
+        self
     }
 
     /// `tap_threshold` is configured in the Eddy section from the start (`--eddy-tap`).
@@ -295,9 +320,24 @@ impl Calibration {
                 EddyProbe::check_chip(&chip)?;
                 self.set_eddy_pending(EddyProbe::measure_drive_current());
             }
-            CalibrationCommand::EddyCalibrate { chip } if self.eddy.is_some() => {
+            CalibrationCommand::EddyCalibrate { chip, method } if self.eddy.is_some() => {
                 EddyProbe::check_chip(&chip)?;
-                self.start_probe(ProbePurpose::EddyHeights, homed)?
+                self.calibrate_eddy_heights(method.as_deref(), homed)?
+            }
+            CalibrationCommand::DriftCalibrate { line, probe, target, step } if self.drift.is_some() => {
+                self.start_drift(&line, probe.as_deref(), target.as_deref(), step.as_deref(), homed)?
+            }
+            CalibrationCommand::DriftNext if self.drift_running() => {
+                self.verify_no_manual_probe()?;
+                if let Some(drift) = self.drift.as_mut() {
+                    drift.note_next_sample();
+                }
+                self.manual_probe = Some(ManualProbe::new(ProbePurpose::DriftSample));
+            }
+            CalibrationCommand::DriftComplete if self.drift_running() => {
+                self.verify_no_manual_probe()?;
+                let outcome = self.drift.as_mut().map(DriftProbe::complete).unwrap_or_default();
+                self.apply_drift_outcome(outcome);
             }
             CalibrationCommand::EddyTap(step) if self.eddy.is_some() => {
                 let measured = self.eddy.as_mut().map(|eddy| eddy.tap(step)).transpose()?.flatten();
@@ -311,9 +351,18 @@ impl Calibration {
             CalibrationCommand::Accept | CalibrationCommand::Adjusted if self.bed_screws.is_some() => {
                 self.accept_screw(command == CalibrationCommand::Adjusted)
             }
-            CalibrationCommand::Abort if self.manual_probe.is_some() || self.bed_screws.is_some() => {
-                self.manual_probe = None;
+            CalibrationCommand::Abort
+                if self.manual_probe.is_some() || self.bed_screws.is_some() || self.drift_running() =>
+            {
+                let aborted = self.manual_probe.take();
                 self.bed_screws = None;
+                // The paper test of a sample or the wait between two samples: ABORT ends the calibration (tp l.433-434).
+                if self.drift_running()
+                    && aborted.as_ref().is_none_or(|probe| probe.purpose == ProbePurpose::DriftSample)
+                {
+                    let outcome = self.drift.as_mut().map(DriftProbe::abort).unwrap_or_default();
+                    self.apply_drift_outcome(outcome);
+                }
                 if self.twist_run.take().is_some() {
                     self.console.push(axis_twist::Run::cancelled_line());
                 }
@@ -495,6 +544,109 @@ impl Calibration {
         self.twist_run = next;
     }
 
+    /// `PROBE_EDDY_CURRENT_CALIBRATE`: the paper test, or with `MANUAL_METHOD=tap` the tap probe in its place
+    /// (mp l.215-222: the helper runs `NEXT` and `ACCEPT` itself, so no paper test waits).
+    fn calibrate_eddy_heights(&mut self, method: Option<&str>, homed: bool) -> Result<(), CommandError> {
+        let Some(method) = method.filter(|method| *method != "manual") else {
+            return self.start_probe(ProbePurpose::EddyHeights, homed);
+        };
+        self.verify_no_manual_probe()?;
+        if method != "tap" {
+            return Err(CommandError::new("Not supported manual method")); // mp l.88-90
+        }
+        must_be_homed(homed)?;
+        // The probe fails inside the callback: the error goes to the console and the command itself succeeds
+        // (mp l.191-200, pe l.804-806).
+        if self.eddy.as_ref().is_some_and(EddyProbe::has_tap_threshold) {
+            self.save_eddy_heights();
+        } else {
+            self.console.push("!! Tap not configured".to_owned());
+        }
+        Ok(())
+    }
+
+    /// The measured `calibrate` table and, with a drift sensor, the Z calibration temperature (tp l.540-550).
+    fn save_eddy_heights(&mut self) {
+        if let Some(drift) = &self.drift {
+            let outcome = drift.note_z_calibration();
+            self.apply_drift_outcome(outcome);
+        }
+        self.set_eddy_pending(EddyProbe::measured_table());
+    }
+
+    /// `TEMPERATURE_PROBE_CALIBRATE` after the mux key: Klipper's order of checks (tp l.334-366).
+    fn start_drift(
+        &mut self,
+        line: &str,
+        probe: Option<&str>,
+        target: Option<&str>,
+        step: Option<&str>,
+        homed: bool,
+    ) -> Result<(), CommandError> {
+        DriftProbe::check_probe(line, probe)?;
+        if !homed {
+            return Err(CommandError::new("Printer must be homed before calibration")); // tp l.296-305
+        }
+        self.verify_no_manual_probe()?;
+        if let Some(drift) = self.drift.as_mut() {
+            drift.begin(line, target, step)?;
+        }
+        self.manual_probe = Some(ManualProbe::new(ProbePurpose::DriftSample));
+        Ok(())
+    }
+
+    fn verify_no_manual_probe(&self) -> Result<(), CommandError> {
+        if self.is_waiting() { Err(eddy_drift::already_probing()) } else { Ok(()) }
+    }
+
+    fn drift_running(&self) -> bool {
+        self.drift.as_ref().is_some_and(DriftProbe::in_calibration)
+    }
+
+    fn apply_drift_outcome(&mut self, outcome: Outcome) {
+        self.console.extend(outcome.lines);
+        if !outcome.pending.is_empty() {
+            self.set_pending(eddy_drift::SECTION, outcome.pending);
+        }
+    }
+
+    /// The coil temperature moves with the simulated time; a due sample starts its paper test by itself, unless one
+    /// is running (tp l.157-168).
+    pub fn advance(&mut self, seconds: f64) {
+        let Some(drift) = self.drift.as_mut() else { return };
+        drift.advance(seconds);
+        if drift.take_due_sample() && !self.is_waiting() {
+            self.manual_probe = Some(ManualProbe::new(ProbePurpose::DriftSample));
+        }
+    }
+
+    /// What the Eddy setup registers in Klipper, with the help text of the source: the drift commands `NEXT` and
+    /// `COMPLETE` only while a calibration runs (tp l.369-377, l.252-254).
+    pub fn help_commands(&self) -> Vec<(&'static str, &'static str)> {
+        if self.eddy.is_none() {
+            return Vec::new();
+        }
+        let mut commands = vec![
+            ("LDC_CALIBRATE_DRIVE_CURRENT", "Calibrate LDC1612 DRIVE_CURRENT register"), // ldc l.49
+            ("PROBE_EDDY_CURRENT_CALIBRATE", "Calibrate eddy current probe"),            // pe l.295
+            ("PROBE_EDDY_CURRENT_TAP_CALIBRATE", "Calibrate tap_threshold for 'tap' probing"), // pe l.401
+            ("TEMPERATURE_PROBE_CALIBRATE", "Calibrate probe temperature drift compensation"), // tp l.332
+            ("SET_KINEMATIC_POSITION", "Force a low-level kinematic position"),          // force_move l.117
+            ("SET_STEPPER_ENABLE", "Enable/disable individual stepper by name"),         // stepper_enable l.130
+        ];
+        if self.drift_running() {
+            // `COMPLETE` is registered with the help of `NEXT` (tp l.376).
+            commands.push(("TEMPERATURE_PROBE_NEXT", "Sample next probe drift temperature"));
+            commands.push(("TEMPERATURE_PROBE_COMPLETE", "Sample next probe drift temperature"));
+        }
+        commands
+    }
+
+    /// The reading of the drift sensor for the temperature store.
+    pub fn drift_temperature(&self) -> Option<f64> {
+        self.drift.as_ref().map(DriftProbe::temperature)
+    }
+
     fn start_probe(&mut self, purpose: ProbePurpose, homed: bool) -> Result<(), CommandError> {
         if self.is_waiting() {
             return Err(CommandError::new("Already in a manual Z probe. Use ABORT to abort it."));
@@ -511,7 +663,11 @@ impl Calibration {
     fn accept_probe(&mut self) {
         let Some(probe) = self.manual_probe.take() else { return };
         if probe.purpose == ProbePurpose::EddyHeights {
-            self.set_eddy_pending(EddyProbe::measured_table());
+            self.save_eddy_heights();
+        }
+        if probe.purpose == ProbePurpose::DriftSample {
+            let outcome = self.drift.as_mut().map(|drift| drift.take_sample(probe.z)).unwrap_or_default();
+            self.apply_drift_outcome(outcome);
         }
         if probe.purpose == ProbePurpose::AxisTwist {
             self.accept_axis_twist(probe.z);
@@ -552,6 +708,10 @@ impl Calibration {
         if let (Some(eddy), Some(options)) = (self.eddy.as_mut(), written) {
             eddy.write(&options);
         }
+        let drift_written = self.pending.remove(eddy_drift::SECTION).flatten();
+        if let (Some(drift), Some(options)) = (self.drift.as_mut(), drift_written) {
+            drift.write(&options);
+        }
         if self.pending.contains_key(axis_twist::SECTION) {
             self.twist_saved = self.twist_saved_pending.take();
         }
@@ -579,6 +739,9 @@ impl Calibration {
                 "z_position_upper": tried(ManualProbe::above),
             }),
         );
+        if let Some(drift) = &self.drift {
+            objects.insert(eddy_drift::SECTION.to_owned(), drift.status());
+        }
         if self.probe {
             objects.insert(
                 "probe".to_owned(),
@@ -632,7 +795,8 @@ impl Calibration {
         let eddy = self.eddy.as_ref().map(|eddy| (EddyProbe::section_name().to_owned(), eddy.raw()));
         let twist =
             self.axis_twist.then(|| (axis_twist::SECTION.to_owned(), axis_twist::raw(self.twist_saved.as_ref())));
-        eddy.into_iter().chain(twist).collect()
+        let drift = self.drift.as_ref().map(|drift| (eddy_drift::SECTION.to_owned(), drift.raw()));
+        eddy.into_iter().chain(drift).chain(twist).collect()
     }
 
     fn screw_tilt_json(&self) -> Value {
@@ -659,6 +823,14 @@ impl Calibration {
 
     pub fn config_sections(&self) -> Map<String, Value> {
         let mut sections = Map::new();
+        if let Some(drift) = &self.drift {
+            sections.insert(eddy_drift::SECTION.to_owned(), drift.settings());
+        }
+        // Frank's Voron sets this for the first setup of the Eddy probe (`docs/Eddy_Probe.md` l.377-379); without
+        // it `SET_KINEMATIC_POSITION` does not exist (force_move.py l.41-46).
+        if self.drift.is_some() {
+            sections.insert("force_move".to_owned(), json!({ "enable_force_move": true }));
+        }
         if let Some(eddy) = &self.eddy {
             sections.insert(EddyProbe::section_name().to_owned(), eddy.settings());
         } else if self.probe {
@@ -704,6 +876,9 @@ fn command_name(command: &CalibrationCommand) -> &'static str {
         CalibrationCommand::EddyDriveCurrent { .. } => "LDC_CALIBRATE_DRIVE_CURRENT",
         CalibrationCommand::EddyCalibrate { .. } => "PROBE_EDDY_CURRENT_CALIBRATE",
         CalibrationCommand::EddyTap(_) => "PROBE_EDDY_CURRENT_TAP_CALIBRATE",
+        CalibrationCommand::DriftCalibrate { .. } => "TEMPERATURE_PROBE_CALIBRATE",
+        CalibrationCommand::DriftNext => "TEMPERATURE_PROBE_NEXT",
+        CalibrationCommand::DriftComplete => "TEMPERATURE_PROBE_COMPLETE",
         CalibrationCommand::ZOffsetApplyProbe { .. } => "Z_OFFSET_APPLY_PROBE",
         CalibrationCommand::ManualProbe => "MANUAL_PROBE",
         CalibrationCommand::TestZ(_) => "TESTZ",
@@ -880,7 +1055,7 @@ mod tests {
     #[test]
     fn the_z_heights_go_through_the_paper_test_and_leave_the_table_pending() {
         let mut calibration = eddy_printer();
-        calibration.apply(CalibrationCommand::EddyCalibrate { chip: eddy_chip() }, true).unwrap();
+        calibration.apply(CalibrationCommand::EddyCalibrate { chip: eddy_chip(), method: None }, true).unwrap();
         assert_eq!(calibration.status()["manual_probe"]["is_active"], true);
         assert!(!calibration.has_pending());
         calibration.apply(CalibrationCommand::Accept, true).unwrap();

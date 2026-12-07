@@ -183,6 +183,9 @@ pub struct MachineProfile {
     pub eddy: bool,
     /// The Eddy section has `tap_threshold` configured from the start (`--eddy-tap`, as on Frank's Voron).
     pub eddy_tap: bool,
+    /// The Eddy probe was never set up: no `calibrate` table, no `reg_drive_current` (`--eddy-fresh`, the first setup
+    /// of `docs/Eddy_Probe.md` l.361-412).
+    pub eddy_fresh: bool,
     /// An encoder on the Happy Hare machine (`mmu.encoder`, `mmu.sensors.encoder`).
     pub encoder: bool,
     /// Moonraker's `[history]` component is loaded (it is by default in a normal install; `server.history.*` exists
@@ -277,6 +280,7 @@ impl MachineProfile {
             buffer: BufferKind::Proportional,
             eddy: false,
             eddy_tap: false,
+            eddy_fresh: false,
             encoder: false,
             history: true,
             gcode_help: true,
@@ -312,6 +316,7 @@ impl MachineProfile {
             buffer: BufferKind::Proportional,
             eddy: true,
             eddy_tap: false,
+            eddy_fresh: false,
             encoder: false,
             history: true,
             gcode_help: true,
@@ -347,6 +352,7 @@ impl MachineProfile {
             buffer: BufferKind::Proportional,
             eddy: false,
             eddy_tap: false,
+            eddy_fresh: false,
             encoder: false,
             history: true,
             gcode_help: true,
@@ -454,6 +460,14 @@ impl MachineProfile {
             return Err("--eddy-tap only applies to the profile voron".to_owned());
         }
         Ok(Self { eddy_tap: true, ..self })
+    }
+
+    /// The Eddy probe has no table and no drive current in the file. Only for profiles with an Eddy probe.
+    pub fn with_eddy_fresh(self) -> Result<Self, String> {
+        if !self.eddy {
+            return Err("--eddy-fresh only applies to the profile voron".to_owned());
+        }
+        Ok(Self { eddy_fresh: true, ..self })
     }
 
     /// Long but realistic names and texts everywhere the UI shows them (`--long-names`).

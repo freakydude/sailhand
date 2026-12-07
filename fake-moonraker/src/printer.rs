@@ -333,6 +333,11 @@ impl Printer {
     }
 
     /// Whether a filament changer tells Moonraker the active spool.
+    /// The commands of the Eddy probe's setup (`printer.gcode.help`), each with Klipper's help text.
+    pub fn eddy_commands(&self) -> Vec<(&'static str, &'static str)> {
+        self.calibration.help_commands()
+    }
+
     pub fn has_mmu(&self) -> bool {
         self.mmu.is_some() || self.afc.is_some()
     }
@@ -377,6 +382,7 @@ impl Printer {
             z_offset: 0.0,
             calibration: {
                 let calibration = Calibration::new(profile.probe, profile.eddy, profile.bed_mesh, profile.bed_screws);
+                let calibration = if profile.eddy_fresh { calibration.with_eddy_fresh() } else { calibration };
                 let calibration = if profile.eddy_tap { calibration.with_eddy_tap() } else { calibration };
                 let calibration =
                     if profile.axis_twist_compensation { calibration.with_axis_twist() } else { calibration };
@@ -451,6 +457,7 @@ impl Printer {
             chamber.advance(seconds);
         }
         self.advance_print(seconds);
+        self.calibration.advance(seconds);
         self.advance_idle(seconds);
         let samples = self.temperature_samples();
         self.temperatures.advance(seconds, || samples.clone());
@@ -481,6 +488,9 @@ impl Printer {
         }
         if let Some(chamber) = &self.chamber {
             samples.push(("heater_generic chamber".to_owned(), heater(chamber)));
+        }
+        if let Some(temperature) = self.calibration.drift_temperature() {
+            samples.push((crate::eddy_drift::SECTION.to_owned(), Sample { temperature, heater: None }));
         }
         samples.push((
             "temperature_sensor raspberry_pi".to_owned(),
@@ -549,6 +559,9 @@ impl Printer {
                 (self.relative_positioning, self.relative_extrusion) = (positioning, extrusion);
             }
             Command::Move(movement) => self.move_toolhead(movement)?,
+            Command::SetKinematicPosition { x, y, z, set_homed, clear_homed } => {
+                self.set_kinematic_position([x, y, z], &set_homed, &clear_homed)?
+            }
             Command::DisableSteppers => self.homed = [false; 3],
             Command::SetGcodeOffset { z, z_adjust } => self.set_z_offset(z, z_adjust),
             Command::AbsoluteExtrusion => self.relative_extrusion = false,
@@ -911,6 +924,30 @@ impl Printer {
             self.homed[axis.index()] = true;
             self.position[axis.index()] = AXIS_MINIMUM[axis.index()];
         }
+    }
+
+    /// `SET_KINEMATIC_POSITION` (force_move.py l.117-135): exists only with `enable_force_move`, which the Eddy
+    /// profiles set. The toolhead is put there without moving; the axes of `SET_HOMED` count as homed, then those of
+    /// `CLEAR_HOMED` as not (corexy.py l.38-46).
+    fn set_kinematic_position(
+        &mut self,
+        position: [Option<f64>; 3],
+        set_homed: &[Axis],
+        clear_homed: &[Axis],
+    ) -> Result<(), CommandError> {
+        if !self.profile.eddy {
+            return Err(CommandError::new("Unknown command:\"SET_KINEMATIC_POSITION\""));
+        }
+        for (index, value) in position.into_iter().enumerate() {
+            self.position[index] = value.unwrap_or(self.position[index]);
+        }
+        for axis in set_homed {
+            self.homed[axis.index()] = true;
+        }
+        for axis in clear_homed {
+            self.homed[axis.index()] = false;
+        }
+        Ok(())
     }
 
     fn move_toolhead(&mut self, movement: Move) -> Result<(), CommandError> {

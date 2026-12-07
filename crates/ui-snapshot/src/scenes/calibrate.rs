@@ -2,7 +2,7 @@
 //! dialogs they open.
 
 use crate::session::Session;
-use sailhand::{Actions, EddyDialog, MeshDialogs, Navigation, RoutinesTab};
+use sailhand::{Actions, MeshDialogs, MeshMeasureDialog, Navigation, RoutinesTab};
 use sailhand_core::sources::klipper::{CalibrationMode, EddyTap, TestZ};
 use sailhand_core::{Command, Snapshot};
 use slint::ComponentHandle;
@@ -37,12 +37,20 @@ pub(super) fn calibrate(session: &mut Session) -> Result<(), String> {
     }
     if offered.bed_mesh {
         session.open_setup("bed_mesh/measure_mesh/");
+        session.window.global::<MeshMeasureDialog>().set_open(true);
+        session.pump(Duration::from_millis(300));
+        session.capture("setup-mesh-measure")?;
+        session.window.global::<MeshMeasureDialog>().set_open(false);
         bed_mesh_dialogs(session)?;
+        if !session.presenter.snapshot().sources.klipper.calibration.axis_twist.is_empty() {
+            session.open_setup("bed_mesh/axis_twist/");
+            session.capture("setup-axis-twist")?;
+        }
     }
 
     // With an Eddy probe the paper test belongs to its helper.
     let eddy = session.presenter.snapshot().sources.klipper.eddy_probe.is_some();
-    session.open_setup(if eddy { "eddy_probe/eddy/" } else { "z_height/paper_test/" });
+    session.open_setup(if eddy { "eddy_probe/z_heights/" } else { "z_height/paper_test/" });
     session.service.send(Command::CalibrateZ);
     session.wait_until("manual probe", |snapshot| snapshot.status.calibration.mode.is_some())?;
     session.service.send(Command::TestZ { step: TestZ::By(-1.0) });
@@ -58,8 +66,7 @@ pub(super) fn calibrate(session: &mut Session) -> Result<(), String> {
     session.capture(if eddy { "setup-eddy" } else { "setup-z-height" })?;
 
     if session.presenter.snapshot().sources.klipper.eddy_probe.is_some() {
-        session.open_setup("eddy_probe/eddy/");
-        eddy_dialog(session)?;
+        eddy_steps(session)?;
     }
 
     if offered.bed_screws {
@@ -87,20 +94,48 @@ pub(super) fn calibrate(session: &mut Session) -> Result<(), String> {
     Ok(())
 }
 
-/// The setup dialog of an Eddy probe after the steps that need no paper: drive current and the tap steps, so the
-/// pending list shows two values. The paper test of the Z heights was run above (`CalibrateZ` is its command).
-fn eddy_dialog(session: &mut Session) -> Result<(), String> {
+/// A drift target the fake's coil (31 °C at the start) accepts: at least 5 °C above it.
+const DRIFT_TARGET_C: f32 = 40.0;
+
+/// The Eddy probe's steps that need no paper, each with its result: drive current, then the tap threshold.
+fn eddy_steps(session: &mut Session) -> Result<(), String> {
+    session.open_setup("eddy_probe/drive_current/");
     session.service.send(Command::CalibrateEddyDriveCurrent);
+    session.wait_until("drive current pending", |snapshot| {
+        snapshot.status.calibration.eddy.as_ref().is_some_and(|eddy| eddy.drive_current.pending.is_some())
+    })?;
+    session.pump(Duration::from_millis(300));
+    session.capture("setup-eddy-drive-current")?;
+
+    session.open_setup("eddy_probe/tap_threshold/");
     for step in [EddyTap::Guess, EddyTap::Refine, EddyTap::Verify] {
         session.service.send(Command::EddyTapCalibrate { step });
     }
     session.wait_until("tap threshold pending", |snapshot| {
         snapshot.status.calibration.eddy.as_ref().is_some_and(|eddy| eddy.tap_threshold.pending.is_some())
     })?;
-    session.window.global::<EddyDialog>().set_open(true);
     session.pump(Duration::from_millis(300));
-    session.capture("calibrate-eddy")?;
-    session.window.global::<EddyDialog>().set_open(false);
+    session.capture("setup-eddy-tap")?;
+    if session.presenter.snapshot().sources.klipper.eddy_drift {
+        eddy_drift(session)?;
+    }
+    Ok(())
+}
+
+/// The drift calibration: the target typed in, then the first sample waiting for its paper test, then aborted.
+fn eddy_drift(session: &mut Session) -> Result<(), String> {
+    session.open_setup("eddy_probe/drift/");
+    session.window.global::<Actions>().invoke_setup_input("drift_target".into(), DRIFT_TARGET_C);
+    session.pump(Duration::from_millis(300));
+    session.capture("setup-eddy-drift")?;
+    session.window.global::<Actions>().invoke_setup_action("drift_start".into());
+    session.wait_until("drift sample", |snapshot| {
+        snapshot.status.calibration.drift_running && snapshot.status.calibration.mode.is_some()
+    })?;
+    session.pump(Duration::from_millis(300));
+    session.capture("setup-eddy-drift-running")?;
+    session.window.global::<Actions>().invoke_setup_action("drift_abort".into());
+    session.wait_until("drift aborted", |snapshot| !snapshot.status.calibration.drift_running)?;
     Ok(())
 }
 

@@ -421,6 +421,9 @@ fn gcode_help(backend: &Backend) -> Value {
         // probe.py l.170 (`[probe]`) and pe l.315 (Eddy probe).
         help.insert(Z_OFFSET_APPLY_PROBE_COMMAND.to_owned(), json!("Adjust the probe's z_offset"));
     }
+    for (command, text) in backend.with_printer(|printer| printer.eddy_commands()) {
+        help.insert(command.to_owned(), json!(text));
+    }
     for command in backend.with_printer(|printer| printer.toolchanger_commands()) {
         help.insert(command.to_owned(), json!("Klipper command"));
     }

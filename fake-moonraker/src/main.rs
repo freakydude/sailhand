@@ -11,7 +11,7 @@ const DEFAULT_TIME_SCALE: f64 = 10.0;
 const DEFAULT_MMU_GATES: usize = 4;
 const USAGE: &str = "Usage: fake-moonraker [--port <port>] [--time-scale <factor>] \
     [--profile basic|voron|happy-hare|ercf|happy-hare-encoder|happy-hare-co|happy-hare-to|toolchanger|toolchanger-required|happy-hare-units|toolchanger-mmu|toolchanger-mixed|afc|afc-toolchanger] \
-    [--gates <1-16>, only for the Happy Hare profiles] [--auth <user>:<password>] [--tls] [--no-history] [--no-gcode-help] [--eddy-tap, only for the profile voron] [--round-bed] \
+    [--gates <1-16>, only for the Happy Hare profiles] [--auth <user>:<password>] [--tls] [--no-history] [--no-gcode-help] [--eddy-tap and --eddy-fresh, only for the profile voron] [--round-bed] \
     [--long-names, long but realistic names and texts, with every profile] \
     [--spoolman-mode off|readonly|push|pull, only for the Happy Hare profiles] \
     [--no-spoolman, only for the profiles afc, afc-toolchanger, toolchanger and toolchanger-required]";
@@ -47,6 +47,7 @@ struct Options {
     no_spoolman: bool,
     long_names: bool,
     eddy_tap: bool,
+    eddy_fresh: bool,
 }
 
 impl Options {
@@ -59,6 +60,11 @@ impl Options {
         let profile = match (self.eddy_tap, &self.profile) {
             (true, Profile::Voron) => profile.with_eddy_tap()?,
             (true, _) => return Err("--eddy-tap only applies to the profile voron".to_owned()),
+            (false, _) => profile,
+        };
+        let profile = match (self.eddy_fresh, &self.profile) {
+            (true, Profile::Voron) => profile.with_eddy_fresh()?,
+            (true, _) => return Err("--eddy-fresh only applies to the profile voron".to_owned()),
             (false, _) => profile,
         };
         let profile = match self.spoolman_mode {
@@ -103,6 +109,7 @@ fn parse_options(mut args: impl Iterator<Item = String>) -> Result<Options, Stri
         no_spoolman: false,
         long_names: false,
         eddy_tap: false,
+        eddy_fresh: false,
     };
 
     while let Some(flag) = args.next() {
@@ -129,6 +136,10 @@ fn parse_options(mut args: impl Iterator<Item = String>) -> Result<Options, Stri
             }
             "--eddy-tap" => {
                 options.eddy_tap = true;
+                continue;
+            }
+            "--eddy-fresh" => {
+                options.eddy_fresh = true;
                 continue;
             }
             "--long-names" => {
@@ -257,6 +268,15 @@ mod tests {
         assert!(!profile_of(&["--profile", "voron"]).unwrap().eddy_tap);
         for profile in ["basic", "happy-hare", "toolchanger", "afc"] {
             assert!(profile_of(&["--profile", profile, "--eddy-tap"]).is_err(), "{profile}");
+        }
+    }
+
+    #[test]
+    fn eddy_fresh_is_valid_for_the_voron_profile_only() {
+        assert!(profile_of(&["--eddy-fresh"]).unwrap().eddy_fresh);
+        assert!(!profile_of(&["--profile", "voron"]).unwrap().eddy_fresh);
+        for profile in ["basic", "happy-hare", "toolchanger", "afc"] {
+            assert!(profile_of(&["--profile", profile, "--eddy-fresh"]).is_err(), "{profile}");
         }
     }
 }

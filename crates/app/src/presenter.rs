@@ -406,7 +406,6 @@ impl Presenter {
         printer.set_position_x(x as f32);
         printer.set_position_y(y as f32);
         printer.set_position_z(z as f32);
-        self.calibration.show_toolhead_height(&printer, &status.calibration, motion.live_position[2]);
         printer.set_homed_x(motion.homed.x);
         printer.set_homed_y(motion.homed.y);
         printer.set_homed_z(motion.homed.z);
@@ -721,6 +720,7 @@ impl Presenter {
                 }
                 self.console.push(&line);
                 let on_run_card = self.macros.add_line(&line);
+                self.show_setup_output();
                 let changed = self.prompt.push(&line, &self.cache.borrow().snapshot.status);
                 if changed {
                     self.refresh_job_texts();
@@ -764,6 +764,7 @@ impl Presenter {
                 if let Some(window) = self.window.upgrade() {
                     self.macros.run_started(&window.global::<Printer>(), id, &script, time);
                 }
+                self.show_setup_output();
             }
             Event::MacroRunEnded { id, error, time } => {
                 if let Some(window) = self.window.upgrade() {
@@ -865,6 +866,12 @@ impl Presenter {
     fn show_setup(&self, snapshot: &Snapshot) {
         let Some(window) = self.window.upgrade() else { return };
         self.setup.show(&window, &snapshot.sources.klipper, &snapshot.status, &self.setup_results.borrow().1);
+        self.show_setup_output();
+    }
+
+    /// The open setup step's console box follows the newest run of its scripts.
+    fn show_setup_output(&self) {
+        self.setup.show_output(self.macros.newest_run_lines(&self.setup.output_macros()));
     }
 
     /// The tab chose a helper, step or target: shows it, and the Heaters helper follows its heater.

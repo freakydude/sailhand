@@ -3,9 +3,10 @@
 
 use super::catalog::{Availability, Helper, HelperId, Step, StepId};
 use crate::commands::{Command, SetupEffect};
+use crate::domain::macro_runs::macro_name;
 use crate::sources::PrinterStatus;
 use crate::sources::klipper::commands as klipper;
-use crate::sources::klipper::{CentreOf, EddyTap, ScrewAdjustment, Setup, TwistAxis};
+use crate::sources::klipper::{CentreOf, EddyTap, ScrewAdjustment, Setup, TwistAxis, tap_height_fits};
 use std::collections::BTreeMap;
 
 /// A button of a step beside its fixed ones.
@@ -160,11 +161,13 @@ pub enum StepNote {
     FirstSetupZUnknown,
     /// First setup needs `[force_move] enable_force_move: True` (`docs/Eddy_Probe.md` l.375-377).
     FirstSetupNeedsForceMove,
-    /// Tap: nozzle clean, 3–10 mm above the middle of the bed, the emergency stop at hand
+    /// Tap: nozzle clean, over the middle of the bed, the emergency stop at hand; the height is `TapHeightOff`'s
     /// (`docs/Eddy_Probe.md` l.270-340).
     TapRisk,
     /// Guess, refine, verify in this order; only verify keeps `tap_threshold` (`probe_eddy_current.py` l.422-437).
     TapOrder,
+    /// The toolhead is outside the heights the tap steps need (`TAP_HEIGHT_MM`): a hint only.
+    TapHeightOff,
     /// Drift: each sample is a paper test; the next one starts at the next temperature step or with Next; Complete
     /// keeps the result from 3 samples (`temperature_probe.py` l.152-166, l.428-431).
     DriftSamples,
@@ -182,6 +185,17 @@ pub struct StepDetail {
     /// Values the core worked out from the inputs, by name.
     pub computed: Vec<(String, String)>,
     pub notes: Vec<StepNote>,
+}
+
+impl StepDetail {
+    /// The macros the step's scripts call: their newest run is the step's console answer.
+    pub fn script_macros(&self) -> Vec<String> {
+        let script = |action: &StepAction| match &action.command {
+            Command::SetupScript { script, .. } => Some(macro_name(script).to_owned()),
+            _ => None,
+        };
+        self.actions.iter().filter_map(script).collect()
+    }
 }
 
 /// The extras of `step` of `helper` for `target` (empty if the helper has none).
@@ -267,6 +281,9 @@ fn eddy_detail(setup: &Setup, status: &PrinterStatus, step: StepId, inputs: &Ste
             detail.actions.push(tap(ActionId::TapRefine, EddyTap::Refine));
             detail.actions.push(tap(ActionId::TapVerify, EddyTap::Verify));
             detail.notes.extend([StepNote::TapRisk, StepNote::TapOrder]);
+            if !tap_height_fits(status.motion.live_position[2]) {
+                detail.notes.push(StepNote::TapHeightOff);
+            }
         }
         StepId::Drift => drift_detail(setup, status, chip, inputs, detail),
         _ => {}
@@ -467,6 +484,25 @@ mod tests {
         let helpers = catalog(setup, status);
         let eddy = helpers.iter().find(|helper| helper.id == HelperId::EddyProbe).unwrap();
         eddy.steps.iter().map(|step| step.id).collect()
+    }
+
+    #[test]
+    fn the_console_answer_of_a_step_comes_from_the_macros_of_its_scripts() {
+        let mut setup = eddy_setup(&[]);
+        setup.z_homes_by_probe = true;
+        setup.force_move = true;
+        let detail = detail_of(&setup, &eddy_status(false, false), StepId::FirstSetup);
+        assert_eq!(detail.script_macros(), ["SET_STEPPER_ENABLE"]);
+    }
+
+    #[test]
+    fn the_tap_step_hints_when_the_toolhead_is_outside_the_tap_heights() {
+        let setup = eddy_setup(&[klipper::EDDY_TAP_CALIBRATE]);
+        let mut status = eddy_status(true, false);
+        status.motion.live_position[2] = 20.0;
+        assert!(detail_of(&setup, &status, StepId::TapThreshold).notes.contains(&StepNote::TapHeightOff));
+        status.motion.live_position[2] = 5.0;
+        assert!(!detail_of(&setup, &status, StepId::TapThreshold).notes.contains(&StepNote::TapHeightOff));
     }
 
     fn keys(detail: &StepDetail) -> Vec<ActionId> {

@@ -63,11 +63,6 @@ export global Actions {
     callback adjust-bed-screws();
     // PROBE_CALIBRATE, PROBE_EDDY_CURRENT_CALIBRATE or Z_ENDSTOP_CALIBRATE, whichever the printer has.
     callback calibrate-z();
-    // Eddy probe steps (drive current, tap with "guess", "refine" or "verify"); the Z heights are calibrate-z.
-    callback eddy-drive-current();
-    callback eddy-tap(string);
-    // Moves X and Y so that the "nozzle" or the "sensor" is over the middle of the bed.
-    callback eddy-centre(string);
     // Within the manual probe: a relative move in mm; test-z-tried takes Klipper's steps towards the heights tried:
     // "+"/"-" halfway, "++"/"--" all the way.
     callback test-z(float);

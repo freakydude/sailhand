@@ -55,6 +55,8 @@ pub struct SetupView {
     input_fields: Rc<VecModel<SetupInputItem>>,
     notes: Rc<VecModel<SharedString>>,
     output: Rc<VecModel<SharedString>>,
+    /// The macros the open step's scripts call: their newest run is the step's console output.
+    output_macros: RefCell<Vec<String>>,
     inputs: RefCell<StepInputs>,
 }
 
@@ -100,6 +102,7 @@ impl SetupView {
         replace_rows(&self.actions, detail.actions.iter().map(setup_detail::action_item).collect());
         replace_rows(&self.input_fields, detail.inputs.iter().map(setup_detail::input_item).collect());
         replace_rows(&self.notes, detail.notes.iter().map(|note| setup_detail::note_text(*note).into()).collect());
+        *self.output_macros.borrow_mut() = detail.script_macros();
         let (screws, measured) = screw_rows(&context);
         replace_rows(&self.screws, screws.iter().map(screw_item).collect());
         let printer = window.global::<Printer>();
@@ -111,6 +114,16 @@ impl SetupView {
         let labels = targets.iter().map(|object| label(status, object).into()).collect();
         replace_rows(&self.targets, targets.into_iter().map(Into::into).collect());
         replace_rows(&self.target_labels, labels);
+    }
+
+    /// The macros whose newest run is the open step's console output.
+    pub fn output_macros(&self) -> Vec<String> {
+        self.output_macros.borrow().clone()
+    }
+
+    /// The console lines of the open step's newest run.
+    pub fn show_output(&self, lines: Vec<String>) {
+        replace_rows(&self.output, lines.into_iter().map(Into::into).collect());
     }
 
     /// Keeps a number entered at the open step; an unknown key or a step without helper is ignored.

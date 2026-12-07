@@ -67,3 +67,58 @@ fn parse_axes(args: &[&str]) -> Vec<Axis> {
 fn state_name(args: &[&str]) -> String {
     named_text(args, "NAME").unwrap_or_else(|| "default".to_owned())
 }
+
+/// The steppers `SET_STEPPER_ENABLE` knows (a mux command with the key `STEPPER`, stepper_enable.py l.85-89): the
+/// CoreXY with a quad gantry; assumed for every profile.
+const STEPPERS: [&str; 6] = ["stepper_x", "stepper_y", "stepper_z", "stepper_z1", "stepper_z2", "stepper_z3"];
+
+/// `SET_STEPPER_ENABLE` and `SET_KINEMATIC_POSITION`, whose errors quote the whole line (gcode.py l.65-90).
+pub(super) fn parse_with_line(line: &str, name: &str, args: &[&str]) -> Result<Option<Command>, CommandError> {
+    match name {
+        "SET_STEPPER_ENABLE" => set_stepper_enable(line, args).map(Some),
+        "SET_KINEMATIC_POSITION" => set_kinematic_position(line, args).map(Some),
+        _ => Ok(None),
+    }
+}
+
+/// The fake keeps no motor state, so a valid line is accepted and does nothing (assumption: Klipper's clearing of
+/// the homed state when a motor is switched off is not simulated).
+fn set_stepper_enable(line: &str, args: &[&str]) -> Result<Command, CommandError> {
+    let stepper =
+        named_text(args, "STEPPER").ok_or_else(|| CommandError::new(format!("Error on '{line}': missing STEPPER")))?;
+    if !STEPPERS.contains(&stepper.as_str()) {
+        // gcode.py l.317-335
+        let options: Vec<String> = STEPPERS.iter().map(|name| format!("'{name}'")).collect();
+        let guess = STEPPERS.iter().find(|name| !stepper.is_empty() && name.contains(stepper.as_str()));
+        let hint =
+            guess.map_or_else(|| format!(". Options: {}", options.join(", ")), |g| format!(". Did you mean '{g}'?"));
+        return Err(CommandError::new(format!("The value '{stepper}' is not valid for STEPPER{hint}")));
+    }
+    if let Some(enable) = named_text(args, "ENABLE") {
+        enable.parse::<i64>().map_err(|_| CommandError::new(format!("Error on '{line}': unable to parse {enable}")))?;
+    }
+    Ok(Command::Ignored)
+}
+
+/// `cmd_SET_KINEMATIC_POSITION` (force_move.py l.117-135): `SET_HOMED` defaults to `xyz`, `CLEAR_HOMED` (or its alias
+/// `CLEAR`) to nothing.
+fn set_kinematic_position(line: &str, args: &[&str]) -> Result<Command, CommandError> {
+    let float = |name: &str| {
+        named_text(args, name)
+            .map(|text| {
+                text.parse::<f64>().map_err(|_| CommandError::new(format!("Error on '{line}': unable to parse {text}")))
+            })
+            .transpose()
+    };
+    let axes = |text: String| {
+        let text = text.to_ascii_lowercase();
+        [Axis::X, Axis::Y, Axis::Z].into_iter().filter(|axis| text.contains(axis.letter())).collect()
+    };
+    Ok(Command::SetKinematicPosition {
+        x: float("X")?,
+        y: float("Y")?,
+        z: float("Z")?,
+        set_homed: axes(named_text(args, "SET_HOMED").unwrap_or_else(|| "xyz".to_owned())),
+        clear_homed: axes(named_text(args, "CLEAR_HOMED").or_else(|| named_text(args, "CLEAR")).unwrap_or_default()),
+    })
+}

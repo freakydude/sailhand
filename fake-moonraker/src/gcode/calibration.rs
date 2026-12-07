@@ -11,7 +11,11 @@ pub(super) fn parse(name: &str, args: &[&str]) -> Result<Option<Command>, Comman
             Ok(Command::Calibration(CalibrationCommand::EddyDriveCurrent { chip: required_text(args, "CHIP")? }))
         }
         "PROBE_EDDY_CURRENT_CALIBRATE" => {
-            Ok(Command::Calibration(CalibrationCommand::EddyCalibrate { chip: required_text(args, "CHIP")? }))
+            // `MANUAL_METHOD` picks the paper test (`manual`, the default) or a probe method (mp l.215).
+            Ok(Command::Calibration(CalibrationCommand::EddyCalibrate {
+                chip: required_text(args, "CHIP")?,
+                method: named_text(args, "MANUAL_METHOD"),
+            }))
         }
         "PROBE_EDDY_CURRENT_TAP_CALIBRATE" => {
             let step = named_text(args, "TAP").map_or(Ok(TapStep::Guess), |step| TapStep::parse(&step));
@@ -21,6 +25,8 @@ pub(super) fn parse(name: &str, args: &[&str]) -> Result<Option<Command>, Comman
         "Z_OFFSET_APPLY_PROBE" => Ok(Command::Calibration(CalibrationCommand::ZOffsetApplyProbe {
             tap: named_text(args, "METHOD").is_some_and(|method| method.eq_ignore_ascii_case("tap")),
         })),
+        "TEMPERATURE_PROBE_NEXT" => Ok(Command::Calibration(CalibrationCommand::DriftNext)),
+        "TEMPERATURE_PROBE_COMPLETE" => Ok(Command::Calibration(CalibrationCommand::DriftComplete)),
         "MANUAL_PROBE" => Ok(Command::Calibration(CalibrationCommand::ManualProbe)),
         "TESTZ" => Ok(Command::Calibration(CalibrationCommand::TestZ(TestZ::parse(&required_text(args, "Z")?)?))),
         "ACCEPT" => Ok(Command::Calibration(CalibrationCommand::Accept)),
@@ -36,6 +42,20 @@ pub(super) fn parse(name: &str, args: &[&str]) -> Result<Option<Command>, Comman
         _ => return Ok(None),
     };
     command.map(Some)
+}
+
+/// `TEMPERATURE_PROBE_CALIBRATE`: the checks come in Klipper's order, so the arguments stay text until then
+/// (tp l.334-366); its errors quote the whole line.
+pub(super) fn parse_with_line(line: &str, name: &str, args: &[&str]) -> Result<Option<Command>, CommandError> {
+    if name != "TEMPERATURE_PROBE_CALIBRATE" {
+        return Ok(None);
+    }
+    Ok(Some(Command::Calibration(CalibrationCommand::DriftCalibrate {
+        line: line.to_owned(),
+        probe: named_text(args, "PROBE"),
+        target: named_text(args, "TARGET"),
+        step: named_text(args, "STEP"),
+    })))
 }
 
 /// `PROBE_COUNT=<x>,<y>` for rectangular beds, `ROUND_PROBE_COUNT` for round ones (`bed_mesh.py` `update_config`).

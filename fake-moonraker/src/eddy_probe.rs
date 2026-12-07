@@ -49,8 +49,10 @@ impl TapStep {
 /// the latter lives only in memory (pe l.338).
 #[derive(Debug, Clone, PartialEq)]
 pub struct EddyProbe {
-    drive_current: String,
-    calibrate: String,
+    /// `None` until `LDC_CALIBRATE_DRIVE_CURRENT` is saved on a printer set up from scratch (`--eddy-fresh`).
+    drive_current: Option<String>,
+    /// `None` until the Z heights are saved (pe l.38: `config.get('calibrate', None)`).
+    calibrate: Option<String>,
     tap_threshold: Option<String>,
     /// `tap_z_offset` as written in the file; absent until `Z_OFFSET_APPLY_PROBE METHOD=tap` is saved.
     tap_z_offset: Option<String>,
@@ -60,8 +62,8 @@ pub struct EddyProbe {
 impl Default for EddyProbe {
     fn default() -> Self {
         Self {
-            drive_current: START_DRIVE_CURRENT.to_owned(),
-            calibrate: calibration_table(),
+            drive_current: Some(START_DRIVE_CURRENT.to_owned()),
+            calibrate: Some(calibration_table()),
             tap_threshold: None,
             tap_z_offset: None,
             tap_step: None,
@@ -70,6 +72,17 @@ impl Default for EddyProbe {
 }
 
 impl EddyProbe {
+    /// A printer set up from scratch: the file holds neither `reg_drive_current` nor `calibrate`
+    /// (`docs/Eddy_Probe.md` l.361-412).
+    pub fn fresh() -> Self {
+        Self { drive_current: None, calibrate: None, ..Self::default() }
+    }
+
+    /// Whether the tap method can probe: `tap_threshold` is configured (pe l.804-806, "Tap not configured").
+    pub fn has_tap_threshold(&self) -> bool {
+        self.tap_threshold.as_deref().and_then(|text| text.parse::<f64>().ok()).is_some_and(|value| value > 0.0)
+    }
+
     /// The file holds `tap_threshold` from the start, as on a printer whose tap calibration is done (pe l.782).
     pub fn with_tap_threshold(mut self) -> Self {
         self.tap_threshold = Some(MEASURED_TAP_THRESHOLD.to_owned());
@@ -111,6 +124,8 @@ impl EddyProbe {
     pub fn shifted_table(&self, offset: f64) -> (&'static str, String) {
         let mut pairs: Vec<(f64, f64)> = self
             .calibrate
+            .as_deref()
+            .unwrap_or_default()
             .split([',', '\n'])
             .filter_map(|point| point.split_once(':'))
             .filter_map(|(z, frequency)| Some((z.trim().parse::<f64>().ok()? - offset, frequency.trim().parse().ok()?)))
@@ -133,10 +148,10 @@ impl EddyProbe {
     pub fn write(&mut self, options: &Map<String, Value>) {
         let text = |option: &str| options.get(option).and_then(Value::as_str).map(str::to_owned);
         if let Some(value) = text("reg_drive_current") {
-            self.drive_current = value;
+            self.drive_current = Some(value);
         }
         if let Some(value) = text("calibrate") {
-            self.calibrate = value;
+            self.calibrate = Some(value);
         }
         if let Some(value) = text("tap_threshold") {
             self.tap_threshold = Some(value);
@@ -151,12 +166,15 @@ impl EddyProbe {
     }
 
     /// `configfile.settings`: what the file holds and the defaults of the options it lacks (the defaults are an
-    /// assumption: `tap_threshold` 0 means no tap; `tap_z_offset` 0 is Klipper's default, pe l.781).
+    /// assumption: `tap_threshold` 0 means no tap; `tap_z_offset` 0 is Klipper's default, pe l.781; `calibrate` is
+    /// `null` without a table as Klipper tracks the default `None`, pe l.38; `reg_drive_current` defaults to 15,
+    /// ldc l.17 and l.39).
     pub fn settings(&self) -> Value {
+        let drive_current = self.drive_current.as_deref().map_or(START_DRIVE_CURRENT, str::trim);
         json!({
             "x_offset": OFFSET[0],
             "y_offset": OFFSET[1],
-            "reg_drive_current": self.drive_current.parse::<i64>().unwrap_or_default(),
+            "reg_drive_current": drive_current.parse::<i64>().unwrap_or_default(),
             "calibrate": self.calibrate,
             "tap_threshold": self.tap_threshold.as_deref().and_then(|text| text.parse::<f64>().ok()).unwrap_or(0.0),
             "tap_z_offset": self.tap_z_offset_value(),
@@ -168,8 +186,12 @@ impl EddyProbe {
         let mut options = Map::new();
         options.insert("x_offset".to_owned(), json!(OFFSET[0].to_string()));
         options.insert("y_offset".to_owned(), json!(OFFSET[1].to_string()));
-        options.insert("reg_drive_current".to_owned(), json!(self.drive_current));
-        options.insert("calibrate".to_owned(), json!(self.calibrate));
+        if let Some(current) = &self.drive_current {
+            options.insert("reg_drive_current".to_owned(), json!(current));
+        }
+        if let Some(table) = &self.calibrate {
+            options.insert("calibrate".to_owned(), json!(table));
+        }
         if let Some(threshold) = &self.tap_threshold {
             options.insert("tap_threshold".to_owned(), json!(threshold));
         }
@@ -229,6 +251,21 @@ mod tests {
         let table = calibration_table();
         assert_eq!(table.split([',', '\n']).filter(|point| point.contains(':')).count(), TABLE_POINTS);
         assert!(table.starts_with('\n'));
+    }
+
+    #[test]
+    fn a_fresh_probe_has_no_table_and_no_drive_current_in_the_file() {
+        let mut probe = EddyProbe::fresh();
+        assert!(probe.raw().get("calibrate").is_none());
+        assert!(probe.raw().get("reg_drive_current").is_none());
+        assert_eq!(probe.settings()["calibrate"], Value::Null);
+        assert_eq!(probe.settings()["reg_drive_current"], 15);
+        assert!(!probe.has_tap_threshold());
+        let mut options = Map::new();
+        options.insert("reg_drive_current".to_owned(), json!("16"));
+        probe.write(&options);
+        assert_eq!(probe.raw()["reg_drive_current"], "16");
+        assert!(probe.with_tap_threshold().has_tap_threshold());
     }
 
     #[test]

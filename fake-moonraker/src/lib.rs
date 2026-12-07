@@ -7,6 +7,7 @@ pub mod backend;
 pub mod bed_mesh;
 pub mod calibration;
 pub mod devices;
+pub mod eddy_drift;
 pub mod eddy_probe;
 pub mod files;
 pub mod gcode;

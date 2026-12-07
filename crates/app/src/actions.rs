@@ -7,7 +7,7 @@ use sailhand_core::domain::machine_tree::LaneId;
 use sailhand_core::moonraker::CertificateFingerprint;
 use sailhand_core::sources::happy_hare::commands::{Gates, ServoCommand};
 use sailhand_core::sources::klipper::tuning::TuningKey;
-use sailhand_core::sources::klipper::{Axis, CentreOf, EddyTap, MacroForm, TestZ};
+use sailhand_core::sources::klipper::{Axis, MacroForm, TestZ};
 use sailhand_core::{Command, PrinterService, Query};
 use slint::platform::{Key, WindowEvent};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
@@ -161,24 +161,6 @@ fn bind_calibration(actions: &Actions, service: &PrinterService, presenter: &Rc<
     actions.on_calculate_screws_tilt(send(service, || Command::CalculateScrewsTilt));
     actions.on_adjust_bed_screws(send(service, || Command::AdjustBedScrews));
     actions.on_calibrate_z(send(service, || Command::CalibrateZ));
-    actions.on_eddy_drive_current(send(service, || Command::CalibrateEddyDriveCurrent));
-    actions.on_eddy_centre(with(service, |service, over: SharedString| {
-        let over = match over.as_str() {
-            "nozzle" => CentreOf::Nozzle,
-            "sensor" => CentreOf::Sensor,
-            _ => return,
-        };
-        service.send(Command::MoveToBedCentre { over })
-    }));
-    actions.on_eddy_tap(with(service, |service, step: SharedString| {
-        let step = match step.as_str() {
-            "guess" => EddyTap::Guess,
-            "refine" => EddyTap::Refine,
-            "verify" => EddyTap::Verify,
-            _ => return,
-        };
-        service.send(Command::EddyTapCalibrate { step })
-    }));
     actions.on_test_z(with(service, |service, distance: f32| {
         service.send(Command::TestZ { step: TestZ::By(slint_decimal(distance)) })
     }));

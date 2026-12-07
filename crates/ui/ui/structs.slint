@@ -522,13 +522,6 @@ export struct MeshFrameItem {
     rows: int,
 }
 
-// Texts of a file row; an empty text is a fact the file does not have.
-// What an option of the Eddy probe holds in the configuration file and what SAVE_CONFIG would write; empty if none.
-export struct EddyValue {
-    current: string,
-    pending: string,
-}
-
 // One screw from the last SCREWS_TILT_CALCULATE.
 export struct ScrewItem {
     name: string,
@@ -543,6 +536,7 @@ export struct ScrewItem {
 // What the date of a file row tells: its upload, or how the newest print of this version of the file ended.
 export enum FileEvent { uploaded, completed, cancelled, failed }
 
+// Texts of a file row; an empty text is a fact the file does not have.
 export struct FileItem {
     path: string,
     name: string,
