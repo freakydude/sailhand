@@ -1,4 +1,4 @@
-//! Routines › Setup: the helper list, the steps of the open helper with their last results, and the values shown
+//! Actions › Setup: the helper list, the steps of the open helper with their last results, and the values shown
 //! beside the config. The core decides what exists and what is locked (`domain::setup`); this formats it.
 
 use crate::calibration_view::screw_item;

@@ -62,11 +62,11 @@ pub enum Scene {
     Taps,
     /// Editing keys in the text entry of the console, physical and on-screen.
     Typing,
-    /// Routines › Macros: the run card of a macro while it runs and after its answer.
+    /// Actions › Macros: the run card of a macro while it runs and after its answer.
     Macros,
     /// The Bed tab of the Routines page: results of the bed mesh and the screws, the dialogs of the waiting modes.
     Calibrate,
-    /// Routines › Setup without the bed: the extruder's rotation distance and the input shaper.
+    /// Actions › Setup without the bed: the extruder's rotation distance and the input shaper.
     Setup,
     /// Z height in a print: the babystep of the first layer and applying it (to tap too with `--eddy-tap`).
     ZHeight,

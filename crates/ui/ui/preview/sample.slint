@@ -143,7 +143,7 @@ export global Sample {
         UiSettings.presets = [{ name: "PLA", extruder: 215, bed: 60 }, { name: "PETG", extruder: 240, bed: 80 }];
     }
 
-    // The helper list of the Routines > Setup tab of a bed slinger with a probe (Z height, Leveling by screws, Bed mesh) and
+    // The helper list of the Actions › Setup tab of a bed slinger with a probe (Z height, Leveling by screws, Bed mesh) and
     // the heaters; Heaters asks for a look, as Klipper has a PID result waiting.
     public function setup-helpers() {
         Printer.setup-helpers = [
@@ -211,7 +211,7 @@ export global Sample {
         Printer.setup-has-config = false;
     }
 
-    // A bed slinger like a Sidewinder X2 on the Routines > Setup tab, Leveling open: probe, both screw tools, three mesh
+    // A bed slinger like a Sidewinder X2 on the Actions › Setup tab, Leveling open: probe, both screw tools, three mesh
     // profiles (one more than fit, so the list scrolls), screws measured and a probe offset waiting for SAVE_CONFIG.
     public function calibration() {
         self.ready-printer();

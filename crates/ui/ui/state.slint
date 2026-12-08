@@ -179,7 +179,7 @@ export global Printer {
     in property <string> history-grid-path;
     in property <[ChartLabel]> history-temperature-labels;
     in property <[ChartLabel]> history-time-labels;
-    // Routines > Setup: the helpers of the printer (the list, grouped), the steps of the open helper (`SetupNav.helper`),
+    // Actions › Setup: the helpers of the printer (the list, grouped), the steps of the open helper (`SetupNav.helper`),
     // the comparison under the open step (what the last run found beside the configuration), and the targets of the
     // helper (the heaters of Heaters; object names, with their readable labels in `setup-target-labels`).
     in property <[SetupHelperItem]> setup-helpers;
@@ -360,10 +360,10 @@ export global Printer {
     in property <[string]> macros;
     // Every macro of the printer with its visibility, for the settings.
     in property <[MacroItem]> macro-items;
-    // Parameter form of the macro chosen on the Routines › Macros tab.
+    // Parameter form of the macro chosen on the Actions › Macros tab.
     in property <string> macro-form-name;
     in property <[MacroParamItem]> macro-form;
-    // The macro chosen on the Routines › Macros tab (`Actions.select-macro`), empty before the first choice; its last run from
+    // The macro chosen on the Actions › Macros tab (`Actions.select-macro`), empty before the first choice; its last run from
     // this display and the answers during that run, in the order they came.
     in property <string> macro-selected;
     in property <MacroRun> macro-run;
@@ -717,8 +717,8 @@ export enum ChangerTab { heads, tools, service, sensors }
 // Tabs of the Motion page; a tab the printer has nothing for falls back, and while printing only Tune and Expert work.
 export enum MotionTab { axes, tune, expert }
 
-// Tabs of the Routines page (what starts a procedure); a tab the printer has nothing for falls back to the first one
-// that has content. Setup is open during a print too; only its steps lock.
+// Tabs of the Routines page (Actions › Macros and Setup); a tab the printer has nothing for falls back to the first
+// one that has content. Setup is open during a print too; only its steps lock.
 export enum RoutinesTab { macros, setup }
 
 // Tabs of the Thermal page; a tab the printer has nothing for falls back to the heaters.
@@ -728,7 +728,7 @@ export enum HeatTab { heaters, fans, sensors }
 // `Page.settings`. A section without content falls back to the first one that has some.
 export enum SettingsSection { display, colours, status-bar, access, logs, macros, about }
 
-// What the Routines > Setup tab shows: the open helper (empty: the list of helpers), its step and its target (a heater
+// What the Actions › Setup tab shows: the open helper (empty: the list of helpers), its step and its target (a heater
 // of Heaters). It stays set while the app runs, so the tab opens where it was left. Taps change it only through the
 // functions, which tell Rust (`Actions.setup-chosen`); Rust fills in the step or target the helper starts with and
 // sets it from a jump (`Actions.open-setup`).
@@ -778,6 +778,9 @@ export global Navigation {
     in-out property <MotionTab> motion-tab;
     // Routines page.
     in-out property <RoutinesTab> routines-tab;
+    // The page of the Actions entry shown last (Routines or Console), set by the pages when they open: the navigation entry
+    // leads back there.
+    in-out property <Page> last-commands-page: Page.routines;
     // Set by the Routines page: the Heaters helper of its Setup tab is open, so the temperature history follows the
     // chosen heater.
     in-out property <bool> pid-shown;
@@ -859,6 +862,15 @@ export global Navigation {
         self.highlight-name = name;
         // Only where an element lights up for it; the console without a message has no row to show.
         self.highlight = place == Place.console && name == "" ? Place.none : place;
+    }
+
+    // Where the Actions entry of the navigation leads: back to its page shown last; to the console while Klipper is
+    // not ready or the printer has neither macros nor setup helpers.
+    public pure function commands-page() -> Page {
+        if (!Printer.ready || (Printer.macro-items.length == 0 && Printer.setup-helpers.length == 0)) {
+            return Page.console;
+        }
+        return self.last-commands-page;
     }
 
     public function highlight-done() {
@@ -950,12 +962,12 @@ export global Confirm {
 }
 
 
-// The choice between a full and an adaptive mesh, opened from the Routines › Setup step "Measure mesh".
+// The choice between a full and an adaptive mesh, opened from the Actions › Setup step "Measure mesh".
 export global MeshMeasureDialog {
     in-out property <bool> open;
 }
 
-// The map of the active bed mesh and the saved profiles, opened from the Routines › Bed tab.
+// The map of the active bed mesh and the saved profiles, opened from the Actions › Setup tab.
 export global MeshDialogs {
     in-out property <bool> map-open;
     in-out property <bool> profiles-open;

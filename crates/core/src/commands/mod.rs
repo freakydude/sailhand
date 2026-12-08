@@ -235,7 +235,7 @@ pub enum Command {
     RunGcode {
         script: String,
     },
-    /// A script of a setup step (Routines › Setup): its responses are kept like a macro run's, and `effect` says
+    /// A script of a setup step (Actions › Setup): its responses are kept like a macro run's, and `effect` says
     /// what a print refuses.
     SetupScript {
         script: String,

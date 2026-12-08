@@ -37,7 +37,7 @@ export struct ScaleItem {
     max-text: string,
 }
 
-// A helper of the Routines > Setup list: `group` is the area it is listed under (the core orders the list so that a
+// A helper of the Actions › Setup list: `group` is the area it is listed under (the core orders the list so that a
 // group's helpers follow each other), `state` the short status at the right ("2 heaters", "default"), `attention` a
 // state that asks for a look (a pale tint).
 export struct SetupHelperItem {
@@ -598,7 +598,7 @@ export struct MacroItem {
 // How the last run of a macro from this display went; `none` before the first run in this session.
 export enum MacroRunState { none, running, done, failed }
 
-// The last run of the chosen macro from this display (Routines › Macros). The answers Klipper sent while it ran are
+// The last run of the chosen macro from this display (Actions › Macros). The answers Klipper sent while it ran are
 // `Printer.macro-run-lines`: "during the run", not "of this macro" (Klipper does not tell which command wrote a line).
 export struct MacroRun {
     state: MacroRunState,

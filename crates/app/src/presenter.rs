@@ -1031,7 +1031,7 @@ impl Presenter {
         self.show_job_matches(&window.global::<Printer>(), &snapshot, &lanes, &heads);
     }
 
-    /// A macro was chosen on the Routines › Macros tab.
+    /// A macro was chosen on the Actions › Macros tab.
     pub fn select_macro(&self, name: &str) {
         let Some(window) = self.window.upgrade() else { return };
         self.macros.select(&window.global::<Printer>(), name);

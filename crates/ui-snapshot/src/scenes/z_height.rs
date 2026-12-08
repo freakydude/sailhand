@@ -1,4 +1,4 @@
-//! Z height in Routines › Setup while a print runs: the babystep of the first layer, then taken into the config
+//! Z height in Actions › Setup while a print runs: the babystep of the first layer, then taken into the config
 //! (allowed in a print, like Klipper allows it); with an Eddy probe set up for tap also into `tap_z_offset`.
 
 use crate::session::Session;

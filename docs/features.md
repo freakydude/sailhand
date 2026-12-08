@@ -61,10 +61,10 @@ configuration are marked and can be reset.
 | --------------------------------------------------------- |
 | The Tune tab: Z offset, speed factor and flow factor      |
 
-## Routines
+## Actions
 
-Tabs Macros and Setup. Setup is never greyed out; during a print only the steps that move the machine or interrupt the
-print are locked.
+Tabs Macros, Setup and Console. Macros and Setup stay open during a print: a macro asks first, and only the setup steps
+that move the machine or interrupt the print are locked. While Klipper is not ready, the console alone is open.
 
 **Macros:** the printer's macros with **Run** and the card of the last run from this display (since when, how long,
 failed and why, Klipper's answers during the run). Macros with parameters open a form with Klipper's defaults as
@@ -113,11 +113,18 @@ on its own, in any order. Sailhand only starts Klipper's commands.
   config.
 - A step whose command a macro replaces (`rename_existing`) says "Runs your macro …".
 
-| ![Routines › Setup](screenshots/calibrate.png)                    | ![Bed mesh map](screenshots/bed-mesh.png)                   |
+| ![Actions › Setup](screenshots/calibrate.png)                    | ![Bed mesh map](screenshots/bed-mesh.png)                   |
 | ----------------------------------------------------------------- | ----------------------------------------------------------- |
-| Routines › Setup › Z height: the paper test and its result        | The map of the active bed mesh, with a faulty region framed |
+| Actions › Setup › Z height: the paper test and its result        | The map of the active bed mesh, with a faulty region framed |
 | ![Eddy probe setup](screenshots/eddy-probe.png)                   | ![PID tuning result](screenshots/pid-tune.png)              |
 | Eddy probe setup: the tap step                                    | Setup › Heaters: the new values beside the old ones         |
+
+**Console:** G-code history, live answers and a command field. Temperature reports while waiting for a heater are
+hidden (the thermometer button shows them).
+
+| ![Actions › Console](screenshots/console.png)            |
+| --------------------------------------------------------- |
+| Actions › Console: history and command field             |
 
 ## Thermal
 
@@ -233,13 +240,9 @@ Setup per Happy Hare mode, AFC and tool changer: [Spoolman](printer-setup.md#spo
 - **Updates:** Moonraker's update manager; update one component or all.
 - **Network:** Wi-Fi and Ethernet, see [Network settings](configuration.md#network-settings).
 - **Printers:** switch between printers, see [Several printers](configuration.md#several-printers).
-- **Console:** G-code history, live answers and a command field. Temperature reports while waiting for a heater are
-  hidden (the thermometer button shows them).
 - **Settings:** visible macros, printer and login, fullscreen, standby. Presets are set in the
   [settings file](configuration.md#preset).
 
-| ![System › Machine](screenshots/system.png)               | ![System › Console](screenshots/console.png)              |
+| ![System › Machine](screenshots/system.png)               | ![Klipper in shutdown](screenshots/klippy-shutdown.png)   |
 | --------------------------------------------------------- | --------------------------------------------------------- |
-| System › Machine: restarts, host and power devices        | System › Console: history and command field               |
-| ![Klipper in shutdown](screenshots/klippy-shutdown.png)   |                                                           |
-| When Klipper is shut down: restart it or the firmware     |                                                           |
+| System › Machine: restarts, host and power devices        | When Klipper is shut down: restart it or the firmware     |

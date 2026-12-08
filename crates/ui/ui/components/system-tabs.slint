@@ -1,6 +1,6 @@
 // Tabs of the system pages: the machine (Klipper, host, power devices), updates, the printers, the settings of this
-// display (with the host's network) and the console as the way out at the end. Each tab is a page of its own; the
-// navigation rail keeps System marked on all of them.
+// display (with the host's network). Each tab is a page of its own; the navigation rail keeps System marked on all of
+// them. The console sits under Actions.
 
 import { Icons } from "../icons.slint";
 import { Navigation, Page, Printer, UiSettings } from "../state.slint";
@@ -30,10 +30,4 @@ export component SystemTabs inherits TabBar {
     }
     SystemTab { page: Page.printers; icon: Icons.nav-printer; label: @tr("Printers"); }
     SystemTab { page: Page.settings; icon: Icons.nav-settings; label: @tr("Settings"); count: UiSettings.app-update-available ? 1 : 0; }
-    SystemTab {
-        page: Page.console;
-        icon: Icons.nav-console;
-        label: @tr("Console");
-        enabled: Printer.is-connected;
-    }
 }

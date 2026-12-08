@@ -1,11 +1,11 @@
-// Routines: everything that starts a procedure. Macros run the user's own; Setup holds the helpers that set up and
-// calibrate the printer (Z height, leveling, bed mesh, heaters, ...), one step at a time. Setup is open during a print
-// too: only its steps lock, each by what it does (running a macro while printing asks first).
+// Routines: the Macros and Setup tabs of Actions (its Console is a page of its own). Macros run the user's own; Setup
+// holds the helpers that set up and calibrate the printer (Z height, leveling, bed mesh, heaters, ...), one step at a
+// time. Both stay open during a print: only the setup steps lock, each by what it does, and running a macro while
+// printing asks first.
 
 import { Theme } from "../theme.slint";
-import { Icons } from "../icons.slint";
-import { Navigation, Printer, RoutinesTab, SetupNav } from "../state.slint";
-import { TabBar, TabButton } from "../components/controls.slint";
+import { Navigation, Page, Printer, RoutinesTab, SetupNav } from "../state.slint";
+import { CommandsTabs } from "../components/commands-tabs.slint";
 import { MacrosTab } from "macros.slint";
 import { SetupTab } from "setup.slint";
 
@@ -24,23 +24,13 @@ export component RoutinesPage inherits Rectangle {
         Navigation.pid-shown = root.heaters-open;
     }
     changed heaters-open => { root.show-heaters(); }
-    init => { root.show-heaters(); }
+    init => {
+        Navigation.last-commands-page = Page.routines;
+        root.show-heaters();
+    }
 
     VerticalLayout {
-        TabBar {
-            if root.has-macros: TabButton {
-                icon: Icons.nav-macros;
-                text: @tr("Macros");
-                checked: root.tab == RoutinesTab.macros;
-                clicked => { Navigation.routines-tab = RoutinesTab.macros; }
-            }
-            if root.has-setup: TabButton {
-                icon: Icons.nav-calibration;
-                text: @tr("Setup");
-                checked: root.tab == RoutinesTab.setup;
-                clicked => { Navigation.routines-tab = RoutinesTab.setup; }
-            }
-        }
+        CommandsTabs { shown-tab: root.tab; }
         if !root.empty && root.tab == RoutinesTab.macros: MacrosTab { vertical-stretch: 1; }
         if !root.empty && root.tab == RoutinesTab.setup: SetupTab { vertical-stretch: 1; }
         if root.empty: Text {

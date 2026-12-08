@@ -167,7 +167,7 @@ moonraker:
 #   Moonraker address, e.g. http://voron.local:7125 or
 #   https://192.168.1.20:7130. This parameter must be provided.
 #hidden_macros:
-#   Macros hidden from Routines → Macros (Settings → Macros).
+#   Macros hidden from Actions → Macros (Settings → Macros).
 #light:
 #   The light of the quick switch, e.g. "neopixel chamber" or
 #   "wled enclosure". Without the option, Sailhand looks for one by

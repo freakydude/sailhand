@@ -29,11 +29,11 @@ export global Actions {
     // Temperature history of a heater or sensor (Klipper object name) in an overlay.
     callback open-history(string);
     callback close-history();
-    // The Heaters helper (Routines > Setup) follows the temperature history of a heater without the dialog; an empty
+    // The Heaters helper (Actions › Setup) follows the temperature history of a heater without the dialog; an empty
     // name takes the one followed before, else the first heater that can be tuned. `unfollow-pid` ends it.
     callback follow-pid(string);
     callback unfollow-pid();
-    // Routines > Setup: `SetupNav` (helper, step, target) was changed by a tap; Rust fills the steps and values of the
+    // Actions › Setup: `SetupNav` (helper, step, target) was changed by a tap; Rust fills the steps and values of the
     // choice. `open-setup` is a jump from a message or hint, with the name "<helper>/<step>/<target>" (parts may be empty);
     // Rust sets `SetupNav` from it.
     callback setup-chosen();
@@ -181,7 +181,7 @@ export global Actions {
     callback press-key(string);
     callback set-macro-visible(string, bool);
     callback macro-has-params(string) -> bool;
-    // A macro was chosen on the Routines › Macros tab: its last run is shown (`Printer.macro-selected`, `macro-run`).
+    // A macro was chosen on the Actions › Macros tab: its last run is shown (`Printer.macro-selected`, `macro-run`).
     callback select-macro(string);
     // Spoolman. `gate` is -1 for a printer without MMU.
     callback load-spools();
