@@ -21,6 +21,7 @@ mod printing;
 mod prompt;
 mod sensors;
 mod setup;
+mod setup_steps;
 mod spools;
 mod system;
 mod temperature;
@@ -37,6 +38,7 @@ use network::network;
 use pages::pages;
 use printing::printing;
 use setup::setup;
+use setup_steps::setup_steps;
 use spools::spools;
 use system::{idle, shutdown};
 use temperature::taps;
@@ -68,6 +70,8 @@ pub enum Scene {
     Calibrate,
     /// Actions › Setup without the bed: the extruder's rotation distance and the input shaper.
     Setup,
+    /// Steps of Actions › Setup that wait for a click: Home, paper test, Level, screws, Save config, Apply offset, axis twist.
+    SetupSteps,
     /// Z height in a print: the babystep of the first layer and applying it (to tap too with `--eddy-tap`).
     ZHeight,
     /// A dense bed mesh (30 x 40 points, 31 x 31 on a fake with `--round-bed`), which the UI draws as an image.
@@ -84,7 +88,7 @@ pub enum Scene {
 }
 
 impl Scene {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::Pages,
         Self::Spools,
         Self::Toolchanger,
@@ -95,6 +99,7 @@ impl Scene {
         Self::Macros,
         Self::Calibrate,
         Self::Setup,
+        Self::SetupSteps,
         Self::ZHeight,
         Self::BedMeshDense,
         Self::Printing,
@@ -102,7 +107,7 @@ impl Scene {
         Self::Idle,
         Self::Login,
     ];
-    pub const DEFAULT: [Self; 13] = [
+    pub const DEFAULT: [Self; 14] = [
         Self::Pages,
         Self::Spools,
         Self::Toolchanger,
@@ -113,6 +118,7 @@ impl Scene {
         Self::Macros,
         Self::Calibrate,
         Self::Setup,
+        Self::SetupSteps,
         Self::ZHeight,
         Self::Printing,
         Self::Shutdown,
@@ -129,7 +135,7 @@ impl Scene {
     fn parse(name: &str) -> Result<Self, String> {
         Self::ALL.into_iter().find(|scene| scene.name() == name).ok_or_else(|| {
             format!(
-                "unknown scene '{name}' (pages, spools, toolchanger, lanes, network, taps, typing, macros, calibrate, setup, z-height, bed-mesh-dense, printing, shutdown, idle, \
+                "unknown scene '{name}' (pages, spools, toolchanger, lanes, network, taps, typing, macros, calibrate, setup, setup-steps, z-height, bed-mesh-dense, printing, shutdown, idle, \
                  login, all)"
             )
         })
@@ -147,6 +153,7 @@ impl Scene {
             Self::Macros => "macros",
             Self::Calibrate => "calibrate",
             Self::Setup => "setup",
+            Self::SetupSteps => "setup-steps",
             Self::ZHeight => "z-height",
             Self::BedMeshDense => "bed-mesh-dense",
             Self::Printing => "printing",
@@ -168,6 +175,7 @@ impl Scene {
             Self::Macros => macros(session),
             Self::Calibrate => calibrate(session),
             Self::Setup => setup(session),
+            Self::SetupSteps => setup_steps(session),
             Self::ZHeight => z_height(session),
             Self::BedMeshDense => bed_mesh_dense(session),
             Self::Printing => printing(session),
