@@ -7,7 +7,7 @@ import { Theme } from "../theme.slint";
 import { Units } from "../units.slint";
 import { Icons } from "../icons.slint";
 import { StateIcons } from "../state-icons.slint";
-import { Confirm, MeshDialogs, MeshMeasureDialog, Printer, ScrewItem, SetupActionItem, SetupInputItem, SetupStepItem, UiSettings } from "../state.slint";
+import { Confirm, MeshDialogs, MeshMeasureDialog, Printer, ScrewItem, SetupActionItem, SetupInputItem, SetupStepItem, SetupValueItem, UiSettings } from "../state.slint";
 import { Actions } from "../actions.slint";
 import { ButtonKind, IconButton, Note, ScrollList, StepSelector } from "../components/controls.slint";
 import { Adjuster } from "../components/adjuster.slint";
@@ -144,24 +144,66 @@ component MeshProfilesTile inherits PanelTile {
     }
 }
 
+// One row of the value table: the name, what the run found and, where the configuration is compared, what it has.
+component ValueRow inherits HorizontalLayout {
+    in property <SetupValueItem> value;
+    in property <length> column-width: 110px;
+    spacing: Theme.spacing;
+    Text { horizontal-stretch: 1; text: root.value.name; color: Theme.foreground; font-size: Theme.font-normal; vertical-alignment: center; overflow: elide; }
+    Text { width: root.column-width; text: root.value.result != "" ? root.value.result : "-"; color: Theme.foreground; font-size: Theme.font-normal; font-weight: 700; vertical-alignment: center; overflow: elide; }
+    if Printer.setup-has-config: Text { width: root.column-width; text: root.value.config != "" ? root.value.config : "-"; color: Theme.muted; font-size: Theme.font-normal; vertical-alignment: center; overflow: elide; }
+}
+
+// The header of the value table above the columns of its rows.
+component ValueHeader inherits HorizontalLayout {
+    in property <length> column-width: 110px;
+    spacing: Theme.spacing;
+    Rectangle { horizontal-stretch: 1; }
+    Text { width: root.column-width; text: @tr("Result"); color: Theme.muted; font-size: Theme.font-small; vertical-alignment: center; overflow: elide; }
+    if Printer.setup-has-config: Text { width: root.column-width; text: @tr("Config"); color: Theme.muted; font-size: Theme.font-small; vertical-alignment: center; overflow: elide; }
+}
+
 // What the last run found beside what the configuration has, one row per value (Kp, Ki, Kd; z_offset).
 component ValueTable inherits VerticalLayout {
     property <length> row-height: 24px;
     in property <length> column-width: 110px;
     spacing: Theme.spacing-tight;
-    HorizontalLayout {
-        spacing: Theme.spacing;
+    ValueHeader { height: root.row-height; column-width: root.column-width; }
+    for value in Printer.setup-values: ValueRow {
         height: root.row-height;
-        Rectangle { horizontal-stretch: 1; }
-        Text { width: root.column-width; text: @tr("Result"); color: Theme.muted; font-size: Theme.font-small; vertical-alignment: center; overflow: elide; }
-        if Printer.setup-has-config: Text { width: root.column-width; text: @tr("Config"); color: Theme.muted; font-size: Theme.font-small; vertical-alignment: center; overflow: elide; }
+        value: value;
+        column-width: root.column-width;
     }
-    for value in Printer.setup-values: HorizontalLayout {
-        spacing: Theme.spacing;
+}
+
+// The same table under the step's output: the header stays, the rows scroll when the height left over is short. Its
+// preferred height holds all rows; the layout takes it back down to `min-rows` before the buttons or notes give way.
+component ScrollValueTable inherits Rectangle {
+    property <length> row-height: 24px;
+    property <length> row-step: root.row-height + Theme.spacing-tight;
+    in property <length> column-width: 110px;
+    in property <int> min-rows: 1;
+    preferred-height: (1 + Printer.setup-values.length) * root.row-step - Theme.spacing-tight;
+    min-height: (1 + root.min-rows) * root.row-step - Theme.spacing-tight;
+    // Fixed geometry instead of a layout: the scrollbar changes the width of the rows, which the header follows.
+    ValueHeader {
+        y: 0;
+        width: rows.row-width;
         height: root.row-height;
-        Text { horizontal-stretch: 1; text: value.name; color: Theme.foreground; font-size: Theme.font-normal; vertical-alignment: center; overflow: elide; }
-        Text { width: root.column-width; text: value.result != "" ? value.result : "-"; color: Theme.foreground; font-size: Theme.font-normal; font-weight: 700; vertical-alignment: center; overflow: elide; }
-        if Printer.setup-has-config: Text { width: root.column-width; text: value.config != "" ? value.config : "-"; color: Theme.muted; font-size: Theme.font-normal; vertical-alignment: center; overflow: elide; }
+        column-width: root.column-width;
+    }
+    rows := ScrollList {
+        y: root.row-step;
+        width: root.width;
+        height: root.height - root.row-step;
+        content-height: Printer.setup-values.length * root.row-step - Theme.spacing-tight;
+        for value[index] in Printer.setup-values: ValueRow {
+            y: index * root.row-step;
+            width: rows.row-width;
+            height: root.row-height;
+            value: value;
+            column-width: root.column-width;
+        }
     }
 }
 
@@ -407,7 +449,7 @@ export component StepPanel inherits Rectangle {
         }
 
         // Nothing to compare at the first layer; the babystep column needs the height.
-        if Printer.setup-values.length > 0 && root.step.key != "tune" && root.step.key != "first_layer": ValueTable { }
+        if Printer.setup-values.length > 0 && root.step.key != "tune" && root.step.key != "first_layer": ScrollValueTable { }
         for note in Printer.setup-notes: Note {
             text: note;
             wrap: no-wrap;

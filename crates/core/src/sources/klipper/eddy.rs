@@ -136,14 +136,13 @@ pub enum CentreOf {
     Sensor,
 }
 
-/// Where the toolhead goes so that the nozzle, or the sensor at its offset, is over the middle of the axis ranges
-/// (`toolhead.axis_minimum` and `axis_maximum`; the bed mesh may not exist), kept within the axes. `None` if the
-/// printer reports no range.
-pub fn centre_target(motion: &Motion, probe: &EddyProbe, over: CentreOf) -> Option<[f64; 2]> {
+/// Where the toolhead goes so that what sits at `offset` from the nozzle (zero for the nozzle, the sensor's X/Y
+/// offset for the sensor) is over the middle of the axis ranges (`toolhead.axis_minimum` and `axis_maximum`; the bed
+/// mesh may not exist), kept within the axes. `None` if the printer reports no range.
+pub fn centre_target(motion: &Motion, offset: [f64; 2]) -> Option<[f64; 2]> {
     let [x, y] = [0, 1].map(|axis| {
         let (minimum, maximum) = (motion.axis_minimum[axis], motion.axis_maximum[axis]);
-        let offset = if over == CentreOf::Sensor { probe.offset[axis] } else { 0.0 };
-        (maximum > minimum).then(|| ((minimum + maximum) / 2.0 - offset).clamp(minimum, maximum))
+        (maximum > minimum).then(|| ((minimum + maximum) / 2.0 - offset[axis]).clamp(minimum, maximum))
     });
     Some([x?, y?])
 }
@@ -308,20 +307,20 @@ mod tests {
     #[test]
     fn the_nozzle_goes_to_the_middle_and_the_sensor_by_its_offset() {
         let probe = probe_at([-21.0, 4.5]);
-        assert_eq!(centre_target(&motion(), &probe, CentreOf::Nozzle), Some([175.0, 150.0]));
-        assert_eq!(centre_target(&motion(), &probe, CentreOf::Sensor), Some([196.0, 145.5]));
+        assert_eq!(centre_target(&motion(), [0.0, 0.0]), Some([175.0, 150.0]));
+        assert_eq!(centre_target(&motion(), probe.offset), Some([196.0, 145.5]));
     }
 
     #[test]
     fn the_centre_stays_within_the_axes() {
         let near_the_edge = Motion { axis_maximum: [30.0, 300.0, 330.0, 0.0], ..motion() };
-        assert_eq!(centre_target(&near_the_edge, &probe_at([-40.0, 0.0]), CentreOf::Sensor), Some([30.0, 150.0]));
-        assert_eq!(centre_target(&near_the_edge, &probe_at([40.0, 0.0]), CentreOf::Sensor), Some([0.0, 150.0]));
+        assert_eq!(centre_target(&near_the_edge, [-40.0, 0.0]), Some([30.0, 150.0]));
+        assert_eq!(centre_target(&near_the_edge, [40.0, 0.0]), Some([0.0, 150.0]));
     }
 
     #[test]
     fn without_an_axis_range_there_is_no_centre() {
-        assert_eq!(centre_target(&Motion::default(), &probe_at([0.0; 2]), CentreOf::Nozzle), None);
+        assert_eq!(centre_target(&Motion::default(), [0.0; 2]), None);
     }
 
     #[test]

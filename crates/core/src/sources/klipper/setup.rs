@@ -1,14 +1,14 @@
 //! What this Klipper has: read from `printer.objects.list` and, once per subscription, from its configuration (it
 //! only changes with a restart, which subscribes again).
 
-use super::calibration::{self, CalibrationSetup};
+use super::calibration::{self, CalibrationSetup, GCODE_COMMANDS, GCODE_OBJECT};
 use super::devices::{self, FanKind, WhiteChannel};
 use super::eddy;
 use super::filament_sensors::is_filament_sensor;
 use super::heaters;
 use super::leveling::Leveling;
 use super::macros::{self, MacroDetails};
-use super::setup_config::{self, ExtruderConfig, ResonanceConfig};
+use super::setup_config::{self, ExtruderConfig, ProbeKind};
 use super::tuning::TuningConfig;
 use crate::sources::fields::section;
 use crate::sources::subscription::Subscription;
@@ -95,8 +95,18 @@ pub struct Setup {
     pub drift_max_temp: Option<f64>,
     /// The extruders with their own stepper, for the rotation distance.
     pub extruders: Vec<ExtruderConfig>,
-    /// `[resonance_tester]` and its accelerometers, for the input shaper.
-    pub resonance: Option<ResonanceConfig>,
+    /// `[resonance_tester]`, for the input shaper.
+    pub resonance_tester: bool,
+    /// The accelerometer sections (`adxl345`, `lis2dw toolhead`), for the hardware check and the resonances.
+    pub accelerometers: Vec<String>,
+    /// The probe unless it is an Eddy probe ([`Self::eddy_probe`]).
+    pub probe_kind: Option<ProbeKind>,
+    /// Every stepper by its full section name, for `STEPPER_BUZZ`.
+    pub steppers: Vec<String>,
+    /// A rail has an endstop pin, so Klipper has `QUERY_ENDSTOPS`.
+    pub endstops: bool,
+    /// The load cell sections (`load_cell`, `load_cell <name>`, `load_cell_probe`).
+    pub load_cells: Vec<String>,
 }
 
 /// What sets the nozzle's Z zero, and so where a paper test or an applied babystep writes its value.
@@ -142,6 +152,9 @@ impl Setup {
                 }
                 ("probe" | "bltouch" | "smart_effector", _) => setup.probe = true,
                 ("save_variables", None) => setup.save_variables = true,
+                // Known before subscribing, which needs them (`gcode.commands`); every loaded section is an object
+                // under its name as written (`klippy.py` l.112).
+                ("load_cell", _) | ("load_cell_probe", None) => setup.load_cells.push(name.to_owned()),
                 // What is only shown leaves out helpers; what changes behaviour (probe, leveling) counts above.
                 _ if devices::is_hidden(name) => {}
                 _ if FanKind::of(name).is_some() => setup.fans.push(name.to_owned()),
@@ -189,7 +202,24 @@ impl Setup {
         self.eddy_drift |= drift_section.as_deref().and_then(section).is_some();
         self.drift_max_temp = drift_section.and_then(|drift| value(&drift, "max_temp"));
         self.extruders = setup_config::extruders(settings);
-        self.resonance = setup_config::resonance(settings);
+        self.resonance_tester = setup_config::resonance_tester(settings);
+        self.accelerometers = setup_config::accelerometers(settings);
+        self.probe_kind = setup_config::probe_kind(settings);
+        self.steppers = setup_config::steppers(settings);
+        self.endstops = setup_config::has_endstops(settings);
+        let load_cells = setup_config::load_cells(settings);
+        if !load_cells.is_empty() {
+            self.load_cells = load_cells;
+        }
+    }
+
+    /// Klipper lowers the section names in `configfile.settings` (`configfile.py` l.29-47) but registers `STEPPER=`,
+    /// `CHIP=` and `LOAD_CELL=` under the name as written (`force_move.py` l.48-55, `adxl345.py` l.112-114,
+    /// `load_cell.py` l.62-64), which `configfile.config` keeps (l.545-549); its pending items keep it too.
+    pub fn apply_config(&mut self, config: Option<&Value>) {
+        for names in [&mut self.steppers, &mut self.accelerometers, &mut self.load_cells] {
+            setup_config::as_written(names, config);
+        }
     }
 
     fn has_drift_object(&self, objects: &[&str], eddy: &str) -> bool {
@@ -311,6 +341,11 @@ impl Setup {
         for sensor in &self.filament_sensors {
             subscription.add(sensor, Some(&["enabled", "filament_detected"]));
         }
+        if !self.load_cells.is_empty() {
+            // The load cell's calibration reports no state; Klipper has `TARE` and `CALIBRATE` only while it waits
+            // (`load_cell.py` l.173-180, l.193-194), and `commands` lists what it has (`klippy/gcode.py` l.176-183).
+            subscription.add(GCODE_OBJECT, Some(&[GCODE_COMMANDS]));
+        }
     }
 }
 
@@ -390,6 +425,35 @@ mod tests {
             "G28": "Klipper command"
         });
         assert_eq!(renamed_builtins(&help), BTreeSet::from(["BED_MESH_CALIBRATE".to_owned()]));
+    }
+
+    #[test]
+    fn load_cells_are_known_from_their_objects_so_the_subscription_watches_the_calibrations_commands() {
+        let names = ["load_cell Scale", "load_cell_probe", "gcode"];
+        let setup = Setup::from_objects(names);
+        assert_eq!(setup.load_cells, ["load_cell Scale", "load_cell_probe"]);
+        let available: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
+        let mut subscription = Subscription::new(&available);
+        setup.subscribe(&mut subscription);
+        let parameters = subscription.into_parameters();
+        assert_eq!(parameters.pointer("/objects/gcode/0"), Some(&serde_json::json!(GCODE_COMMANDS)));
+    }
+
+    #[test]
+    fn section_names_are_taken_as_written_for_the_commands_that_name_them() {
+        let mut setup = Setup::from_objects(["load_cell Scale"]);
+        setup.apply_settings(Some(&serde_json::json!({
+            "stepper_x": { "step_pin": "PF13" },
+            "extruder_stepper belt": {},
+            "lis2dw toolhead": {},
+            "load_cell scale": { "sensor_type": "hx711" },
+        })));
+        setup.apply_config(Some(&serde_json::json!({
+            "stepper_x": {}, "extruder_stepper Belt": {}, "lis2dw Toolhead": {}, "load_cell Scale": {},
+        })));
+        assert_eq!(setup.steppers, ["stepper_x", "extruder_stepper Belt"]);
+        assert_eq!(setup.accelerometers, ["lis2dw Toolhead"]);
+        assert_eq!(setup.load_cells, ["load_cell Scale"]);
     }
 
     #[test]

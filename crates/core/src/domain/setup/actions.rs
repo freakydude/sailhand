@@ -2,7 +2,11 @@
 //! the core works out from them, and short notes on what the step shows. The app only words and draws them.
 
 use super::catalog::{Availability, Helper, HelperId, Step, StepId};
+use super::endstop_phase::phase_detail;
 use super::extruder::extruder_detail;
+use super::hardware::hardware_detail;
+use super::load_cell::load_cell_detail;
+use super::probe::probe_detail;
 use super::resonance::resonance_detail;
 use super::results::SetupResults;
 use crate::commands::{Command, SetupEffect};
@@ -45,15 +49,42 @@ pub enum ActionId {
     /// `SET_EXTRUDER_ROTATION_DISTANCE … DISTANCE=` with the worked-out value, or again with the last set one.
     SetRotation,
     SetRotationAgain,
-    /// The resonance steps.
+    /// The resonance steps; the hardware check queries each accelerometer on its own (subject: its section).
     QueryAccelerometer,
     AxesNoise,
     ShaperX,
     ShaperY,
+    /// The hardware check: `QUERY_ENDSTOPS`, `STEPPER_BUZZ` (subject: the stepper), `QUERY_PROBE` and the BLTouch's pin.
+    QueryEndstops,
+    Buzz,
+    QueryProbe,
+    PinDown,
+    PinUp,
+    TouchMode,
+    /// The probe's steps: `PROBE_ACCURACY`; the X/Y offset by probing (`PROBE`, `GET_POSITION`), lifting Z and
+    /// reading where the nozzle stands (`GET_POSITION`).
+    ProbeAccuracy,
+    ProbePoint,
+    LiftZ,
+    NozzleHere,
+    /// The load cell's steps: diagnose, the calibration and the commands it waits for, the test tap.
+    LoadCellDiagnose,
+    LoadCellCalibrate,
+    LoadCellTare,
+    LoadCellGrams,
+    LoadCellAccept,
+    LoadCellAbort,
+    TestTap,
+    /// `BED_TILT_CALIBRATE`, `DELTA_CALIBRATE`.
+    BedTilt,
+    DeltaCalibrate,
+    /// `ENDSTOP_PHASE_CALIBRATE` without a stepper (the report) and with one (subject: the stepper).
+    PhaseReport,
+    PhaseCalibrate,
 }
 
 impl ActionId {
-    const ALL: [Self; 26] = [
+    const ALL: [Self; 47] = [
         Self::TwistX,
         Self::TwistY,
         Self::MeasureAdaptive,
@@ -80,6 +111,27 @@ impl ActionId {
         Self::AxesNoise,
         Self::ShaperX,
         Self::ShaperY,
+        Self::QueryEndstops,
+        Self::Buzz,
+        Self::QueryProbe,
+        Self::PinDown,
+        Self::PinUp,
+        Self::TouchMode,
+        Self::ProbeAccuracy,
+        Self::ProbePoint,
+        Self::LiftZ,
+        Self::NozzleHere,
+        Self::LoadCellDiagnose,
+        Self::LoadCellCalibrate,
+        Self::LoadCellTare,
+        Self::LoadCellGrams,
+        Self::LoadCellAccept,
+        Self::LoadCellAbort,
+        Self::TestTap,
+        Self::BedTilt,
+        Self::DeltaCalibrate,
+        Self::PhaseReport,
+        Self::PhaseCalibrate,
     ];
 
     pub fn key(self) -> &'static str {
@@ -110,6 +162,27 @@ impl ActionId {
             Self::AxesNoise => "axes_noise",
             Self::ShaperX => "shaper_x",
             Self::ShaperY => "shaper_y",
+            Self::QueryEndstops => "query_endstops",
+            Self::Buzz => "buzz",
+            Self::QueryProbe => "query_probe",
+            Self::PinDown => "pin_down",
+            Self::PinUp => "pin_up",
+            Self::TouchMode => "touch_mode",
+            Self::ProbeAccuracy => "probe_accuracy",
+            Self::ProbePoint => "probe_point",
+            Self::LiftZ => "lift_z",
+            Self::NozzleHere => "nozzle_here",
+            Self::LoadCellDiagnose => "load_cell_diagnose",
+            Self::LoadCellCalibrate => "load_cell_calibrate",
+            Self::LoadCellTare => "load_cell_tare",
+            Self::LoadCellGrams => "load_cell_grams",
+            Self::LoadCellAccept => "load_cell_accept",
+            Self::LoadCellAbort => "load_cell_abort",
+            Self::TestTap => "test_tap",
+            Self::BedTilt => "bed_tilt",
+            Self::DeltaCalibrate => "delta_calibrate",
+            Self::PhaseReport => "phase_report",
+            Self::PhaseCalibrate => "phase_calibrate",
         }
     }
 
@@ -122,9 +195,22 @@ impl ActionId {
 #[derive(Clone, Debug, PartialEq)]
 pub struct StepAction {
     pub id: ActionId,
+    /// What one of several buttons of the same kind is for: a stepper, an accelerometer; `None` for a single one.
+    pub subject: Option<String>,
     pub command: Command,
     pub availability: Availability,
     pub confirm: bool,
+}
+
+/// Between an action's key and its subject in [`action_key`].
+const SUBJECT_SEPARATOR: char = ':';
+
+/// The key the app sends back for `action`: `<action key>` or `<action key>:<subject>` (`buzz:stepper_x`).
+pub fn action_key(action: &StepAction) -> String {
+    match &action.subject {
+        Some(subject) => format!("{}{SUBJECT_SEPARATOR}{subject}", action.id.key()),
+        None => action.id.key().to_owned(),
+    }
 }
 
 /// A number the person enters at a step.
@@ -138,13 +224,17 @@ pub enum InputId {
     ExtrudeLength,
     /// What is left from the extruder to the mark after extruding (mm).
     RestToMark,
+    /// The known weight on the load cell for `CALIBRATE GRAMS=` (g).
+    LoadGrams,
 }
 
 impl InputId {
-    const ALL: [Self; 4] = [Self::DriftTarget, Self::ExtrudeTemperature, Self::ExtrudeLength, Self::RestToMark];
+    const ALL: [Self; 5] =
+        [Self::DriftTarget, Self::ExtrudeTemperature, Self::ExtrudeLength, Self::RestToMark, Self::LoadGrams];
 
     pub fn key(self) -> &'static str {
         match self {
+            Self::LoadGrams => "load_grams",
             Self::DriftTarget => "drift_target",
             Self::ExtrudeTemperature => "extrude_temperature",
             Self::ExtrudeLength => "extrude_length",
@@ -242,6 +332,56 @@ pub enum StepNote {
     /// `max_accel` goes into `[printer]` by hand, not above the suggestion (`docs/Measuring_Resonances.md` l.657-669,
     /// l.866-870).
     MaxAccelByHand,
+    /// Move every axis off its endstop by hand: all read open; then press one endstop at a time and query again, it
+    /// reads TRIGGERED (`docs/Config_checks.md` l.59-66).
+    EndstopsByHand,
+    /// Z homes on a load cell probe, which `QUERY_ENDSTOPS` cannot read: it always reports it open
+    /// (`docs/Load_Cell.md` l.266-267, `probe.py` l.231-234).
+    EndstopsNotLoadCellProbe,
+    /// Move the axis to the middle by hand first; the motor moves 1 mm forward and back ten times
+    /// (`docs/Config_checks.md` l.81-89).
+    BuzzMidway,
+    /// Buzz an extruder only without filament in it (`docs/Config_checks.md` l.101-106).
+    BuzzNoFilament,
+    /// Pin down, pin up; then pin down, touch mode, query (open), push the pin up gently with a fingernail, query
+    /// (TRIGGERED), pin up (`docs/BLTouch.md` l.53-72).
+    BlTouchOrder,
+    /// The range of the last accuracy test is above 0.025 mm: the probe is not accurate enough for bed leveling
+    /// (`docs/Probe_Calibrate.md` l.126-128).
+    ProbeRangeHigh,
+    /// Centre, put a mark under the probe, probe, lift Z, move the nozzle over the mark (Motion page), then read where
+    /// the nozzle stands (`docs/Probe_Calibrate.md` l.9-38).
+    ProbeOffsetSteps,
+    /// `x_offset` and `y_offset` go into the probe's section by hand, then `RESTART` (`docs/Probe_Calibrate.md`
+    /// l.40-44).
+    ProbeOffsetByHand,
+    /// The diagnosis found saturated samples: the load cell sees more force than it can measure
+    /// (`docs/Load_Cell.md` l.34-35).
+    LoadCellSaturated,
+    /// The diagnosis found a single value: very likely a wiring issue (`docs/Load_Cell.md` l.36-37).
+    LoadCellWiring,
+    /// Remove all load and tare, put a known weight on and enter it, then accept (`load_cell.py` l.158-163).
+    LoadCellCalibrateSteps,
+    /// Tap and probe with the nozzle at about 140 °C, below oozing, and clean (`docs/Load_Cell.md` l.269-306).
+    LoadCellNozzle,
+    /// A changed tilt needs the probe's Z offset, and a bed mesh where there is one, measured again
+    /// (`docs/Probe_Calibrate.md` l.79-88).
+    TiltRedoZOffset,
+    /// The delta values take effect only after `SAVE_CONFIG` (`delta_calibrate.py` l.164-228,
+    /// `docs/Delta_Calibrate.md` l.75-79).
+    DeltaAfterSave,
+    /// Home at least five times from different places before reading the phases (`docs/Endstop_Phase.md` l.47-51).
+    PhaseHomeOften,
+    /// Klipper has no phases yet: home at least once (`endstop_phase.py` l.210-213).
+    PhaseNoStats,
+    /// Read the phases first; they name the steppers that can be kept, a stepper without stats is refused
+    /// (`endstop_phase.py` l.171-179, l.208-217).
+    PhaseReportFirst,
+    /// Z homes with `probe:z_virtual_endstop`, where the phase is not valid (`docs/Endstop_Phase.md` l.76-85).
+    PhaseNotWithProbeEndstop,
+    /// `SAVE_CONFIG` replaces the whole `[endstop_phase <stepper>]` section, its other options are lost; it takes effect
+    /// after the restart (`endstop_phase.py` l.183-187).
+    PhaseSaveDropsOptions,
 }
 
 /// What the open step offers beyond its fixed controls.
@@ -280,6 +420,10 @@ pub fn step_detail(
         HelperId::EddyProbe => eddy_detail(setup, status, step.id, inputs, &mut detail),
         HelperId::Extruder => extruder_detail(setup, status, step.id, target, inputs, results, &mut detail),
         HelperId::Resonances => resonance_detail(setup, status, step.id, results, &mut detail),
+        HelperId::HardwareCheck => hardware_detail(setup, status, step.id, &mut detail),
+        HelperId::Probe => probe_detail(setup, status, step.id, results, &mut detail),
+        HelperId::LoadCell => load_cell_detail(status, step.id, target, inputs, results, &mut detail),
+        HelperId::EndstopPhase => phase_detail(setup, status, step.id, results, &mut detail),
         _ => other_detail(setup, status, helper.id, step.id, &mut detail),
     }
     detail
@@ -308,6 +452,18 @@ fn other_detail(setup: &Setup, status: &PrinterStatus, helper: HelperId, step: S
         }
         (HelperId::BedMesh, StepId::MeshProfiles) => detail.notes.extend(profile_note(status)),
         (HelperId::Leveling, StepId::MeasureScrews) => detail.notes.extend(screws_note(&status.calibration.screws)),
+        // Without a probe Klipper probes each point by paper test in `manual_probe` (`probe.py` l.480-495), which the
+        // paper test controls show wherever it started.
+        (HelperId::Leveling, StepId::BedTilt) => {
+            let script = klipper::BED_TILT_CALIBRATE.to_owned();
+            detail.actions.push(action(ActionId::BedTilt, script, SetupEffect::Moves, false, status));
+            detail.notes.push(StepNote::TiltRedoZOffset);
+        }
+        (HelperId::Leveling, StepId::DeltaCalibrate) => {
+            let script = klipper::DELTA_CALIBRATE.to_owned();
+            detail.actions.push(action(ActionId::DeltaCalibrate, script, SetupEffect::Moves, false, status));
+            detail.notes.extend([StepNote::DeltaAfterSave, StepNote::TiltRedoZOffset]);
+        }
         _ => {}
     }
 }
@@ -315,10 +471,7 @@ fn other_detail(setup: &Setup, status: &PrinterStatus, helper: HelperId, step: S
 /// The Eddy probe's steps in the order of Klipper's guide.
 fn eddy_detail(setup: &Setup, status: &PrinterStatus, step: StepId, inputs: &StepInputs, detail: &mut StepDetail) {
     let Some(chip) = setup.eddy_probe.as_deref() else { return };
-    let send = |id, command: Command, confirm| {
-        let availability = command.refusal_during_print(status).map_or(Availability::Ready, Availability::Locked);
-        StepAction { id, command, availability, confirm }
-    };
+    let send = |id, command, confirm| command_action(id, command, confirm, status);
     let centre = |id, over| send(id, Command::MoveToBedCentre { over }, false);
     let tap = |id, step| send(id, Command::EddyTapCalibrate { step }, false);
     match step {
@@ -379,15 +532,9 @@ fn drift_detail(setup: &Setup, status: &PrinterStatus, chip: &str, inputs: &Step
     detail.notes.push(StepNote::DriftSamples);
     if status.calibration.drift_running {
         // Between the paper tests the calibration waits; the commands exist only now (l.369-377).
-        let script = |command: &str| command.to_owned();
-        detail.actions.push(action(
-            ActionId::DriftNext,
-            script(klipper::DRIFT_NEXT),
-            SetupEffect::Moves,
-            false,
-            status,
-        ));
-        let complete = script(klipper::DRIFT_COMPLETE);
+        let next = klipper::DRIFT_NEXT.to_owned();
+        detail.actions.push(action(ActionId::DriftNext, next, SetupEffect::Moves, false, status));
+        let complete = klipper::DRIFT_COMPLETE.to_owned();
         detail.actions.push(action(ActionId::DriftComplete, complete, SetupEffect::Moves, false, status));
         detail.actions.push(action(ActionId::DriftAbort, klipper::ABORT.to_owned(), SetupEffect::Moves, false, status));
         return;
@@ -415,9 +562,24 @@ pub(super) fn action(
     confirm: bool,
     status: &PrinterStatus,
 ) -> StepAction {
-    let command = Command::SetupScript { script, effect };
+    command_action(id, Command::SetupScript { script, effect }, confirm, status)
+}
+
+/// One of several buttons of the same kind, for `subject` (a stepper, an accelerometer).
+pub(super) fn subject_action(
+    id: ActionId,
+    subject: &str,
+    script: String,
+    effect: SetupEffect,
+    status: &PrinterStatus,
+) -> StepAction {
+    StepAction { subject: Some(subject.to_owned()), ..action(id, script, effect, false, status) }
+}
+
+/// A button that sends `command`, locked as a print refuses it.
+pub(super) fn command_action(id: ActionId, command: Command, confirm: bool, status: &PrinterStatus) -> StepAction {
     let availability = command.refusal_during_print(status).map_or(Availability::Ready, Availability::Locked);
-    StepAction { id, command, availability, confirm }
+    StepAction { id, subject: None, command, availability, confirm }
 }
 
 /// Whether profiles are saved but none is active.
@@ -439,10 +601,14 @@ fn screws_note(screws: &[ScrewAdjustment]) -> Option<StepNote> {
     screws_level(screws).map(|level| if level { StepNote::ScrewsLevel } else { StepNote::ScrewsMeasureAgain })
 }
 
-/// The action `key` of the open step, if it has it.
+/// The action of the open step with `key` as [`action_key`] forms it, if the step has it.
 pub fn find_action<'a>(detail: &'a StepDetail, key: &str) -> Option<&'a StepAction> {
-    let id = ActionId::from_key(key)?;
-    detail.actions.iter().find(|action| action.id == id)
+    let (id, subject) = match key.split_once(SUBJECT_SEPARATOR) {
+        Some((id, subject)) => (id, Some(subject)),
+        None => (key, None),
+    };
+    let id = ActionId::from_key(id)?;
+    detail.actions.iter().find(|action| action.id == id && action.subject.as_deref() == subject)
 }
 
 #[cfg(test)]
@@ -673,5 +839,45 @@ mod tests {
         for id in InputId::ALL {
             assert_eq!(InputId::from_key(id.key()), Some(id));
         }
+    }
+
+    #[test]
+    fn an_action_with_a_subject_is_found_by_its_key_and_subject_only() {
+        let status = PrinterStatus::default();
+        let buzz = |stepper: &str| {
+            let script = format!("STEPPER_BUZZ STEPPER={stepper}");
+            subject_action(ActionId::Buzz, stepper, script, SetupEffect::Moves, &status)
+        };
+        let report =
+            action(ActionId::PhaseReport, "ENDSTOP_PHASE_CALIBRATE".into(), SetupEffect::Quiet, false, &status);
+        let detail =
+            StepDetail { actions: vec![buzz("stepper_x"), buzz("stepper_y"), report], ..StepDetail::default() };
+        let keys: Vec<String> = detail.actions.iter().map(action_key).collect();
+        assert_eq!(keys, ["buzz:stepper_x", "buzz:stepper_y", "phase_report"]);
+        for key in &keys {
+            assert_eq!(action_key(find_action(&detail, key).unwrap()), *key);
+        }
+        assert!(find_action(&detail, "buzz").is_none());
+        assert!(find_action(&detail, "buzz:stepper_z").is_none());
+        assert!(find_action(&detail, "phase_report:stepper_x").is_none());
+    }
+
+    #[test]
+    fn bed_tilt_and_delta_calibrate_have_their_button_and_notes() {
+        let setup = Setup {
+            calibration: CalibrationSetup { bed_tilt: true, delta_calibrate: true, ..CalibrationSetup::default() },
+            ..Setup::default()
+        };
+        let mut status = PrinterStatus { klippy_state: KlippyState::Ready, ..PrinterStatus::default() };
+        let tilt = detail_of(&setup, &status, StepId::BedTilt);
+        assert_eq!(keys(&tilt), [ActionId::BedTilt]);
+        assert_eq!(tilt.notes, [StepNote::TiltRedoZOffset]);
+        let delta = detail_of(&setup, &status, StepId::DeltaCalibrate);
+        let Command::SetupScript { script, effect } = &delta.actions[0].command else { panic!() };
+        assert_eq!((script.as_str(), *effect), ("DELTA_CALIBRATE", SetupEffect::Moves));
+        assert_eq!(delta.notes, [StepNote::DeltaAfterSave, StepNote::TiltRedoZOffset]);
+        status.job.state = PrintState::Paused;
+        let locked = detail_of(&setup, &status, StepId::BedTilt);
+        assert_eq!(locked.actions[0].availability, Availability::Locked(CommandError::PrintNeedsPosition));
     }
 }

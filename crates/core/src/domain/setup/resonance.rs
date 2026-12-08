@@ -7,8 +7,8 @@ use super::catalog::{HelperId, INPUT_SHAPER_SECTION, StepId};
 use super::results::{ResultKey, SetupResults, StepResult};
 use crate::commands::SetupEffect;
 use crate::sources::PrinterStatus;
-use crate::sources::klipper::Setup;
 use crate::sources::klipper::commands::{MEASURE_AXES_NOISE, SHAPER_CALIBRATE};
+use crate::sources::klipper::{Setup, accelerometer_query};
 use std::collections::BTreeMap;
 
 /// The values the steps keep and show; per axis with `_x` or `_y` behind.
@@ -29,17 +29,21 @@ pub(super) fn resonance_detail(
     results: &SetupResults,
     detail: &mut StepDetail,
 ) {
-    let Some(resonance) = &setup.resonance else { return };
+    if !setup.resonance_tester {
+        return;
+    }
     let result = |step| results.get(&ResultKey { helper: HelperId::Resonances, step, target: None });
     match step {
         StepId::Accelerometer => {
-            // Neither moves anything (`resonance_tester.py` l.508-512).
-            if !resonance.chips.is_empty() {
-                let query = resonance.query_script();
-                detail.actions.push(action(ActionId::QueryAccelerometer, query, SetupEffect::Quiet, false, status));
+            // Neither moves anything, but both hold the toolhead: the query dwells 1 s (`adxl345.py` l.169-171), the
+            // noise measurement 2 s (`resonance_tester.py` l.508-511), so a print refuses them.
+            if !setup.accelerometers.is_empty() {
+                let queries: Vec<String> = setup.accelerometers.iter().map(|chip| accelerometer_query(chip)).collect();
+                let query = queries.join("\n");
+                detail.actions.push(action(ActionId::QueryAccelerometer, query, SetupEffect::Heats, false, status));
             }
             let noise = MEASURE_AXES_NOISE.to_owned();
-            detail.actions.push(action(ActionId::AxesNoise, noise, SetupEffect::Quiet, false, status));
+            detail.actions.push(action(ActionId::AxesNoise, noise, SetupEffect::Heats, false, status));
             if let Some(result) = result(StepId::Accelerometer) {
                 detail.computed.extend(result.values.iter().cloned());
                 if noise_is_high(result) {
@@ -71,11 +75,11 @@ fn shaper_values(result: &StepResult, detail: &mut StepDetail) {
     for axis in AXES {
         for name in [SHAPER_TYPE_VALUE, SHAPER_FREQ_VALUE] {
             let name = format!("{name}_{axis}");
-            if let Some(value) = value_of(result, &name) {
+            if let Some(value) = result.value(&name) {
                 detail.computed.push((name, value.to_owned()));
             }
         }
-        let suggested = value_of(result, &format!("{MAX_ACCEL_VALUE}_{axis}")).and_then(|value| value.parse().ok());
+        let suggested = result.number(&format!("{MAX_ACCEL_VALUE}_{axis}"));
         lowest = match (lowest, suggested) {
             (Some(lowest), Some(suggested)) => Some(f64::min(lowest, suggested)),
             (lowest, suggested) => lowest.or(suggested),
@@ -89,10 +93,6 @@ fn shaper_values(result: &StepResult, detail: &mut StepDetail) {
 
 fn noise_is_high(result: &StepResult) -> bool {
     result.values.iter().filter_map(|(_, value)| value.parse::<f64>().ok()).any(|noise| noise >= NOISE_SUSPECT)
-}
-
-fn value_of<'a>(result: &'a StepResult, name: &str) -> Option<&'a str> {
-    result.values.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
 }
 
 /// `Axes noise for xy-axis accelerometer: %.6f (x), %.6f (y), %.6f (z)` for each chip (`resonance_tester.py`
@@ -167,7 +167,7 @@ fn recommendation(line: &str) -> Option<(&str, &str, &str)> {
 mod tests {
     use super::*;
     use crate::commands::Command;
-    use crate::sources::klipper::{HomedAxes, ResonanceConfig};
+    use crate::sources::klipper::HomedAxes;
 
     const X_RUN: [&str; 6] = [
         "Testing axis x",
@@ -179,7 +179,7 @@ mod tests {
     ];
 
     fn setup() -> Setup {
-        Setup { resonance: Some(ResonanceConfig { chips: vec!["adxl345".into()] }), ..Setup::default() }
+        Setup { resonance_tester: true, accelerometers: vec!["adxl345".into()], ..Setup::default() }
     }
 
     fn detail(status: &PrinterStatus, step: StepId, results: &SetupResults) -> StepDetail {
@@ -192,7 +192,7 @@ mod tests {
     fn each_axis_keeps_its_shaper_and_the_suggestion_of_that_shaper() {
         let (key, result) = shaper_result(&X_RUN, &SetupResults::default(), 5).unwrap();
         assert_eq!(result.section.as_deref(), Some("input_shaper"));
-        let value = |name: &str| value_of(&result, name).map(str::to_owned);
+        let value = |name: &str| result.value(name).map(str::to_owned);
         assert_eq!(value("shaper_type_x").as_deref(), Some("mzv"));
         assert_eq!(value("shaper_freq_x").as_deref(), Some("53.8"));
         assert_eq!(value("max_accel_x").as_deref(), Some("8400"));
@@ -203,8 +203,8 @@ mod tests {
         ];
         let results = SetupResults([(key, result)].into());
         let (_, both) = shaper_result(&y_run, &results, 9).unwrap();
-        assert_eq!(value_of(&both, "shaper_type_x"), Some("mzv"), "the X run stays");
-        assert_eq!(value_of(&both, "max_accel_y"), Some("6100"));
+        assert_eq!(both.value("shaper_type_x"), Some("mzv"), "the X run stays");
+        assert_eq!(both.value("max_accel_y"), Some("6100"));
         assert!(shaper_result(&["Testing axis x"], &SetupResults::default(), 1).is_none());
     }
 

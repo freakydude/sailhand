@@ -312,6 +312,11 @@ impl Calibration {
     }
 
     /// Which probe the commands `QUERY_PROBE`, `PROBE` and `PROBE_ACCURACY` talk to, if the machine has one.
+    /// The `z_offset` of `[probe]` (a nozzle probe like the Eddy or load cell one has none in the fake).
+    pub fn switch_probe_z_offset(&self) -> f64 {
+        self.probe_z_offset
+    }
+
     pub fn probe_kind(&self) -> Option<ProbeKind> {
         if !self.probe {
             return None;

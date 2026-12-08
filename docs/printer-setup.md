@@ -169,6 +169,17 @@ and call it in `T<n>` after the head has changed:
 SET_ACTIVE_SPOOL ID={printer["gcode_macro T0"].spool_id}
 ```
 
+## Setup helpers
+
+Some helpers under Routines › Setup need Python packages in Klipper's environment (`~/klippy-env`), which a default
+install lacks:
+
+- Resonances (`SHAPER_CALIBRATE`): NumPy, see
+  [Software installation](https://www.klipper3d.org/Measuring_Resonances.html#software-installation).
+- Load cell: SciPy, only when the load cell probe uses the continuous tare filter, see
+  [Installing SciPy](https://www.klipper3d.org/Load_Cell.html#installing-scipy). Klipper's guide gives
+  `~/klippy-env/bin/pip install scipy`.
+
 ## Spoolman
 
 Moonraker books the extrusion on one active spool; this works in every setup once Spoolman is configured. The setups

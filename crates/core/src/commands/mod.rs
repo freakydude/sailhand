@@ -26,7 +26,8 @@ pub enum SetupEffect {
     Moves,
     /// Moves only the extruder: refused while the print moves, allowed in a pause.
     Extrudes,
-    /// Heats or blocks Klipper (a tuning run): refused while a print runs.
+    /// Heats, holds the toolhead (a tuning run, a sensor query) or changes how a print goes on: refused while a print
+    /// runs, pause included.
     Heats,
     /// Only asks or sets a value Klipper takes at once.
     Quiet,

@@ -100,6 +100,11 @@ impl Printer {
             let gcode = format!("{renamed} {{rawparams}}");
             sections.insert(format!("gcode_macro {name}"), json!({ "gcode": gcode, "rename_existing": renamed }));
         }
+        // Z homes over the probe where the Eddy or load cell probe is (`hardware_check::endstops_status` agrees).
+        sections.extend(crate::rails::config_sections(
+            self.profile.quad_gantry_level,
+            self.profile.eddy || self.profile.load_cell,
+        ));
         sections.extend(self.filament_sensor_sections());
         sections.extend(self.calibration.config_sections());
         for (name, section) in self.setup_config_sections() {

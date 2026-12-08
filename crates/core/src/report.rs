@@ -299,6 +299,7 @@ fn without_raw_config(answer: &Value) -> Value {
 fn detected(names: &[String], components: &[String], status: &Value, help: Option<&Value>) -> Value {
     let mut sources = Sources::detect(names, ServerComponents::from_names(components.iter().map(String::as_str)));
     sources.apply_settings(status.pointer("/configfile/settings"));
+    sources.apply_config(status.pointer("/configfile/config"));
     sources.apply_heaters(status.get("heaters"));
     if let Some(help) = help {
         sources.apply_help(help);

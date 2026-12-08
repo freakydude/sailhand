@@ -1,7 +1,8 @@
 //! The last result of each setup step, noticed from changes in the printer status.
 
 use super::catalog::{
-    AXIS_TWIST_SECTION, HelperId, StepId, TAP_Z_OFFSET, Z_OFFSET_SECTIONS, is_drift_section, is_eddy_section,
+    AXIS_TWIST_SECTION, BED_TILT_SECTION, DELTA_RADIUS, DELTA_STEPPERS, ENDSTOP_PHASE_PREFIX, HelperId,
+    LOAD_CELL_OPTIONS, PRINTER_SECTION, StepId, TAP_Z_OFFSET, Z_OFFSET_SECTIONS, is_drift_section, is_eddy_section,
 };
 use crate::domain::pid_tuning::pending_values;
 use crate::sources::PrinterStatus;
@@ -22,6 +23,18 @@ pub struct StepResult {
     pub at: i64,
     pub section: Option<String>,
     pub values: Vec<(String, String)>,
+}
+
+impl StepResult {
+    /// The value named `name`, as the step found it.
+    pub fn value(&self, name: &str) -> Option<&str> {
+        self.values.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
+    }
+
+    /// The value named `name` as a number.
+    pub fn number(&self, name: &str) -> Option<f64> {
+        self.value(name)?.parse().ok()
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -55,6 +68,8 @@ const MESH_PROFILE: &str = "profile";
 /// Highest minus lowest point of the mesh in mm.
 const MESH_RANGE: &str = "range";
 const MESH_RANGE_DECIMALS: usize = 3;
+/// The option `ENDSTOP_PHASE_CALIBRATE STEPPER=` leaves for `SAVE_CONFIG` (`endstop_phase.py` l.183-187).
+const TRIGGER_PHASE: &str = "trigger_phase";
 /// The value of an applied babystep that shifted the Eddy probe's table: the babystep, as no single option shows it.
 pub const TABLE_SHIFT: &str = "babystep";
 /// The option of the Eddy probe's table (`probe_eddy_current.py` `_save_calibration`).
@@ -162,8 +177,8 @@ fn result(
     (ResultKey { helper, step, target }, StepResult { at, section, values })
 }
 
-/// New or changed pending sections of a paper test, an applied babystep, an Eddy calibration or a PID tuning; other
-/// sections are none.
+/// New or changed pending sections of a paper test, an applied babystep, an Eddy calibration, a PID tuning, a load
+/// cell's calibration, the bed tilt, the delta values or an endstop phase; other sections are none.
 fn pending_results(
     previous: &Observed,
     current: &Observed,
@@ -175,27 +190,88 @@ fn pending_results(
     for pending in &current.pending {
         let Some(options) = pending.options.as_ref() else { continue };
         let section = pending.section.as_str();
-        if previous.options_of(section) == Some(options) {
+        let previous_options = previous.options_of(section);
+        if previous_options == Some(options) {
             continue;
         }
         let owned = Some(section.to_owned());
+        let rest;
+        let options: &[(String, String)] = if setup.load_cells.iter().any(|cell| cell == section) {
+            // The load cell probe's section holds the paper test's `z_offset` beside the load cell's calibration.
+            let (cell, others) = split_load_cell(options);
+            let (previous_cell, previous_others) = split_load_cell(previous_options.map_or(&[], Vec::as_slice));
+            if !cell.is_empty() && cell != previous_cell {
+                let target = Some(section.to_owned());
+                results.push(result(HelperId::LoadCell, StepId::Calibrate, target, now, owned.clone(), cell));
+            }
+            if others.is_empty() || others == previous_others {
+                continue;
+            }
+            rest = others;
+            &rest
+        } else {
+            options
+        };
         if Z_OFFSET_SECTIONS.contains(&section) {
             // Klipper's `Z_OFFSET_APPLY_*` writes the same option as the paper test; only the mode tells them apart.
             let step =
                 if previous.manual_probe || current.manual_probe { StepId::PaperTest } else { StepId::ApplyOffset };
-            results.push(result(HelperId::ZHeight, step, None, now, owned, options.clone()));
+            results.push(result(HelperId::ZHeight, step, None, now, owned, options.to_vec()));
         } else if is_drift_section(setup, section) {
             results.extend(drift_result(options, section, now));
         } else if section == AXIS_TWIST_SECTION {
-            results.push(result(HelperId::BedMesh, StepId::AxisTwist, None, now, owned, options.clone()));
+            results.push(result(HelperId::BedMesh, StepId::AxisTwist, None, now, owned, options.to_vec()));
         } else if is_eddy_section(setup, section) {
-            results.extend(eddy_results(previous.options_of(section), options, current.table_shift, now, section));
+            results.extend(eddy_results(previous_options, options, current.table_shift, now, section));
+        } else if section == BED_TILT_SECTION {
+            results.push(result(HelperId::Leveling, StepId::BedTilt, None, now, owned, options.to_vec()));
+        } else if section == PRINTER_SECTION && options.iter().any(|(option, _)| option == DELTA_RADIUS) {
+            let values = delta_values(options, current);
+            results.push(result(HelperId::Leveling, StepId::DeltaCalibrate, None, now, owned, values));
+        } else if section.starts_with(ENDSTOP_PHASE_PREFIX) {
+            let kept = kept_phases(current);
+            results.push(result(HelperId::EndstopPhase, StepId::PhaseCalibrate, None, now, owned, kept));
         } else if pending_values(status, section).is_some() {
             let target = Some(section.to_owned());
             results.push(result(HelperId::Heaters, StepId::Tune, target, now, owned, pid_options(options)));
         }
     }
     results
+}
+
+type Options = Vec<(String, String)>;
+
+/// A load cell's section split into what its calibration left and the rest.
+fn split_load_cell(options: &[(String, String)]) -> (Options, Options) {
+    options.iter().cloned().partition(|(option, _)| LOAD_CELL_OPTIONS.contains(&option.as_str()))
+}
+
+/// Each stepper whose phase waits for `SAVE_CONFIG`, with that phase: one step keeps any number of them, each in its
+/// own `[endstop_phase <stepper>]` (`endstop_phase.py` l.183-187).
+fn kept_phases(current: &Observed) -> Vec<(String, String)> {
+    let phase_of = |options: &Vec<(String, String)>| {
+        options.iter().find(|(option, _)| option == TRIGGER_PHASE).map(|(_, phase)| phase.clone())
+    };
+    current
+        .pending
+        .iter()
+        .filter_map(|pending| {
+            let stepper = pending.section.strip_prefix(ENDSTOP_PHASE_PREFIX)?;
+            Some((stepper.to_owned(), phase_of(pending.options.as_ref()?)?))
+        })
+        .collect()
+}
+
+/// `delta_radius` and each tower's values as `stepper_a.angle`; the towers wait beside `[printer]`
+/// (`kinematics/delta.py` l.220-228).
+fn delta_values(printer: &[(String, String)], current: &Observed) -> Vec<(String, String)> {
+    let mut values: Vec<(String, String)> =
+        printer.iter().filter(|(option, _)| option == DELTA_RADIUS).cloned().collect();
+    for stepper in DELTA_STEPPERS {
+        let options = current.options_of(stepper).into_iter().flatten();
+        values.extend(options.map(|(option, value)| (format!("{stepper}.{option}"), value.clone())));
+    }
+    values
 }
 
 /// The Eddy probe's section changed: an applied babystep (shifted table, new `tap_z_offset`) belongs to Z height,
@@ -667,5 +743,63 @@ mod tests {
         let mut watcher = watching(&setup, &PrinterStatus::default());
         let applied = PrinterStatus { leveling_applied: Some(true), ..PrinterStatus::default() };
         assert_eq!(watcher.observe(&setup, &applied, 110), [], "unknown before, not false");
+    }
+
+    #[test]
+    fn a_load_cell_calibration_is_the_load_cells_and_a_z_offset_beside_it_stays_z_heights() {
+        let setup = Setup { load_cells: vec!["load_cell_probe".into()], ..Setup::default() };
+        let mut watcher = watching(&setup, &PrinterStatus::default());
+        let calibrated = [("counts_per_gram", "73.03979"), ("reference_tare_counts", "-59803108")];
+        let accepted = with_pending(vec![pending("load_cell_probe", &calibrated)]);
+        let results = watcher.observe(&setup, &accepted, 120);
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].0, key(HelperId::LoadCell, StepId::Calibrate, Some("load_cell_probe")));
+        assert_eq!(results[0].1.values, values(&calibrated));
+
+        let with_offset = [calibrated[0], calibrated[1], ("z_offset", "-0.100")];
+        let paper_test = with_pending(vec![pending("load_cell_probe", &with_offset)]);
+        let results = watcher.observe(&setup, &paper_test, 130);
+        assert_eq!(results.len(), 1, "the calibration did not change");
+        assert_eq!(results[0].0, key(HelperId::ZHeight, StepId::ApplyOffset, None));
+        assert_eq!(results[0].1.values, values(&[("z_offset", "-0.100")]));
+    }
+
+    #[test]
+    fn bed_tilt_delta_and_endstop_phase_results_come_from_their_pending_sections() {
+        let setup = Setup::default();
+        let mut watcher = watching(&setup, &PrinterStatus::default());
+        let tilt = [("x_adjust", "0.000123"), ("y_adjust", "-0.000200"), ("z_adjust", "0.120000")];
+        let results = watcher.observe(&setup, &with_pending(vec![pending("bed_tilt", &tilt)]), 140);
+        assert_eq!(results[0].0, key(HelperId::Leveling, StepId::BedTilt, None));
+        assert_eq!(results[0].1.values, values(&tilt));
+
+        let delta = with_pending(vec![
+            pending("printer", &[("delta_radius", "174.250000")]),
+            pending("stepper_a", &[("angle", "210.1"), ("arm_length", "217.0"), ("position_endstop", "300.2")]),
+            pending("delta_calibrate", &[("height0", "0.0")]),
+        ]);
+        let results = watcher.observe(&setup, &delta, 150);
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].0, key(HelperId::Leveling, StepId::DeltaCalibrate, None));
+        assert_eq!(
+            results[0].1.values,
+            values(&[
+                ("delta_radius", "174.250000"),
+                ("stepper_a.angle", "210.1"),
+                ("stepper_a.arm_length", "217.0"),
+                ("stepper_a.position_endstop", "300.2")
+            ])
+        );
+
+        let phase = with_pending(vec![pending("endstop_phase stepper_z", &[("trigger_phase", "7/64")])]);
+        let results = watcher.observe(&setup, &phase, 160);
+        assert_eq!(results[0].0, key(HelperId::EndstopPhase, StepId::PhaseCalibrate, None), "the step has no target");
+        let both = with_pending(vec![
+            pending("endstop_phase stepper_z", &[("trigger_phase", "7/64")]),
+            pending("endstop_phase stepper_z1", &[("trigger_phase", "12/64")]),
+        ]);
+        let results = watcher.observe(&setup, &both, 170);
+        let kept = [("stepper_z".to_owned(), "7/64".to_owned()), ("stepper_z1".to_owned(), "12/64".to_owned())];
+        assert_eq!(results[0].1.values, kept, "one result keeps every stepper");
     }
 }

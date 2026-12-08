@@ -50,6 +50,8 @@ pub use motion::{Axis, Bed, BedPoint, HomedAxes, Motion};
 pub use pending::{PendingMoves, PendingTargets};
 pub(crate) use setup::HEATERS_LISTS;
 pub use setup::{DRIFT_PREFIX, Setup, ZReference, command_names, lists_command, renamed_builtins, tool_commands};
-pub use setup_config::{ExtruderConfig, ResonanceConfig};
+pub use setup_config::{
+    ExtruderConfig, ProbeKind, accelerometer_query, is_load_cell_probe, load_cell_name, load_cell_section,
+};
 pub(in crate::sources) use status::KlipperParts;
 pub use status::{Activity, KlippyState, label};

@@ -521,7 +521,6 @@ impl fmt::Display for CommandError {
 
 impl std::error::Error for CommandError {}
 
-pub(crate) use motion::STEPPERS;
 pub(crate) use respond::{DEMO_BED_CLEAR_PROMPT, DEMO_BUTTONS_PROMPT, DEMO_HEAT_SOAK, DEMO_HEAT_SOAK_BODY};
 pub(crate) use setup::{Bound, float_param, int_param};
 

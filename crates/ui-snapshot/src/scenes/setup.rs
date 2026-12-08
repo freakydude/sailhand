@@ -1,9 +1,10 @@
 //! The Setup tab of the Routines page for the helpers without a bed: the extruder's rotation distance and the input
-//! shaper. Their results come from the console, so each scene waits for the step's result line in the list.
+//! shaper, and the hardware check, probe, load cell, bed tilt and endstop phase helpers. Their results come from the console, so each scene waits for the step's result line in the list.
 
 use crate::session::Session;
 use sailhand::{Actions, Printer};
 use sailhand_core::Command;
+use sailhand_core::sources::klipper::{Axis, ProbeKind, Setup};
 use slint::{ComponentHandle, Model};
 use std::time::{Duration, Instant};
 
@@ -11,6 +12,12 @@ use std::time::{Duration, Instant};
 const EXTRUDE_TEMPERATURE_C: f64 = 220.0;
 /// What is left to the mark after extruding: 3 mm short of the 100 mm asked for, so the step works out a new value.
 const REST_TO_MARK_MM: f64 = 23.0;
+/// How far the nozzle is moved off the probe's point before its position is read (mm).
+const NOZZLE_SHIFT_MM: f64 = 20.0;
+/// Homings before the endstop phase report: Klipper's guide asks for at least five.
+const HOMINGS: usize = 5;
+/// A known weight on the load cell (g), within Klipper's 50 to 25000 g (`load_cell.py` l.239).
+const CALIBRATION_WEIGHT_G: f64 = 500.0;
 /// The slow extrusion and a sweep of one axis take a while even sped up.
 const RESULT_LIMIT: Duration = Duration::from_secs(120);
 
@@ -19,9 +26,123 @@ pub(super) fn setup(session: &mut Session) -> Result<(), String> {
     if !klipper.extruders.is_empty() {
         extruder(session)?;
     }
-    if klipper.resonance.is_some() {
+    if klipper.resonance_tester && !klipper.accelerometers.is_empty() {
         resonances(session)?;
     }
+    if !klipper.steppers.is_empty() || klipper.endstops || klipper.probe_kind.is_some() {
+        hardware_check(session, &klipper)?;
+    }
+    if let Some(load_cell) = klipper.load_cells.first() {
+        load_cell_helper(session, load_cell, klipper.probe_kind == Some(ProbeKind::LoadCell))?;
+    }
+    // A fresh load cell probe refuses probing until it is calibrated, which the fake cannot finish from here.
+    if klipper.probe_kind.is_some_and(|kind| kind != ProbeKind::LoadCell) {
+        probe(session, &klipper)?;
+    }
+    if klipper.calibration.bed_tilt {
+        home(session)?;
+        session.open_setup("leveling/bed_tilt/");
+        action(session, "bed_tilt");
+        wait_for_result(session, "bed_tilt")?;
+        session.capture("setup-bed-tilt")?;
+    }
+    if klipper.calibration.endstop_phase {
+        endstop_phase(session)?;
+    }
+    Ok(())
+}
+
+fn home(session: &mut Session) -> Result<(), String> {
+    session.service.send(Command::Home { x: true, y: true, z: true });
+    session.wait_until("homed", |snapshot| snapshot.status.motion.homed.all())
+}
+
+/// Endstops queried, the first stepper buzzed, the probe queried (with the BLTouch's pin buttons).
+fn hardware_check(session: &mut Session, klipper: &Setup) -> Result<(), String> {
+    if klipper.endstops {
+        session.open_setup("hardware_check/endstops/");
+        action(session, "query_endstops");
+        wait_for_result(session, "endstops")?;
+        session.capture("setup-hardware-endstops")?;
+    }
+    if let Some(stepper) = klipper.steppers.first() {
+        session.open_setup("hardware_check/steppers/");
+        action(session, &format!("buzz:{stepper}"));
+        session.pump(Duration::from_secs(3));
+        session.capture("setup-hardware-steppers")?;
+    }
+    if klipper.probe_kind.is_some_and(ProbeKind::answers_query) {
+        session.open_setup("hardware_check/probe_check/");
+        action(session, "query_probe");
+        wait_for_result(session, "probe_check")?;
+        session.capture("setup-hardware-probe")?;
+    }
+    Ok(())
+}
+
+/// The accuracy test, then the X/Y offset by hand steps: centre, probe, lift, move a little, read the nozzle.
+fn probe(session: &mut Session, klipper: &Setup) -> Result<(), String> {
+    home(session)?;
+    session.open_setup("probe/probe_accuracy/");
+    action(session, "probe_accuracy");
+    wait_for_result(session, "probe_accuracy")?;
+    session.capture("setup-probe-accuracy")?;
+
+    if klipper.probe_kind.is_some_and(ProbeKind::has_xy_offset) {
+        session.open_setup("probe/probe_offset/");
+        action(session, "centre_nozzle");
+        session.pump(Duration::from_secs(3));
+        action(session, "probe_point");
+        wait_for_result(session, "probe_offset")?;
+        action(session, "lift_z");
+        session.pump(Duration::from_secs(2));
+        session.service.send(Command::Jog { axis: Axis::X, distance: NOZZLE_SHIFT_MM });
+        session.service.send(Command::Jog { axis: Axis::Y, distance: NOZZLE_SHIFT_MM });
+        session.pump(Duration::from_secs(2));
+        action(session, "nozzle_here");
+        wait_for_value(session, "x_offset")?;
+        session.capture("setup-probe-offset")?;
+    }
+    Ok(())
+}
+
+/// Diagnose, the start of the calibration and, for a load cell probe, a test tap.
+fn load_cell_helper(session: &mut Session, target: &str, probe: bool) -> Result<(), String> {
+    let path = |step: &str| format!("load_cell/{step}/{target}");
+    session.open_setup(&path("diagnose"));
+    action(session, "load_cell_diagnose");
+    wait_for_result(session, "diagnose")?;
+    session.capture("setup-load-cell-diagnose")?;
+
+    session.open_setup(&path("calibrate"));
+    action(session, "load_cell_calibrate");
+    wait_for_action(session, "load_cell_tare")?;
+    action(session, "load_cell_tare");
+    input(session, "load_grams", CALIBRATION_WEIGHT_G);
+    session.capture("setup-load-cell-calibrate")?;
+    action(session, "load_cell_grams");
+    action(session, "load_cell_accept");
+
+    if probe {
+        session.open_setup(&path("test_tap"));
+        action(session, "test_tap");
+        wait_for_result(session, "test_tap")?;
+        session.capture("setup-load-cell-tap")?;
+    }
+    Ok(())
+}
+
+/// Home a few times, read the phases, then the page that keeps one.
+fn endstop_phase(session: &mut Session) -> Result<(), String> {
+    for _ in 0..HOMINGS {
+        home(session)?;
+    }
+    session.open_setup("endstop_phase/phase_report/");
+    action(session, "phase_report");
+    wait_for_result(session, "phase_report")?;
+    session.capture("setup-endstop-phase")?;
+    session.open_setup("endstop_phase/phase_calibrate/");
+    session.capture("setup-endstop-phase-keep")?;
     Ok(())
 }
 
@@ -64,6 +185,31 @@ fn resonances(session: &mut Session) -> Result<(), String> {
     action(session, "shaper_x");
     wait_for_result(session, "shaper")?;
     session.capture("setup-resonance-shaper")?;
+    Ok(())
+}
+
+/// Pumps until the open step's value table has a row named `name`.
+fn wait_for_value(session: &mut Session, name: &str) -> Result<(), String> {
+    wait_for(session, name, |session| {
+        session.window.global::<Printer>().get_setup_values().iter().any(|value| value.name == name)
+    })
+}
+
+/// Pumps until the open step offers the button `key`.
+fn wait_for_action(session: &mut Session, key: &str) -> Result<(), String> {
+    wait_for(session, key, |session| {
+        session.window.global::<Printer>().get_setup_actions().iter().any(|action| action.key == key)
+    })
+}
+
+fn wait_for(session: &mut Session, what: &str, done: impl Fn(&Session) -> bool) -> Result<(), String> {
+    let deadline = Instant::now() + RESULT_LIMIT;
+    while !done(session) {
+        if Instant::now() > deadline {
+            return Err(format!("timed out waiting for {what}"));
+        }
+        session.pump(Duration::from_millis(100));
+    }
     Ok(())
 }
 

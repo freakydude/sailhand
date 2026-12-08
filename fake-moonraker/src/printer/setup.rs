@@ -5,7 +5,7 @@
 use super::*;
 use crate::calibration::CalibrationCommand;
 use crate::endstop_phase::EndstopPhases;
-use crate::gcode::{Bound, STEPPERS, SetupCommand, float_param, int_param};
+use crate::gcode::{Bound, SetupCommand, float_param, int_param};
 use crate::hardware_check::{self, ProbeKind};
 use crate::load_cell::{self, LoadCell, Reply};
 use crate::resonances::{self, ShaperRequest};
@@ -61,7 +61,8 @@ impl Printer {
                 self.set_rotation_distance(&line, extruder.as_deref(), distance.as_deref())
             }
             SetupCommand::StepperBuzz { line, stepper } => {
-                let mut names: Vec<String> = STEPPERS.iter().map(|name| (*name).to_owned()).collect();
+                let mut names: Vec<String> =
+                    crate::rails::names(self.profile.quad_gantry_level).iter().map(|name| (*name).to_owned()).collect();
                 names.extend(self.extruder_names());
                 self.setup.wait_seconds += hardware_check::stepper_buzz(stepper.as_deref(), &line, &names)?;
                 Ok(())
@@ -80,6 +81,7 @@ impl Printer {
                 let kind = self.probe_kind("PROBE")?;
                 let lines = hardware_check::probe(kind, self.homed, self.position)?;
                 self.responses.extend(lines);
+                self.position[2] = hardware_check::probe_end_z(self.trigger_z_offset(kind));
                 self.setup.wait_seconds += 2.0;
                 Ok(())
             }
@@ -332,6 +334,14 @@ impl Printer {
         self.calibration.probe_kind().ok_or_else(|| unknown_command(command))
     }
 
+    /// The probe's `z_offset` (`manual_probe.py` l.18-22): only the switch probe (`[probe]`, `[bltouch]`) has one.
+    fn trigger_z_offset(&self, kind: ProbeKind) -> f64 {
+        match kind {
+            ProbeKind::Switch { .. } => self.calibration.switch_probe_z_offset(),
+            ProbeKind::Eddy { .. } | ProbeKind::LoadCell { .. } => 0.0,
+        }
+    }
+
     fn require_resonance_tester(&self, command: &str) -> Result<(), CommandError> {
         if self.profile.resonance_tester { Ok(()) } else { Err(unknown_command(command)) }
     }
@@ -346,6 +356,7 @@ impl Printer {
         let result = hardware_check::probe_accuracy(kind, samples, self.homed, self.position, &mut console);
         self.responses.extend(console);
         self.setup.wait_seconds += result?;
+        self.position[2] = hardware_check::probe_accuracy_end_z(samples, self.trigger_z_offset(kind));
         Ok(())
     }
 
@@ -359,10 +370,31 @@ impl Printer {
         if self.profile.endstop_phase {
             objects.insert("endstop_phase".to_owned(), self.setup.endstop_phase.status());
         }
+        if self.setup.load_cell.is_some() {
+            objects.insert("gcode".to_owned(), self.gcode_status());
+        }
         // The load cell probe is one object: the probe's status with the cell's and the last tap's (`lp l.719-724`).
         if let (Some(cell), Some(Value::Object(probe))) = (&self.setup.load_cell, objects.get_mut("probe")) {
             probe.extend(cell.status());
         }
+        // Klipper lists it under its section too, as every loaded object with a status (`klippy.py` l.112,
+        // `webhooks.py` l.483-486); the core finds the load cell by it before subscribing.
+        if self.setup.load_cell.is_some()
+            && let Some(probe) = objects.get("probe").cloned()
+        {
+            objects.insert("load_cell_probe".to_owned(), probe);
+        }
+    }
+
+    /// The `gcode` object (`klippy/gcode.py` l.176-183): `commands` maps each command the dispatcher has to `{}` or, with a help
+    /// text, `{ "help": ... }`. Published only where Sailhand reads it (a printer with a load cell, whose
+    /// `TARE`/`CALIBRATE`/`ACCEPT`/`ABORT` exist only while `LOAD_CELL_CALIBRATE` waits, `load_cell.py` l.173-195). Klipper lists
+    /// every command; the fake lists the ones `printer.gcode.help` gets from the printer (`eddy_commands`), the same
+    /// source, so both agree on the mode.
+    fn gcode_status(&self) -> Value {
+        let commands: Map<String, Value> =
+            self.eddy_commands().into_iter().map(|(name, help)| (name.to_owned(), json!({ "help": help }))).collect();
+        json!({ "commands": commands })
     }
 
     /// `[resonance_tester]` and `[adxl345]`, only on a machine that has them.

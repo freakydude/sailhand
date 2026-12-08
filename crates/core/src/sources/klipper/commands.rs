@@ -53,6 +53,41 @@ pub const SHAPER_CALIBRATE: &str = "SHAPER_CALIBRATE";
 pub const MEASURE_AXES_NOISE: &str = "MEASURE_AXES_NOISE";
 /// Registered for each accelerometer (`klippy/extras/adxl345.py` l.116-139).
 pub const ACCELEROMETER_QUERY: &str = "ACCELEROMETER_QUERY";
+/// Registered with the first endstop of a rail (`klippy/extras/query_endstops.py` l.17-18, `klippy/stepper.py`
+/// l.338-339).
+pub const QUERY_ENDSTOPS: &str = "QUERY_ENDSTOPS";
+/// Registered for every stepper with its full section name as `STEPPER=` (`klippy/extras/force_move.py` l.48-55).
+pub const STEPPER_BUZZ: &str = "STEPPER_BUZZ";
+/// Registered with every probe (`klippy/extras/probe.py` l.47-67).
+pub const QUERY_PROBE: &str = "QUERY_PROBE";
+pub const PROBE: &str = "PROBE";
+pub const PROBE_ACCURACY: &str = "PROBE_ACCURACY";
+/// Registered with `[bltouch]` (`klippy/extras/bltouch.py` l.66-69).
+pub const BLTOUCH_DEBUG: &str = "BLTOUCH_DEBUG";
+/// Reports the position in every coordinate system (`klippy/extras/gcode_move.py` l.263-291).
+pub const GET_POSITION: &str = "GET_POSITION";
+/// Registered for each load cell with `LOAD_CELL=<last word of its section>` (`klippy/extras/load_cell.py` l.61-84).
+pub const LOAD_CELL_DIAGNOSTIC: &str = "LOAD_CELL_DIAGNOSTIC";
+pub const LOAD_CELL_CALIBRATE: &str = "LOAD_CELL_CALIBRATE";
+/// Registered only while `LOAD_CELL_CALIBRATE` waits, beside `ACCEPT` and `ABORT` (`klippy/extras/load_cell.py`
+/// l.173-180).
+pub const LOAD_CELL_TARE: &str = "TARE";
+pub const LOAD_CELL_GRAMS: &str = "CALIBRATE";
+/// Registered with `[load_cell_probe]` (`klippy/extras/load_cell_probe.py` l.629-633).
+pub const LOAD_CELL_TEST_TAP: &str = "LOAD_CELL_TEST_TAP";
+/// Registered with `[bed_tilt]` that has `points` (`klippy/extras/bed_tilt.py` l.18-19, l.55-57).
+pub const BED_TILT_CALIBRATE: &str = "BED_TILT_CALIBRATE";
+/// Registered with `[delta_calibrate]` (`klippy/extras/delta_calibrate.py` l.123-124).
+pub const DELTA_CALIBRATE: &str = "DELTA_CALIBRATE";
+/// Registered with `[endstop_phase]` or any `[endstop_phase <stepper>]` (`klippy/extras/endstop_phase.py` l.67,
+/// l.138-140).
+pub const ENDSTOP_PHASE_CALIBRATE: &str = "ENDSTOP_PHASE_CALIBRATE";
+
+/// A parameter value Klipper reads as one: its extended commands split like a shell, so a name with a space
+/// (`extruder_stepper belt`) goes in quotes (`klippy/gcode.py` l.266-274).
+pub fn parameter_value(value: &str) -> String {
+    if value.contains(char::is_whitespace) { format!("\"{value}\"") } else { value.to_owned() }
+}
 
 /// Runs a G-code script, Klipper's own or that of a plugin or macro.
 pub fn run_gcode(script: impl Into<String>) -> Call {

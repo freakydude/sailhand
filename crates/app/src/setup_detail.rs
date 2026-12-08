@@ -3,14 +3,15 @@
 
 use crate::format;
 use crate::{SetupActionItem, SetupInputItem};
-use sailhand_core::domain::setup::{ActionId, Availability, InputId, StepAction, StepInput, StepNote};
+use sailhand_core::domain::setup::{ActionId, Availability, InputId, StepAction, StepInput, StepNote, action_key};
+use sailhand_core::sources::klipper::label;
 
 /// A button with its label, icon word and, where the core asks first, the question.
 pub fn action_item(action: &StepAction) -> SetupActionItem {
     let (title, text, button) = confirmation(action.id).filter(|_| action.confirm).unwrap_or_default();
     SetupActionItem {
-        key: action.id.key().into(),
-        label: action_label(action.id).into(),
+        key: action_key(action).into(),
+        label: action_label(action).into(),
         icon: action_icon(action.id).into(),
         enabled: action.availability == Availability::Ready,
         confirm_title: title.into(),
@@ -19,7 +20,16 @@ pub fn action_item(action: &StepAction) -> SetupActionItem {
     }
 }
 
-fn action_label(id: ActionId) -> &'static str {
+/// The button's text; one of several of a kind (a stepper, an accelerometer) is named by its subject.
+fn action_label(action: &StepAction) -> String {
+    let subject = action.subject.as_deref().map(label);
+    match (action.id, subject) {
+        (ActionId::Buzz | ActionId::QueryAccelerometer | ActionId::PhaseCalibrate, Some(subject)) => subject,
+        (id, _) => fixed_label(id).to_owned(),
+    }
+}
+
+fn fixed_label(id: ActionId) -> &'static str {
     match id {
         ActionId::TwistX => "Measure X",
         ActionId::TwistY => "Measure Y",
@@ -47,6 +57,25 @@ fn action_label(id: ActionId) -> &'static str {
         ActionId::AxesNoise => "Noise",
         ActionId::ShaperX => "Measure X",
         ActionId::ShaperY => "Measure Y",
+        ActionId::QueryEndstops | ActionId::QueryProbe => "Query",
+        ActionId::Buzz => "Buzz",
+        ActionId::PinDown => "Pin down",
+        ActionId::PinUp => "Pin up",
+        ActionId::TouchMode => "Touch mode",
+        ActionId::ProbeAccuracy => "Accuracy",
+        ActionId::ProbePoint => "Probe",
+        ActionId::LiftZ => "Lift Z",
+        ActionId::NozzleHere => "Nozzle on mark",
+        ActionId::LoadCellDiagnose => "Diagnose",
+        ActionId::LoadCellCalibrate => "Start",
+        ActionId::LoadCellTare => "Tare",
+        ActionId::LoadCellGrams => "Calibrate",
+        ActionId::LoadCellAccept => "Accept",
+        ActionId::LoadCellAbort => "Abort",
+        ActionId::TestTap => "Test tap",
+        ActionId::BedTilt | ActionId::DeltaCalibrate => "Measure",
+        ActionId::PhaseReport => "Read phases",
+        ActionId::PhaseCalibrate => "Keep phase",
     }
 }
 
@@ -60,8 +89,29 @@ fn action_icon(id: ActionId) -> &'static str {
         ActionId::DriftStart | ActionId::Heat | ActionId::HeatOff => "heat",
         ActionId::Extrude => "extrude",
         ActionId::SetRotation | ActionId::SetRotationAgain => "set",
-        ActionId::QueryAccelerometer | ActionId::AxesNoise | ActionId::ShaperX | ActionId::ShaperY => "run",
-        ActionId::DriveCurrent
+        ActionId::QueryAccelerometer
+        | ActionId::AxesNoise
+        | ActionId::ShaperX
+        | ActionId::ShaperY
+        | ActionId::QueryEndstops
+        | ActionId::QueryProbe
+        | ActionId::LiftZ
+        | ActionId::NozzleHere
+        | ActionId::LoadCellDiagnose
+        | ActionId::LoadCellCalibrate
+        | ActionId::LoadCellAbort
+        | ActionId::PhaseReport => "run",
+        ActionId::Buzz => "buzz",
+        ActionId::LoadCellTare | ActionId::LoadCellGrams | ActionId::LoadCellAccept | ActionId::PhaseCalibrate => "set",
+        ActionId::PinDown
+        | ActionId::PinUp
+        | ActionId::TouchMode
+        | ActionId::ProbeAccuracy
+        | ActionId::ProbePoint
+        | ActionId::TestTap
+        | ActionId::BedTilt
+        | ActionId::DeltaCalibrate
+        | ActionId::DriveCurrent
         | ActionId::CentreNozzle
         | ActionId::CentreSensor
         | ActionId::PaperTest
@@ -140,6 +190,25 @@ pub fn note_text(note: StepNote) -> &'static str {
         StepNote::ShaperRisk => "Strong vibrations. Emergency stop at hand; do not repeat often.",
         StepNote::HomeFirst => "Home X and Y first.",
         StepNote::MaxAccelByHand => "Set max_accel in [printer] by hand, at most the value shown.",
+        StepNote::EndstopsByHand => "Off the endstops all read open; press one at a time and query again.",
+        StepNote::EndstopsNotLoadCellProbe => "Z homes on the load cell probe: it always reads open here.",
+        StepNote::BuzzMidway => "Move the axis to the middle first; the motor moves 1 mm ten times.",
+        StepNote::BuzzNoFilament => "Buzz an extruder only without filament in it.",
+        StepNote::BlTouchOrder => "Pin down, touch mode, query; push the pin up, query; pin up.",
+        StepNote::ProbeRangeHigh => "A range above 0.025 mm is too coarse for bed leveling.",
+        StepNote::ProbeOffsetSteps => "Mark the bed, probe it, lift Z, put the nozzle on the mark.",
+        StepNote::ProbeOffsetByHand => "Enter x_offset and y_offset in the probe's section, then RESTART.",
+        StepNote::LoadCellSaturated => "Saturated samples: the load cell sees more force than it can measure.",
+        StepNote::LoadCellWiring => "One unique value: very likely a wiring issue.",
+        StepNote::LoadCellCalibrateSteps => "Remove all load and tare, put a known weight on, enter it, accept.",
+        StepNote::LoadCellNozzle => "Nozzle at about 140 °C, clean and not oozing.",
+        StepNote::TiltRedoZOffset => "After a tilt change measure the Z offset and any bed mesh again.",
+        StepNote::DeltaAfterSave => "Delta values take effect after SAVE_CONFIG.",
+        StepNote::PhaseHomeOften => "Home at least five times from different places first.",
+        StepNote::PhaseNoStats => "Klipper has no phases yet: home at least once.",
+        StepNote::PhaseReportFirst => "Read the phases first; they name the steppers to keep.",
+        StepNote::PhaseNotWithProbeEndstop => "Z homes on the probe: its phase is not valid.",
+        StepNote::PhaseSaveDropsOptions => "SAVE_CONFIG replaces the whole [endstop_phase] section; restart after.",
     }
 }
 
@@ -150,10 +219,12 @@ pub fn input_item(input: &StepInput) -> SetupInputItem {
         InputId::ExtrudeTemperature => ("Nozzle", "°C", 0),
         InputId::ExtrudeLength => ("Length", "mm", 0),
         InputId::RestToMark => ("Left to mark", "mm", 1),
+        InputId::LoadGrams => ("Weight", "g", 0),
     };
     let shown = |value: f64| match input.id {
         InputId::DriftTarget | InputId::ExtrudeTemperature => format::temperature(value, 0),
         InputId::ExtrudeLength | InputId::RestToMark => format::path_distance(value),
+        InputId::LoadGrams => format::filament_weight(value),
     };
     SetupInputItem {
         key: input.id.key().into(),
@@ -187,5 +258,39 @@ mod tests {
         let item = input_item(&input);
         assert_eq!((item.unit.as_str(), item.decimals), ("mm", 1));
         assert_eq!(item.shown, format::path_distance(23.5));
+    }
+
+    fn action(id: ActionId, subject: Option<&str>) -> StepAction {
+        StepAction {
+            id,
+            subject: subject.map(str::to_owned),
+            command: sailhand_core::Command::RunGcode { script: String::new() },
+            availability: Availability::Ready,
+            confirm: false,
+        }
+    }
+
+    #[test]
+    fn a_buzz_button_is_keyed_and_named_by_its_stepper() {
+        let x = action_item(&action(ActionId::Buzz, Some("stepper_x")));
+        let y = action_item(&action(ActionId::Buzz, Some("stepper_y")));
+        assert_eq!((x.key.as_str(), x.label.as_str(), x.icon.as_str()), ("buzz:stepper_x", "Stepper X", "buzz"));
+        assert_eq!(y.key.as_str(), "buzz:stepper_y");
+        assert_eq!(action_item(&action(ActionId::QueryAccelerometer, None)).label, "Query");
+        assert_eq!(action_item(&action(ActionId::QueryAccelerometer, Some("lis2dw toolhead"))).label, "Toolhead");
+    }
+
+    #[test]
+    fn every_note_reads_as_one_short_sentence() {
+        assert_eq!(note_text(StepNote::PhaseNotWithProbeEndstop), "Z homes on the probe: its phase is not valid.");
+        assert!(note_text(StepNote::EndstopsByHand).len() <= 75);
+    }
+
+    #[test]
+    fn the_calibration_weight_is_entered_in_whole_grams() {
+        let input = StepInput { id: InputId::LoadGrams, value: Some(500.0), min: Some(50.0), max: Some(25000.0) };
+        let item = input_item(&input);
+        assert_eq!((item.label.as_str(), item.unit.as_str(), item.decimals), ("Weight", "g", 0));
+        assert_eq!(item.shown, format::filament_weight(500.0));
     }
 }

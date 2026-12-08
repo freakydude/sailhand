@@ -25,6 +25,7 @@ pub mod machine;
 pub mod pid_tuning;
 pub mod print_objects;
 pub mod printer;
+pub mod rails;
 pub mod resonances;
 pub mod rotation_distance;
 pub mod server;

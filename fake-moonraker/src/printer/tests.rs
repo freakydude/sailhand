@@ -1389,7 +1389,9 @@ fn the_hardware_checks_answer_like_klipper() {
     assert_eq!(error.message(), "Must home before probe");
     assert!(voron.take_console()[0].starts_with("// PROBE_ACCURACY at X:0.000 Y:0.000 Z:0.000 (samples=5 "));
     run(&mut voron, "G28\nPROBE_ACCURACY").unwrap();
-    assert!(voron.take_console()[1].starts_with("// probe accuracy results: maximum "));
+    let console = voron.take_console();
+    assert!(console[1].starts_with("// probe: at ") && console.len() == 12, "{console:?}");
+    assert!(console[11].starts_with("// probe accuracy results: maximum "));
     run(&mut voron, "PROBE").unwrap();
     assert!(voron.take_console()[1].starts_with("// Result: at "));
     assert_eq!(
@@ -1568,4 +1570,62 @@ fn the_load_cell_tool_registers_its_commands_only_while_it_runs() {
 
     run(&mut printer, "LOAD_CELL_CALIBRATE\nABORT").unwrap();
     assert_eq!(printer.take_console().last().unwrap(), "// Load cell calibration aborted");
+}
+
+#[test]
+fn the_load_cell_probe_is_listed_under_its_section_and_as_the_probe() {
+    let names = Printer::with_profile(1.0, MachineProfile::load_cell()).object_names();
+    assert!(["load_cell_probe", "probe", "gcode"].iter().all(|name| names.iter().any(|listed| listed == name)));
+}
+
+#[test]
+fn the_gcode_object_lists_the_load_cell_tool_commands_only_while_it_runs() {
+    let mut printer = Printer::with_profile(1.0, MachineProfile::load_cell());
+    let has = |printer: &Printer, name: &str| printer.status()["gcode"]["commands"].get(name).is_some();
+    assert!(has(&printer, "LOAD_CELL_CALIBRATE") && !has(&printer, "TARE"));
+    run(&mut printer, "LOAD_CELL_CALIBRATE").unwrap();
+    assert!(["TARE", "CALIBRATE", "ACCEPT", "ABORT"].iter().all(|name| has(&printer, name)));
+    assert_eq!(printer.status()["gcode"]["commands"]["TARE"]["help"], "Tare the load cell");
+    run(&mut printer, "TARE\nCALIBRATE GRAMS=500\nACCEPT").unwrap();
+    assert!(!has(&printer, "TARE"));
+    run(&mut printer, "LOAD_CELL_CALIBRATE\nABORT").unwrap();
+    assert!(!has(&printer, "TARE"));
+    assert!(Printer::with_profile(1.0, MachineProfile::voron()).status().get("gcode").is_none());
+}
+
+#[test]
+fn the_rails_have_stepper_sections_with_pins_and_endstops() {
+    let pin = |printer: &Printer, section: &str, option: &str| settings_of(printer, section)[option].clone();
+    let voron = Printer::with_profile(1.0, MachineProfile::voron());
+    assert_eq!(pin(&voron, "stepper_x", "step_pin"), "PF0");
+    assert_eq!(pin(&voron, "stepper_z3", "step_pin"), "z:PA4");
+    assert_eq!(pin(&voron, "stepper_z", "endstop_pin"), "probe:z_virtual_endstop");
+    assert!(settings_of(&voron, "stepper_z1").is_object());
+    assert!(settings_of(&voron, "stepper_z1").get("endstop_pin").is_none());
+    let load_cell = Printer::with_profile(1.0, MachineProfile::load_cell());
+    assert_eq!(pin(&load_cell, "stepper_z", "endstop_pin"), "probe:z_virtual_endstop");
+    let basic = Printer::with_profile(1.0, MachineProfile::basic());
+    assert_eq!(pin(&basic, "stepper_z", "endstop_pin"), "!P1.27");
+    assert!(basic.configfile_json()["settings"].get("stepper_z1").is_none());
+    let bltouch = Printer::with_profile(1.0, MachineProfile::bltouch());
+    assert_eq!(pin(&bltouch, "stepper_z", "endstop_pin"), "!P1.27");
+    assert_eq!(pin(&bltouch, "stepper_z", "position_endstop"), 0.0);
+    assert!(run(&mut Printer::with_profile(1.0, MachineProfile::basic()), "STEPPER_BUZZ STEPPER=stepper_z1").is_err());
+}
+
+#[test]
+fn probe_leaves_the_toolhead_at_the_triggered_z() {
+    let mut printer = Printer::with_profile(1.0, MachineProfile::basic());
+    run(&mut printer, "G28").unwrap();
+    printer.take_console();
+    run(&mut printer, "PROBE").unwrap();
+    let console = printer.take_console();
+    assert!(console[0].starts_with("// probe: at ") && console[1].starts_with("// Result: at "), "{console:?}");
+    // Contact height 0.0125 plus the probe's z_offset 1.0 (`manual_probe.py` l.18-22).
+    assert_eq!(printer.status()["toolhead"]["position"][2], 1.013); // 1.0125 rounded to three places
+    run(&mut printer, "GET_POSITION").unwrap();
+    assert!(printer.take_console()[0].contains("toolhead: X:"), "GET_POSITION shows the probed Z");
+    run(&mut printer, "PROBE_ACCURACY SAMPLES=2").unwrap();
+    // The last sample's trigger Z (0.0100 + 1.0) lifted by `sample_retract_dist` 2.
+    assert_eq!(printer.status()["toolhead"]["position"][2], 3.01);
 }

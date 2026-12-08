@@ -1,16 +1,21 @@
-//! The setup helpers (Z height, Eddy probe, leveling, bed mesh, heaters, extruder, resonances): what this printer offers as steps, which
-//! of them a print locks, and the last result of each step.
+//! The setup helpers (hardware check, heaters, extruder, resonances, load cell, probe, Z height, Eddy probe, leveling,
+//! bed mesh, endstop phase): what this printer offers as steps, which of them a print locks, and the last result of
+//! each step.
 
 pub mod actions;
 pub mod catalog;
 pub mod console;
+pub mod endstop_phase;
 pub mod extruder;
+pub mod hardware;
+pub mod load_cell;
+pub mod probe;
 pub mod resonance;
 pub mod results;
 pub mod stored;
 
 pub use actions::{
-    ActionId, InputId, InputKey, StepAction, StepDetail, StepInput, StepInputs, StepNote, find_action,
+    ActionId, InputId, InputKey, StepAction, StepDetail, StepInput, StepInputs, StepNote, action_key, find_action,
     mesh_profile_not_loaded, screws_level, step_detail,
 };
 pub use catalog::{

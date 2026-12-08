@@ -29,7 +29,7 @@ const EXTRUDE_SPEED_MM_S: f64 = 1.0;
 /// Off by more than this, measure again after setting (`docs/Rotation_Distance.md` l.76-80).
 const MEASURE_AGAIN_ABOVE_MM: f64 = 2.0;
 /// Klipper's guide rounds the new value to three decimals (`docs/Rotation_Distance.md` l.72-75).
-const ROTATION_DECIMALS: usize = 3;
+pub const ROTATION_DECIMALS: usize = 3;
 /// The prefix of the answer `Extruder '<name>' rotation distance set to %0.6f` (`extruder.py` l.130-131).
 const ANSWER_PREFIX: &str = "Extruder '";
 const ANSWER_MIDDLE: &str = "' rotation distance set to ";
@@ -124,7 +124,7 @@ fn rotation_detail(
     let key = |step| ResultKey { helper: HelperId::Extruder, step, target: Some(extruder.name.clone()) };
     let measured = results.get(&key(StepId::Extrude)).and_then(Measurement::of);
     let set = results.get(&key(StepId::RotationDistance));
-    let set_value = set.and_then(|result| value_of(result, ROTATION_DISTANCE_VALUE));
+    let set_value = set.and_then(|result| result.number(ROTATION_DISTANCE_VALUE));
     let set_after_measuring = set.is_some_and(|set| measured.as_ref().is_none_or(|measured| set.at >= measured.at));
     detail.notes.push(StepNote::RotationNotSaved);
     match measured.filter(|_| !set_after_measuring) {
@@ -137,13 +137,7 @@ fn rotation_detail(
                 detail.computed.push((ROTATION_DISTANCE_VALUE.to_owned(), number(value, ROTATION_DECIMALS)));
                 if (value - extruder.rotation_distance).abs() > f64::EPSILON {
                     let script = set_script(&extruder.name, value);
-                    detail.actions.push(action(
-                        ActionId::SetRotationAgain,
-                        script,
-                        SetupEffect::Extrudes,
-                        false,
-                        status,
-                    ));
+                    detail.actions.push(action(ActionId::SetRotationAgain, script, SetupEffect::Heats, false, status));
                 }
             }
         }
@@ -168,7 +162,8 @@ fn measured_detail(
         }
     }
     let script = set_script(&extruder.name, new_value.map(|(_, value)| value).unwrap_or_default());
-    let mut set = action(ActionId::SetRotation, script, SetupEffect::Extrudes, true, status);
+    // A new value would change the rest of a paused print.
+    let mut set = action(ActionId::SetRotation, script, SetupEffect::Heats, true, status);
     if new_value.is_none() && set.availability == Availability::Ready {
         set.availability = Availability::NeedsInput;
     }
@@ -192,8 +187,8 @@ impl Measurement {
     fn of(result: &StepResult) -> Option<Self> {
         Some(Self {
             at: result.at,
-            used: value_of(result, ROTATION_DISTANCE_VALUE)?,
-            length: value_of(result, LENGTH_VALUE)?,
+            used: result.number(ROTATION_DISTANCE_VALUE)?,
+            length: result.number(LENGTH_VALUE)?,
         })
     }
 
@@ -203,10 +198,6 @@ impl Measurement {
         let extruded = self.length * MARK_FACTOR - rest;
         (extruded > 0.0).then(|| (extruded, round(self.used * extruded / self.length, ROTATION_DECIMALS)))
     }
-}
-
-fn value_of(result: &StepResult, name: &str) -> Option<f64> {
-    result.values.iter().find(|(key, _)| key == name)?.1.parse().ok()
 }
 
 fn round(value: f64, decimals: usize) -> f64 {

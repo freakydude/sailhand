@@ -112,12 +112,32 @@ fn check_can_probe(kind: ProbeKind, homed: [bool; 3]) -> Result<(), CommandError
     Ok(())
 }
 
-/// `PROBE` (pr l.85-91 and the report l.371-374): the single probing and its two lines.
+/// The line `_probe` writes after each probing unless the command is `G28` (pr l.372-375).
+fn report_line(result: &Sample) -> String {
+    format!("// probe: at {:.3},{:.3} bed will contact at z={:.6}", result.bed_x, result.bed_y, result.bed_z)
+}
+
+/// Where the toolhead stands after `PROBE`: `probing_move` sets it to the position where the probe triggered
+/// (`homing.py` l.125-133, `toolhead.set_position(haltpos)`; the small overrun is ignored). The contact height of the
+/// bed is that Z minus the probe's `z_offset` (`manual_probe.py` l.18-22 `test_z - z_offset`).
+pub fn probe_end_z(z_offset: f64) -> f64 {
+    CONTACT_Z[0] + z_offset
+}
+
+/// Where it stands after `PROBE_ACCURACY`: the last sample's trigger Z, lifted by `sample_retract_dist` (pr l.149-151
+/// lifts after every sample, the last one too: l.149-151).
+pub fn probe_accuracy_end_z(samples: i64, z_offset: f64) -> f64 {
+    CONTACT_Z[(samples as usize - 1) % CONTACT_Z.len()] + z_offset + SAMPLE_RETRACT_DISTANCE
+}
+
+/// `PROBE` (pr l.85-91 and the report l.372-375): the single probing and its two lines (checked 2026-12-08: both are
+/// printed, `_probe` first, then `cmd_PROBE`).
 pub fn probe(kind: ProbeKind, homed: [bool; 3], position: [f64; 4]) -> Result<Vec<String>, CommandError> {
     check_can_probe(kind, homed)?;
     let result = sample(kind, position, 0);
     Ok(vec![
-        format!("// probe: at {:.3},{:.3} bed will contact at z={:.6}", result.bed_x, result.bed_y, result.bed_z),
+        report_line(&result),
+        // pr l.87-88
         format!("// Result: at {:.3},{:.3} estimate contact at z={:.6}", result.bed_x, result.bed_y, result.bed_z),
     ])
 }
@@ -138,7 +158,11 @@ pub fn probe_accuracy(
         position[0], position[1], position[2]
     ));
     check_can_probe(kind, homed)?;
-    let heights: Vec<f64> = (0..samples as usize).map(|index| sample(kind, position, index).bed_z).collect();
+    // Each sample runs `ProbeSessionHelper._probe` once (the dummy command has `SAMPLES=1`, pr l.136-146),
+    // which reports it as `PROBE` does (pr l.373-375).
+    let results: Vec<Sample> = (0..samples as usize).map(|index| sample(kind, position, index)).collect();
+    console.extend(results.iter().map(report_line));
+    let heights: Vec<f64> = results.iter().map(|result| result.bed_z).collect();
     let maximum = heights.iter().copied().fold(f64::MIN, f64::max);
     let minimum = heights.iter().copied().fold(f64::MAX, f64::min);
     let count = heights.len() as f64;
@@ -221,8 +245,11 @@ mod tests {
         let mut console = Vec::new();
         let wait = probe_accuracy(EDDY, 10, HOMED, POSITION, &mut console).unwrap();
         assert_eq!(wait, 20.0);
+        assert_eq!(console.len(), 12, "header, one report per sample, results");
+        assert_eq!(console[1], "// probe: at 129.000,150.000 bed will contact at z=0.012500");
+        assert_eq!(console[2], "// probe: at 129.000,150.000 bed will contact at z=0.010000");
         assert_eq!(
-            console[1],
+            console[11],
             "// probe accuracy results: maximum 0.015000, minimum 0.008800, range 0.006200, average 0.011770, \
              median 0.011900, standard deviation 0.001780"
         );

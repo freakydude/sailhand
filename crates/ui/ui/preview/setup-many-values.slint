@@ -1,0 +1,39 @@
+// Preview: Routines > Setup, a step with many values: eight rows with the configuration, two notes, six console lines
+// and four actions. The buttons and notes stay whole; the rows scroll under the header.
+
+import { AppWindow } from "../app.slint";
+import { Printer, SetupNav } from "../state.slint";
+import { Sample } from "sample.slint";
+
+export component SetupManyValuesPreview inherits AppWindow {
+    init => {
+        Sample.calibration();
+        Sample.z-height-steps();
+        SetupNav.step = "probe_offset";
+        Printer.setup-steps = [
+            { key: "home", number: 1, title: "Home", available: true },
+            { key: "probe_offset", number: 2, title: "X/Y offset", result: "X 20.000", time: "08:01", available: true },
+            { key: "probe_accuracy", number: 3, title: "Accuracy", available: true },
+        ];
+        Printer.setup-actions = [
+            { key: "probe_accuracy", label: "Probe accuracy", icon: "probe", enabled: true },
+            { key: "set_offset", label: "Set offset", icon: "set", enabled: true },
+            { key: "home", label: "Home", icon: "home", enabled: true },
+            { key: "heat", label: "Heat", icon: "heat", enabled: true },
+        ];
+        Printer.setup-inputs = [];
+        Printer.setup-values = [
+            { name: "Probe X", result: "150.00 mm", config: "150.00 mm" },
+            { name: "Probe Y", result: "150.00 mm", config: "150.00 mm" },
+            { name: "Nozzle X", result: "170.00 mm", config: "-" },
+            { name: "Nozzle Y", result: "170.00 mm", config: "-" },
+            { name: "x_offset", result: "20.000", config: "0.000" },
+            { name: "y_offset", result: "20.000", config: "0.000" },
+            { name: "z_offset", result: "1.250", config: "1.000" },
+            { name: "Range", result: "0.006 mm", config: "-" },
+        ];
+        Printer.setup-has-config = true;
+        Printer.setup-notes = ["Mark the bed, probe it, lift Z, put the nozzle on the mark.", "Enter x_offset and y_offset in the probe's section, then RESTART."];
+        Printer.setup-output = ["probe at -3.000,0.000 is z=1.512300", "probe at 0.000,3.000 is z=1.510100", "probe at 3.000,0.000 is z=1.511800", "probe at 0.000,-3.000 is z=1.511000", "probe at 0.000,0.000 is z=1.511500", "probe accuracy: range 0.002200"];
+    }
+}

@@ -71,28 +71,53 @@ failed and why, Klipper's answers during the run). Macros with parameters open a
 placeholders. Hide macros on System → Settings → Macros. A running macro cannot be stopped except by the emergency
 stop.
 
-**Setup:** one helper per topic the printer has: Heaters, Z height, Eddy probe, Leveling and Bed mesh. A helper lists
-its steps; each can be run on its own, in any order. Sailhand only starts Klipper's commands.
+**Setup:** one helper per topic the printer has the hardware or config for. A helper lists its steps; each can be run
+on its own, in any order. Sailhand only starts Klipper's commands.
 
-- Each step keeps its last result per printer (the time beside it) until it runs again; values still waiting for
-  `SAVE_CONFIG` show as pending, also when the console or Mainsail started the run.
+- Results: each step keeps its last result per printer (the time beside it) until it runs again. Klipper's answers in
+  the console (e.g. of `SHAPER_CALIBRATE` or `PROBE_ACCURACY`) become the step's result, and a box beside the step
+  shows the console lines of the run. Values still waiting for `SAVE_CONFIG` show as pending, also when the console or
+  Mainsail started the run.
+- Hardware check (only looks): endstops (`QUERY_ENDSTOPS`), each stepper buzzed on its own (`STEPPER_BUZZ`, one button
+  per stepper), the probe's pin (`QUERY_PROBE`; with a BLTouch also pin down, pin up and touch mode), each
+  accelerometer (`ACCELEROMETER_QUERY`).
+- Heaters: every heater with `control: pid`, its temperature chart, a target (230 °C nozzle, 70 °C bed) and **PID
+  tune**. New values, also from the console or Mainsail, show beside the old ones with **Save config**.
+- Extruder (rotation distance): heat to an entered temperature, extrude an adjustable length (at most 80 % of
+  `max_extrude_only_distance`, default 100 mm, or less), enter what is left to the mark. The new `rotation_distance` is
+  computed and set at once after a confirmation. `SAVE_CONFIG` does not keep it: enter the line in the config by hand;
+  **Set again** applies it after a restart.
+- Resonances (with `[resonance_tester]` and an accelerometer): query the sensor, measure the axes noise,
+  `SHAPER_CALIBRATE` per axis. The suggested shaper per axis and the suggested `max_accel` show beside the configured
+  ones (set by hand). Needs NumPy on the printer host, see [Setup helpers](printer-setup.md#setup-helpers).
+- Load cell (`[load_cell]`, `[load_cell_probe]`): diagnose (`LOAD_CELL_DIAGNOSTIC`, with saturated samples and wiring
+  hints), calibrate with a known weight (`LOAD_CELL_CALIBRATE`, then tare, `CALIBRATE GRAMS=`, accept or abort), a test
+  tap for a load cell probe, save config.
+- Probe (`[probe]`, `[bltouch]`, `[smart_effector]`, `[load_cell_probe]`): accuracy (`PROBE_ACCURACY`; a range above
+  0.025 mm is pointed out). X/Y offset for `[probe]` and `[bltouch]`: put the probe over a mark, lift Z, move the
+  nozzle onto the mark; Sailhand computes `x_offset` and `y_offset` to copy into the config.
 - Z height: home, the paper test of the probe or the Z endstop, the first layer (babysteps while it prints), apply
   offset (also during a print; with an Eddy probe to its table or, with tap set up, to `tap_z_offset`), save config.
   With an Eddy probe the paper test is part of its own helper.
-- Eddy probe (`[probe_eddy_current]`): the steps of Klipper's Eddy probe guide (drive current, Z heights, tap
-  threshold), each with the configured and the pending value.
-- Leveling: quad gantry level or Z tilt, bed screws by `SCREWS_TILT_CALCULATE` (turns per screw) or the paper test
+- Eddy probe (`[probe_eddy_current]`): follows Klipper's Eddy probe guide: drive current, first setup (Z set by hand
+  before a table exists), Z heights (paper test or tap), tap threshold (guess, refine, verify; only with the commands
+  present) and thermal drift with `[temperature_probe]` (target temperature, next, complete). Each step shows the
+  configured and the pending value.
+- Leveling: quad gantry level or Z tilt, `BED_TILT_CALIBRATE`, the basic `DELTA_CALIBRATE` on deltas, bed screws by
+  `SCREWS_TILT_CALCULATE` (turns per screw, **measure again** until every screw is under 6 minutes) or the paper test
   `BED_SCREWS_ADJUST`.
-- Bed mesh: measure, a coloured map of the active mesh, load, save and remove profiles, clear.
-- Heaters: every heater with `control: pid`, its temperature chart, a target (230 °C nozzle, 70 °C bed) and **PID
-  tune**. New values, also from the console or Mainsail, show beside the old ones with **Save config**.
+- Bed mesh: measure, also adaptive (with `[exclude_object]`; a mesh over objects is not saved), axis twist
+  compensation per axis (before measuring), a hint when profiles exist but none is loaded, a coloured map of the
+  active mesh, load, save and remove profiles, clear.
+- Endstop phase (`[endstop_phase]`): home several times, read the phases, keep the phase of chosen steppers, save
+  config.
 - A step whose command a macro replaces (`rename_existing`) says "Runs your macro …".
 
 | ![Routines › Setup](screenshots/calibrate.png)                    | ![Bed mesh map](screenshots/bed-mesh.png)                   |
 | ----------------------------------------------------------------- | ----------------------------------------------------------- |
 | Routines › Setup › Z height: the paper test and its result        | The map of the active bed mesh, with a faulty region framed |
 | ![Eddy probe setup](screenshots/eddy-probe.png)                   | ![PID tuning result](screenshots/pid-tune.png)              |
-| Eddy probe setup: drive current, Z heights and tap threshold      | Setup › Heaters: the new values beside the old ones         |
+| Eddy probe setup: the tap step                                    | Setup › Heaters: the new values beside the old ones         |
 
 ## Thermal
 

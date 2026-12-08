@@ -51,8 +51,12 @@ pub(super) fn move_to_bed_centre(
     status: &PrinterStatus,
     over: CentreOf,
 ) -> Result<Vec<Command>, CommandError> {
-    let probe = status.calibration.eddy.as_ref().ok_or(CommandError::NoEddyProbe)?;
-    let centre = centre_target(&status.motion, probe, over).ok_or(CommandError::NoAxisRange)?;
+    // Only the sensor needs the Eddy probe's offset; the nozzle goes over the centre on any printer.
+    let offset = match over {
+        CentreOf::Nozzle => [0.0; 2],
+        CentreOf::Sensor => status.calibration.eddy.as_ref().ok_or(CommandError::NoEddyProbe)?.offset,
+    };
+    let centre = centre_target(&status.motion, offset).ok_or(CommandError::NoAxisRange)?;
     let limits = moves::move_limits(setup, &status.motion);
     Ok(vec![Command::Move { planned: moves::move_xy(&status.motion, centre, &limits) }])
 }

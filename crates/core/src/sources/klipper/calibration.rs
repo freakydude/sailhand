@@ -26,6 +26,16 @@ pub struct CalibrationSetup {
     /// The axes `AXIS_TWIST_COMPENSATION_CALIBRATE` can measure: X needs `calibrate_start_x`, `calibrate_end_x` and
     /// `calibrate_y`, Y the same the other way round (`axis_twist_compensation.py` l.28-45, l.180-186).
     pub axis_twist: Vec<TwistAxis>,
+    /// `[bed_tilt]` with `points`: only then Klipper registers `BED_TILT_CALIBRATE` (`bed_tilt.py` l.18-19).
+    pub bed_tilt: bool,
+    /// `[delta_calibrate]`: `DELTA_CALIBRATE` (`delta_calibrate.py` l.123-124), only on a delta printer. Found by its
+    /// section, which always reads `radius` (l.84); the object reports no status, so Klipper does not list it
+    /// (`klippy/webhooks.py` l.483-486).
+    pub delta_calibrate: bool,
+    /// `[endstop_phase]` or `[endstop_phase <stepper>]`: `ENDSTOP_PHASE_CALIBRATE` (`endstop_phase.py` l.67,
+    /// l.138-140). Found by its object (status l.220), as a bare `[endstop_phase]` reads no option and so is not in
+    /// the settings.
+    pub endstop_phase: bool,
 }
 
 /// An axis of `[axis_twist_compensation]`.
@@ -53,12 +63,15 @@ impl CalibrationSetup {
             "screws_tilt_adjust" => self.screws_tilt = true,
             "bed_screws" => self.bed_screws = true,
             "exclude_object" => self.exclude_object = true,
+            _ if name.split_whitespace().next() == Some(ENDSTOP_PHASE_OBJECT) => self.endstop_phase = true,
             _ => {}
         }
     }
 
     pub(super) fn apply_settings(&mut self, settings: Option<&Value>) {
         self.z_endstop = settings.and_then(|settings| settings.pointer("/stepper_z/position_endstop")).is_some();
+        self.bed_tilt = settings.and_then(|settings| settings.pointer("/bed_tilt/points")).is_some();
+        self.delta_calibrate = settings.and_then(|settings| settings.get("delta_calibrate")).is_some();
         let twist = settings.and_then(|settings| settings.get("axis_twist_compensation"));
         let has_all = |keys: [&str; 3]| twist.is_some_and(|twist| keys.iter().all(|key| twist.get(key).is_some()));
         self.axis_twist = [
@@ -74,6 +87,13 @@ impl CalibrationSetup {
 
 /// The objects calibration reads; the subscription leaves out those the printer does not have.
 pub(super) const OBJECTS: [&str; 4] = ["manual_probe", "bed_mesh", "screws_tilt_adjust", "bed_screws"];
+/// Every `[endstop_phase <stepper>]` loads `endstop_phase` too (`endstop_phase.py` l.67).
+const ENDSTOP_PHASE_OBJECT: &str = "endstop_phase";
+/// Klipper's G-code dispatcher and its field listing the commands it has now (`docs/Status_Reference.md` l.192-196).
+pub(super) const GCODE_OBJECT: &str = "gcode";
+pub(super) const GCODE_COMMANDS: &str = "commands";
+/// The commands only a waiting load cell calibration registers (`load_cell.py` l.173-180).
+const LOAD_CELL_MODE_COMMANDS: [&str; 2] = ["TARE", "CALIBRATE"];
 
 /// An interactive mode Klipper waits in until it gets `ACCEPT` or `ABORT`. Started here or elsewhere (Mainsail, a
 /// macro); only `manual_probe` and `bed_screws` report it.
@@ -145,6 +165,9 @@ pub struct CalibrationState {
     pub drift_running: bool,
     /// The temperature of the Eddy probe's drift sensor (°C).
     pub drift_temperature: Option<f64>,
+    /// `LOAD_CELL_CALIBRATE` waits for `TARE`, `CALIBRATE`, `ACCEPT` or `ABORT`; Klipper allows one at a time
+    /// (`load_cell.py` l.165-171). Known only where `gcode.commands` is subscribed (a printer with a load cell).
+    pub load_cell_calibrating: bool,
 }
 
 impl CalibrationState {
@@ -160,6 +183,7 @@ impl CalibrationState {
             eddy: EddyProbe::read(store.names(), store.object("configfile")),
             drift_running: false,
             drift_temperature: None,
+            load_cell_calibrating: load_cell_calibrating(store.object(GCODE_OBJECT)),
         }
         .with_drift(store)
     }
@@ -170,6 +194,13 @@ impl CalibrationState {
         self.drift_temperature = drift.and_then(|drift| drift.get("temperature")).and_then(Value::as_f64);
         self
     }
+}
+
+fn load_cell_calibrating(gcode: Option<&Value>) -> bool {
+    gcode
+        .and_then(|gcode| gcode.get(GCODE_COMMANDS))
+        .and_then(Value::as_object)
+        .is_some_and(|commands| LOAD_CELL_MODE_COMMANDS.iter().all(|command| commands.contains_key(*command)))
 }
 
 fn read_manual_probe(object: Option<&Value>) -> Option<CalibrationMode> {
@@ -317,6 +348,32 @@ mod tests {
         assert!(setup.bed_mesh && setup.bed_screws && setup.z_endstop && !setup.screws_tilt);
         setup.apply_settings(Some(&json!({ "stepper_z": { "endstop_pin": "probe:z_virtual_endstop" } })));
         assert!(!setup.z_endstop);
+    }
+
+    #[test]
+    fn detects_bed_tilt_with_points_delta_calibrate_and_endstop_phase() {
+        let mut setup = CalibrationSetup::default();
+        setup.apply_settings(Some(&json!({ "bed_tilt": { "x_adjust": 0.0 } })));
+        assert!(!setup.bed_tilt, "without points there is no BED_TILT_CALIBRATE");
+        let points = json!([[10.0, 10.0], [90.0, 10.0], [50.0, 90.0]]);
+        setup
+            .apply_settings(Some(&json!({ "bed_tilt": { "points": points }, "delta_calibrate": { "radius": 100.0 } })));
+        assert!(setup.bed_tilt && setup.delta_calibrate);
+        setup.note_object("endstop_phase stepper_z");
+        assert!(setup.endstop_phase);
+        let mut bare = CalibrationSetup::default();
+        bare.note_object("endstop_phase");
+        assert!(bare.endstop_phase);
+    }
+
+    #[test]
+    fn a_load_cell_calibration_waits_while_klipper_has_tare_and_calibrate() {
+        let waiting =
+            state(json!({ "gcode": { "commands": { "TARE": {}, "CALIBRATE": {}, "ACCEPT": {}, "G28": {} } } }));
+        assert!(waiting.load_cell_calibrating);
+        let paper_test = state(json!({ "gcode": { "commands": { "ACCEPT": {}, "ABORT": {}, "TESTZ": {} } } }));
+        assert!(!paper_test.load_cell_calibrating);
+        assert!(!state(json!({})).load_cell_calibrating);
     }
 
     #[test]
