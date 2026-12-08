@@ -304,12 +304,11 @@ export component StepPanel inherits Rectangle {
     }
     // The offset table holds the positions read from the console, and both offsets must be seen without scrolling.
     property <bool> table-replaces-output: root.step.key == "probe_offset" && Printer.setup-values.length > 0;
-    // The panel is about 470 px wide at 800 px; the buttons shrink to fit.
-    property <length> action-width: 160px;
-    // From three buttons of the core on, they stand in a grid above the bottom row, two per row or, from five on,
-    // three: in one row their labels would be cut.
+    // Every button of the panel is as wide as a cell of a three-column grid of the content, so the steps look alike.
+    property <length> button-width: (root.width - 2 * Theme.padding - 2 * Theme.spacing) / 3;
+    // From three buttons of the core on, they stand in a grid above the bottom row, three per row.
     property <bool> action-grid: Printer.setup-actions.length >= 3;
-    property <int> grid-columns: Printer.setup-actions.length >= 5 ? 3 : 2;
+    property <int> grid-columns: 3;
     property <int> grid-rows: ceil(Printer.setup-actions.length / root.grid-columns);
     // The steps whose own buttons share the bottom row.
     property <bool> fixed-buttons: root.step.key == "home" || root.step.key == "paper_test" || root.step.key == "level"
@@ -318,7 +317,12 @@ export component StepPanel inherits Rectangle {
     background: Theme.surface;
     border-radius: Theme.radius;
 
+    // Fixed to the panel: the buttons take their width from the panel, so the layout must not size the panel.
     VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
         padding: Theme.padding;
         spacing: Theme.spacing;
 
@@ -382,7 +386,7 @@ export component StepPanel inherits Rectangle {
                             }
                         }
                         IconButton {
-                            height: Theme.touch;
+                            height: Theme.touch-wide;
                             horizontal: true;
                             icon: Icons.calibration-pid;
                             text: @tr("PID tune");
@@ -494,13 +498,12 @@ export component StepPanel inherits Rectangle {
         }
 
         if root.step.key != "tune" && root.action-grid: Rectangle {
-            property <length> cell-width: (self.width - (root.grid-columns - 1) * Theme.spacing) / root.grid-columns;
-            height: root.grid-rows * Theme.touch + (root.grid-rows - 1) * Theme.spacing;
+            height: root.grid-rows * Theme.touch-wide + (root.grid-rows - 1) * Theme.spacing;
             for action[index] in Printer.setup-actions: SetupActionButton {
-                x: mod(index, root.grid-columns) * (parent.cell-width + Theme.spacing);
-                y: floor(index / root.grid-columns) * (Theme.touch + Theme.spacing);
-                width: parent.cell-width;
-                height: Theme.touch;
+                x: mod(index, root.grid-columns) * (root.button-width + Theme.spacing);
+                y: floor(index / root.grid-columns) * (Theme.touch-wide + Theme.spacing);
+                width: root.button-width;
+                height: Theme.touch-wide;
                 action: action;
                 icon: root.action-icon(action.icon);
                 available: root.step.available;
@@ -511,11 +514,11 @@ export component StepPanel inherits Rectangle {
         // its own beside the chart.
         if root.step.key != "tune" && (!root.action-grid || root.fixed-buttons): HorizontalLayout {
             spacing: Theme.spacing;
-            height: Theme.touch;
+            height: Theme.touch-wide;
             Rectangle { horizontal-stretch: 1; }
 
             if root.step.key == "home": IconButton {
-                width: 200px;
+                width: root.button-width;
                 horizontal: true;
                 icon: Icons.motion-home;
                 text: @tr("Home all");
@@ -525,7 +528,7 @@ export component StepPanel inherits Rectangle {
                 clicked => { Actions.home(true, true, true); }
             }
             if root.step.key == "paper_test": IconButton {
-                width: 200px;
+                width: root.button-width;
                 horizontal: true;
                 icon: Printer.z-calibration == "probe" ? Icons.calibration-probe : Icons.calibration-z-offset;
                 text: Printer.z-calibration == "probe" ? @tr("Probe Z offset") : @tr("Z endstop");
@@ -533,7 +536,7 @@ export component StepPanel inherits Rectangle {
                 clicked => { Actions.calibrate-z(); }
             }
             if root.step.key == "level": IconButton {
-                width: 200px;
+                width: root.button-width;
                 horizontal: true;
                 icon: Icons.calibration-gantry-level;
                 text: root.step.title;
@@ -543,7 +546,7 @@ export component StepPanel inherits Rectangle {
                 clicked => { Actions.level(); }
             }
             if root.step.key == "measure_screws": IconButton {
-                width: 200px;
+                width: root.button-width;
                 horizontal: true;
                 icon: Icons.calibration-probe;
                 text: Printer.setup-screws-measured != "" ? @tr("Measure again") : root.step.title;
@@ -551,7 +554,7 @@ export component StepPanel inherits Rectangle {
                 clicked => { Actions.calculate-screws-tilt(); }
             }
             if root.step.key == "adjust_screws": IconButton {
-                width: 200px;
+                width: root.button-width;
                 horizontal: true;
                 icon: Icons.calibration-bed-screws;
                 text: root.step.title;
@@ -559,7 +562,7 @@ export component StepPanel inherits Rectangle {
                 clicked => { Actions.adjust-bed-screws(); }
             }
             if root.step.key == "measure_mesh": IconButton {
-                width: 160px;
+                width: root.button-width;
                 horizontal: true;
                 icon: Icons.ui-delete;
                 text: @tr("Clear");
@@ -568,7 +571,7 @@ export component StepPanel inherits Rectangle {
             }
             // With the core's adaptive action the button opens the dialog: the same button, drawn once more on top.
             if root.step.key == "measure_mesh": Rectangle {
-                width: 160px;
+                width: root.button-width;
                 IconButton {
                     width: parent.width;
                     height: parent.height;
@@ -593,7 +596,7 @@ export component StepPanel inherits Rectangle {
                 }
             }
             if root.step.key == "apply_offset" && Printer.z-offset-tap: IconButton {
-                width: 200px;
+                width: root.button-width;
                 horizontal: true;
                 icon: Icons.calibration-probe;
                 text: @tr("Apply to probe");
@@ -601,7 +604,7 @@ export component StepPanel inherits Rectangle {
                 clicked => { Actions.apply-z-offset(); }
             }
             if root.step.key == "apply_offset" && Printer.z-offset-tap: IconButton {
-                width: 200px;
+                width: root.button-width;
                 horizontal: true;
                 icon: Icons.calibration-z-offset;
                 text: @tr("Apply to tap");
@@ -609,7 +612,7 @@ export component StepPanel inherits Rectangle {
                 clicked => { Actions.apply-z-offset-to-tap(); }
             }
             if root.step.key == "apply_offset" && !Printer.z-offset-tap: IconButton {
-                width: 200px;
+                width: root.button-width;
                 horizontal: true;
                 icon: Printer.has-probe ? Icons.calibration-probe : Icons.calibration-z-offset;
                 text: @tr("Apply offset");
@@ -617,15 +620,13 @@ export component StepPanel inherits Rectangle {
                 clicked => { Actions.apply-z-offset(); }
             }
             if root.step.key == "save_config": SaveConfigButton {
-                width: 220px;
+                width: root.button-width;
             }
             // The buttons the core adds; the adaptive mesh lives in the dialog of the Measure button.
             if !root.action-grid: HorizontalLayout {
                 spacing: Theme.spacing;
                 for action in Printer.setup-actions: Rectangle {
-                    // Gives way when fixed buttons share the row, so nothing leaves the panel.
-                    preferred-width: action.key != "measure_adaptive" ? root.action-width : 0px;
-                    min-width: action.key != "measure_adaptive" ? 96px : 0px;
+                    width: action.key != "measure_adaptive" ? root.button-width : 0px;
                     if action.key != "measure_adaptive": SetupActionButton {
                         width: parent.width;
                         height: parent.height;

@@ -108,12 +108,13 @@ impl MacroView {
         names.iter().any(|name| runs.is_running(name))
     }
 
-    /// The console lines of the newest run among these macros, one entry per line of text.
+    /// The console lines of the newest run among these macros, one entry per line of text, shown like the console:
+    /// without Klipper's `//` and `!!` marks and without markup.
     pub fn newest_run_lines(&self, names: &[String]) -> Vec<String> {
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         let runs = self.runs.borrow();
         let lines = runs.newest_of(&names).map(|run| run.lines.iter()).into_iter().flatten();
-        lines.flat_map(|line| line.message.lines()).map(str::to_owned).collect()
+        lines.flat_map(|line| line.text().lines().map(str::to_owned).collect::<Vec<_>>()).collect()
     }
 
     /// Called with the printer's macros after a connection, so the settings can forget vanished ones.
