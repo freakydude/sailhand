@@ -728,9 +728,10 @@ impl Presenter {
                     self.refresh_job_texts();
                 }
                 if line.kind == ConsoleKind::Response {
-                    let seen = (on_run_card && self.run_card_visible())
-                        || (in_setup_output && self.routines_tab_visible(RoutinesTab::Setup));
-                    self.status.console_response(&line, self.is_printing(), seen, self.running_routine());
+                    let in_open_step = in_setup_output && self.routines_tab_visible(RoutinesTab::Setup);
+                    let seen = (on_run_card && self.run_card_visible()) || in_open_step;
+                    let list_only = self.is_printing() || in_open_step;
+                    self.status.console_response(&line, list_only, seen, self.running_routine());
                 }
             }
             Event::Spoolman(state) => self.store_spoolman(*state),

@@ -180,6 +180,10 @@ pub enum SetupCommand {
         max_smoothing: Option<String>,
         name: Option<String>,
     },
+    /// `SET_STEPPER_ENABLE STEPPER=`; the fake only checks the name.
+    StepperEnable {
+        stepper: String,
+    },
     /// `STEPPER_BUZZ STEPPER=`.
     StepperBuzz {
         line: String,
@@ -709,7 +713,7 @@ mod tests {
             commands[3],
             Command::Calibration(CalibrationCommand::EddyCalibrate { chip: "eddy".into(), method: Some("tap".into()) })
         );
-        assert_eq!(commands[4], Command::Ignored);
+        assert_eq!(commands[4], Command::Setup(SetupCommand::StepperEnable { stepper: "stepper_z".into() }));
         assert_eq!(
             commands[5],
             Command::SetKinematicPosition {

@@ -34,7 +34,7 @@ use sailhand_core::domain::setup::{
     StepInputs, StepResult, TABLE_SHIFT, TAP_Z_OFFSET, Z_OFFSET_SECTIONS, catalog, eddy_step_values, find_action,
     is_eddy_section, mesh_profile_not_loaded, offers_tap_offset, step_detail,
 };
-use sailhand_core::domain::setup::{DRIFT_MIN_TEMP, TABLE_POINTS, TABLE_RANGE};
+use sailhand_core::domain::setup::{DRIFT_MIN_TEMP, DRIVE_CURRENT, TABLE_RANGE, TAP_THRESHOLD};
 use sailhand_core::sources::PrinterStatus;
 use sailhand_core::sources::klipper::label as klipper_label;
 use sailhand_core::sources::klipper::tuning::TuningKey;
@@ -452,10 +452,13 @@ fn result_text(step: StepId, result: &StepResult) -> String {
             _ => String::new(),
         },
         StepId::MeasureScrews => format!("{} screws", result.values.len()),
-        StepId::ZHeights => match (value(TABLE_POINTS), value(TABLE_RANGE)) {
-            (Some(points), Some(range)) => format!("{points} points · {}", height_span(range)),
-            _ => String::new(),
-        },
+        // The span of the heights alone: the point count beside it does not fit the list.
+        StepId::ZHeights => value(TABLE_RANGE).map(height_span).unwrap_or_default(),
+        // The long option names do not fit the list: the step's title or one word stands for them.
+        StepId::DriveCurrent => value(DRIVE_CURRENT).map(str::to_owned).unwrap_or_default(),
+        StepId::TapThreshold => {
+            value(TAP_THRESHOLD).map(|threshold| format!("Threshold {threshold}")).unwrap_or_default()
+        }
         StepId::Drift => value(DRIFT_MIN_TEMP)
             .and_then(|celsius| celsius.parse::<f64>().ok())
             .map(|celsius| format!("from {}", format::temperature(celsius, 1)))
@@ -591,6 +594,8 @@ fn computed_item(name: &str, value: &str, setup: &Setup, target: &str) -> SetupV
             .find(|extruder| extruder.name == target)
             .map(|extruder| rotation(&extruder.rotation_distance.to_string())),
         MAX_ACCEL_VALUE => setup.tuning.get(TuningKey::MaxAccel, "").map(format::acceleration),
+        X_OFFSET_VALUE => setup.probe_xy_offset.map(|[x, _]| format!("{x:.3}")),
+        Y_OFFSET_VALUE => setup.probe_xy_offset.map(|[_, y]| format!("{y:.3}")),
         _ => None,
     };
     SetupValueItem {
@@ -1177,11 +1182,13 @@ mod tests {
     #[test]
     fn eddy_results_are_short_lines() {
         let heights = result(0, &[("points", "12"), ("range", "0.500-4.000")]);
-        assert_eq!(result_text(StepId::ZHeights, &heights), "12 points · 0.50–4.00 mm");
+        assert_eq!(result_text(StepId::ZHeights, &heights), "0.50–4.00 mm");
         let drift = result(0, &[("drift_calibration_min_temp", "31.5")]);
         assert_eq!(result_text(StepId::Drift, &drift), format!("from {}", format::temperature(31.5, 1)));
         let current = result(0, &[("reg_drive_current", "15")]);
-        assert_eq!(result_text(StepId::DriveCurrent, &current), "reg_drive_current 15");
+        assert_eq!(result_text(StepId::DriveCurrent, &current), "15");
+        let tap = result(0, &[("tap_threshold", "0.582")]);
+        assert_eq!(result_text(StepId::TapThreshold, &tap), "Threshold 0.582");
     }
 
     #[test]

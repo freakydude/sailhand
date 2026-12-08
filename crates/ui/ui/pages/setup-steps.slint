@@ -299,8 +299,11 @@ export component StepPanel inherits Rectangle {
         if (word == "set") { return Icons.calibration-z-offset; }
         if (word == "buzz") { return Icons.calibration-vibration; }
         if (word == "save") { return Icons.ui-save; }
+        if (word == "run") { return Icons.calibration-run; }
         return Icons.calibration-wizard;
     }
+    // The offset table holds the positions read from the console, and both offsets must be seen without scrolling.
+    property <bool> table-replaces-output: root.step.key == "probe_offset" && Printer.setup-values.length > 0;
     // The panel is about 470 px wide at 800 px; the buttons shrink to fit.
     property <length> action-width: 160px;
     // From three buttons of the core on, they stand in a grid above the bottom row, two per row or, from five on,
@@ -337,7 +340,7 @@ export component StepPanel inherits Rectangle {
                 }
                 if Printer.setup-output.length == 0: Rectangle { horizontal-stretch: 1; }
             }
-            if root.step.key != "tune" && Printer.setup-inputs.length == 0 && Printer.setup-output.length > 0: StepOutput { }
+            if root.step.key != "tune" && Printer.setup-inputs.length == 0 && Printer.setup-output.length > 0 && !root.table-replaces-output: StepOutput { }
             if root.step.key == "measure_screws": ScrewResults { vertical-stretch: 1; }
             if root.step.key == "measure_mesh" && Printer.bed-mesh-map.shown: MeshMapTile { }
             if root.step.key == "mesh_profiles": MeshProfilesTile { }
@@ -449,7 +452,9 @@ export component StepPanel inherits Rectangle {
         }
 
         // Nothing to compare at the first layer; the babystep column needs the height.
-        if Printer.setup-values.length > 0 && root.step.key != "tune" && root.step.key != "first_layer": ScrollValueTable { }
+        if Printer.setup-values.length > 0 && root.step.key != "tune" && root.step.key != "first_layer": ScrollValueTable {
+            min-rows: root.table-replaces-output ? 2 : 1;
+        }
         for note in Printer.setup-notes: Note {
             text: note;
             wrap: no-wrap;

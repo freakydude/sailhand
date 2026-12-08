@@ -60,10 +60,12 @@ impl Printer {
             SetupCommand::ExtruderRotationDistance { line, extruder, distance } => {
                 self.set_rotation_distance(&line, extruder.as_deref(), distance.as_deref())
             }
+            SetupCommand::StepperEnable { stepper } => {
+                let names = self.stepper_names();
+                if names.contains(&stepper) { Ok(()) } else { Err(super::mux_error(&stepper, "STEPPER", &names)) }
+            }
             SetupCommand::StepperBuzz { line, stepper } => {
-                let mut names: Vec<String> =
-                    crate::rails::names(self.profile.quad_gantry_level).iter().map(|name| (*name).to_owned()).collect();
-                names.extend(self.extruder_names());
+                let names = self.stepper_names();
                 self.setup.wait_seconds += hardware_check::stepper_buzz(stepper.as_deref(), &line, &names)?;
                 Ok(())
             }
@@ -318,6 +320,12 @@ impl Printer {
     }
 
     /// `extruder` and, with a tool changer, the extruders of the other tools.
+    /// The steppers of the profile: its rails and extruders (`stepper_enable.py` l.85-89, `force_move.py` l.51-55).
+    fn stepper_names(&self) -> Vec<String> {
+        let rails = crate::rails::names(self.profile.quad_gantry_level).into_iter().map(str::to_owned);
+        rails.chain(self.extruder_names()).collect()
+    }
+
     fn extruder_names(&self) -> Vec<String> {
         let tools = self.toolchanger.iter().flat_map(|toolchanger| toolchanger.extra_extruders().map(|(name, _)| name));
         ["extruder".to_owned()].into_iter().chain(tools).collect()

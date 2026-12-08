@@ -112,17 +112,24 @@ impl StatusView {
     }
 
     /// A `!!` (error) or `//` (information) response of Klipper. Other responses stay in the console.
-    /// While a print runs, informations only go to the list: Klipper sends many of them and the status bar would flicker.
+    /// `list_only`: informations only go to the list, not into the bar: while a print runs (Klipper sends many and the
+    /// bar would flicker) and while the open setup step shows them itself. Errors always show.
     /// `seen`: the line stood on the screen elsewhere (the run card of a macro), so it is not unread. `routine`: a
     /// routine of this display was running when it came.
-    pub fn console_response(self: &Rc<Self>, line: &ConsoleLine, printing: bool, seen: bool, routine: Option<Routine>) {
+    pub fn console_response(
+        self: &Rc<Self>,
+        line: &ConsoleLine,
+        list_only: bool,
+        seen: bool,
+        routine: Option<Routine>,
+    ) {
         let is_error = line.is_error();
         if !is_error && !line.is_information() {
             return;
         }
         let text = line.text();
         let mut log = self.log.borrow_mut();
-        let shown = is_error || !printing;
+        let shown = is_error || !list_only;
         let added = if shown {
             log.add_response(&text, is_error, now_seconds())
         } else {

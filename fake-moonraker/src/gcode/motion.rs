@@ -68,11 +68,6 @@ fn state_name(args: &[&str]) -> String {
     named_text(args, "NAME").unwrap_or_else(|| "default".to_owned())
 }
 
-/// The steppers `SET_STEPPER_ENABLE` knows (a mux command with the key `STEPPER`, stepper_enable.py l.85-89): the
-/// CoreXY with a quad gantry; assumed for every profile.
-pub(crate) const STEPPERS: [&str; 6] =
-    ["stepper_x", "stepper_y", "stepper_z", "stepper_z1", "stepper_z2", "stepper_z3"];
-
 /// `SET_STEPPER_ENABLE` and `SET_KINEMATIC_POSITION`, whose errors quote the whole line (gcode.py l.65-90).
 pub(super) fn parse_with_line(line: &str, name: &str, args: &[&str]) -> Result<Option<Command>, CommandError> {
     match name {
@@ -87,18 +82,10 @@ pub(super) fn parse_with_line(line: &str, name: &str, args: &[&str]) -> Result<O
 fn set_stepper_enable(line: &str, args: &[&str]) -> Result<Command, CommandError> {
     let stepper =
         named_text(args, "STEPPER").ok_or_else(|| CommandError::new(format!("Error on '{line}': missing STEPPER")))?;
-    if !STEPPERS.contains(&stepper.as_str()) {
-        // gcode.py l.317-335
-        let options: Vec<String> = STEPPERS.iter().map(|name| format!("'{name}'")).collect();
-        let guess = STEPPERS.iter().find(|name| !stepper.is_empty() && name.contains(stepper.as_str()));
-        let hint =
-            guess.map_or_else(|| format!(". Options: {}", options.join(", ")), |g| format!(". Did you mean '{g}'?"));
-        return Err(CommandError::new(format!("The value '{stepper}' is not valid for STEPPER{hint}")));
-    }
     if let Some(enable) = named_text(args, "ENABLE") {
         enable.parse::<i64>().map_err(|_| CommandError::new(format!("Error on '{line}': unable to parse {enable}")))?;
     }
-    Ok(Command::Ignored)
+    Ok(Command::Setup(SetupCommand::StepperEnable { stepper }))
 }
 
 /// `cmd_SET_KINEMATIC_POSITION` (force_move.py l.117-135): `SET_HOMED` defaults to `xyz`, `CLEAR_HOMED` (or its alias

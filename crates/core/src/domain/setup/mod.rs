@@ -25,6 +25,6 @@ pub use catalog::{
 };
 pub use console::console_result;
 pub use results::{
-    DRIFT_MIN_TEMP, ResultKey, ResultWatcher, SetupResults, StepResult, TABLE_POINTS, TABLE_RANGE, TABLE_SHIFT,
-    eddy_step_values, stored_screws,
+    DRIFT_MIN_TEMP, DRIVE_CURRENT, ResultKey, ResultWatcher, SetupResults, StepResult, TABLE_POINTS, TABLE_RANGE,
+    TABLE_SHIFT, TAP_THRESHOLD, eddy_step_values, stored_screws,
 };

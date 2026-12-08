@@ -76,6 +76,8 @@ pub struct Setup {
     pub save_variables: bool,
     /// `z_offset` of the probe in the configuration (mm), the value a paper test is compared with.
     pub probe_z_offset: Option<f64>,
+    /// `x_offset` and `y_offset` of that probe; Klipper lists the defaults (`probe.py` l.415).
+    pub probe_xy_offset: Option<[f64; 2]>,
     /// `position_endstop` of `[stepper_z]` in the configuration (mm).
     pub z_position_endstop: Option<f64>,
     /// Klipper commands a macro replaced (`rename_existing`), in upper case; from `printer.gcode.help`.
@@ -184,6 +186,8 @@ impl Setup {
         let value =
             |object: &str, key: &str| section(object).and_then(|values| values.get(key)).and_then(Value::as_f64);
         self.probe_z_offset = PROBE_SECTIONS.iter().find_map(|probe| value(probe, "z_offset"));
+        self.probe_xy_offset =
+            PROBE_SECTIONS.iter().find_map(|probe| Some([value(probe, "x_offset")?, value(probe, "y_offset")?]));
         self.z_position_endstop = value("stepper_z", "position_endstop");
         self.calibration.apply_settings(settings);
         if self.eddy_probe.is_none() {

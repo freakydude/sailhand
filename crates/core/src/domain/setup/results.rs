@@ -75,8 +75,8 @@ pub const TABLE_SHIFT: &str = "babystep";
 /// The option of the Eddy probe's table (`probe_eddy_current.py` `_save_calibration`).
 const EDDY_TABLE: &str = "calibrate";
 /// The Eddy options of the other steps (`ldc1612.py` l.68-73, `probe_eddy_current.py` l.433-437).
-const DRIVE_CURRENT: &str = "reg_drive_current";
-const TAP_THRESHOLD: &str = "tap_threshold";
+pub const DRIVE_CURRENT: &str = "reg_drive_current";
+pub const TAP_THRESHOLD: &str = "tap_threshold";
 /// What a Z heights result keeps of the table.
 pub const TABLE_POINTS: &str = "points";
 pub const TABLE_RANGE: &str = "range";
