@@ -1,0 +1,15 @@
+// Preview: Actions › Setup, the list of helpers in groups; Heaters asks for a look. Open in the Slint preview or
+// render with scripts/ui-preview.sh.
+
+import { AppWindow } from "../app.slint";
+import { Navigation, Page, RoutinesTab, SetupNav } from "../state.slint";
+import { Sample } from "sample.slint";
+
+export component SetupListPreview inherits AppWindow {
+    init => {
+        Sample.ready-printer();
+        Navigation.page = Page.routines;
+        Navigation.routines-tab = RoutinesTab.setup;
+        SetupNav.helper = "";
+    }
+}

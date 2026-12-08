@@ -7,6 +7,7 @@ import { StateIcons } from "../state-icons.slint";
 import { Icons } from "../icons.slint";
 import { Actions, Confirm, Printer, TuningItem, UiSettings, Severity } from "../state.slint";
 import { ButtonKind, Card, IconButton, ScrollList, StepSelector } from "../components/controls.slint";
+import { Adjuster } from "../components/adjuster.slint";
 import { SaveConfigButton } from "../components/save-config-button.slint";
 
 // Names of the expert values; the core identifies them by id.
@@ -24,36 +25,6 @@ global TuningTexts {
         if (id == "unretract_extra_length") { return @tr("Unretract extra length"); }
         if (id == "unretract_speed") { return @tr("Unretract speed"); }
         return id;
-    }
-}
-
-// Value with minus/plus and optional reset.
-component Adjuster inherits Card {
-    in property <string> value;
-    // The value differs from the normal one: shown in the warning colour.
-    in property <bool> highlight;
-    in property <bool> can-reset: true;
-    in property <bool> resettable: true;
-    callback decrease;
-    callback increase;
-    callback reset;
-
-    HorizontalLayout {
-        spacing: Theme.spacing;
-        height: Theme.touch;
-        IconButton { width: Theme.button-narrow; icon: Icons.ui-minus; clicked => { root.decrease(); } }
-        Text {
-            overflow: elide;
-            horizontal-stretch: 1;
-            text: root.value;
-            color: root.highlight ? StateIcons.severity-color(Severity.attention) : Theme.foreground;
-            font-size: Theme.font-large;
-            font-weight: 600;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-        IconButton { width: Theme.button-narrow; icon: Icons.ui-plus; clicked => { root.increase(); } }
-        if root.resettable: IconButton { width: Theme.button-narrow; icon: Icons.ui-reset; enabled: root.can-reset; clicked => { root.reset(); } }
     }
 }
 
@@ -165,7 +136,7 @@ export component TuneBasicsTab inherits Rectangle {
                     IconButton {
                         icon: Printer.has-probe ? Icons.calibration-probe : Icons.calibration-z-offset;
                         text: @tr("Apply offset");
-                        enabled: Printer.z-offset != 0 && !Printer.is-printing;
+                        enabled: Printer.can-apply-z-offset;
                         clicked => { Actions.apply-z-offset(); }
                     }
                     SaveConfigButton {

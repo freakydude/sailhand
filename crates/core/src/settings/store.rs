@@ -191,6 +191,7 @@ fn is_old_toml(text: &str) -> bool {
 mod tests {
     use super::*;
     use crate::app_update::UpdateChannel;
+    use crate::domain::setup::stored;
     use crate::moonraker::Endpoint;
     use crate::settings::{Accent, AccentPreset, DEFAULT_MOONRAKER, SavedPrinter, Steps};
 
@@ -289,6 +290,7 @@ off_when_idle_minutes: 5
             hidden_macros: names(&["LOAD_FILAMENT", "UNLOAD_FILAMENT"]),
             light: None,
             chamber: None,
+            ..SavedPrinter::default()
         };
         assert_eq!(settings.printers[0], voron);
         assert_eq!(settings.printers[1].known_macros, names(&["PARK"]));
@@ -298,6 +300,88 @@ off_when_idle_minutes: 5
         assert_eq!(settings.step_choices.move_mm, Some(vec![0.1, 1.0, 10.0, 50.0, 100.0]));
         assert_eq!(settings.backlight.off_when_idle_minutes, Some(5));
         assert_eq!(settings.steps, Steps { move_mm: 1.0, ..Steps::default() });
+    }
+
+    const SETUP_VORON: &str = "#*#
+#*# [setup voron]
+#*# heaters.tune.heater_generic_chamber = at=1765106700; section=heater_generic chamber; target=heater_generic chamber; pid_kp=21.034; pid_ki=1.102; pid_kd=100.389
+#*# z_height.paper_test = at=1765106580; section=probe; z_offset=0.550
+";
+
+    fn with_setup(setup: &str) -> String {
+        format!("{THREE_PRINTERS}{setup}")
+    }
+
+    #[test]
+    fn setup_results_are_read_and_written_per_printer() {
+        let text = with_setup(SETUP_VORON);
+        let (_dir, store) = store_with(&text);
+
+        let loaded = store.load().unwrap();
+
+        let voron = &loaded.printers[0].setup_results.0;
+        assert_eq!(voron.len(), 2);
+        assert!(loaded.printers[1].setup_results.0.is_empty());
+        store.save_changes(&loaded, &loaded).unwrap();
+        assert_eq!(file_text(&store), text);
+    }
+
+    #[test]
+    fn a_broken_setup_line_is_skipped_and_kept() {
+        let text = with_setup(&format!("{SETUP_VORON}#*# z_height.paper_test2 = nonsense\n"));
+        let (_dir, store) = store_with(&text);
+
+        let loaded = store.load().unwrap();
+
+        assert_eq!(loaded.printers[0].setup_results.0.len(), 2, "the other results count");
+        store.save_changes(&loaded, &loaded).unwrap();
+        assert_eq!(file_text(&store), text);
+    }
+
+    #[test]
+    fn a_new_result_replaces_an_unreadable_line_of_the_same_step() {
+        let text = with_setup("#*#\n#*# [setup voron]\n#*# z_height.paper_test = nonsense\n");
+        let (_dir, store) = store_with(&text);
+        let loaded = store.load().unwrap();
+        let mut settings = loaded.clone();
+        let (key, result) = stored::parse_result("z_height.paper_test", "at=5; z_offset=0.600").unwrap();
+        settings.printers[0].setup_results.0.insert(key, result);
+
+        store.save_changes(&loaded, &settings).unwrap();
+
+        assert!(file_text(&store).contains("z_height.paper_test = at=5; z_offset=0.600"));
+    }
+
+    #[test]
+    fn a_removed_printer_takes_its_results_along() {
+        let (_dir, store) = store_with(&with_setup(SETUP_VORON));
+        let loaded = store.load().unwrap();
+        let mut settings = loaded.clone();
+        settings.forget_printer("http://192.168.40.6:7125");
+
+        store.save_changes(&loaded, &settings).unwrap();
+
+        assert!(!file_text(&store).contains("[setup voron]"));
+    }
+
+    #[test]
+    fn a_new_result_touches_only_its_line() {
+        let text = with_setup(SETUP_VORON);
+        let (_dir, store) = store_with(&text);
+        let loaded = store.load().unwrap();
+        let mut settings = loaded.clone();
+        for result in settings.printers[0]
+            .setup_results
+            .0
+            .values_mut()
+            .filter(|result| result.section.as_deref() == Some("probe"))
+        {
+            result.values = vec![("z_offset".to_owned(), "0.600".to_owned())];
+        }
+
+        store.save_changes(&loaded, &settings).unwrap();
+
+        assert_eq!(file_text(&store), text.replace("z_offset=0.550", "z_offset=0.600"));
     }
 
     #[test]

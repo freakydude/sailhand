@@ -7,7 +7,7 @@ use sailhand::network_controller::NetworkController;
 use sailhand::presenter::Presenter;
 use sailhand::printers_controller::{PrinterBridges, PrintersController};
 use sailhand::settings_controller::{Bridges, SettingsController};
-use sailhand::{AppWindow, Navigation, Page, Printer, actions};
+use sailhand::{Actions, AppWindow, Navigation, Page, Printer, RoutinesTab, actions};
 use sailhand_core::backlight::{BacklightBackend, BacklightService, BacklightState};
 use sailhand_core::network::{NetworkBackend, NetworkChannels, NetworkService};
 use sailhand_core::printers::{DiscoveryBackend, DiscoveryService, DiscoveryState};
@@ -294,6 +294,15 @@ impl Session {
         let window = self.window.window();
         let logical = window.size().to_logical(window.scale_factor());
         (logical.width - DESIGN_WIDTH).abs() < 1.0 && (logical.height - DESIGN_HEIGHT).abs() < 1.0
+    }
+
+    /// The Setup tab of Routines at `helper/step/target` (parts may be empty; empty is the list), as a jump from a
+    /// message leads there.
+    pub fn open_setup(&mut self, name: &str) {
+        self.window.global::<Navigation>().set_routines_tab(RoutinesTab::Setup);
+        self.window.global::<Navigation>().set_page(Page::Routines);
+        self.window.global::<Actions>().invoke_open_setup(name.into());
+        self.pump(Duration::from_millis(300));
     }
 
     pub fn show_page(&mut self, page: Page, name: &str) -> Result<(), String> {

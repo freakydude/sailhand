@@ -21,15 +21,17 @@ mod motion;
 pub mod moves;
 mod pending;
 mod setup;
+mod setup_config;
 mod status;
 pub mod tuning;
 
 pub use bed_mesh::{BedMesh, MeshPoint, MeshSpan};
 pub use calibration::{
     BedMeshState, CalibrationMode, CalibrationSetup, CalibrationState, PendingSection, ScrewAdjustment, TestZ,
+    TwistAxis,
 };
 pub use devices::{Fan, FanKind, Led, WhiteChannel, instance, is_hidden, is_led, white_channel};
-pub use eddy::{CentreOf, EddyOption, EddyProbe, EddyTap, TAP_HEIGHT_MM, centre_target, tap_height_fits};
+pub use eddy::{CentreOf, EddyOption, EddyProbe, EddyTap, TAP_HEIGHT_MM, centre_target, table_span, tap_height_fits};
 pub use exclude_object::{PrintObject, object_at};
 pub use extruder::ExtruderState;
 pub use fan_watch::FanWatch;
@@ -47,6 +49,9 @@ pub use macros::{
 pub use motion::{Axis, Bed, BedPoint, HomedAxes, Motion};
 pub use pending::{PendingMoves, PendingTargets};
 pub(crate) use setup::HEATERS_LISTS;
-pub use setup::{Setup, lists_command, tool_commands};
+pub use setup::{DRIFT_PREFIX, Setup, ZReference, command_names, lists_command, renamed_builtins, tool_commands};
+pub use setup_config::{
+    ExtruderConfig, ProbeKind, accelerometer_query, is_load_cell_probe, load_cell_name, load_cell_section,
+};
 pub(in crate::sources) use status::KlipperParts;
 pub use status::{Activity, KlippyState, label};

@@ -83,7 +83,13 @@
         { "label": "Tool changer + Happy Hare", "value": "toolchanger-mmu" },
         { "label": "AFC", "value": "afc" },
         { "label": "AFC tool changer", "value": "afc-toolchanger" },
-        { "label": "Tool changer, UNSELECT_TOOL absent", "value": "toolchanger-required" }
+        { "label": "BLTouch, bed tilt, endstop phase", "value": "bltouch" },
+        { "label": "Load cell probe", "value": "load-cell" },
+        { "label": "Tool changer, UNSELECT_TOOL absent", "value": "toolchanger-required" },
+        { "label": "Tool changer, mixed heads", "value": "toolchanger-mixed" },
+        { "label": "Voron, Eddy with tap", "value": "voron --eddy-tap" },
+        { "label": "Voron, Eddy not set up", "value": "voron --eddy-fresh" },
+        { "label": "Load cell probe, not calibrated", "value": "load-cell --load-cell-fresh" }
       ]
     }
   ]

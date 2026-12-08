@@ -129,7 +129,7 @@ impl SpoolmanMode {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MachineProfile {
     pub quad_gantry_level: bool,
     pub chamber_heater: bool,
@@ -149,6 +149,9 @@ pub struct MachineProfile {
     /// The user macros `T<n>` of a `klipper-toolchanger` declare `active` and set Moonraker's active spool on a tool
     /// change (assumed user macro, as in Moonraker's docs "Setting the active spool from Klipper"). Only with Spoolman.
     pub macro_active_spool: bool,
+    /// A user macro `BED_MESH_CALIBRATE` with `rename_existing: _BED_MESH_CALIBRATE`, as many Voron configs have it
+    /// (assumed; the macro itself does the work of the renamed original).
+    pub bed_mesh_macro: bool,
     /// Extra fans, LEDs with the led_effect plugin, a WLED strip of Moonraker, more temperature sensors and firmware
     /// retraction.
     pub devices: bool,
@@ -178,6 +181,11 @@ pub struct MachineProfile {
     /// The probe is an Eddy current probe (`[probe_eddy_current eddy]`, as on Frank's Voron): no `PROBE_CALIBRATE`, but
     /// the setup steps of `docs/Eddy_Probe.md`.
     pub eddy: bool,
+    /// The Eddy section has `tap_threshold` configured from the start (`--eddy-tap`, as on Frank's Voron).
+    pub eddy_tap: bool,
+    /// The Eddy probe was never set up: no `calibrate` table, no `reg_drive_current` (`--eddy-fresh`, the first setup
+    /// of `docs/Eddy_Probe.md` l.361-412).
+    pub eddy_fresh: bool,
     /// An encoder on the Happy Hare machine (`mmu.encoder`, `mmu.sensors.encoder`).
     pub encoder: bool,
     /// Moonraker's `[history]` component is loaded (it is by default in a normal install; `server.history.*` exists
@@ -185,6 +193,27 @@ pub struct MachineProfile {
     pub history: bool,
     /// Klipper answers `printer.gcode.help`; when off, the method is unknown (see `without_gcode_help`).
     pub gcode_help: bool,
+    /// `[axis_twist_compensation]` with the X axis configured (`axis_twist.rs`).
+    pub axis_twist_compensation: bool,
+    /// `[resonance_tester]` with an ADXL345 (`resonances.rs`).
+    pub resonance_tester: bool,
+    /// A Cartesian bed slinger instead of CoreXY (`[printer] kinematics`, and the axes' stepper names).
+    pub cartesian: bool,
+    /// `[bltouch]` as the probe: `BLTOUCH_DEBUG`, `BLTOUCH_STORE`, a real Z endstop (`position_endstop`).
+    pub bltouch: bool,
+    /// `[bed_tilt]` with `points` (`bed_tilt.rs`); it excludes `[bed_mesh]`.
+    pub bed_tilt: bool,
+    /// `[endstop_phase stepper_z]` with a TMC driver on `stepper_z` (`endstop_phase.rs`).
+    pub endstop_phase: bool,
+    /// `[load_cell_probe]` instead of the Eddy probe (`load_cell.rs`).
+    pub load_cell: bool,
+    /// The load cell starts without `counts_per_gram` and `reference_tare_counts` (`--load-cell-fresh`).
+    pub load_cell_fresh: bool,
+    /// `rotation_distance` of the extruders in the config (`rotation_distance.rs`).
+    pub rotation_distance: f64,
+    /// `max_extrude_only_distance` of `[extruder]`; Klipper's default is 50 (`extruder.py` l.169, assumed 150 on the
+    /// Voron so that a 100 mm test extrusion fits).
+    pub max_extrude_only_distance: f64,
     /// A round bed: `[bed_mesh]` with `mesh_radius` (`bed_mesh.py` `_init_mesh_config`) instead of a rectangle.
     pub round_bed: bool,
     /// Long names and texts on the wire (`long_names.rs`), to find where the UI overflows.
@@ -256,6 +285,7 @@ impl MachineProfile {
             spoolman: false,
             spoolman_mode: SpoolmanMode::Off,
             macro_active_spool: false,
+            bed_mesh_macro: false,
             devices: false,
             filament_sensors: 0,
             runout_sensor: true,
@@ -268,10 +298,22 @@ impl MachineProfile {
             error_gcode_pause: false,
             buffer: BufferKind::Proportional,
             eddy: false,
+            eddy_tap: false,
+            eddy_fresh: false,
             encoder: false,
             history: true,
             gcode_help: true,
             round_bed: false,
+            resonance_tester: false,
+            cartesian: false,
+            bltouch: false,
+            bed_tilt: false,
+            endstop_phase: false,
+            load_cell: false,
+            load_cell_fresh: false,
+            rotation_distance: crate::rotation_distance::BASIC_CONFIGURED,
+            max_extrude_only_distance: crate::rotation_distance::KLIPPER_MAX_EXTRUDE_ONLY_DISTANCE,
+            axis_twist_compensation: false,
             long_names: false,
         }
     }
@@ -288,6 +330,7 @@ impl MachineProfile {
             spoolman: true,
             spoolman_mode: SpoolmanMode::Off,
             macro_active_spool: false,
+            bed_mesh_macro: true,
             devices: true,
             filament_sensors: 2,
             runout_sensor: false,
@@ -300,10 +343,22 @@ impl MachineProfile {
             error_gcode_pause: false,
             buffer: BufferKind::Proportional,
             eddy: true,
+            eddy_tap: false,
+            eddy_fresh: false,
             encoder: false,
             history: true,
             gcode_help: true,
             round_bed: false,
+            resonance_tester: true,
+            cartesian: false,
+            bltouch: false,
+            bed_tilt: false,
+            endstop_phase: false,
+            load_cell: false,
+            load_cell_fresh: false,
+            rotation_distance: crate::rotation_distance::VORON_CONFIGURED,
+            max_extrude_only_distance: crate::rotation_distance::VORON_MAX_EXTRUDE_ONLY_DISTANCE,
+            axis_twist_compensation: true,
             long_names: false,
         }
     }
@@ -320,6 +375,7 @@ impl MachineProfile {
             spoolman: true,
             spoolman_mode: SpoolmanMode::Push,
             macro_active_spool: false,
+            bed_mesh_macro: false,
             devices: true,
             filament_sensors: 5,
             runout_sensor: false,
@@ -332,10 +388,22 @@ impl MachineProfile {
             error_gcode_pause: false,
             buffer: BufferKind::Proportional,
             eddy: false,
+            eddy_tap: false,
+            eddy_fresh: false,
             encoder: false,
             history: true,
             gcode_help: true,
             round_bed: false,
+            resonance_tester: false,
+            cartesian: false,
+            bltouch: false,
+            bed_tilt: false,
+            endstop_phase: false,
+            load_cell: false,
+            load_cell_fresh: false,
+            rotation_distance: crate::rotation_distance::VORON_CONFIGURED,
+            max_extrude_only_distance: crate::rotation_distance::KLIPPER_MAX_EXTRUDE_ONLY_DISTANCE,
+            axis_twist_compensation: false,
             long_names: false,
         }
     }
@@ -353,6 +421,7 @@ impl MachineProfile {
             initialize_on: InitializeOn::Home,
             error_gcode_pause: true,
             macro_active_spool: false,
+            bed_mesh_macro: false,
             ..Self::toolchanger()
         }
     }
@@ -373,6 +442,25 @@ impl MachineProfile {
     /// `mmu_extruder` left out.
     pub fn toolchanger_mixed() -> Self {
         Self { tools: Self::TOOLCHANGER_TOOLS, mmu_units: Some(&MMU_UNITS_FIRST_HEAD), ..Self::happy_hare(4) }
+    }
+
+    /// A Cartesian bed slinger with a BLTouch: Z homes on a real endstop, `[bed_tilt]` replaces the mesh and
+    /// `[endstop_phase stepper_z]` tracks the phase of the TMC driver (assumed combination of the sections).
+    pub fn bltouch() -> Self {
+        Self { cartesian: true, bltouch: true, bed_tilt: true, endstop_phase: true, bed_mesh: false, ..Self::basic() }
+    }
+
+    /// A Voron with a load cell probe (`[load_cell_probe]`, HX711) in place of the Eddy probe; Z homes over the probe.
+    pub fn load_cell() -> Self {
+        Self { load_cell: true, eddy: false, ..Self::voron() }
+    }
+
+    /// The load cell has never been calibrated (no `counts_per_gram`, no `reference_tare_counts`).
+    pub fn with_load_cell_fresh(self) -> Result<Self, String> {
+        if !self.load_cell {
+            return Err("--load-cell-fresh only applies to the profile load-cell".to_owned());
+        }
+        Ok(Self { load_cell_fresh: true, ..self })
     }
 
     /// A voron with one Box Turtle of AFC.
@@ -429,6 +517,22 @@ impl MachineProfile {
     /// A round bed, as on a delta: the bed mesh has a radius and only the points inside the circle are probed.
     pub fn with_round_bed(self) -> Self {
         Self { round_bed: true, ..self }
+    }
+
+    /// The Eddy probe has `tap_threshold` configured (pe l.782). Only for profiles with an Eddy probe.
+    pub fn with_eddy_tap(self) -> Result<Self, String> {
+        if !self.eddy {
+            return Err("--eddy-tap only applies to the profile voron".to_owned());
+        }
+        Ok(Self { eddy_tap: true, ..self })
+    }
+
+    /// The Eddy probe has no table and no drive current in the file. Only for profiles with an Eddy probe.
+    pub fn with_eddy_fresh(self) -> Result<Self, String> {
+        if !self.eddy {
+            return Err("--eddy-fresh only applies to the profile voron".to_owned());
+        }
+        Ok(Self { eddy_fresh: true, ..self })
     }
 
     /// Long but realistic names and texts everywhere the UI shows them (`--long-names`).

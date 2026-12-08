@@ -1,0 +1,11 @@
+// Preview: Actions › Setup, Z height with the last paper test (z_offset 0.550) beside the configuration.
+
+import { AppWindow } from "../app.slint";
+import { Sample } from "sample.slint";
+
+export component SetupZHeightPreview inherits AppWindow {
+    init => {
+        Sample.calibration();
+        Sample.z-height-steps();
+    }
+}

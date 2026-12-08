@@ -104,6 +104,15 @@ fn display_message(session: &mut Session) -> Result<(), String> {
     Ok(())
 }
 
+/// A step of the Bed mesh helper during a print; a printer without a bed mesh shows the helper list.
+fn open_locked_step(session: &mut Session, step: &str) {
+    if session.presenter.snapshot().sources.klipper.calibration.bed_mesh {
+        session.open_setup(&format!("bed_mesh/{step}/"));
+    } else {
+        session.open_setup("");
+    }
+}
+
 pub(super) fn printing(session: &mut Session) -> Result<(), String> {
     load_selected_gate(session)?;
     session.service.send(Command::StartPrint { filename: "benchy.gcode".into() });
@@ -118,10 +127,10 @@ pub(super) fn printing(session: &mut Session) -> Result<(), String> {
     flowguard_stress(session)?;
     session.show_page(Page::Temperature, "temperature-printing")?;
     session.show_page(Page::System, "system-printing")?;
-    // The axes stand still: Axes is greyed out and the page shows Tune; Routines shows Macros, Bed and PID are greyed out.
+    // The axes stand still: Axes is greyed out and the page shows Tune; the Setup tab stays open with its moving steps locked.
     session.show_page(Page::Motion, "motion-printing")?;
-    session.window.global::<Navigation>().set_routines_tab(RoutinesTab::Pid);
-    session.show_page(Page::Routines, "routines-printing")?;
+    open_locked_step(session, "home");
+    session.capture("routines-printing")?;
     session.window.global::<Navigation>().set_routines_tab(RoutinesTab::Macros);
 
     display_message(session)?;
@@ -132,8 +141,9 @@ pub(super) fn printing(session: &mut Session) -> Result<(), String> {
         return Err("position-locked off while the print is paused".into());
     }
     session.show_page(Page::Motion, "motion-paused")?;
-    session.window.global::<Navigation>().set_routines_tab(RoutinesTab::Bed);
-    session.show_page(Page::Routines, "routines-paused")?;
+    // The paused print keeps its position: Home is locked in the list, the profiles can still be looked at.
+    open_locked_step(session, "mesh_profiles");
+    session.capture("setup-locked")?;
     session.window.global::<Navigation>().set_routines_tab(RoutinesTab::Macros);
     // The pad stops at the height of the paused print.
     session.window.global::<Navigation>().set_axes_live(true);

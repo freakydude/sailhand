@@ -2,7 +2,7 @@
 //! 10 x 10 points tile by tile and a larger one as an image, which no other scene shows.
 
 use crate::session::Session;
-use sailhand::{Actions, MeshDialogs, Navigation, Page, RoutinesTab};
+use sailhand::{Actions, MeshDialogs, Navigation, RoutinesTab};
 use sailhand_core::{Command, Snapshot};
 use slint::ComponentHandle;
 use std::time::Duration;
@@ -19,8 +19,8 @@ pub(super) fn bed_mesh_dense(session: &mut Session) -> Result<(), String> {
     if !session.presenter.snapshot().sources.klipper.calibration.bed_mesh {
         return Ok(());
     }
-    session.window.global::<Navigation>().set_routines_tab(RoutinesTab::Bed);
-    session.show_page(Page::Routines, "bed-mesh-dense")?;
+    session.open_setup("bed_mesh/measure_mesh/");
+    session.capture("bed-mesh-dense")?;
     let (x_count, y_count) = PROBE_COUNT;
     session.service.send(Command::RunGcode {
         script: format!(

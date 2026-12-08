@@ -93,6 +93,11 @@ impl Sources {
         self.klipper.apply_settings(settings);
     }
 
+    /// The section names as written, from `configfile.config`; after [`Self::apply_settings`].
+    pub fn apply_config(&mut self, config: Option<&Value>) {
+        self.klipper.apply_config(config);
+    }
+
     /// Klipper's `heaters` object, asked before subscribing: its lists tell which temperature sensors to subscribe.
     pub fn apply_heaters(&mut self, heaters: Option<&Value>) {
         self.klipper.apply_heaters(heaters);
@@ -110,6 +115,8 @@ impl Sources {
         self.klipper.has_unselect_tool = klipper::lists_command(help, toolchanger::commands::DROP);
         self.klipper.has_afc_unselect_tool = klipper::lists_command(help, afc::DROP_HEAD);
         self.klipper.has_afc_reset_mapping = klipper::lists_command(help, afc::RESET_MAPPING);
+        self.klipper.renamed_builtins = klipper::renamed_builtins(help);
+        self.klipper.known_commands = klipper::command_names(help);
     }
 
     /// Parameters for `printer.objects.subscribe`: every source adds its objects, only `available` ones are kept.

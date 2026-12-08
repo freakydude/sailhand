@@ -29,17 +29,30 @@ export global Actions {
     // Temperature history of a heater or sensor (Klipper object name) in an overlay.
     callback open-history(string);
     callback close-history();
-    // The Routines > PID tab follows the temperature history of a heater without the dialog; an empty name takes the
-    // one followed before, else the first heater that can be tuned. `unfollow-pid` ends it.
+    // The chart's drawing area changed shape: its lines must be drawn again for `Navigation.history-aspect`.
+    callback history-aspect-changed();
+    // The Heaters helper (Actions › Setup) follows the temperature history of a heater without the dialog; an empty
+    // name takes the one followed before, else the first heater that can be tuned. `unfollow-pid` ends it.
     callback follow-pid(string);
     callback unfollow-pid();
+    // Actions › Setup: `SetupNav` (helper, step, target) was changed by a tap; Rust fills the steps and values of the
+    // choice. `open-setup` is a jump from a message or hint, with the name "<helper>/<step>/<target>" (parts may be empty);
+    // Rust sets `SetupNav` from it.
+    callback setup-chosen();
+    callback open-setup(string);
     // `PID_CALIBRATE` of a heater (Klipper object name) at a target in °C.
     callback pid-tune(string, float);
     callback adjust-z-offset(float);
     callback reset-z-offset();
     callback apply-z-offset();
+    // The same babystep into the `tap_z_offset` of an Eddy probe with tap.
+    callback apply-z-offset-to-tap();
     callback save-config();
     callback calibrate-bed-mesh();
+    // A button of the open Setup step that the core added (`Printer.setup-actions`), by its key.
+    callback setup-action(key: string);
+    // A number typed for the open Setup step (`Printer.setup-inputs`), by its key.
+    callback setup-input(key: string, value: float);
     callback load-bed-mesh(string);
     callback clear-bed-mesh();
     callback save-bed-mesh(string);
@@ -52,11 +65,6 @@ export global Actions {
     callback adjust-bed-screws();
     // PROBE_CALIBRATE, PROBE_EDDY_CURRENT_CALIBRATE or Z_ENDSTOP_CALIBRATE, whichever the printer has.
     callback calibrate-z();
-    // Eddy probe steps (drive current, tap with "guess", "refine" or "verify"); the Z heights are calibrate-z.
-    callback eddy-drive-current();
-    callback eddy-tap(string);
-    // Moves X and Y so that the "nozzle" or the "sensor" is over the middle of the bed.
-    callback eddy-centre(string);
     // Within the manual probe: a relative move in mm; test-z-tried takes Klipper's steps towards the heights tried:
     // "+"/"-" halfway, "++"/"--" all the way.
     callback test-z(float);
@@ -175,7 +183,7 @@ export global Actions {
     callback press-key(string);
     callback set-macro-visible(string, bool);
     callback macro-has-params(string) -> bool;
-    // A macro was chosen on the Routines › Macros tab: its last run is shown (`Printer.macro-selected`, `macro-run`).
+    // A macro was chosen on the Actions › Macros tab: its last run is shown (`Printer.macro-selected`, `macro-run`).
     callback select-macro(string);
     // Spoolman. `gate` is -1 for a printer without MMU.
     callback load-spools();

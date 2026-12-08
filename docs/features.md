@@ -61,33 +61,70 @@ configuration are marked and can be reset.
 | --------------------------------------------------------- |
 | The Tune tab: Z offset, speed factor and flow factor      |
 
-## Routines
+## Actions
 
-Tabs Macros, Bed and PID, where the printer has content for them. During a print Bed and PID are greyed out.
+Tabs Macros, Setup and Console. Macros and Setup stay open during a print: a macro asks first, and only the setup steps
+that move the machine or interrupt the print are locked. While Klipper is not ready, the console alone is open.
 
 **Macros:** the printer's macros with **Run** and the card of the last run from this display (since when, how long,
 failed and why, Klipper's answers during the run). Macros with parameters open a form with Klipper's defaults as
 placeholders. Hide macros on System → Settings → Macros. A running macro cannot be stopped except by the emergency
 stop.
 
-**Bed:** Klipper's calibration commands with their results. Sailhand only starts them.
+**Setup:** one helper per topic the printer has the hardware or config for. A helper lists its steps; each can be run
+on its own, in any order. Sailhand only starts Klipper's commands.
 
-- Bed screws: `SCREWS_TILT_CALCULATE` with turns per screw, or the paper test `BED_SCREWS_ADJUST`.
-- Z offset of the probe or the Z endstop; a dialog guides through the paper test.
-- Bed mesh: measure, a coloured map of the active mesh, load, save and remove profiles, clear.
-- What `SAVE_CONFIG` would write.
-- Eddy current probe (`[probe_eddy_current]`): the steps of Klipper's Eddy probe guide (drive current, Z heights,
-  tap threshold), each with the configured and the pending value.
+- Results: each step keeps its last result per printer (the time beside it) until it runs again. Klipper's answers in
+  the console (e.g. of `SHAPER_CALIBRATE` or `PROBE_ACCURACY`) become the step's result, and a box beside the step
+  shows the console lines of the run. Values still waiting for `SAVE_CONFIG` show as pending, also when the console or
+  Mainsail started the run.
+- Hardware check (helper "Check" in the group Hardware; only looks): endstops (`QUERY_ENDSTOPS`), each stepper buzzed on its own (`STEPPER_BUZZ`, one button
+  per stepper), the probe's pin (`QUERY_PROBE`; with a BLTouch also pin down, pin up and touch mode), each
+  accelerometer (`ACCELEROMETER_QUERY`).
+- Heaters: every heater with `control: pid`, its temperature chart, a target (230 °C nozzle, 70 °C bed) and **PID
+  tune**. New values, also from the console or Mainsail, show beside the old ones with **Save config**.
+- Extruder (rotation distance): heat to an entered temperature, extrude an adjustable length (at most 80 % of
+  `max_extrude_only_distance`, default 100 mm, or less), enter what is left to the mark. The new `rotation_distance` is
+  computed and set at once after a confirmation. `SAVE_CONFIG` does not keep it: enter the line in the config by hand;
+  **Set again** applies it after a restart.
+- Resonances (with `[resonance_tester]` and an accelerometer): query the sensor, measure the axes noise,
+  `SHAPER_CALIBRATE` per axis. The suggested shaper per axis and the suggested `max_accel` show beside the configured
+  ones (set by hand). Needs NumPy on the printer host, see [Setup helpers](printer-setup.md#setup-helpers).
+- Load cell (`[load_cell]`, `[load_cell_probe]`): diagnose (`LOAD_CELL_DIAGNOSTIC`, with saturated samples and wiring
+  hints), calibrate with a known weight (`LOAD_CELL_CALIBRATE`, then tare, `CALIBRATE GRAMS=`, accept or abort), a test
+  tap for a load cell probe, save config.
+- Probe (`[probe]`, `[bltouch]`, `[smart_effector]`, `[load_cell_probe]`): accuracy (`PROBE_ACCURACY`; a range above
+  0.025 mm is pointed out). X/Y offset for `[probe]` and `[bltouch]`: put the probe over a mark, lift Z, move the
+  nozzle onto the mark; Sailhand computes `x_offset` and `y_offset` to copy into the config.
+- Z height: home, the paper test of the probe or the Z endstop, the first layer (babysteps while it prints), apply
+  offset (also during a print; with an Eddy probe to its table or, with tap set up, to `tap_z_offset`), save config.
+  With an Eddy probe the paper test is part of its own helper.
+- Eddy probe (`[probe_eddy_current]`): follows Klipper's Eddy probe guide: drive current, first setup (Z set by hand
+  before a table exists), Z heights (paper test or tap), tap threshold (guess, refine, verify; only with the commands
+  present) and thermal drift with `[temperature_probe]` (target temperature, next, complete). Each step shows the
+  configured and the pending value.
+- Leveling: quad gantry level or Z tilt, `BED_TILT_CALIBRATE`, the basic `DELTA_CALIBRATE` on deltas, bed screws by
+  `SCREWS_TILT_CALCULATE` (turns per screw, **measure again** until every screw is under 6 minutes) or the paper test
+  `BED_SCREWS_ADJUST`.
+- Bed mesh: measure, also adaptive (with `[exclude_object]`; a mesh over objects is not saved), axis twist
+  compensation per axis (before measuring), a hint when profiles exist but none is loaded, a coloured map of the
+  active mesh, load, save and remove profiles, clear.
+- Endstop phase (`[endstop_phase]`): home several times, read the phases, keep the phase of chosen steppers, save
+  config.
+- A step whose command a macro replaces (`rename_existing`) says "Runs your macro …".
 
-**PID:** heaters with `control: pid`, the temperature chart of the chosen one, a target (230 °C nozzle, 70 °C bed),
-the current values and **PID tune**. New values, also from the console or Mainsail, show beside the old ones with
-**Save config**.
+| ![Actions › Setup](screenshots/calibrate.png)                    | ![Bed mesh map](screenshots/bed-mesh.png)                   |
+| ----------------------------------------------------------------- | ----------------------------------------------------------- |
+| Actions › Setup › Z height: the paper test and its result        | The map of the active bed mesh, with a faulty region framed |
+| ![Eddy probe setup](screenshots/eddy-probe.png)                   | ![PID tuning result](screenshots/pid-tune.png)              |
+| Eddy probe setup: the tap step                                    | Setup › Heaters: the new values beside the old ones         |
 
-| ![Routines › Bed](screenshots/calibrate.png)                 | ![Bed mesh map](screenshots/bed-mesh.png)                   |
-| ------------------------------------------------------------ | ----------------------------------------------------------- |
-| Routines › Bed: bed screws, Z height and the bed mesh        | The map of the active bed mesh, with a faulty region framed |
-| ![Eddy probe setup](screenshots/eddy-probe.png)              | ![PID tuning result](screenshots/pid-tune.png)              |
-| Eddy probe setup: drive current, Z heights and tap threshold | Routines › PID: the new values beside the old ones          |
+**Console:** G-code history, live answers and a command field. Temperature reports while waiting for a heater are
+hidden (the thermometer button shows them).
+
+| ![Actions › Console](screenshots/console.png)            |
+| --------------------------------------------------------- |
+| Actions › Console: history and command field             |
 
 ## Thermal
 
@@ -203,13 +240,9 @@ Setup per Happy Hare mode, AFC and tool changer: [Spoolman](printer-setup.md#spo
 - **Updates:** Moonraker's update manager; update one component or all.
 - **Network:** Wi-Fi and Ethernet, see [Network settings](configuration.md#network-settings).
 - **Printers:** switch between printers, see [Several printers](configuration.md#several-printers).
-- **Console:** G-code history, live answers and a command field. Temperature reports while waiting for a heater are
-  hidden (the thermometer button shows them).
 - **Settings:** visible macros, printer and login, fullscreen, standby. Presets are set in the
   [settings file](configuration.md#preset).
 
-| ![System › Machine](screenshots/system.png)               | ![System › Console](screenshots/console.png)              |
+| ![System › Machine](screenshots/system.png)               | ![Klipper in shutdown](screenshots/klippy-shutdown.png)   |
 | --------------------------------------------------------- | --------------------------------------------------------- |
-| System › Machine: restarts, host and power devices        | System › Console: history and command field               |
-| ![Klipper in shutdown](screenshots/klippy-shutdown.png)   |                                                           |
-| When Klipper is shut down: restart it or the firmware     |                                                           |
+| System › Machine: restarts, host and power devices        | When Klipper is shut down: restart it or the firmware     |

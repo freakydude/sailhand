@@ -1,0 +1,20 @@
+// Preview: Actions › Setup during a print: the helper stays open, the step that moves the machine is locked (greyed
+// buttons, the note "Locked during a print"), looking at the other steps works.
+
+import { AppWindow } from "../app.slint";
+import { Navigation, Page, Printer, RoutinesTab } from "../state.slint";
+import { Sample } from "sample.slint";
+
+export component SetupLockedPreview inherits AppWindow {
+    init => {
+        Sample.calibration();
+        Sample.bed-mesh-steps();
+        Printer.setup-steps = [
+            { key: "home", number: 1, title: "Home", available: false, lock: "Locked during a print" },
+            { key: "measure_mesh", number: 2, title: "Measure", result: "default", time: "12:40", available: false, lock: "Locked during a print", hint: "Runs your macro BED_MESH_CALIBRATE" },
+            { key: "mesh_profiles", number: 3, title: "Profiles", available: true },
+            { key: "save_config", number: 4, title: "Save config", available: false, lock: "Locked during a print" },
+        ];
+        Printer.print-state = "printing";
+    }
+}

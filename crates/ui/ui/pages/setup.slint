@@ -1,0 +1,421 @@
+// Actions › Setup: the helpers of the printer (Z height, leveling, bed mesh, heaters, ...). The list shows them in
+// groups; a helper opens as a header (back, group, title, target), the steps at the left and the chosen step at the
+// right. What `SetupNav` holds stays while the app runs, so the tab opens where it was left. Choosing the Heaters
+// helper makes the app follow the temperature history of the chosen heater like the dialog of a heater did; the follow
+// ends with the helper (`routines.slint`).
+
+import { Theme } from "../theme.slint";
+import { Units } from "../units.slint";
+import { Icons } from "../icons.slint";
+import { StateIcons } from "../state-icons.slint";
+import { Dialogs, Place, Printer, SetupHelperItem, SetupInputItem, SetupNav, SetupStepItem } from "../state.slint";
+import { Severity } from "../structs.slint";
+import { Highlight } from "../components/jump.slint";
+import { ButtonKind, IconButton, ScrollList, TextWithValue } from "../components/controls.slint";
+import { DialogHeader, DialogPanel, Scrim } from "../components/dialog.slint";
+import { NumberEntryDialog } from "../components/entry-dialogs.slint";
+import { Actions } from "../actions.slint";
+import { StepPanel } from "setup-steps.slint";
+
+// A row of the list. The groups are cards made of the rows of their helpers: the first row carries the group's title,
+// the first and last round the corners of the card.
+component HelperRow inherits Rectangle {
+    in property <SetupHelperItem> helper;
+    in property <bool> first;
+    in property <bool> last;
+    // Space above the group's card: it follows another group in the same column.
+    in property <bool> gap;
+    // A row of the other column is kept out of this one: no height, nothing drawn.
+    in property <bool> shown: true;
+    callback clicked;
+    property <length> header-height: Theme.row-height-compact;
+    property <length> top: root.gap ? Theme.spacing : 0px;
+    property <length> row-top: root.top + (root.first ? root.header-height : 0px);
+    height: root.shown ? root.row-top + Theme.row-height-small : 0px;
+    visible: root.shown;
+    accessible-role: button;
+    accessible-label: root.helper.title;
+    accessible-action-default => { root.clicked(); }
+
+    // The card: rounded, with the half that must stay square covered by a plain rectangle of the same colour.
+    Rectangle {
+        y: root.top;
+        height: parent.height - root.top;
+        border-radius: Theme.radius;
+        background: Theme.surface;
+    }
+    if !root.first: Rectangle {
+        y: root.top;
+        height: Theme.radius;
+        background: Theme.surface;
+    }
+    if !root.last: Rectangle {
+        y: parent.height - Theme.radius;
+        height: Theme.radius;
+        background: Theme.surface;
+    }
+    if root.first: Text {
+        x: Theme.padding + Theme.spacing;
+        y: root.top;
+        width: parent.width - 2 * self.x;
+        height: root.header-height;
+        text: root.helper.group;
+        color: Theme.muted;
+        font-size: Theme.font-small;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    Rectangle {
+        y: root.row-top;
+        height: Theme.row-height-small;
+        // A pale tint inside the row for what asks for a look; the pressed row is lighter.
+        Rectangle {
+            x: Theme.spacing-small;
+            width: parent.width - 2 * self.x;
+            y: Theme.spacing-tight;
+            height: parent.height - 2 * self.y;
+            border-radius: Theme.radius-small;
+            background: touch.pressed ? Theme.surface-active : root.helper.attention ? StateIcons.severity-tint(Severity.attention) : transparent;
+        }
+        if !root.last: Rectangle {
+            x: Theme.padding + Theme.spacing;
+            y: parent.height - 1px;
+            width: parent.width - 2 * self.x;
+            height: 1px;
+            background: Theme.border;
+        }
+        touch := TouchArea {
+            clicked => { root.clicked(); }
+        }
+        HorizontalLayout {
+            padding-left: Theme.padding + Theme.spacing;
+            padding-right: Theme.padding + Theme.spacing;
+            spacing: Theme.spacing;
+            Text {
+                horizontal-stretch: 1;
+                text: root.helper.title;
+                color: Theme.foreground;
+                font-size: Theme.font-normal;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            if root.helper.attention: Image {
+                source: StateIcons.severity-icon(Severity.attention);
+                colorize: StateIcons.severity-color(Severity.attention);
+                width: Theme.icon-small;
+                height: Theme.icon-small;
+                cross-axis-self-alignment: center;
+            }
+            Text {
+                horizontal-stretch: 0;
+                max-width: parent.width * 0.5;
+                text: root.helper.state;
+                color: Theme.muted;
+                font-size: Theme.font-small;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+// One column of the list. The first group stands in the left column, the other groups in the right one.
+component HelperColumn inherits VerticalLayout {
+    in property <bool> left;
+    property <string> first-group: Printer.setup-helpers[0].group;
+    alignment: start;
+    for helper[index] in Printer.setup-helpers: HelperRow {
+        shown: root.left == (helper.group == root.first-group);
+        helper: helper;
+        first: index == 0 || Printer.setup-helpers[index - 1].group != helper.group;
+        last: index + 1 >= Printer.setup-helpers.length || Printer.setup-helpers[index + 1].group != helper.group;
+        gap: !root.left && index > 0 && Printer.setup-helpers[index - 1].group != helper.group
+            && Printer.setup-helpers[index - 1].group != root.first-group;
+        clicked => { SetupNav.choose-helper(helper.key); }
+    }
+}
+
+component HelperList inherits HorizontalLayout {
+    padding: Theme.padding;
+    spacing: Theme.spacing;
+    HelperColumn {
+        left: true;
+        horizontal-stretch: 1;
+        preferred-width: 0px;
+    }
+    HelperColumn {
+        horizontal-stretch: 1;
+        preferred-width: 0px;
+    }
+}
+
+// A step of the list: number and title, below them the last result and when it was made. A step that cannot run now
+// is muted and has a lock.
+component StepRow inherits Rectangle {
+    in property <SetupStepItem> step;
+    in property <bool> selected;
+    callback clicked;
+    height: Theme.row-height-small;
+    border-radius: Theme.radius;
+    background: touch.pressed ? Theme.surface-active : Theme.surface-raised;
+    border-width: root.selected ? 2px : 0px;
+    border-color: Theme.accent;
+    accessible-role: button;
+    accessible-label: root.step.title;
+    accessible-checked: root.selected;
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: Theme.padding;
+        padding-right: Theme.padding;
+        spacing: Theme.spacing;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text {
+                text: @tr("{} · {}", root.step.number, root.step.title);
+                color: root.selected ? Theme.accent : root.step.available ? Theme.foreground : Theme.muted;
+                font-size: Theme.font-normal;
+                overflow: elide;
+            }
+            if root.step.result != "" || root.step.time != "": TextWithValue {
+                text: root.step.result;
+                value: root.step.time;
+            }
+        }
+        if !root.step.available: Image {
+            source: Icons.ui-lock;
+            colorize: Theme.muted;
+            width: Theme.icon-small;
+            height: Theme.icon-small;
+            cross-axis-self-alignment: center;
+        }
+    }
+}
+
+// The heater (or other target) of the helper; a tap opens the list of all of them.
+component TargetButton inherits Rectangle {
+    callback clicked;
+    min-width: Theme.touch;
+    max-width: 240px;
+    height: Theme.touch;
+    background: touch.pressed ? Theme.surface-active : Theme.surface-raised;
+    border-radius: Theme.radius;
+    accessible-role: button;
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: Theme.padding + Theme.spacing;
+        padding-right: Theme.padding;
+        spacing: Theme.spacing;
+        // The label of the chosen target: the first while Rust has not chosen yet.
+        Rectangle {
+            horizontal-stretch: 1;
+            for target[index] in Printer.setup-targets: Rectangle {
+                if target == SetupNav.target || (SetupNav.target == "" && index == 0): Text {
+                    text: Printer.setup-target-labels[index];
+                    color: Theme.foreground;
+                    font-size: Theme.font-normal;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+        Image {
+            source: Icons.ui-chevron-down;
+            colorize: Theme.foreground;
+            width: Theme.icon-large;
+            height: Theme.icon-large;
+            cross-axis-self-alignment: center;
+        }
+    }
+    Highlight { place: Place.routine-setup; name: SetupNav.helper + "/" + SetupNav.step + "/" + SetupNav.target; }
+}
+
+component HelperView inherits VerticalLayout {
+    in property <float> pid-target;
+    callback open-targets();
+    callback edit-pid-target();
+    callback edit-input(SetupInputItem);
+    property <length> list-width: 220px;
+    // The pitch of lists, so that the five steps of the longest helpers fit without scrolling.
+    property <length> row-step: Theme.list-row-pitch;
+
+    HorizontalLayout {
+        padding: Theme.padding;
+        spacing: Theme.spacing;
+        height: Theme.touch + 2 * Theme.padding;
+        IconButton {
+            width: Theme.touch;
+            icon: Icons.ui-chevron-left;
+            accessible-label: @tr("Back to Setup");
+            clicked => { SetupNav.back-to-list(); }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            for helper in Printer.setup-helpers: Rectangle {
+                if helper.key == SetupNav.helper: HorizontalLayout {
+                    spacing: Theme.spacing-large;
+                    Text {
+                        text: helper.group;
+                        color: Theme.muted;
+                        font-size: Theme.font-normal;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: helper.title;
+                        color: Theme.foreground;
+                        font-size: Theme.font-large;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+        if Printer.setup-targets.length > 1: TargetButton {
+            clicked => { root.open-targets(); }
+        }
+    }
+
+    HorizontalLayout {
+        padding: Theme.padding;
+        padding-top: 0px;
+        spacing: Theme.spacing;
+        vertical-stretch: 1;
+
+        Rectangle {
+            width: root.list-width;
+            background: Theme.surface;
+            border-radius: Theme.radius;
+            VerticalLayout {
+                padding: Theme.spacing-small;
+                steps := ScrollList {
+                    vertical-stretch: 1;
+                    content-height: Printer.setup-steps.length * root.row-step;
+                    for step[index] in Printer.setup-steps: StepRow {
+                        y: index * root.row-step;
+                        width: steps.row-width;
+                        step: step;
+                        selected: step.key == SetupNav.step || (SetupNav.step == "" && index == 0);
+                        clicked => { SetupNav.choose-step(step.key); }
+                    }
+                }
+            }
+        }
+
+        // The step shown: the chosen one, the first while Rust has not chosen yet.
+        Rectangle {
+            horizontal-stretch: 1;
+            for step[index] in Printer.setup-steps: Rectangle {
+                if step.key == SetupNav.step || (SetupNav.step == "" && index == 0): StepPanel {
+                    step: step;
+                    pid-target: root.pid-target;
+                    edit-pid-target => { root.edit-pid-target(); }
+                    edit-input(input) => { root.edit-input(input); }
+                }
+            }
+        }
+    }
+}
+
+export component SetupTab inherits Rectangle {
+    // The target of a tuning: what the person typed, else what the core offers (230 °C for a nozzle, 70 °C for the
+    // bed, nothing for another heater). Typed values are forgotten with the heater.
+    property <string> object: Printer.history-object;
+    property <bool> typed;
+    // The core input the keypad edits.
+    property <SetupInputItem> input;
+    property <float> typed-target;
+    property <float> pid-target: root.typed ? root.typed-target : Printer.history-pid-target;
+    property <int> dismissals: Dialogs.dismissals;
+    property <length> target-row-step: Theme.touch + Theme.spacing;
+    changed object => { root.typed = false; }
+    changed dismissals => { targets.visible = false; }
+
+    if SetupNav.helper == "": HelperList { }
+    if SetupNav.helper != "": HelperView {
+        pid-target: root.pid-target;
+        open-targets => { targets.visible = true; }
+        edit-pid-target => {
+            pid-entry.text = root.pid-target > 0 ? round(root.pid-target) : "";
+            pid-entry.open = true;
+        }
+        edit-input(input) => {
+            root.input = input;
+            input-entry.text = input.shown != "" ? input.value.to-fixed(input.decimals) : "";
+            input-entry.open = true;
+        }
+    }
+
+    // All targets of the helper: a heater of a tool changer is one of many, so a list and not a row of chips.
+    targets := Scrim {
+        visible: false;
+        DialogPanel {
+            width: 440px;
+            height: parent.height - 2 * Theme.dialog-inset;
+            x: (parent.width - self.width) / 2;
+            y: Theme.dialog-inset;
+            VerticalLayout {
+                padding: Theme.dialog-padding;
+                spacing: Theme.spacing;
+                DialogHeader {
+                    title: @tr("Choose target");
+                    close => { targets.visible = false; }
+                }
+                list := ScrollList {
+                    vertical-stretch: 1;
+                    content-height: Printer.setup-targets.length * root.target-row-step;
+                    for target[index] in Printer.setup-targets: IconButton {
+                        y: index * root.target-row-step;
+                        width: list.row-width;
+                        height: Theme.touch;
+                        horizontal: true;
+                        align-start: true;
+                        text: Printer.setup-target-labels[index];
+                        checked: target == SetupNav.target || (SetupNav.target == "" && index == 0);
+                        clicked => {
+                            SetupNav.choose-target(target);
+                            targets.visible = false;
+                        }
+                        Highlight { place: Place.routine-setup; name: SetupNav.helper + "/" + SetupNav.step + "/" + target; }
+                    }
+                }
+            }
+        }
+    }
+
+    pid-entry := NumberEntryDialog {
+        unit: Units.celsius-symbol;
+        title: @tr("PID tune target");
+        hint: Printer.history-pid-range;
+        hint-warning: Actions.heater-target-outside(Printer.history-object, self.text);
+        accepted(text) => {
+            if (text.is-float()) {
+                root.typed-target = text.to-float();
+                root.typed = true;
+            }
+        }
+    }
+
+    input-entry := NumberEntryDialog {
+        unit: root.input.unit;
+        title: root.input.label;
+        hint: root.input.max > root.input.min ? root.input.min.to-fixed(root.input.decimals) + " – " + root.input.max.to-fixed(root.input.decimals) + (root.input.unit != "" ? " " + root.input.unit : "") : "";
+        hint-warning: self.text.is-float() && root.input.max > root.input.min && (self.text.to-float() < root.input.min || self.text.to-float() > root.input.max);
+        accepted(text) => {
+            if (text.is-float()) {
+                Actions.setup-input(root.input.key, text.to-float());
+            }
+        }
+    }
+}

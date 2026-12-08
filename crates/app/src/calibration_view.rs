@@ -3,10 +3,9 @@
 
 use crate::bed_mesh_view;
 use crate::items::replace_rows;
-use crate::{BedMeshMap, EddyValue, MeshCellItem, MeshFrameItem, Printer, ScrewItem};
+use crate::{BedMeshMap, MeshCellItem, MeshFrameItem, Printer, ScrewItem};
 use sailhand_core::sources::klipper::{
-    BedMesh, CalibrationMode, CalibrationState, EddyOption, EddyProbe, PendingSection, ScrewAdjustment, Setup,
-    tap_height_fits,
+    BedMesh, CalibrationMode, CalibrationState, PendingSection, ScrewAdjustment, Setup, ZReference,
 };
 use slint::{ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
@@ -19,7 +18,6 @@ const SHORT_VALUE: usize = 12;
 #[derive(Default)]
 pub struct CalibrationView {
     profiles: Rc<VecModel<SharedString>>,
-    screws: Rc<VecModel<ScrewItem>>,
     mesh_cells: Rc<VecModel<MeshCellItem>>,
     mesh_frames: Rc<VecModel<MeshFrameItem>>,
     /// The mesh last drawn: the picture is built again only when the mesh changes.
@@ -29,20 +27,16 @@ pub struct CalibrationView {
 impl CalibrationView {
     pub fn bind(&self, printer: &Printer) {
         printer.set_bed_mesh_profiles(ModelRc::from(self.profiles.clone()));
-        printer.set_screw_results(ModelRc::from(self.screws.clone()));
         printer.set_bed_mesh_cells(ModelRc::from(self.mesh_cells.clone()));
         printer.set_bed_mesh_frames(ModelRc::from(self.mesh_frames.clone()));
     }
 
     pub fn show(&self, printer: &Printer, setup: &Setup, calibration: &CalibrationState) {
-        let offered = &setup.calibration;
-        printer.set_has_bed_mesh(offered.bed_mesh);
-        printer.set_has_screws_tilt(offered.screws_tilt);
-        printer.set_has_bed_screws(offered.bed_screws);
-        printer.set_z_calibration(match (setup.probe, offered.z_endstop) {
-            (true, _) => "probe".into(),
-            (false, true) => "endstop".into(),
-            (false, false) => SharedString::new(),
+        // The paper test's target, as the core resolves it; an Eddy probe has its own.
+        printer.set_z_calibration(match setup.z_reference() {
+            Some(ZReference::Probe) => "probe".into(),
+            Some(ZReference::Endstop) => "endstop".into(),
+            Some(ZReference::Eddy) | None => SharedString::new(),
         });
 
         let mesh = calibration.bed_mesh.as_ref();
@@ -50,16 +44,9 @@ impl CalibrationView {
         let profiles = mesh.map(|mesh| mesh.profiles.iter().map(|profile| profile.into()).collect());
         replace_rows(&self.profiles, profiles.unwrap_or_default());
         self.show_mesh(printer, mesh.and_then(|mesh| mesh.mesh.as_ref()));
-        replace_rows(&self.screws, calibration.screws.iter().map(screw_item).collect());
         let pending: Vec<String> = calibration.pending.iter().map(pending_line).collect();
         printer.set_pending_config(pending.join(" · ").into());
-        show_eddy(printer, calibration.eddy.as_ref());
         show_mode(printer, calibration.mode.as_ref());
-    }
-
-    /// Whether the toolhead height suits the tap steps of the Eddy probe; only a hint.
-    pub fn show_toolhead_height(&self, printer: &Printer, calibration: &CalibrationState, z: f64) {
-        printer.set_eddy_tap_height_off(calibration.eddy.is_some() && !tap_height_fits(z));
     }
 
     fn show_mesh(&self, printer: &Printer, mesh: Option<&BedMesh>) {
@@ -76,29 +63,6 @@ impl CalibrationView {
         self.mesh_cells.set_vec(cells);
         self.mesh_frames.set_vec(frames);
     }
-}
-
-fn show_eddy(printer: &Printer, eddy: Option<&EddyProbe>) {
-    let Some(eddy) = eddy else {
-        printer.set_eddy_section(SharedString::new());
-        printer.set_eddy_has_offset(false);
-        return;
-    };
-    printer.set_eddy_section(eddy.section().into());
-    printer.set_eddy_has_offset(eddy.has_offset());
-    printer.set_eddy_drive_current(eddy_value(&eddy.drive_current, String::clone));
-    printer.set_eddy_calibration(eddy_value(&eddy.calibration_points, |points| points_text(*points)));
-    printer.set_eddy_tap_threshold(eddy_value(&eddy.tap_threshold, String::clone));
-}
-
-fn eddy_value<T>(option: &EddyOption<T>, text: impl Fn(&T) -> String) -> EddyValue {
-    let show = |value: &Option<T>| value.as_ref().map(&text).unwrap_or_default().into();
-    EddyValue { current: show(&option.current), pending: show(&option.pending) }
-}
-
-/// The table of the `calibrate` option is shown by its size.
-fn points_text(points: usize) -> String {
-    format!("{points} {}", if points == 1 { "point" } else { "points" })
 }
 
 fn show_mode(printer: &Printer, mode: Option<&CalibrationMode>) {
@@ -121,7 +85,7 @@ fn show_mode(printer: &Printer, mode: Option<&CalibrationMode>) {
     }
 }
 
-fn screw_item(screw: &ScrewAdjustment) -> ScrewItem {
+pub(crate) fn screw_item(screw: &ScrewAdjustment) -> ScrewItem {
     ScrewItem {
         name: screw.name.as_str().into(),
         turns: screw.turns.as_str().into(),
@@ -147,12 +111,6 @@ fn pending_line(section: &PendingSection) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_table_is_shown_by_its_points() {
-        assert_eq!(points_text(48), "48 points");
-        assert_eq!(points_text(1), "1 point");
-    }
 
     #[test]
     fn pending_lines_show_short_values_only() {

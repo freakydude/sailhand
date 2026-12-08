@@ -4,6 +4,7 @@
 use super::{Accent, SavedPrinter, Settings, Steps, TemperaturePreset};
 use crate::app_update::UpdateChannel;
 use crate::backlight::BacklightSettings;
+use crate::domain::setup::stored;
 use crate::klipper_ini::value::{self, ListLayout};
 use crate::klipper_ini::{ConfigFile, Document, Section, Separator};
 use crate::moonraker::Endpoint;
@@ -15,6 +16,8 @@ const PRINTER: &str = "printer";
 const PRESET: &str = "preset";
 const STEP_CHOICES: &str = "step_choices";
 const BACKLIGHT: &str = "backlight";
+/// Below the SAVE_CONFIG line only: the last setup results of one printer.
+const SETUP: &str = "setup";
 /// Below the SAVE_CONFIG line only.
 const SELECTED_STEPS: &str = "selected_steps";
 
@@ -436,6 +439,26 @@ fn read_saved(saved: &Document, settings: &mut Settings) {
         printer.uuid = lenient(text(key::UUID).read(section));
         printer.known_macros = lenient(names(key::KNOWN_MACROS, ListLayout::Inline).read(section)).unwrap_or_default();
     }
+    for printer in &mut settings.printers {
+        if let Some(section) = saved.section(SETUP, Some(&printer.name)) {
+            read_setup_results(section, printer);
+        }
+    }
+}
+
+/// A line that cannot be read stays as it was (see [`SavedPrinter::setup_unread`]); the others count.
+fn read_setup_results(section: &Section, printer: &mut SavedPrinter) {
+    for (key, value, line) in section.entries() {
+        match stored::parse_result(key, value) {
+            Ok((result_key, result)) => {
+                printer.setup_results.0.insert(result_key, result);
+            }
+            Err(error) => {
+                log::warn!("settings: {} line {line}: {error}; it is kept as it is", section.title());
+                printer.setup_unread.push((key.to_owned(), value.to_owned()));
+            }
+        }
+    }
 }
 
 fn saved_block(settings: &Settings) -> Document {
@@ -456,6 +479,22 @@ fn saved_block(settings: &Settings) -> Document {
         text(key::UUID).write_optional(section, printer.uuid.as_ref());
         let known = (!printer.known_macros.is_empty()).then_some(&printer.known_macros);
         names(key::KNOWN_MACROS, ListLayout::Inline).write_optional(section, known);
+    }
+    for printer in &settings.printers {
+        if printer.setup_results.0.is_empty() && printer.setup_unread.is_empty() {
+            continue;
+        }
+        let section = saved.ensure_section(SETUP, Some(&printer.name));
+        for (key, result) in &printer.setup_results.0 {
+            let (name, value) = stored::entry(key, result);
+            section.set(&name, &value);
+        }
+        // A line that was unreadable never replaces a result noticed since.
+        for (key, value) in &printer.setup_unread {
+            if section.get(key).is_none() {
+                section.set(key, value);
+            }
+        }
     }
     saved
 }

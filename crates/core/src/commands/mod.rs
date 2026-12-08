@@ -17,7 +17,21 @@ use crate::sources::klipper::tuning::TuningKey;
 use crate::sources::klipper::{Axis, CentreOf, EddyTap, TestZ};
 use crate::sources::moonraker_server::wled::{self, StripAction};
 use crate::sources::moonraker_server::{files, machine, power, update_manager};
-use crate::sources::{led_effect, spoolman, toolchanger};
+use crate::sources::{PrinterStatus, led_effect, spoolman, toolchanger};
+
+/// What a setup script does to the machine, and so what a print refuses ([`Command::refusal_during_print`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SetupEffect {
+    /// Moves or probes: refused for the whole print, pause included.
+    Moves,
+    /// Moves only the extruder: refused while the print moves, allowed in a pause.
+    Extrudes,
+    /// Heats, holds the toolhead (a tuning run, a sensor query) or changes how a print goes on: refused while a print
+    /// runs, pause included.
+    Heats,
+    /// Only asks or sets a value Klipper takes at once.
+    Quiet,
+}
 
 /// A command triggered by a person. The UI only knows this level, not G-code or JSON-RPC.
 ///
@@ -136,6 +150,8 @@ pub enum Command {
     ApplyZOffset,
     ApplyZOffsetToProbe,
     ApplyZOffsetToEndstop,
+    /// To `tap_z_offset` of an Eddy probe, for its `tap` probes.
+    ApplyZOffsetToTap,
     SetSpeedFactor {
         percent: f64,
     },
@@ -218,6 +234,12 @@ pub enum Command {
     /// A blank script is ignored.
     RunGcode {
         script: String,
+    },
+    /// A script of a setup step (Actions › Setup): its responses are kept like a macro run's, and `effect` says
+    /// what a print refuses.
+    SetupScript {
+        script: String,
+        effect: SetupEffect,
     },
     /// Skips an object of the running print (Klipper `exclude_object`).
     ExcludeObject {
@@ -429,6 +451,7 @@ impl Command {
             Self::ResetZOffset => run_gcode(klipper::RESET_Z_OFFSET),
             Self::ApplyZOffsetToProbe => run_gcode(klipper::APPLY_Z_OFFSET_TO_PROBE),
             Self::ApplyZOffsetToEndstop => run_gcode(klipper::APPLY_Z_OFFSET_TO_ENDSTOP),
+            Self::ApplyZOffsetToTap => run_gcode(klipper::APPLY_Z_OFFSET_TO_TAP),
             Self::SetSpeedFactor { percent } => run_gcode(klipper::speed_factor(*percent)),
             Self::SaveConfig => run_gcode(klipper::SAVE_CONFIG),
             Self::CalibrateBedMesh => run_gcode(klipper::BED_MESH_CALIBRATE),
@@ -449,7 +472,7 @@ impl Command {
             Self::AbortCalibration => run_gcode(klipper::ABORT),
             Self::Extrude { length, speed } => run_gcode(klipper::extrude(*length, *speed)),
             Self::RunMacro { name } => run_gcode(name.clone()),
-            Self::RunGcode { script } => run_gcode(script.clone()),
+            Self::RunGcode { script } | Self::SetupScript { script, .. } => run_gcode(script.clone()),
             Self::ExcludeObject { name } => run_gcode(klipper::exclude_object(name)?),
             Self::SetFilamentSensor { sensor, enabled } => {
                 let (_, name) = sensor.split_once(' ')?;
@@ -545,6 +568,20 @@ impl Command {
         )
     }
 
+    /// Why this command is refused while a print runs, if it is: the same three checks, in the same order, whether the
+    /// command is carried out or a button for it is only drawn.
+    pub fn refusal_during_print(&self, status: &PrinterStatus) -> Option<CommandError> {
+        if self.moves_machine() && status.print_moving() {
+            Some(CommandError::PrintMovesMachine)
+        } else if self.loses_print_position() && status.print_running() {
+            Some(CommandError::PrintNeedsPosition)
+        } else if self.interrupts_print() && status.print_running() {
+            Some(CommandError::PrintRunning)
+        } else {
+            None
+        }
+    }
+
     /// Restarts, reboots and updates end a running print (`SAVE_CONFIG` restarts Klipper: klippy/configfile.py
     /// `cmd_SAVE_CONFIG`, `request_exit('restart')`), and `PID_CALIBRATE` switches the heater off and blocks Klipper;
     /// they are refused while one runs ([`PrinterStatus::print_running`](crate::sources::PrinterStatus::print_running)).
@@ -556,6 +593,7 @@ impl Command {
                 | Self::FirmwareRestart
                 | Self::RestartService { .. }
                 | Self::PidCalibrate { .. }
+                | Self::SetupScript { effect: SetupEffect::Heats, .. }
                 | Self::RebootHost
                 | Self::ShutdownHost
                 | Self::Upgrade { .. }
@@ -587,6 +625,7 @@ impl Command {
                 | Self::ClearBedMesh
                 | Self::CalculateScrewsTilt
                 | Self::AdjustBedScrews
+                | Self::SetupScript { effect: SetupEffect::Moves, .. }
         )
     }
 
@@ -620,6 +659,7 @@ impl Command {
                 | Self::CalibrateBedMesh
                 | Self::CalculateScrewsTilt
                 | Self::AdjustBedScrews
+                | Self::SetupScript { effect: SetupEffect::Moves | SetupEffect::Extrudes, .. }
                 | Self::Extrude { .. }
                 | Self::LoadFilament
                 | Self::UnloadFilament

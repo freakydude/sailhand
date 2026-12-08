@@ -1,21 +1,28 @@
 //! What this Klipper has: read from `printer.objects.list` and, once per subscription, from its configuration (it
 //! only changes with a restart, which subscribes again).
 
-use super::calibration::{self, CalibrationSetup};
+use super::calibration::{self, CalibrationSetup, GCODE_COMMANDS, GCODE_OBJECT};
 use super::devices::{self, FanKind, WhiteChannel};
 use super::eddy;
 use super::filament_sensors::is_filament_sensor;
 use super::heaters;
 use super::leveling::Leveling;
 use super::macros::{self, MacroDetails};
+use super::setup_config::{self, ExtruderConfig, ProbeKind};
 use super::tuning::TuningConfig;
 use crate::sources::fields::section;
 use crate::sources::subscription::Subscription;
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+/// The sections a probe with a `z_offset` is configured in.
+const PROBE_SECTIONS: [&str; 4] = ["probe", "bltouch", "smart_effector", "load_cell_probe"];
 const HEATER_FIELDS: &[&str] = &["temperature", "target", "power"];
+/// The object of a probe's drift calibration, named like the probe (`temperature_probe.py` l.126-134).
+pub const DRIFT_PREFIX: &str = "temperature_probe ";
+/// The Z endstop pin of a probe that homes Z (`docs/Eddy_Probe.md` l.363-365).
+const PROBE_Z_ENDSTOP: &str = "probe:z_virtual_endstop";
 /// The lists of `heaters` that tell the sensors apart from the heaters, see [`heaters::listed_sensors`].
 pub(crate) const HEATERS_LISTS: &[&str] = &["available_heaters", "available_sensors", "available_monitors"];
 
@@ -67,13 +74,76 @@ pub struct Setup {
     pub eddy_probe: Option<String>,
     /// `[save_variables]` is configured, so `SAVE_VARIABLE` keeps values across restarts.
     pub save_variables: bool,
+    /// `z_offset` of the probe in the configuration (mm), the value a paper test is compared with.
+    pub probe_z_offset: Option<f64>,
+    /// `x_offset` and `y_offset` of that probe; Klipper lists the defaults (`probe.py` l.415).
+    pub probe_xy_offset: Option<[f64; 2]>,
+    /// `position_endstop` of `[stepper_z]` in the configuration (mm).
+    pub z_position_endstop: Option<f64>,
+    /// Klipper commands a macro replaced (`rename_existing`), in upper case; from `printer.gcode.help`.
+    pub renamed_builtins: BTreeSet<String>,
+    /// Every command Klipper lists in `printer.gcode.help`, in upper case; empty until asked.
+    pub known_commands: BTreeSet<String>,
+    /// `[temperature_probe <name>]` with the name of the Eddy probe: its drift calibration
+    /// (`temperature_probe.py` l.126-134).
+    pub eddy_drift: bool,
+    /// `[stepper_z]` homes with `probe:z_virtual_endstop`: the probe needs its Z heights before Z can home
+    /// (`docs/Eddy_Probe.md` l.361-370).
+    pub z_homes_by_probe: bool,
+    /// `[force_move]` with `enable_force_move: True`: only then `SET_KINEMATIC_POSITION` exists
+    /// (`klippy/extras/force_move.py` l.42-47).
+    pub force_move: bool,
+    /// `max_temp` of the Eddy probe's `[temperature_probe]` (°C).
+    pub drift_max_temp: Option<f64>,
+    /// The extruders with their own stepper, for the rotation distance.
+    pub extruders: Vec<ExtruderConfig>,
+    /// `[resonance_tester]`, for the input shaper.
+    pub resonance_tester: bool,
+    /// The accelerometer sections (`adxl345`, `lis2dw toolhead`), for the hardware check and the resonances.
+    pub accelerometers: Vec<String>,
+    /// The probe unless it is an Eddy probe ([`Self::eddy_probe`]).
+    pub probe_kind: Option<ProbeKind>,
+    /// Every stepper by its full section name, for `STEPPER_BUZZ`.
+    pub steppers: Vec<String>,
+    /// A rail has an endstop pin, so Klipper has `QUERY_ENDSTOPS`.
+    pub endstops: bool,
+    /// The load cell sections (`load_cell`, `load_cell <name>`, `load_cell_probe`).
+    pub load_cells: Vec<String>,
+}
+
+/// What sets the nozzle's Z zero, and so where a paper test or an applied babystep writes its value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ZReference {
+    /// `z_offset` of a probe with `PROBE_CALIBRATE` and `Z_OFFSET_APPLY_PROBE` (`probe.py` `ProbeCommandHelper`).
+    Probe,
+    /// `position_endstop` of `[stepper_z]`, with `Z_ENDSTOP_CALIBRATE` and `Z_OFFSET_APPLY_ENDSTOP` (`manual_probe.py`).
+    Endstop,
+    /// An Eddy probe homing Z: no `PROBE_CALIBRATE` (`probe_eddy_current.py` l.1056, `can_set_z_offset=False`), its
+    /// `Z_OFFSET_APPLY_PROBE` shifts the `calibrate` table, or `tap_z_offset` with `METHOD=tap` (l.302-328).
+    Eddy,
 }
 
 impl Setup {
+    /// Where the Z zero comes from: a Z endstop first, as `position_endstop` exists only when Z does not home on the
+    /// probe (`stepper.py` l.340-343; a probe then only measures the bed), then a probe that is no Eddy, then an Eddy
+    /// probe.
+    pub fn z_reference(&self) -> Option<ZReference> {
+        if self.calibration.z_endstop {
+            Some(ZReference::Endstop)
+        } else if self.probe && self.eddy_probe.is_none() {
+            Some(ZReference::Probe)
+        } else if self.eddy_probe.is_some() {
+            Some(ZReference::Eddy)
+        } else {
+            None
+        }
+    }
+
     pub fn from_objects<'a>(names: impl IntoIterator<Item = &'a str>) -> Self {
         let mut setup = Self::default();
         let mut leveling_objects = Vec::new();
-        for name in names {
+        let objects: Vec<&str> = names.into_iter().collect();
+        for &name in &objects {
             setup.calibration.note_object(name);
             let (kind, instance) = name.split_once(' ').map_or((name, None), |(kind, instance)| (kind, Some(instance)));
             match (kind, instance) {
@@ -84,6 +154,9 @@ impl Setup {
                 }
                 ("probe" | "bltouch" | "smart_effector", _) => setup.probe = true,
                 ("save_variables", None) => setup.save_variables = true,
+                // Known before subscribing, which needs them (`gcode.commands`); every loaded section is an object
+                // under its name as written (`klippy.py` l.112).
+                ("load_cell", _) | ("load_cell_probe", None) => setup.load_cells.push(name.to_owned()),
                 // What is only shown leaves out helpers; what changes behaviour (probe, leveling) counts above.
                 _ if devices::is_hidden(name) => {}
                 _ if FanKind::of(name).is_some() => setup.fans.push(name.to_owned()),
@@ -96,6 +169,7 @@ impl Setup {
             }
         }
         setup.leveling = Leveling::detect(&leveling_objects);
+        setup.eddy_drift = setup.eddy_probe.as_ref().is_some_and(|name| setup.has_drift_object(&objects, name));
         setup.macros.sort();
         setup
     }
@@ -109,11 +183,56 @@ impl Setup {
         let printer_value = |key: &str| section("printer").and_then(|printer| printer.get(key)).and_then(Value::as_f64);
         self.max_z_velocity = printer_value("max_z_velocity");
         self.max_z_accel = printer_value("max_z_accel");
+        let value =
+            |object: &str, key: &str| section(object).and_then(|values| values.get(key)).and_then(Value::as_f64);
+        self.probe_z_offset = PROBE_SECTIONS.iter().find_map(|probe| value(probe, "z_offset"));
+        self.probe_xy_offset =
+            PROBE_SECTIONS.iter().find_map(|probe| Some([value(probe, "x_offset")?, value(probe, "y_offset")?]));
+        self.z_position_endstop = value("stepper_z", "position_endstop");
         self.calibration.apply_settings(settings);
         if self.eddy_probe.is_none() {
             self.eddy_probe = eddy::configured_name(settings).map(str::to_owned);
             self.probe |= self.eddy_probe.is_some();
         }
+        let text = |object: &str, key: &str| section(object).and_then(|values| values.get(key)).and_then(Value::as_str);
+        self.z_homes_by_probe =
+            text("stepper_z", "endstop_pin").is_some_and(|pin| pin.trim().starts_with(PROBE_Z_ENDSTOP));
+        self.force_move = section("force_move")
+            .and_then(|values| values.get("enable_force_move"))
+            .and_then(Value::as_bool)
+            .unwrap_or_default();
+        // Klipper does not list `probe_eddy_current` (see `configured_name`): the drift section is matched here too.
+        let drift_section = self.eddy_probe.as_ref().map(|name| format!("{DRIFT_PREFIX}{name}"));
+        self.eddy_drift |= drift_section.as_deref().and_then(section).is_some();
+        self.drift_max_temp = drift_section.and_then(|drift| value(&drift, "max_temp"));
+        self.extruders = setup_config::extruders(settings);
+        self.resonance_tester = setup_config::resonance_tester(settings);
+        self.accelerometers = setup_config::accelerometers(settings);
+        self.probe_kind = setup_config::probe_kind(settings);
+        self.steppers = setup_config::steppers(settings);
+        self.endstops = setup_config::has_endstops(settings);
+        let load_cells = setup_config::load_cells(settings);
+        if !load_cells.is_empty() {
+            self.load_cells = load_cells;
+        }
+    }
+
+    /// Klipper lowers the section names in `configfile.settings` (`configfile.py` l.29-47) but registers `STEPPER=`,
+    /// `CHIP=` and `LOAD_CELL=` under the name as written (`force_move.py` l.48-55, `adxl345.py` l.112-114,
+    /// `load_cell.py` l.62-64), which `configfile.config` keeps (l.545-549); its pending items keep it too.
+    pub fn apply_config(&mut self, config: Option<&Value>) {
+        for names in [&mut self.steppers, &mut self.accelerometers, &mut self.load_cells] {
+            setup_config::as_written(names, config);
+        }
+    }
+
+    fn has_drift_object(&self, objects: &[&str], eddy: &str) -> bool {
+        objects.iter().any(|object| object.strip_prefix(DRIFT_PREFIX) == Some(eddy))
+    }
+
+    /// Whether Klipper lists `command` in `printer.gcode.help`.
+    pub fn knows_command(&self, command: &str) -> bool {
+        self.known_commands.contains(&command.to_ascii_uppercase())
     }
 
     pub fn white_channel(&self, led: &str) -> WhiteChannel {
@@ -209,7 +328,13 @@ impl Setup {
             subscription.add(heater, None);
         }
         for sensor in &self.temperature_sensors {
-            subscription.add(sensor, Some(&["temperature", "measured_min_temp", "measured_max_temp"]));
+            // A probe's drift calibration runs while `in_calibration` (`temperature_probe.py` l.446-462).
+            let fields: &[&str] = if sensor.starts_with(DRIFT_PREFIX) {
+                &["temperature", "measured_min_temp", "measured_max_temp", "in_calibration"]
+            } else {
+                &["temperature", "measured_min_temp", "measured_max_temp"]
+            };
+            subscription.add(sensor, Some(fields));
         }
         for fan in &self.fans {
             subscription.add(fan, Some(&["speed", "rpm"]));
@@ -219,6 +344,11 @@ impl Setup {
         }
         for sensor in &self.filament_sensors {
             subscription.add(sensor, Some(&["enabled", "filament_detected"]));
+        }
+        if !self.load_cells.is_empty() {
+            // The load cell's calibration reports no state; Klipper has `TARE` and `CALIBRATE` only while it waits
+            // (`load_cell.py` l.173-180, l.193-194), and `commands` lists what it has (`klippy/gcode.py` l.176-183).
+            subscription.add(GCODE_OBJECT, Some(&[GCODE_COMMANDS]));
         }
     }
 }
@@ -231,6 +361,24 @@ pub(super) fn is_additional_extruder(name: &str) -> bool {
 /// Whether the answer of `printer.gcode.help` lists `command`.
 pub fn lists_command(help: &Value, command: &str) -> bool {
     help.as_object().is_some_and(|commands| commands.keys().any(|key| key.eq_ignore_ascii_case(command)))
+}
+
+/// The commands a macro replaced: Klipper lists the renamed original as `Renamed builtin of 'X'`
+/// (`gcode_macro.py` `handle_connect`, Klipper3d/klipper master l.169); the result holds the upper-case `X`.
+pub fn renamed_builtins(help: &Value) -> BTreeSet<String> {
+    const MARK: &str = "Renamed builtin of '";
+    help.as_object()
+        .into_iter()
+        .flat_map(|commands| commands.values())
+        .filter_map(Value::as_str)
+        .filter_map(|text| text.strip_prefix(MARK)?.strip_suffix('\''))
+        .map(str::to_ascii_uppercase)
+        .collect()
+}
+
+/// Every command of the answer of `printer.gcode.help`, in upper case.
+pub fn command_names(help: &Value) -> BTreeSet<String> {
+    help.as_object().into_iter().flat_map(|commands| commands.keys()).map(|key| key.to_ascii_uppercase()).collect()
 }
 
 /// The tool numbers of the `T<n>` commands in the answer of `printer.gcode.help` (command → help text), sorted.
@@ -252,6 +400,67 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_z_zero_comes_from_a_probe_then_a_z_endstop_then_an_eddy_probe() {
+        let with = |probe: bool, z_endstop: bool, eddy: bool| {
+            let mut setup = Setup { probe, eddy_probe: eddy.then(|| "eddy".to_owned()), ..Setup::default() };
+            setup.calibration.z_endstop = z_endstop;
+            setup.z_reference()
+        };
+        assert_eq!(with(true, false, false), Some(ZReference::Probe));
+        assert_eq!(with(true, true, false), Some(ZReference::Endstop), "a probe that only measures the bed");
+        assert_eq!(with(false, true, false), Some(ZReference::Endstop));
+        assert_eq!(with(true, true, true), Some(ZReference::Endstop), "an Eddy probe beside a Z endstop");
+        assert_eq!(with(true, false, true), Some(ZReference::Eddy));
+        assert_eq!(with(false, false, false), None);
+    }
+
+    #[test]
+    fn the_configured_z_values_are_read_from_the_probe_and_the_z_stepper() {
+        let mut setup = Setup::from_objects(["probe"]);
+        let settings = serde_json::json!({ "bltouch": { "z_offset": 1.25 }, "stepper_z": { "position_endstop": 0.5 } });
+        setup.apply_settings(Some(&settings));
+        assert_eq!((setup.probe_z_offset, setup.z_position_endstop), (Some(1.25), Some(0.5)));
+    }
+
+    #[test]
+    fn renamed_builtins_are_read_from_the_help_text() {
+        let help = serde_json::json!({
+            "_BED_MESH_CALIBRATE": "Renamed builtin of 'BED_MESH_CALIBRATE'",
+            "G28": "Klipper command"
+        });
+        assert_eq!(renamed_builtins(&help), BTreeSet::from(["BED_MESH_CALIBRATE".to_owned()]));
+    }
+
+    #[test]
+    fn load_cells_are_known_from_their_objects_so_the_subscription_watches_the_calibrations_commands() {
+        let names = ["load_cell Scale", "load_cell_probe", "gcode"];
+        let setup = Setup::from_objects(names);
+        assert_eq!(setup.load_cells, ["load_cell Scale", "load_cell_probe"]);
+        let available: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
+        let mut subscription = Subscription::new(&available);
+        setup.subscribe(&mut subscription);
+        let parameters = subscription.into_parameters();
+        assert_eq!(parameters.pointer("/objects/gcode/0"), Some(&serde_json::json!(GCODE_COMMANDS)));
+    }
+
+    #[test]
+    fn section_names_are_taken_as_written_for_the_commands_that_name_them() {
+        let mut setup = Setup::from_objects(["load_cell Scale"]);
+        setup.apply_settings(Some(&serde_json::json!({
+            "stepper_x": { "step_pin": "PF13" },
+            "extruder_stepper belt": {},
+            "lis2dw toolhead": {},
+            "load_cell scale": { "sensor_type": "hx711" },
+        })));
+        setup.apply_config(Some(&serde_json::json!({
+            "stepper_x": {}, "extruder_stepper Belt": {}, "lis2dw Toolhead": {}, "load_cell Scale": {},
+        })));
+        assert_eq!(setup.steppers, ["stepper_x", "extruder_stepper Belt"]);
+        assert_eq!(setup.accelerometers, ["lis2dw Toolhead"]);
+        assert_eq!(setup.load_cells, ["load_cell Scale"]);
+    }
+
+    #[test]
     fn the_white_channel_of_an_led_with_capitals_is_found_in_the_lower_case_section() {
         let mut setup = Setup::from_objects(["neopixel Case"]);
         setup.apply_settings(Some(&serde_json::json!({ "neopixel case": { "color_order": ["GRBW"] } })));
@@ -267,6 +476,19 @@ mod tests {
         by_section.apply_settings(Some(&serde_json::json!({ "probe_eddy_current eddy": {} })));
         assert_eq!(by_section.eddy_probe.as_deref(), Some("eddy"));
         assert_eq!(Setup::from_objects(["probe"]).eddy_probe, None);
+    }
+
+    #[test]
+    fn the_drift_calibration_is_found_when_the_eddy_probe_is_known_by_its_section_only() {
+        let mut setup = Setup::from_objects(["probe", "temperature_probe eddy"]);
+        assert!(!setup.eddy_drift, "the Eddy probe is not known yet");
+        setup.apply_settings(Some(&serde_json::json!({ "probe_eddy_current eddy": {}, "temperature_probe eddy": {} })));
+        assert!(setup.eddy_drift);
+        let mut other = Setup::from_objects(["probe", "temperature_probe chamber"]);
+        other.apply_settings(Some(
+            &serde_json::json!({ "probe_eddy_current eddy": {}, "temperature_probe chamber": {} }),
+        ));
+        assert!(!other.eddy_drift, "a temperature probe named like another probe");
     }
 
     #[test]

@@ -73,6 +73,38 @@ impl MeshGrid {
         }
     }
 
+    /// `BED_MESH_CALIBRATE ADAPTIVE=1` with objects defined: the mesh shrinks to the area of their polygon points
+    /// (`bed_mesh.py` l.453-557 at f7e0207, `ADAPTIVE_MARGIN` 0 as configured by default, l.331). Returns the grid and
+    /// the console lines of l.466, 500-513, 527-528. Round beds (l.530-548) are not simulated: they get the full mesh
+    /// without lines (assumed).
+    pub fn adapted(&self, object_count: usize, points: &[[f64; 2]]) -> (Self, Vec<String>) {
+        let BedShape::Rectangular { min, max } = self.shape else { return (*self, Vec::new()) };
+        let extreme = |pick: fn(f64, f64) -> f64, axis: usize, start: f64| {
+            points.iter().map(|point| point[axis]).fold(start, pick)
+        };
+        let adjusted_min = [extreme(f64::min, 0, f64::MAX).max(min[0]), extreme(f64::min, 1, f64::MAX).max(min[1])];
+        let adjusted_max = [extreme(f64::max, 0, f64::MIN).min(max[0]), extreme(f64::max, 1, f64::MIN).min(max[1])];
+        let ratio = [
+            (adjusted_max[0] - adjusted_min[0]) / (max[0] - min[0]),
+            (adjusted_max[1] - adjusted_min[1]) / (max[1] - min[1]),
+        ];
+        let counts =
+            [(self.x_count as f64 * ratio[0]).ceil() as usize, (self.y_count as f64 * ratio[1]).ceil() as usize];
+        // `_verify_algorithm`: fewer than 4 on one axis and more than 6 on the other needs at least 4 (l.520-524).
+        let minimum = if counts.iter().max() > Some(&6) && counts.iter().min() < Some(&4) { 4 } else { 3 };
+        let counts = counts.map(|count| count.max(minimum));
+        let lines = vec![
+            format!("Found {object_count} objects"),
+            format!("Original mesh bounds: (({:?}, {:?}),({:?}, {:?}))", min[0], min[1], max[0], max[1]),
+            format!("Original probe count: ({},{})", self.x_count, self.y_count),
+            format!("Adapted mesh bounds: ({adjusted_min:?},{adjusted_max:?})"),
+            format!("Ratio: ({:?}, {:?})", ratio[0], ratio[1]),
+            format!("Adapted probe count: ({},{})", counts[0], counts[1]),
+        ];
+        let shape = BedShape::Rectangular { min: adjusted_min, max: adjusted_max };
+        (Self { shape, x_count: counts[0], y_count: counts[1] }, lines)
+    }
+
     /// Distance of the points, floored to a hundredth (`generate_points`).
     fn distances(&self) -> [f64; 2] {
         let floor = |distance: f64| (distance * 100.0).floor() / 100.0;

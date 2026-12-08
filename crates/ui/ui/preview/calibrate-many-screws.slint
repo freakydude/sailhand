@@ -1,4 +1,4 @@
-// Preview: Routines › Bed tab with nine screws of a large bed, more than fit, so the screw list scrolls.
+// Preview: Actions › Setup, Leveling with nine screws of a large bed, more than fit, so the screw list scrolls.
 
 import { AppWindow } from "../app.slint";
 import { Printer } from "../state.slint";
@@ -7,7 +7,7 @@ import { Sample } from "sample.slint";
 export component CalibrateManyScrewsPreview inherits AppWindow {
     init => {
         Sample.calibration();
-        Printer.screw-results = [
+        Printer.setup-screws = [
             { name: "back left", turns: "00:00", clockwise: true, is-base: true },
             { name: "back center", turns: "00:05", clockwise: true, level: true },
             { name: "back right", turns: "00:12", clockwise: false },

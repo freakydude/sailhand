@@ -1,4 +1,4 @@
-//! Routines › Macros: the fake's demo macro answers and then takes a while; the run card shows it running with the
+//! Actions › Macros: the fake's demo macro answers and then takes a while; the run card shows it running with the
 //! answers so far (`routines-macros-running`), then done (`routines-macros-done`). What stood on the card is not unread.
 //! Which macros the tab lists is chosen under System › Settings › Macros (`settings-macros`).
 

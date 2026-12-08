@@ -402,10 +402,14 @@ component NavItem inherits Rectangle {
     in property <bool> warn;
     // Something runs (the status bar names it): the wheel of the app icon turns in place of the symbol.
     in property <bool> busy;
-    // System stays marked on its pages below (updates, printers, settings, network, console), so a tap leads back.
+    // System stays marked on its pages below (updates, printers, settings, network), Actions on both of its pages
+    // (Routines, Console), so a tap leads back.
     property <bool> active: Navigation.page == root.page || (root.page == Page.system
-        && (Navigation.page == Page.console || Navigation.page == Page.settings || Navigation.page == Page.updates
-            || Navigation.page == Page.network || Navigation.page == Page.printers));
+        && (Navigation.page == Page.settings || Navigation.page == Page.updates
+            || Navigation.page == Page.network || Navigation.page == Page.printers))
+        || (root.is-commands && root.on-commands);
+    property <bool> is-commands: root.page == Page.routines || root.page == Page.console;
+    property <bool> on-commands: Navigation.page == Page.routines || Navigation.page == Page.console;
     property <color> content: !root.enabled ? Theme.disabled-foreground : root.active ? Theme.accent : Theme.foreground;
     // A state's colour on the symbol carries over to the label of the chosen entry: one colour per entry, never the
     // accent beside a state colour (Frank 2026-11-28). Not chosen, the label stays light.
@@ -498,7 +502,7 @@ export component NavRail inherits Rectangle {
         NavItem { icon: Icons.nav-thermal; label: @tr("Thermal"); page: Page.temperature; enabled: Printer.ready; }
         NavItem { icon: Icons.nav-filament; label: @tr("Filament"); page: Page.filament; enabled: Printer.ready; }
         if Printer.has-changer: NavItem { icon: Icons.nav-changer; label: @tr("Changer"); page: Page.changer; enabled: Printer.ready; warn: Printer.has-changer-printer-sensors && Printer.filament-sensor-runout; }
-        NavItem { icon: Icons.nav-macros; label: @tr("Routines"); page: Page.routines; enabled: Printer.ready; }
+        NavItem { icon: Icons.nav-macros; label: @tr("Actions"); page: Navigation.commands-page(); enabled: Printer.is-connected; }
         NavItem { icon: Icons.nav-system; label: @tr("System"); page: Page.system; }
     }
 }

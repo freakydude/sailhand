@@ -2,10 +2,10 @@
 
 import { Icons } from "icons.slint";
 import { Theme } from "theme.slint";
-import { Severity, LaneWord, Page, Place, AxesAreaItem, AxisEntryItem, HeaterItem, HeadItem, SensorItem, FanItem, LedItem, LedEffectItem, TuningItem, FilamentSensorItem, PathSensorRow, BarColors, MmuGateItem, MmuGatePage, MmuPageRange, ToolMatchItem, ChartLabel, PidValueItem, PidHeaterItem, FilamentPathItem, PathPartItem, PathPartKind, SpoolItem, MmuSensorItem, AfcHubReturnItem, AfcToolItem, PrintObjectItem, BedMapItem, BedMeshMap, MeshCellItem, MeshFrameItem, ScrewItem, EddyValue, FileItem, ConsoleItem, MessageItem, MacroItem, MacroRun, MacroRunState, MacroParamItem, PowerItem, UpdateItem, PresetItem, ChoiceItem, PrinterItem, WifiItem, AdapterStatus, AdapterItem, HostInterfaceItem } from "structs.slint";
+import { Severity, LaneWord, Page, Place, AxesAreaItem, AxisEntryItem, HeaterItem, HeadItem, SensorItem, FanItem, LedItem, LedEffectItem, TuningItem, FilamentSensorItem, PathSensorRow, BarColors, MmuGateItem, MmuGatePage, MmuPageRange, ToolMatchItem, ChartLabel, SetupHelperItem, SetupStepItem, SetupValueItem, SetupActionItem, SetupInputItem, FilamentPathItem, PathPartItem, PathPartKind, SpoolItem, MmuSensorItem, AfcHubReturnItem, AfcToolItem, PrintObjectItem, BedMapItem, BedMeshMap, MeshCellItem, MeshFrameItem, ScrewItem, FileItem, ConsoleItem, MessageItem, MacroItem, MacroRun, MacroRunState, MacroParamItem, PowerItem, UpdateItem, PresetItem, ChoiceItem, PrinterItem, WifiItem, AdapterStatus, AdapterItem, HostInterfaceItem } from "structs.slint";
 import { Actions } from "actions.slint";
 
-export { Severity, LaneWord, Page, Place, AxesAreaItem, AxisEntryItem, HeaterItem, HeadItem, SensorItem, FanItem, LedItem, LedEffectItem, TuningItem, FilamentSensorItem, PathSensorRow, BarColors, MmuGateItem, MmuGatePage, MmuPageRange, ToolMatchItem, ChartLabel, PidValueItem, PidHeaterItem, FilamentPathItem, PathPartItem, PathPartKind, SpoolItem, MmuSensorItem, AfcHubReturnItem, AfcToolItem, PrintObjectItem, BedMapItem, BedMeshMap, MeshCellItem, MeshFrameItem, ScrewItem, EddyValue, FileItem, ConsoleItem, MessageItem, MacroItem, MacroRun, MacroRunState, MacroParamItem, PowerItem, UpdateItem, PresetItem, ChoiceItem, PrinterItem, WifiItem, AdapterStatus, AdapterItem, HostInterfaceItem } from "structs.slint";
+export { Severity, LaneWord, Page, Place, AxesAreaItem, AxisEntryItem, HeaterItem, HeadItem, SensorItem, FanItem, LedItem, LedEffectItem, TuningItem, FilamentSensorItem, PathSensorRow, BarColors, MmuGateItem, MmuGatePage, MmuPageRange, ToolMatchItem, ChartLabel, SetupHelperItem, SetupStepItem, SetupValueItem, SetupActionItem, SetupInputItem, FilamentPathItem, PathPartItem, PathPartKind, SpoolItem, MmuSensorItem, AfcHubReturnItem, AfcToolItem, PrintObjectItem, BedMapItem, BedMeshMap, MeshCellItem, MeshFrameItem, ScrewItem, FileItem, ConsoleItem, MessageItem, MacroItem, MacroRun, MacroRunState, MacroParamItem, PowerItem, UpdateItem, PresetItem, ChoiceItem, PrinterItem, WifiItem, AdapterStatus, AdapterItem, HostInterfaceItem } from "structs.slint";
 export { Actions } from "actions.slint";
 
 
@@ -102,6 +102,10 @@ export global Printer {
     // `z_thermal_adjust`: the Z shift it applies on top of the babystep; shown only when the module is on.
     in property <bool> has-thermal-z;
     in property <float> thermal-z;
+    // The babystep can go into the configuration (it is not 0; Klipper allows it during a print as well).
+    in property <bool> can-apply-z-offset;
+    // An Eddy probe with tap is configured: the babystep can go into `tap_z_offset` as well as into `z_offset`.
+    in property <bool> z-offset-tap;
     in property <float> speed-factor: 100;
     in property <float> live-velocity;
     in property <float> live-flow;
@@ -175,19 +179,29 @@ export global Printer {
     in property <string> history-grid-path;
     in property <[ChartLabel]> history-temperature-labels;
     in property <[ChartLabel]> history-time-labels;
-    // The heaters that can be PID tuned (not a sensor, not a fan): the list of the Routines > PID tab.
-    in property <[PidHeaterItem]> pid-heaters;
+    // Actions › Setup: the helpers of the printer (the list, grouped), the steps of the open helper (`SetupNav.helper`),
+    // the comparison under the open step (what the last run found beside the configuration), and the targets of the
+    // helper (the heaters of Heaters; object names, with their readable labels in `setup-target-labels`).
+    in property <[SetupHelperItem]> setup-helpers;
+    in property <[SetupStepItem]> setup-steps;
+    in property <[SetupValueItem]> setup-values;
+    // Generic parts of the open step, filled by the core: `setup-actions` the buttons beside the fixed ones,
+    // `setup-inputs` the numbers the person enters, `setup-notes` short sentences the core chose, `setup-output` the
+    // console lines of the step's last run.
+    in property <[SetupActionItem]> setup-actions;
+    in property <[SetupInputItem]> setup-inputs;
+    in property <[string]> setup-notes;
+    in property <[string]> setup-output;
+    in property <[string]> setup-targets;
+    in property <[string]> setup-target-labels;
     // PID tuning of the heater the history follows: it can be tuned, the target to start with (0: the person types
     // it), the target range as a note for the keypad, the values in printer.cfg ("Kp 21.527 · …", empty if it has
     // none) and the values Klipper keeps for SAVE_CONFIG, whoever ran `PID_CALIBRATE`.
     in property <bool> history-pid-available;
     in property <float> history-pid-target;
     in property <string> history-pid-range;
-    in property <string> history-pid-current;
     // The target of this display's own PID_CALIBRATE that Klipper has not answered yet; 0 when none.
     in property <float> history-pid-running-target;
-    in property <bool> history-pid-has-result;
-    in property <[PidValueItem]> history-pid-result;
     in property <bool> can-extrude;
     // Lengths for extruding by hand; those above the limit (`max_extrude_only_distance`) are shown disabled.
     in property <[float]> extrude-lengths: [5, 10, 25, 50, 100];
@@ -317,9 +331,6 @@ export global Printer {
     in property <string> leveling-state;
 
     // Calibration (see CalibrationSetup and CalibrationState in the core)
-    in property <bool> has-bed-mesh;
-    in property <bool> has-screws-tilt;
-    in property <bool> has-bed-screws;
     // How the Z height is found by paper test: probe | endstop, empty if neither.
     in property <string> z-calibration;
     // The active mesh profile, empty without one.
@@ -328,24 +339,17 @@ export global Printer {
     in property <BedMeshMap> bed-mesh-map;
     in property <[MeshCellItem]> bed-mesh-cells;
     in property <[MeshFrameItem]> bed-mesh-frames;
-    in property <[ScrewItem]> screw-results;
+    // The screws to list (Klipper's, else the stored ones, then with the time they were measured), and whether the
+    // value table of the open step has anything to compare with.
+    in property <[ScrewItem]> setup-screws;
+    in property <string> setup-screws-measured;
+    in property <bool> setup-has-config;
     // The mode Klipper waits in until ACCEPT or ABORT: manual-probe | bed-screws, empty if none.
     in property <string> calibration-mode;
     // manual-probe: the height now and the nearest heights tried below and above (empty if none).
     in property <string> probe-z;
     in property <string> probe-z-lower;
     in property <string> probe-z-upper;
-    // The Eddy current probe (Klipper has no PROBE_CALIBRATE for it): the section, e.g. "probe_eddy_current eddy",
-    // empty without one, and the options its setup steps write.
-    in property <string> eddy-section;
-    in property <EddyValue> eddy-drive-current;
-    // "48 points" instead of the table.
-    in property <EddyValue> eddy-calibration;
-    in property <EddyValue> eddy-tap-threshold;
-    // The toolhead is outside the heights the tap steps need (3 to 10 mm): a hint only.
-    in property <bool> eddy-tap-height-off;
-    // The sensor sits away from the nozzle (x_offset, y_offset): "sensor over the centre" is a move of its own.
-    in property <bool> eddy-has-offset;
     // bed-screws: the screw to adjust, whether this is the fine round, accepted screws in a row and their number.
     in property <string> bed-screw;
     in property <bool> bed-screw-fine;
@@ -356,10 +360,10 @@ export global Printer {
     in property <[string]> macros;
     // Every macro of the printer with its visibility, for the settings.
     in property <[MacroItem]> macro-items;
-    // Parameter form of the macro chosen on the Routines › Macros tab.
+    // Parameter form of the macro chosen on the Actions › Macros tab.
     in property <string> macro-form-name;
     in property <[MacroParamItem]> macro-form;
-    // The macro chosen on the Routines › Macros tab (`Actions.select-macro`), empty before the first choice; its last run from
+    // The macro chosen on the Actions › Macros tab (`Actions.select-macro`), empty before the first choice; its last run from
     // this display and the answers during that run, in the order they came.
     in property <string> macro-selected;
     in property <MacroRun> macro-run;
@@ -713,9 +717,9 @@ export enum ChangerTab { heads, tools, service, sensors }
 // Tabs of the Motion page; a tab the printer has nothing for falls back, and while printing only Tune and Expert work.
 export enum MotionTab { axes, tune, expert }
 
-// Tabs of the Routines page (what starts a procedure); a tab the printer has nothing for falls back to the first one
-// that has content, and while printing only Macros work.
-export enum RoutinesTab { macros, bed, pid }
+// Tabs of the Routines page (Actions › Macros and Setup); a tab the printer has nothing for falls back to the first
+// one that has content. Setup is open during a print too; only its steps lock.
+export enum RoutinesTab { macros, setup }
 
 // Tabs of the Thermal page; a tab the printer has nothing for falls back to the heaters.
 export enum HeatTab { heaters, fans, sensors }
@@ -723,6 +727,38 @@ export enum HeatTab { heaters, fans, sensors }
 // Sections of the Settings tab; Network is `Page.network` (it is watched while shown), the others live on
 // `Page.settings`. A section without content falls back to the first one that has some.
 export enum SettingsSection { display, colours, status-bar, access, logs, macros, about }
+
+// What the Actions › Setup tab shows: the open helper (empty: the list of helpers), its step and its target (a heater
+// of Heaters). It stays set while the app runs, so the tab opens where it was left. Taps change it only through the
+// functions, which tell Rust (`Actions.setup-chosen`); Rust fills in the step or target the helper starts with and
+// sets it from a jump (`Actions.open-setup`).
+export global SetupNav {
+    in-out property <string> helper;
+    in-out property <string> step;
+    in-out property <string> target;
+
+    // The first step of the helper is meant: the step stays empty until Rust has chosen it.
+    public function choose-helper(key: string) {
+        self.helper = key;
+        self.step = "";
+        Actions.setup-chosen();
+    }
+
+    public function choose-step(key: string) {
+        self.step = key;
+        Actions.setup-chosen();
+    }
+
+    public function choose-target(object: string) {
+        self.target = object;
+        Actions.setup-chosen();
+    }
+
+    public function back-to-list() {
+        self.helper = "";
+        Actions.setup-chosen();
+    }
+}
 
 export global Navigation {
     in-out property <Page> page: Page.print;
@@ -740,9 +776,13 @@ export global Navigation {
     in-out property <SettingsSection> settings-section;
     // Motion page; the page shows Tune instead while a print locks the axes, so the choice comes back afterwards.
     in-out property <MotionTab> motion-tab;
-    // Routines page; like `motion-tab` the page shows Macros instead while a print locks the axes.
+    // Routines page.
     in-out property <RoutinesTab> routines-tab;
-    // Set by the Routines page: its PID tab is on the screen, so the temperature history follows the chosen heater.
+    // The page of the Actions entry shown last (Routines or Console), set by the pages when they open: the navigation entry
+    // leads back there.
+    in-out property <Page> last-commands-page: Page.routines;
+    // Set by the Routines page: the Heaters helper of its Setup tab is open, so the temperature history follows the
+    // chosen heater.
     in-out property <bool> pid-shown;
     // Motion > Axes shows the live pad instead of the buttons; back to the buttons whenever the page opens.
     in-out property <bool> axes-live;
@@ -807,13 +847,11 @@ export global Navigation {
             self.routines-tab = RoutinesTab.macros;
             self.page = Page.routines;
             Actions.select-macro(name);
-        } else if (place == Place.routine-bed) {
-            self.routines-tab = RoutinesTab.bed;
+        } else if (place == Place.routine-setup) {
+            self.routines-tab = RoutinesTab.setup;
             self.page = Page.routines;
-        } else if (place == Place.routine-pid) {
-            self.routines-tab = RoutinesTab.pid;
-            self.page = Page.routines;
-            Actions.follow-pid(name);
+            // Rust splits "<helper>/<step>/<target>" and sets `SetupNav`.
+            Actions.open-setup(name);
         } else if (place == Place.macro-settings) {
             self.settings-section = SettingsSection.macros;
             self.page = Page.settings;
@@ -822,9 +860,17 @@ export global Navigation {
             self.page = Page.temperature;
         }
         self.highlight-name = name;
-        // Only where an element lights up for it; the Bed tab is the place itself, and the console without a message
-        // has no row to show.
-        self.highlight = place == Place.routine-bed || (place == Place.console && name == "") ? Place.none : place;
+        // Only where an element lights up for it; the console without a message has no row to show.
+        self.highlight = place == Place.console && name == "" ? Place.none : place;
+    }
+
+    // Where the Actions entry of the navigation leads: back to its page shown last; to the console while Klipper is
+    // not ready or the printer has neither macros nor setup helpers.
+    public pure function commands-page() -> Page {
+        if (!Printer.ready || (Printer.macro-items.length == 0 && Printer.setup-helpers.length == 0)) {
+            return Page.console;
+        }
+        return self.last-commands-page;
     }
 
     public function highlight-done() {
@@ -892,6 +938,7 @@ export global Confirm {
         if (self.action == "mmu-reset-tool-map") { Actions.mmu-reset-tool-map(); }
         if (self.action == "afc-reset-lane") { Actions.afc-reset-lane(self.argument); }
         if (self.action == "save-config") { Actions.save-config(); }
+        if (self.action == "setup-action") { Actions.setup-action(self.argument); }
         if (self.action == "pid-tune") { Actions.pid-tune(Printer.history-object, self.argument.to-float()); }
         if (self.action == "remove-bed-mesh") { Actions.remove-bed-mesh(self.argument); }
         if (self.action == "reboot-host") { Actions.reboot-host(); }
@@ -914,12 +961,13 @@ export global Confirm {
     }
 }
 
-// The setup of the Eddy probe, opened from the Routines › Bed tab.
-export global EddyDialog {
+
+// The choice between a full and an adaptive mesh, opened from the Actions › Setup step "Measure mesh".
+export global MeshMeasureDialog {
     in-out property <bool> open;
 }
 
-// The map of the active bed mesh and the saved profiles, opened from the Routines › Bed tab.
+// The map of the active bed mesh and the saved profiles, opened from the Actions › Setup tab.
 export global MeshDialogs {
     in-out property <bool> map-open;
     in-out property <bool> profiles-open;
@@ -946,7 +994,7 @@ export global Dialogs {
         MmuDialogs.afc-tool = -1;
         MeshDialogs.map-open = false;
         MeshDialogs.profiles-open = false;
-        EddyDialog.open = false;
+        MeshMeasureDialog.open = false;
         if (Navigation.history-open) { Actions.close-history(); }
         // Closing the dialog of a calibration mode leaves the mode (Frank, 2026-10-28).
         if (Printer.ready && Printer.calibration-mode != "") { Actions.abort-calibration(); }

@@ -84,14 +84,35 @@ pub fn axis_range(low_millimetres: f64, high_millimetres: f64) -> String {
     format!("{}–{} mm", fixed(low_millimetres, 1), fixed(high_millimetres, 1))
 }
 
+/// The heights a probe's table covers, to the hundredth like layer heights: `0.05–7.10 mm`.
+pub fn height_span(low_millimetres: f64, high_millimetres: f64) -> String {
+    format!("{}–{} mm", fixed(low_millimetres, 2), fixed(high_millimetres, 2))
+}
+
 /// Deviation of a bed mesh to the micrometre, e.g. `0.123 mm`.
 pub fn mesh_deviation(millimetres: f64) -> String {
     quantity(millimetres, LENGTH, Fit::width(4, 0.001))
 }
 
+/// A share of a sensor's range in percent: two decimals from 0.1 %, four below (`4.01 %`, `0.0052 %`).
+pub fn range_share(percent: f64) -> String {
+    let decimals = if percent.abs() >= 0.1 { 2 } else { 4 };
+    format!("{percent:.decimals$} %")
+}
+
 /// A nozzle diameter as given (`0.4 mm`, `0.25 mm`).
 pub fn nozzle_diameter(millimetres: f64) -> String {
     format!("{millimetres} mm")
+}
+
+/// A resonance frequency to the tenth, as Klipper reports it: `53.8 Hz`.
+pub fn frequency(hertz: f64) -> String {
+    format!("{} Hz", fixed(hertz, 1))
+}
+
+/// An acceleration in whole units, as Klipper suggests it: `8400 mm/s²`.
+pub fn acceleration(millimetres_per_second_squared: f64) -> String {
+    format!("{} mm/s²", fixed(millimetres_per_second_squared, 0))
 }
 
 // Temperatures follow `units.slint` of the UI, which formats the live values itself.
@@ -221,6 +242,11 @@ mod tests {
     }
 
     #[test]
+    fn a_table_span_keeps_the_hundredth() {
+        assert_eq!(height_span(0.05, 7.1), "0.05–7.10 mm");
+    }
+
+    #[test]
     fn temperatures_share_one_unit() {
         assert_eq!(temperature(214.84, 1), "214.8 °C");
         assert_eq!(temperature(215.0, 0), "215 °C");
@@ -272,6 +298,8 @@ mod tests {
         assert_eq!(encoder_headroom(7.5, 12.0), "7.5 / 12.0 mm");
         assert_eq!(mesh_deviation(0.1234), "0.123 mm");
         assert_eq!(nozzle_diameter(0.25), "0.25 mm");
+        assert_eq!(range_share(4.014), "4.01 %");
+        assert_eq!(range_share(0.00524), "0.0052 %");
         assert_eq!(job_name("parts/Voron Cube.gcode"), "Voron Cube");
         assert_eq!(job_name("plain"), "plain");
     }

@@ -1,7 +1,7 @@
 //! Simulated printer: heaters, toolhead and print job.
 
 use crate::afc::Afc;
-use crate::calibration::Calibration;
+use crate::calibration::{Calibration, CalibrationCommand, ExcludeObjects, ProbeVariant};
 use crate::devices::{DeviceInputs, Devices};
 use crate::files::{GcodeFile, LAYER_HEIGHT};
 use crate::gcode::{
@@ -19,6 +19,7 @@ use std::time::Duration;
 
 mod afc;
 mod config;
+mod setup;
 mod status;
 #[cfg(test)]
 mod tests;
@@ -105,6 +106,8 @@ const MACRO_TEMPLATES: [(&str, &str); 13] = [
     ),
     (crate::gcode::DEMO_HEAT_SOAK, crate::gcode::DEMO_HEAT_SOAK_BODY),
 ];
+/// The macro that replaces the Klipper command of the same name, and the name the original keeps (`rename_existing`).
+pub(crate) const BED_MESH_MACRO: (&str, &str) = ("BED_MESH_CALIBRATE", "_BED_MESH_CALIBRATE");
 /// Klipper's message after a move outside the axis limits, for `FAKE_PRINT_ERROR`.
 const PRINT_ERROR_MESSAGE: &str = "Move out of range: 310.000 150.000 12.400 [482.120]";
 const AXIS_MINIMUM: [f64; 4] = [0.0; 4];
@@ -279,6 +282,8 @@ pub struct Printer {
     /// The PID values of printer.cfg and the tuning that runs, if one does.
     pid_config: PidConfig,
     pid_run: Option<PidRun>,
+    /// Rotation distances, the endstop query and the waiting of the setup helpers' commands.
+    setup: setup::SetupState,
     gantry_leveled: bool,
     print_state: PrintState,
     filename: String,
@@ -319,12 +324,25 @@ impl Printer {
     /// The console lines the plugins wrote since the last call (`RESPOND`, Happy Hare's and AFC's log messages).
     pub fn take_console(&mut self) -> Vec<String> {
         let mut lines = std::mem::take(&mut self.responses);
+        lines.extend(self.calibration.take_console());
         lines.extend(self.mmu.as_mut().map(HappyHare::take_console).unwrap_or_default());
         lines.extend(self.afc.as_mut().map(Afc::take_console).unwrap_or_default());
         lines
     }
 
+    /// Whether the machine has a probe (`[probe]` or `[probe_eddy_current]`), so Klipper has `Z_OFFSET_APPLY_PROBE`.
+    pub fn has_probe(&self) -> bool {
+        self.calibration.has_probe()
+    }
+
     /// Whether a filament changer tells Moonraker the active spool.
+    /// The commands of the Eddy probe's setup (`printer.gcode.help`), each with Klipper's help text.
+    pub fn eddy_commands(&self) -> Vec<(&'static str, &'static str)> {
+        let mut commands = self.calibration.help_commands();
+        commands.extend(self.setup_help_commands());
+        commands
+    }
+
     pub fn has_mmu(&self) -> bool {
         self.mmu.is_some() || self.afc.is_some()
     }
@@ -369,10 +387,20 @@ impl Printer {
             z_offset: 0.0,
             calibration: {
                 let calibration = Calibration::new(profile.probe, profile.eddy, profile.bed_mesh, profile.bed_screws);
+                let calibration = if profile.eddy_fresh { calibration.with_eddy_fresh() } else { calibration };
+                let calibration = if profile.eddy_tap { calibration.with_eddy_tap() } else { calibration };
+                let calibration =
+                    if profile.axis_twist_compensation { calibration.with_axis_twist() } else { calibration };
+                let calibration = match (profile.bltouch, profile.load_cell) {
+                    (true, _) => calibration.with_probe_variant(ProbeVariant::BlTouch),
+                    (_, true) => calibration.with_probe_variant(ProbeVariant::LoadCell),
+                    _ => calibration,
+                };
                 if profile.round_bed { calibration.with_round_mesh() } else { calibration }
             },
             pid_config: PidConfig::new(),
             pid_run: None,
+            setup: setup::SetupState::new(&profile),
             gantry_leveled: false,
             print_state: PrintState::Standby,
             filename: String::new(),
@@ -440,6 +468,7 @@ impl Printer {
             chamber.advance(seconds);
         }
         self.advance_print(seconds);
+        self.calibration.advance(seconds);
         self.advance_idle(seconds);
         let samples = self.temperature_samples();
         self.temperatures.advance(seconds, || samples.clone());
@@ -470,6 +499,9 @@ impl Printer {
         }
         if let Some(chamber) = &self.chamber {
             samples.push(("heater_generic chamber".to_owned(), heater(chamber)));
+        }
+        if let Some(temperature) = self.calibration.drift_temperature() {
+            samples.push((crate::eddy_drift::SECTION.to_owned(), Sample { temperature, heater: None }));
         }
         samples.push((
             "temperature_sensor raspberry_pi".to_owned(),
@@ -538,6 +570,9 @@ impl Printer {
                 (self.relative_positioning, self.relative_extrusion) = (positioning, extrusion);
             }
             Command::Move(movement) => self.move_toolhead(movement)?,
+            Command::SetKinematicPosition { x, y, z, set_homed, clear_homed } => {
+                self.set_kinematic_position([x, y, z], &set_homed, &clear_homed)?
+            }
             Command::DisableSteppers => self.homed = [false; 3],
             Command::SetGcodeOffset { z, z_adjust } => self.set_z_offset(z, z_adjust),
             Command::AbsoluteExtrusion => self.relative_extrusion = false,
@@ -560,10 +595,19 @@ impl Printer {
                 self.pid_config.save(&self.calibration.pending_json());
                 self.calibration.save();
             }
-            Command::Calibration(command) => {
-                let homed = self.homed.iter().all(|homed| *homed);
-                self.calibration.apply(command, homed)?;
+            Command::Calibration(CalibrationCommand::ZOffsetApplyProbe { tap }) => {
+                let text = self.calibration.apply_z_offset(self.z_offset, tap)?;
+                self.responses.push(text);
             }
+            Command::Calibration(command) => match self.apply_load_cell_tool(&command) {
+                Some(result) => result?,
+                None => {
+                    let homed = self.homed.iter().all(|homed| *homed);
+                    self.calibration.set_exclude_objects(self.exclude_objects_for_mesh());
+                    self.calibration.apply(command, homed)?;
+                }
+            },
+            Command::Setup(command) => self.apply_setup(command)?,
             Command::QuadGantryLevel => self.level_gantry()?,
             Command::Mmu(command) => self.apply_mmu(command)?,
             Command::Toolchanger(command) => self.apply_toolchanger(command)?,
@@ -812,6 +856,19 @@ impl Printer {
         }
     }
 
+    /// What `BED_MESH_CALIBRATE ADAPTIVE=1` finds in `exclude_object` (`bed_mesh.py` l.456-462).
+    fn exclude_objects_for_mesh(&self) -> ExcludeObjects {
+        if !self.profile.exclude_object {
+            return ExcludeObjects::Disabled;
+        }
+        match print_objects::polygon_points(self.object_definitions()) {
+            Some(points) => {
+                ExcludeObjects::Defined { objects: print_objects::defined_count(self.object_definitions()), points }
+            }
+            None => ExcludeObjects::WithoutPolygon,
+        }
+    }
+
     /// Before the first print no file has defined objects.
     fn object_definitions(&self) -> Definitions {
         self.job.as_ref().map_or(Definitions::None, |job| job.object_definitions)
@@ -882,6 +939,31 @@ impl Printer {
             self.homed[axis.index()] = true;
             self.position[axis.index()] = AXIS_MINIMUM[axis.index()];
         }
+        self.setup.note_home(axes.contains(&Axis::Z));
+    }
+
+    /// `SET_KINEMATIC_POSITION` (force_move.py l.117-135): exists only with `enable_force_move`, which the Eddy
+    /// profiles set. The toolhead is put there without moving; the axes of `SET_HOMED` count as homed, then those of
+    /// `CLEAR_HOMED` as not (corexy.py l.38-46).
+    fn set_kinematic_position(
+        &mut self,
+        position: [Option<f64>; 3],
+        set_homed: &[Axis],
+        clear_homed: &[Axis],
+    ) -> Result<(), CommandError> {
+        if !self.profile.eddy {
+            return Err(CommandError::new("Unknown command:\"SET_KINEMATIC_POSITION\""));
+        }
+        for (index, value) in position.into_iter().enumerate() {
+            self.position[index] = value.unwrap_or(self.position[index]);
+        }
+        for axis in set_homed {
+            self.homed[axis.index()] = true;
+        }
+        for axis in clear_homed {
+            self.homed[axis.index()] = false;
+        }
+        Ok(())
     }
 
     fn move_toolhead(&mut self, movement: Move) -> Result<(), CommandError> {

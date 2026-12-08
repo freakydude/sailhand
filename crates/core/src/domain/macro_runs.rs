@@ -108,6 +108,11 @@ impl MacroRuns {
         self.runs.iter().find(|run| run.name.eq_ignore_ascii_case(name))
     }
 
+    /// The newest run among these macros, e.g. the actions of one setup step.
+    pub fn newest_of(&self, names: &[&str]) -> Option<&MacroRun> {
+        self.runs.iter().rev().find(|run| names.iter().any(|name| run.name.eq_ignore_ascii_case(name)))
+    }
+
     /// Another printer: its macros are others.
     pub fn clear(&mut self) {
         self.runs.clear();
@@ -151,6 +156,17 @@ mod tests {
         assert_eq!(texts(run), ["// soaking"]);
         assert_eq!(run.outcome, RunOutcome::Done);
         assert_eq!(run.duration(), Some(60.0));
+    }
+
+    #[test]
+    fn the_newest_run_among_several_macros_is_found() {
+        let mut runs = MacroRuns::default();
+        runs.start(1, "TEMPERATURE_PROBE_CALIBRATE PROBE=btt TARGET=70", 0.0);
+        runs.start(2, "PARK", 1.0);
+        runs.start(3, "TEMPERATURE_PROBE_NEXT", 2.0);
+        let names = ["TEMPERATURE_PROBE_CALIBRATE", "temperature_probe_next"];
+        assert_eq!(runs.newest_of(&names).map(|run| run.id), Some(3));
+        assert!(runs.newest_of(&["WIPE"]).is_none());
     }
 
     #[test]

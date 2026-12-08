@@ -98,6 +98,10 @@ off_when_idle_minutes: 5
 #*#
 #*# [printer ratrig]
 #*# known_macros = PARK
+#*#
+#*# [setup voron]
+#*# heaters.tune.heater_generic_chamber = at=1765106700; section=heater_generic chamber; target=heater_generic chamber; pid_Kp=21.034; pid_Ki=1.102; pid_Kd=100.389
+#*# z_height.paper_test = at=1765106580; section=probe; z_offset=0.550
 ```
 
 Restart Sailhand after editing the file:
@@ -118,7 +122,8 @@ How Sailhand treats the file:
   sections and options are logged and ignored.
 - A file in the old TOML format is renamed to `<name>.old` and replaced by the defaults.
 - Below the `SAVE_CONFIG` line every line starts with `#*#`. It holds the printer in use, the step sizes chosen last
-  and, per printer, its `uuid` and `known_macros`. A line there without `#*#` is an error. Renaming a `[printer …]`
+  and, per printer, its `uuid`, `known_macros` and the last setup results (`[setup …]`, one line per step and heater; a line
+  Sailhand cannot read stays as it is). A line there without `#*#` is an error. Renaming a `[printer …]`
   section is harmless.
 
 ### [sailhand]
@@ -162,7 +167,7 @@ moonraker:
 #   Moonraker address, e.g. http://voron.local:7125 or
 #   https://192.168.1.20:7130. This parameter must be provided.
 #hidden_macros:
-#   Macros hidden from Routines → Macros (Settings → Macros).
+#   Macros hidden from Actions → Macros (Settings → Macros).
 #light:
 #   The light of the quick switch, e.g. "neopixel chamber" or
 #   "wled enclosure". Without the option, Sailhand looks for one by

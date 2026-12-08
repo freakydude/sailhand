@@ -1,0 +1,42 @@
+// Tabs of the Actions entry of the navigation: the user's macros, the setup helpers and the G-code console. The code
+// calls it Commands, since `Actions` is the global of the callbacks. Macros and Setup share the Routines page; the
+// console is a page of its own, open as soon as Moonraker answers (Klipper may be down), so the navigation rail keeps
+// the entry marked on both.
+
+import { Icons } from "../icons.slint";
+import { Navigation, Page, Printer, RoutinesTab } from "../state.slint";
+import { TabBar, TabButton } from "controls.slint";
+
+export component CommandsTabs inherits TabBar {
+    // The Routines tab on the screen (it falls back where the printer has nothing for the chosen one).
+    in property <RoutinesTab> shown-tab: Navigation.routines-tab;
+    property <bool> on-routines: Navigation.page == Page.routines;
+
+    if Printer.macro-items.length > 0: TabButton {
+        icon: Icons.nav-macros;
+        text: @tr("Macros");
+        checked: root.on-routines && root.shown-tab == RoutinesTab.macros;
+        enabled: Printer.ready;
+        clicked => {
+            Navigation.routines-tab = RoutinesTab.macros;
+            Navigation.page = Page.routines;
+        }
+    }
+    if Printer.setup-helpers.length > 0: TabButton {
+        icon: Icons.nav-calibration;
+        text: @tr("Setup");
+        checked: root.on-routines && root.shown-tab == RoutinesTab.setup;
+        enabled: Printer.ready;
+        clicked => {
+            Navigation.routines-tab = RoutinesTab.setup;
+            Navigation.page = Page.routines;
+        }
+    }
+    TabButton {
+        icon: Icons.nav-console;
+        text: @tr("Console");
+        checked: Navigation.page == Page.console;
+        enabled: Printer.is-connected;
+        clicked => { Navigation.page = Page.console; }
+    }
+}

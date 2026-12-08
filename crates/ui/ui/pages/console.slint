@@ -1,21 +1,24 @@
 // G-code console: the log and a command field that opens the on-screen keyboard. Whether temperature reports are
-// shown is switched here too. Macros live on Routines › Macros. A message of the flyout leads to the row it happened
+// shown is switched here too. Macros live on Actions › Macros, next to it. A message of the flyout leads to the row it happened
 // at (`Printer.console-target`).
 
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { Actions, Place, Printer, UiSettings } from "../state.slint";
+import { Actions, Navigation, Page, Place, Printer, UiSettings } from "../state.slint";
 import { IconButton, ScrollList, ToggleRow } from "../components/controls.slint";
 import { ConsoleRow, ConsoleRows } from "../components/console-row.slint";
 import { TextEntryDialog } from "../components/entry-dialogs.slint";
 import { Highlight } from "../components/jump.slint";
-import { SystemTabs } from "../components/system-tabs.slint";
+import { CommandsTabs } from "../components/commands-tabs.slint";
 
 export component ConsolePage inherits Rectangle {
     property <length> line-height: ConsoleRows.height;
     property <string> draft;
 
-    init => { Actions.load-console(); }
+    init => {
+        Navigation.last-commands-page = Page.console;
+        Actions.load-console();
+    }
     changed console-target => { root.show-target(); }
 
     property <int> console-target: Printer.console-target;
@@ -29,7 +32,7 @@ export component ConsolePage inherits Rectangle {
     VerticalLayout {
         padding: Theme.padding;
         spacing: Theme.spacing;
-        SystemTabs { }
+        CommandsTabs { inset: 0px; }
 
         Rectangle {
             vertical-stretch: 1;

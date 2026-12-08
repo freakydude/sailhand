@@ -18,12 +18,8 @@ impl Session<'_> {
     pub(super) fn execute(&mut self, command: Command) {
         log::debug!("command {command:?}");
         let status = self.current_status();
-        if command.moves_machine() && status.print_moving() {
-            self.refuse(command, CommandError::PrintMovesMachine);
-            return;
-        }
-        if command.loses_print_position() && status.print_running() {
-            self.refuse(command, CommandError::PrintNeedsPosition);
+        if let Some(error) = command.refusal_during_print(&status) {
+            self.refuse(command, error);
             return;
         }
         let commands = match command.clone().resolve(&self.sources, &status) {
@@ -58,7 +54,8 @@ impl Session<'_> {
         if let Some(script) = gcode_script(&call) {
             self.outputs.event(Event::ConsoleLine(console_line(ConsoleKind::Command, script)));
         }
-        let macro_run = matches!(command, Command::RunMacro { .. }).then(|| self.start_macro_run(&call));
+        let macro_run = matches!(command, Command::RunMacro { .. } | Command::SetupScript { .. })
+            .then(|| self.start_macro_run(&call));
         let target_set = match &command {
             Command::SetHeaterTarget { heater, target } => {
                 self.pending_targets.request(heater, *target, Instant::now());

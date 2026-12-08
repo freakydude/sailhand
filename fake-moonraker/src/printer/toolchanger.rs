@@ -524,6 +524,7 @@ pub(super) fn extruder_config() -> Value {
         "nozzle_diameter": crate::files::NOZZLE_DIAMETER,
         "filament_diameter": 1.75,
         "min_extrude_temp": MIN_EXTRUDE_TEMPERATURE,
+        "rotation_distance": crate::rotation_distance::VORON_CONFIGURED,
         "min_temp": MIN_HEATER_TEMPERATURE,
         "max_temp": MAX_EXTRUDER_TARGET,
     })

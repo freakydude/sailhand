@@ -21,7 +21,7 @@ impl Printer {
         sections.insert(
             "printer".to_owned(),
             json!({
-                "kinematics": "corexy",
+                "kinematics": if self.profile.cartesian { "cartesian" } else { "corexy" },
                 "max_velocity": limits.max_velocity,
                 "max_accel": limits.max_accel,
                 "square_corner_velocity": limits.square_corner_velocity,
@@ -36,8 +36,9 @@ impl Printer {
                 "pressure_advance": CONFIGURED_PRESSURE_ADVANCE,
                 "pressure_advance_smooth_time": CONFIGURED_SMOOTH_TIME,
                 "min_extrude_temp": MIN_EXTRUDE_TEMPERATURE,
-                // Klipper's default; `settings` lists defaults too.
-                "max_extrude_only_distance": 50.0,
+                "rotation_distance": self.setup.rotation_distances.configured(),
+                // `settings` lists defaults too (extruder.py l.169).
+                "max_extrude_only_distance": self.profile.max_extrude_only_distance,
                 "min_temp": MIN_HEATER_TEMPERATURE,
                 "max_temp": MAX_EXTRUDER_TARGET
             }),
@@ -67,6 +68,9 @@ impl Printer {
                 json!({ "min_temp": MIN_HEATER_TEMPERATURE, "max_temp": MAX_CHAMBER_TARGET, "control": "watermark" }),
             );
         }
+        if self.profile.exclude_object {
+            sections.insert("exclude_object".to_owned(), json!({}));
+        }
         if self.profile.quad_gantry_level {
             sections.insert("quad_gantry_level".to_owned(), json!({ "max_adjust": 10 }));
         }
@@ -92,8 +96,26 @@ impl Printer {
             }
             sections.insert(format!("gcode_macro {name}"), section);
         }
+        for (name, renamed) in self.renamed_macros() {
+            let gcode = format!("{renamed} {{rawparams}}");
+            sections.insert(format!("gcode_macro {name}"), json!({ "gcode": gcode, "rename_existing": renamed }));
+        }
+        // Z homes over the probe where the Eddy or load cell probe is (`hardware_check::endstops_status` agrees).
+        sections.extend(crate::rails::config_sections(
+            self.profile.quad_gantry_level,
+            self.profile.eddy || self.profile.load_cell,
+        ));
         sections.extend(self.filament_sensor_sections());
         sections.extend(self.calibration.config_sections());
+        for (name, section) in self.setup_config_sections() {
+            // A section the helpers add options to (the probe's) keeps what the calibration wrote.
+            match (sections.get_mut(&name), section) {
+                (Some(Value::Object(existing)), Value::Object(extra)) => existing.extend(extra),
+                (_, section) => {
+                    sections.insert(name, section);
+                }
+            }
+        }
         if let Some(toolchanger) = &self.toolchanger {
             sections.extend(toolchanger.config_sections());
         }
@@ -163,5 +185,12 @@ fn raw_value(value: &Value) -> String {
     match value {
         Value::String(text) => text.clone(),
         other => other.to_string(),
+    }
+}
+
+impl Printer {
+    /// The macros that replace a Klipper command, as (macro, name of the original); empty without the profile option.
+    pub(crate) fn renamed_macros(&self) -> Vec<(&'static str, &'static str)> {
+        if self.profile.bed_mesh_macro { vec![BED_MESH_MACRO] } else { Vec::new() }
     }
 }

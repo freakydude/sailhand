@@ -129,7 +129,7 @@ history, and the job Klipper lost in a shutdown or restart, which the print page
    One area each is written by its own module next to it: `mmu_view.rs` (Happy Hare, tools and what the job's file
    asks of them), `files_view.rs` (file list, marks and the prepared file), `spool_view.rs` (Spoolman), `macro_view.rs` (macros and their
    form), `console_view.rs` (console), `status_view.rs` (status bar and flyout, the layout of the list is
-   `StatusLog::layout`), besides `calibration_view.rs`, `history_view.rs` and `objects_view.rs`. The presenter keeps the
+   `StatusLog::layout`), besides `calibration_view.rs`, `setup_view.rs` (Actions › Setup: helpers, steps, last results), `history_view.rs` and `objects_view.rs`. The presenter keeps the
    cache, routes events and writes the rest of the snapshot in small `show_*` steps.
 6. Connection loss: state `disconnected`, retry every 2 s; Klippy shutdown/restart via `notify_klippy_*` and
    `server.info` polling.
@@ -159,22 +159,23 @@ history, and the job Klipper lost in a shutdown or restart, which the print page
   share), `confirm-dialog.slint`, `messages-flyout.slint`, `keyboard.slint` (on-screen keyboard and keypad),
   `entry-dialogs.slint` (text and number entry), `macro-form.slint`, `print-dialogs.slint` (exclude objects, layer
   pause), `calibration-dialog.slint`, `spool-dialog.slint`, `mmu-tiles.slint`, `thumbnail.slint`, `chrome.slint` (status bar with what is running and the
-  newest message, navigation), `system-tabs.slint`, `history.slint` (temperature chart), `light.slint` (light panel),
+  newest message, navigation), `system-tabs.slint`, `commands-tabs.slint`, `history.slint` (temperature chart), `light.slint` (light panel),
   `bed-map.slint` (objects on the bed), `bed-mesh.slint` (mesh map and profiles), `filament-path.slint`,
   `spool-strip.slint`, `busy-wheel.slint`. Messages (errors and informations) are kept in `status_log.rs`, pure logic
   that `status_view.rs` shows. Colours of filament are one struct, `BarColors` (up to six colours and whether they
   run along the filament), which `FilamentSwatch` draws.
-- `pages/`: print (with the file list in `files.slint` and the prepared file in `print-prepared.slint`), motion (tabs Axes, Tune and Expert from `tune.slint`), routines (tabs Macros in `macros.slint`, Bed in `calibrate.slint` and PID in `pid.slint`), temperature, filament (with Happy Hare the
+- `pages/`: print (with the file list in `files.slint` and the prepared file in `print-prepared.slint`), motion (tabs Axes, Tune and Expert from `tune.slint`), the Actions tabs (`commands-tabs.slint`): routines (Macros in `macros.slint` and Setup in `setup.slint`, the step contents in `setup-steps.slint`) and console, temperature, filament (with Happy Hare the
   tabs Gates in `mmu.slint` with the dialogs in `mmu-dialogs.slint`, Extruder, Tools in `mmu-tools.slint` and
   Service in `mmu-service.slint`;
   otherwise the extruder alone), and the system tabs: system (machine), updates, printers, settings (sections Display, Network
-  in `network.slint`, Access, Logs, About), console; connection replaces the printer pages while
+  in `network.slint`, Access, Logs, About); connection replaces the printer pages while
   Moonraker or Klipper is not ready or wants a login.
 - `preview/`: small components with sample data (`sample.slint`) for `scripts/ui-preview.sh`, never imported by the app.
 - Pages only read globals and only call `Actions`/`Confirm`; printer-related logic belongs in the core.
 - Touch rules: controls at least 56 px (`Theme.touch`), confirmation for cancel, emergency stop and host actions;
-  Filament, the Axes tab of Motion and the Bed and PID tabs of Routines are locked while printing; the window leaves Filament when a print
-  starts, Motion shows its Tune tab and Routines its Macros tab instead (`app.slint`, `motion.slint`, `routines.slint`).
+  Filament and the Axes tab of Motion are locked while printing, and in Setup the steps that move the machine or interrupt
+  the print (`domain/setup`); the window leaves Filament when a print starts and Motion shows its Tune tab instead
+  (`app.slint`, `motion.slint`).
 - No scrolling except for lists of any length (files, macros, console, networks): `ScrollList` with a slim bar that
   can be dragged or tapped. Coarse values such as the fan speed use `TouchSlider`. One list per kind of item.
 - Texts in English with `@tr(...)`, so translations can be added later without code changes.

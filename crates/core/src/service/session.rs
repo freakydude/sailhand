@@ -591,6 +591,7 @@ impl<'a> Session<'a> {
         let parameters = sources.subscription(&available);
         let result = self.connection.call("printer.objects.subscribe", Some(parameters)).await?;
         sources.apply_settings(result.pointer("/status/configfile/settings"));
+        sources.apply_config(result.pointer("/status/configfile/config"));
         self.log_detected(&sources, &result).await;
         self.wled = self.fetch_wled().await;
         sources.wled_strips = self.wled.iter().map(WledStrip::object).collect();

@@ -16,20 +16,78 @@ const MOVE_STATE: &str = "sailhand_move";
 pub const DISABLE_MOTORS: &str = "M84";
 pub const QUAD_GANTRY_LEVEL: &str = "QUAD_GANTRY_LEVEL";
 pub const Z_TILT_ADJUST: &str = "Z_TILT_ADJUST";
+pub const SET_GCODE_OFFSET: &str = "SET_GCODE_OFFSET";
 pub const RESET_Z_OFFSET: &str = "SET_GCODE_OFFSET Z=0 MOVE=1";
 pub const APPLY_Z_OFFSET_TO_PROBE: &str = "Z_OFFSET_APPLY_PROBE";
 pub const APPLY_Z_OFFSET_TO_ENDSTOP: &str = "Z_OFFSET_APPLY_ENDSTOP";
+/// An Eddy probe's `Z_OFFSET_APPLY_PROBE` changes `tap_z_offset` with it (`probe_eddy_current.py` l.316-323).
+pub const APPLY_Z_OFFSET_TO_TAP: &str = "Z_OFFSET_APPLY_PROBE METHOD=tap";
 pub const SAVE_CONFIG: &str = "SAVE_CONFIG";
 pub const BED_MESH_CALIBRATE: &str = "BED_MESH_CALIBRATE";
+/// Measures the twist of an axis (`[axis_twist_compensation]`); the start clears that axis's compensation at once.
+pub const AXIS_TWIST_CALIBRATE: &str = "AXIS_TWIST_COMPENSATION_CALIBRATE";
 pub const BED_MESH_CLEAR: &str = "BED_MESH_CLEAR";
 pub const SCREWS_TILT_CALCULATE: &str = "SCREWS_TILT_CALCULATE";
 pub const BED_SCREWS_ADJUST: &str = "BED_SCREWS_ADJUST";
 pub const PROBE_CALIBRATE: &str = "PROBE_CALIBRATE";
 pub const Z_ENDSTOP_CALIBRATE: &str = "Z_ENDSTOP_CALIBRATE";
+pub const PID_CALIBRATE: &str = "PID_CALIBRATE";
+pub const HOME: &str = "G28";
+pub const EDDY_CALIBRATE: &str = "PROBE_EDDY_CURRENT_CALIBRATE";
+pub const EDDY_DRIVE_CURRENT: &str = "LDC_CALIBRATE_DRIVE_CURRENT";
+pub const EDDY_TAP_CALIBRATE: &str = "PROBE_EDDY_CURRENT_TAP_CALIBRATE";
+/// Drift calibration of a probe; `PROBE=` and `TARGET=` are required (`temperature_probe.py` l.357, `gcode.py`
+/// l.317-322).
+pub const DRIFT_CALIBRATE: &str = "TEMPERATURE_PROBE_CALIBRATE";
+/// Registered only while a drift calibration runs (`temperature_probe.py` l.369-377).
+pub const DRIFT_NEXT: &str = "TEMPERATURE_PROBE_NEXT";
+pub const DRIFT_COMPLETE: &str = "TEMPERATURE_PROBE_COMPLETE";
 /// Klipper registers these only while `manual_probe` or `bed_screws` waits.
 pub const ACCEPT: &str = "ACCEPT";
 pub const ADJUSTED: &str = "ADJUSTED";
 pub const ABORT: &str = "ABORT";
+/// Without `DISTANCE=` only asks; both answer with the value in use (`klippy/kinematics/extruder.py` l.111-131).
+pub const ROTATION_DISTANCE: &str = "SET_EXTRUDER_ROTATION_DISTANCE";
+/// Registered with `[resonance_tester]` (`klippy/extras/resonance_tester.py` l.288-297).
+pub const SHAPER_CALIBRATE: &str = "SHAPER_CALIBRATE";
+pub const MEASURE_AXES_NOISE: &str = "MEASURE_AXES_NOISE";
+/// Registered for each accelerometer (`klippy/extras/adxl345.py` l.116-139).
+pub const ACCELEROMETER_QUERY: &str = "ACCELEROMETER_QUERY";
+/// Registered with the first endstop of a rail (`klippy/extras/query_endstops.py` l.17-18, `klippy/stepper.py`
+/// l.338-339).
+pub const QUERY_ENDSTOPS: &str = "QUERY_ENDSTOPS";
+/// Registered for every stepper with its full section name as `STEPPER=` (`klippy/extras/force_move.py` l.48-55).
+pub const STEPPER_BUZZ: &str = "STEPPER_BUZZ";
+/// Registered with every probe (`klippy/extras/probe.py` l.47-67).
+pub const QUERY_PROBE: &str = "QUERY_PROBE";
+pub const PROBE: &str = "PROBE";
+pub const PROBE_ACCURACY: &str = "PROBE_ACCURACY";
+/// Registered with `[bltouch]` (`klippy/extras/bltouch.py` l.66-69).
+pub const BLTOUCH_DEBUG: &str = "BLTOUCH_DEBUG";
+/// Reports the position in every coordinate system (`klippy/extras/gcode_move.py` l.263-291).
+pub const GET_POSITION: &str = "GET_POSITION";
+/// Registered for each load cell with `LOAD_CELL=<last word of its section>` (`klippy/extras/load_cell.py` l.61-84).
+pub const LOAD_CELL_DIAGNOSTIC: &str = "LOAD_CELL_DIAGNOSTIC";
+pub const LOAD_CELL_CALIBRATE: &str = "LOAD_CELL_CALIBRATE";
+/// Registered only while `LOAD_CELL_CALIBRATE` waits, beside `ACCEPT` and `ABORT` (`klippy/extras/load_cell.py`
+/// l.173-180).
+pub const LOAD_CELL_TARE: &str = "TARE";
+pub const LOAD_CELL_GRAMS: &str = "CALIBRATE";
+/// Registered with `[load_cell_probe]` (`klippy/extras/load_cell_probe.py` l.629-633).
+pub const LOAD_CELL_TEST_TAP: &str = "LOAD_CELL_TEST_TAP";
+/// Registered with `[bed_tilt]` that has `points` (`klippy/extras/bed_tilt.py` l.18-19, l.55-57).
+pub const BED_TILT_CALIBRATE: &str = "BED_TILT_CALIBRATE";
+/// Registered with `[delta_calibrate]` (`klippy/extras/delta_calibrate.py` l.123-124).
+pub const DELTA_CALIBRATE: &str = "DELTA_CALIBRATE";
+/// Registered with `[endstop_phase]` or any `[endstop_phase <stepper>]` (`klippy/extras/endstop_phase.py` l.67,
+/// l.138-140).
+pub const ENDSTOP_PHASE_CALIBRATE: &str = "ENDSTOP_PHASE_CALIBRATE";
+
+/// A parameter value Klipper reads as one: its extended commands split like a shell, so a name with a space
+/// (`extruder_stepper belt`) goes in quotes (`klippy/gcode.py` l.266-274).
+pub fn parameter_value(value: &str) -> String {
+    if value.contains(char::is_whitespace) { format!("\"{value}\"") } else { value.to_owned() }
+}
 
 /// Runs a G-code script, Klipper's own or that of a plugin or macro.
 pub fn run_gcode(script: impl Into<String>) -> Call {
@@ -67,13 +125,13 @@ pub fn firmware_restart() -> Call {
 /// `G28` for all axes or none selected, else only the selected ones.
 pub fn home(x: bool, y: bool, z: bool) -> String {
     if x && y && z || !(x || y || z) {
-        return "G28".to_owned();
+        return HOME.to_owned();
     }
     let axes: Vec<&str> = [(x, "X"), (y, "Y"), (z, "Z")]
         .into_iter()
         .filter_map(|(selected, letter)| selected.then_some(letter))
         .collect();
-    format!("G28 {}", axes.join(" "))
+    format!("{HOME} {}", axes.join(" "))
 }
 
 /// Moves to G-code coordinates and leaves the positioning mode (G90/G91) and the feed rate as they were, like
@@ -209,23 +267,23 @@ fn eddy_command(command: &str, chip: &str, parameters: &str) -> Option<String> {
 /// nozzle's are `heater_bed` and `extruder`.
 pub fn pid_calibrate(heater: &str, target: f64) -> String {
     let name = heater.rsplit(' ').next().unwrap_or(heater);
-    format!("PID_CALIBRATE HEATER={name} TARGET={}", number(target))
+    format!("{PID_CALIBRATE} HEATER={name} TARGET={}", number(target))
 }
 
 /// Measures the drive current of the sensor; Klipper then asks for `SAVE_CONFIG` (`reg_drive_current`).
 pub fn eddy_drive_current(chip: &str) -> Option<String> {
-    eddy_command("LDC_CALIBRATE_DRIVE_CURRENT", chip, "")
+    eddy_command(EDDY_DRIVE_CURRENT, chip, "")
 }
 
 /// Measures the Z heights; Klipper waits in `manual_probe` for the paper test, then drives for minutes (`calibrate`).
 pub fn eddy_calibrate(chip: &str) -> Option<String> {
-    eddy_command("PROBE_EDDY_CURRENT_CALIBRATE", chip, "")
+    eddy_command(EDDY_CALIBRATE, chip, "")
 }
 
 /// One step of the tap calibration (`tap_threshold` is set by `verify`); Klipper checks the order. It takes no `CHIP`
 /// (`probe_eddy_current.py` l.340, `TAP=` only).
 pub fn eddy_tap(step: EddyTap) -> String {
-    format!("PROBE_EDDY_CURRENT_TAP_CALIBRATE TAP={}", step.parameter())
+    format!("{EDDY_TAP_CALIBRATE} TAP={}", step.parameter())
 }
 
 pub fn test_z(step: TestZ) -> String {

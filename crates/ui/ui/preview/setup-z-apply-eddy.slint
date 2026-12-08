@@ -1,0 +1,18 @@
+// Preview: Actions › Setup, Z height, step Apply offset of an Eddy probe with tap (two buttons).
+
+import { AppWindow } from "../app.slint";
+import { Printer, SetupNav } from "../state.slint";
+import { Sample } from "sample.slint";
+
+export component SetupZApplyEddyPreview inherits AppWindow {
+    init => {
+        Sample.calibration();
+        Sample.z-height-steps();
+        SetupNav.step = "apply_offset";
+        Printer.z-offset = -0.05;
+        Printer.can-apply-z-offset = true;
+        Printer.z-offset-tap = true;
+        Printer.setup-values = [{ name: "tap_z_offset", result: "0.050", config: "0.000" }];
+        Printer.setup-has-config = true;
+    }
+}

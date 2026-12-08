@@ -7,7 +7,7 @@ use sailhand_core::domain::machine_tree::LaneId;
 use sailhand_core::moonraker::CertificateFingerprint;
 use sailhand_core::sources::happy_hare::commands::{Gates, ServoCommand};
 use sailhand_core::sources::klipper::tuning::TuningKey;
-use sailhand_core::sources::klipper::{Axis, CentreOf, EddyTap, MacroForm, TestZ};
+use sailhand_core::sources::klipper::{Axis, MacroForm, TestZ};
 use sailhand_core::{Command, PrinterService, Query};
 use slint::platform::{Key, WindowEvent};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
@@ -71,6 +71,7 @@ fn bind_motion(window: &AppWindow, actions: &Actions, service: &PrinterService, 
     }));
     actions.on_reset_z_offset(send(service, || Command::ResetZOffset));
     actions.on_apply_z_offset(send(service, || Command::ApplyZOffset));
+    actions.on_apply_z_offset_to_tap(send(service, || Command::ApplyZOffsetToTap));
     actions.on_save_config(send(service, || Command::SaveConfig));
     actions.on_set_speed_factor(with(service, |service, percent: f32| {
         service.send(Command::SetSpeedFactor { percent: f64::from(percent) })
@@ -126,8 +127,20 @@ fn bind_temperatures(
     actions
         .on_open_history(with_presenter(presenter, |presenter, object: SharedString| presenter.open_history(&object)));
     actions.on_close_history(run_presenter(presenter, Presenter::close_history));
+    actions.on_history_aspect_changed(run_presenter(presenter, Presenter::redraw_history));
     actions.on_follow_pid(with_presenter(presenter, |presenter, object: SharedString| presenter.follow_pid(&object)));
     actions.on_unfollow_pid(run_presenter(presenter, Presenter::unfollow_pid));
+    actions.on_setup_chosen(run_presenter(presenter, Presenter::setup_chosen));
+    let setup_service = service.clone();
+    let setup_presenter = Rc::clone(presenter);
+    actions.on_setup_action(move |key| {
+        if let Some(command) = setup_presenter.setup_action(&key) {
+            setup_service.send(command);
+        }
+    });
+    let input_presenter = Rc::clone(presenter);
+    actions.on_setup_input(move |key, value| input_presenter.setup_input(&key, f64::from(value)));
+    actions.on_open_setup(with_presenter(presenter, |presenter, name: SharedString| presenter.open_setup(&name)));
     let pid_service = service.clone();
     actions.on_pid_tune(move |heater, target| {
         pid_service.send(Command::PidCalibrate { heater: heater.into(), target: f64::from(target) });
@@ -149,24 +162,6 @@ fn bind_calibration(actions: &Actions, service: &PrinterService, presenter: &Rc<
     actions.on_calculate_screws_tilt(send(service, || Command::CalculateScrewsTilt));
     actions.on_adjust_bed_screws(send(service, || Command::AdjustBedScrews));
     actions.on_calibrate_z(send(service, || Command::CalibrateZ));
-    actions.on_eddy_drive_current(send(service, || Command::CalibrateEddyDriveCurrent));
-    actions.on_eddy_centre(with(service, |service, over: SharedString| {
-        let over = match over.as_str() {
-            "nozzle" => CentreOf::Nozzle,
-            "sensor" => CentreOf::Sensor,
-            _ => return,
-        };
-        service.send(Command::MoveToBedCentre { over })
-    }));
-    actions.on_eddy_tap(with(service, |service, step: SharedString| {
-        let step = match step.as_str() {
-            "guess" => EddyTap::Guess,
-            "refine" => EddyTap::Refine,
-            "verify" => EddyTap::Verify,
-            _ => return,
-        };
-        service.send(Command::EddyTapCalibrate { step })
-    }));
     actions.on_test_z(with(service, |service, distance: f32| {
         service.send(Command::TestZ { step: TestZ::By(slint_decimal(distance)) })
     }));

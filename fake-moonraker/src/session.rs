@@ -285,13 +285,17 @@ fn run_script(backend: &Backend, params: &Value) -> Result<(Value, Duration), Rp
                     _ => Duration::ZERO,
                 })
                 .sum();
-            backend.with_printer(|printer| commands.into_iter().try_for_each(|command| printer.apply(command)))?;
+            let applied =
+                backend.with_printer(|printer| commands.into_iter().try_for_each(|command| printer.apply(command)));
+            // What the setup commands wait for is taken even after an error, so it does not reach the next script.
+            let setup = backend.with_printer(|printer| printer.take_setup_wait());
+            applied?;
             if help {
                 backend.respond(HELP_TEXT);
             }
             // A tuning answers when it ends (Klipper blocks until then).
             let tuning = if pid_run { backend.with_printer(|printer| printer.pid_run_wait()) } else { Duration::ZERO };
-            Ok(dwell + tuning)
+            Ok(dwell + tuning + setup)
         });
     // The plugins' log lines come before the error that ended the script.
     for line in backend.with_printer(|printer| printer.take_console()) {
@@ -399,6 +403,7 @@ const AFC_COMMANDS: [&str; 12] = [
 const AFC_TOOLCHANGER_PREFIX: &str = "AFC_Toolchanger ";
 const AFC_TOOLCHANGER_COMMANDS: [&str; 1] = ["AFC_UNSELECT_TOOL"];
 
+const Z_OFFSET_APPLY_PROBE_COMMAND: &str = "Z_OFFSET_APPLY_PROBE";
 const MMU_SPOOLMAN_COMMAND: &str = "MMU_SPOOLMAN";
 
 /// Klipper's command list: a few of its own commands, every macro, and Happy Hare's tool commands (one per gate).
@@ -411,6 +416,17 @@ fn gcode_help(backend: &Backend) -> Value {
     let macros = status.as_object().into_iter().flat_map(|objects| objects.keys());
     for name in macros.filter_map(|key| key.strip_prefix("gcode_macro ")) {
         help.insert(name.to_ascii_uppercase(), json!("G-Code macro"));
+    }
+    // Klipper lists the renamed original with this text (`gcode_macro.py` `handle_connect`, l.169).
+    for (name, original) in backend.with_printer(|printer| printer.renamed_macros()) {
+        help.insert(original.to_owned(), json!(format!("Renamed builtin of '{name}'")));
+    }
+    if backend.with_printer(|printer| printer.has_probe()) {
+        // probe.py l.170 (`[probe]`) and pe l.315 (Eddy probe).
+        help.insert(Z_OFFSET_APPLY_PROBE_COMMAND.to_owned(), json!("Adjust the probe's z_offset"));
+    }
+    for (command, text) in backend.with_printer(|printer| printer.eddy_commands()) {
+        help.insert(command.to_owned(), json!(text));
     }
     for command in backend.with_printer(|printer| printer.toolchanger_commands()) {
         help.insert(command.to_owned(), json!("Klipper command"));
@@ -668,6 +684,19 @@ mod tests {
     }
 
     #[test]
+    fn a_resonance_test_delays_its_reply_by_what_it_takes() {
+        let (mut session, backend) = setup();
+        let script = |script: &str| call("printer.gcode.script", json!({ "script": script }));
+
+        exchange(&mut session, &backend, script("G28"));
+        exchange(&mut session, &backend, script("MEASURE_AXES_NOISE"));
+        assert_eq!(session.take_reply_delay(), Some(Duration::from_secs(2)));
+        let reply = exchange(&mut session, &backend, script("SHAPER_CALIBRATE"));
+        assert_eq!(reply["result"], "ok");
+        assert!(session.take_reply_delay().is_some_and(|delay| delay > Duration::from_secs(2)));
+    }
+
+    #[test]
     fn help_is_stored_as_one_multi_line_response() {
         let (mut session, backend) = setup();
 
@@ -679,6 +708,18 @@ mod tests {
         assert_eq!(entry["type"], "response");
         assert_eq!(entry["message"].as_str().unwrap().lines().count(), 9);
         assert!(entry["message"].as_str().unwrap().starts_with("Available commands:\nG0, G1"));
+    }
+
+    #[test]
+    fn profiles_with_a_probe_list_z_offset_apply_probe_in_gcode_help() {
+        for profile in [MachineProfile::basic(), MachineProfile::voron(), MachineProfile::happy_hare(4)] {
+            let backend = Backend::with_profile(1.0, profile);
+            let mut session = Session::new(1);
+
+            let reply = exchange(&mut session, &backend, call("printer.gcode.help", json!({})));
+
+            assert_eq!(reply["result"]["Z_OFFSET_APPLY_PROBE"], "Adjust the probe's z_offset");
+        }
     }
 
     #[test]

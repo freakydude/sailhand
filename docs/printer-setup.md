@@ -78,7 +78,7 @@ Macro variables Sailhand reads, only under exactly these names:
 | `SET_PRINT_STATS_INFO` | `pause_next_layer`, `pause_at_layer` | [mainsail-config][mainsail-config] `client.cfg`, v1.1.0 or newer | the planned layer pause                      |
 | `T0` … `Tn`            | `spool_id`, `active`                 | Fluidd (v1.28.0+) and Mainsail (v2.13.0+)                       | [Spools of tool heads](#spools-of-tool-heads) |
 
-All other macros appear in Routines → Macros, except names starting with `_` and macros that replace a built-in
+All other macros appear in Actions → Macros, except names starting with `_` and macros that replace a built-in
 command (`rename_existing`). Parameters are read from the template (`params.NAME`, with `|default(...)` as
 placeholder); none is treated as required.
 
@@ -168,6 +168,17 @@ and call it in `T<n>` after the head has changed:
 ```text
 SET_ACTIVE_SPOOL ID={printer["gcode_macro T0"].spool_id}
 ```
+
+## Setup helpers
+
+Some helpers under Actions › Setup need Python packages in Klipper's environment (`~/klippy-env`), which a default
+install lacks:
+
+- Resonances (`SHAPER_CALIBRATE`): NumPy, see
+  [Software installation](https://www.klipper3d.org/Measuring_Resonances.html#software-installation).
+- Load cell: SciPy, only when the load cell probe uses the continuous tare filter, see
+  [Installing SciPy](https://www.klipper3d.org/Load_Cell.html#installing-scipy). Klipper's guide gives
+  `~/klippy-env/bin/pip install scipy`.
 
 ## Spoolman
 

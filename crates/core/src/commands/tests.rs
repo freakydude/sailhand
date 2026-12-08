@@ -140,6 +140,17 @@ fn the_z_offset_goes_to_the_probe_if_there_is_one() {
     assert_eq!(resolved(Command::ApplyZOffset, &["extruder"]), Ok(vec![Command::ApplyZOffsetToEndstop]));
     assert_eq!(script(Command::ApplyZOffsetToProbe), "Z_OFFSET_APPLY_PROBE");
     assert_eq!(script(Command::ApplyZOffsetToEndstop), "Z_OFFSET_APPLY_ENDSTOP");
+    assert_eq!(script(Command::ApplyZOffsetToTap), "Z_OFFSET_APPLY_PROBE METHOD=tap");
+}
+
+#[test]
+fn beside_a_z_endstop_an_eddy_probe_leaves_the_z_height_to_the_endstop() {
+    let mut sources = printer(&["probe", "probe_eddy_current eddy"]);
+    let status = PrinterStatus::default();
+    assert_eq!(Command::ApplyZOffset.resolve(&sources, &status), Ok(vec![Command::ApplyZOffsetToProbe]));
+    sources.klipper.calibration.z_endstop = true;
+    assert_eq!(Command::ApplyZOffset.resolve(&sources, &status), Ok(vec![Command::ApplyZOffsetToEndstop]));
+    assert_eq!(Command::CalibrateZ.resolve(&sources, &status), Ok(vec![Command::ZEndstopCalibrate]));
 }
 
 #[test]
@@ -186,8 +197,12 @@ fn the_toolhead_moves_over_the_bed_centre_by_nozzle_or_sensor() {
     let moved = "SAVE_GCODE_STATE NAME=sailhand_move\nG90\nG1 X148 Y153 F6000\nRESTORE_GCODE_STATE NAME=sailhand_move";
     assert_eq!(go(CentreOf::Nozzle), moved);
     assert!(go(CentreOf::Sensor).contains("G1 X169 Y148.5 F6000"));
-    let without = Command::MoveToBedCentre { over: CentreOf::Nozzle }.resolve(&sources, &PrinterStatus::default());
-    assert_eq!(without, Err(CommandError::NoEddyProbe));
+    let mut without_eddy = status.clone();
+    without_eddy.calibration.eddy = None;
+    let sensor = Command::MoveToBedCentre { over: CentreOf::Sensor }.resolve(&sources, &without_eddy);
+    assert_eq!(sensor, Err(CommandError::NoEddyProbe));
+    let nozzle = Command::MoveToBedCentre { over: CentreOf::Nozzle }.resolve(&sources, &without_eddy).unwrap();
+    assert_eq!(script(nozzle.into_iter().next().unwrap()), moved, "any probe's offset step centres the nozzle");
     assert!(Command::MoveToBedCentre { over: CentreOf::Sensor }.moves_machine());
     assert!(Command::MoveToBedCentre { over: CentreOf::Sensor }.loses_print_position());
 }

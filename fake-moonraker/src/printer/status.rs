@@ -23,6 +23,9 @@ impl Printer {
             objects.insert(format!("gcode_macro {name}"), json!({}));
         }
         objects.insert(format!("gcode_macro {PRINT_STATS_INFO_MACRO}"), self.layer_pause.macro_status());
+        for (name, _) in self.renamed_macros() {
+            objects.insert(format!("gcode_macro {name}"), json!({}));
+        }
         self.apply_sensor_switches(&mut objects);
         let heaters = self.heaters_json(&objects);
         objects.insert("heaters".to_owned(), heaters);
@@ -70,6 +73,7 @@ impl Printer {
             );
         }
         objects.extend(self.calibration.status());
+        self.add_setup_status(objects);
         if let Some(mmu) = &self.mmu {
             objects.extend(mmu.status(self.print_state.as_str()));
         }

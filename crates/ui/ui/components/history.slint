@@ -29,7 +29,11 @@ export component TemperatureChart inherits VerticalLayout {
 
     function report-aspect() {
         if (root.active) {
-            Navigation.history-aspect = (chart.width - 2 * Theme.dialog-inset) / max(1px, chart.height - 2 * Theme.dialog-inset);
+            let aspect = (chart.width - 2 * Theme.dialog-inset) / max(1px, chart.height - 2 * Theme.dialog-inset);
+            if (aspect != Navigation.history-aspect) {
+                Navigation.history-aspect = aspect;
+                Actions.history-aspect-changed();
+            }
         }
     }
     changed active => { root.report-aspect(); }

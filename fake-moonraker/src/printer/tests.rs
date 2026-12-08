@@ -924,3 +924,708 @@ fn happy_hares_sensors_switch_too_and_report_none_in_the_map_of_the_selected_gat
     assert!(status["mmu"]["sensors"]["filament_compression"].is_null());
     assert!(!status["mmu"]["sensors"]["mmu_exit"].is_null());
 }
+
+#[test]
+fn only_the_voron_profile_replaces_the_bed_mesh_command_by_a_macro() {
+    let voron = Printer::with_profile(1.0, MachineProfile::voron());
+    assert_eq!(voron.renamed_macros(), [("BED_MESH_CALIBRATE", "_BED_MESH_CALIBRATE")]);
+    assert_eq!(
+        voron.configfile_json()["settings"]["gcode_macro BED_MESH_CALIBRATE"]["rename_existing"],
+        "_BED_MESH_CALIBRATE"
+    );
+    assert!(Printer::with_profile(1.0, MachineProfile::basic()).renamed_macros().is_empty());
+}
+
+fn apply_probe_offset(printer: &mut Printer, script: &str) -> String {
+    run(printer, script).unwrap();
+    printer.take_console().join("\n")
+}
+
+fn eddy_section(printer: &Printer, part: &str) -> Value {
+    printer.configfile_json()[part]["probe_eddy_current eddy"].clone()
+}
+
+#[test]
+fn z_offset_apply_probe_does_nothing_without_a_babystep() {
+    for profile in [MachineProfile::basic(), MachineProfile::voron()] {
+        let mut printer = Printer::with_profile(1.0, profile);
+
+        let text = apply_probe_offset(&mut printer, "Z_OFFSET_APPLY_PROBE");
+
+        assert_eq!(text, "Nothing to do: Z Offset is 0");
+        assert_eq!(printer.configfile_json()["save_config_pending"], false);
+    }
+}
+
+#[test]
+fn z_offset_apply_probe_moves_the_probe_z_offset_by_the_babystep() {
+    let mut printer = Printer::with_profile(1.0, MachineProfile::basic());
+    run(&mut printer, "SET_GCODE_OFFSET Z_ADJUST=-0.013").unwrap();
+
+    let text = apply_probe_offset(&mut printer, "Z_OFFSET_APPLY_PROBE");
+
+    assert_eq!(
+        text,
+        "probe: z_offset: 1.013\nThe SAVE_CONFIG command will update the printer config file\nwith the above and restart the printer."
+    );
+    assert_eq!(printer.configfile_json()["save_config_pending_items"]["probe"]["z_offset"], "1.013");
+    assert_eq!(printer.configfile_json()["settings"]["probe"]["z_offset"], 1.0);
+
+    run(&mut printer, "SAVE_CONFIG").unwrap();
+
+    assert_eq!(printer.configfile_json()["settings"]["probe"]["z_offset"], 1.013);
+}
+
+#[test]
+fn z_offset_apply_probe_is_allowed_during_a_print_and_unknown_without_a_probe() {
+    let mut printer = Printer::with_profile(1.0, MachineProfile::basic());
+    let file = Catalog::demo().find("calibration_cube.gcode").unwrap().clone();
+    printer.start_print(&file).unwrap();
+    run(&mut printer, "SET_GCODE_OFFSET Z_ADJUST=0.1").unwrap();
+
+    run(&mut printer, "Z_OFFSET_APPLY_PROBE").unwrap();
+
+    assert_eq!(printer.configfile_json()["save_config_pending_items"]["probe"]["z_offset"], "0.900");
+    let no_probe = MachineProfile { probe: false, ..MachineProfile::basic() };
+    assert!(run(&mut Printer::with_profile(1.0, no_probe), "Z_OFFSET_APPLY_PROBE").is_err());
+}
+
+#[test]
+fn z_offset_apply_probe_shifts_the_eddy_table_by_the_babystep() {
+    let mut printer = Printer::with_profile(1.0, MachineProfile::voron());
+    let before = eddy_section(&printer, "settings")["calibrate"].as_str().unwrap().to_owned();
+    run(&mut printer, "SET_GCODE_OFFSET Z=0.1").unwrap();
+
+    let text = apply_probe_offset(&mut printer, "Z_OFFSET_APPLY_PROBE");
+
+    assert_eq!(text, "The SAVE_CONFIG command will update the printer config file\nand restart the printer.");
+    let pending = printer.configfile_json()["save_config_pending_items"]["probe_eddy_current eddy"].clone();
+    assert!(pending.get("tap_z_offset").is_none());
+    let table = pending["calibrate"].as_str().unwrap();
+    assert!(table.starts_with("\n-0.050000:3300000.000,0.100000:3304200.000,"), "{table}");
+    assert_eq!(table.split([',', '\n']).filter(|point| point.contains(':')).count(), 48);
+    assert_ne!(table, before);
+
+    run(&mut printer, "SAVE_CONFIG").unwrap();
+
+    assert_eq!(eddy_section(&printer, "settings")["calibrate"], table);
+    assert_eq!(eddy_section(&printer, "config")["calibrate"], table);
+}
+
+#[test]
+fn z_offset_apply_probe_with_method_tap_sets_tap_z_offset_and_saving_keeps_it() {
+    let mut printer = Printer::with_profile(1.0, MachineProfile::voron());
+    assert_eq!(eddy_section(&printer, "settings")["tap_z_offset"], 0.0);
+    assert!(eddy_section(&printer, "config").get("tap_z_offset").is_none());
+    run(&mut printer, "SET_GCODE_OFFSET Z_ADJUST=0.025").unwrap();
+
+    let text = apply_probe_offset(&mut printer, "Z_OFFSET_APPLY_PROBE METHOD=TAP");
+
+    assert_eq!(
+        text,
+        "probe_eddy_current eddy: tap_z_offset: -0.025\nThe SAVE_CONFIG command will update the printer config file\nwith the above and restart the printer."
+    );
+    let pending = printer.configfile_json()["save_config_pending_items"]["probe_eddy_current eddy"].clone();
+    assert_eq!(pending["tap_z_offset"], "-0.025");
+    assert!(pending.get("calibrate").is_none());
+    assert_eq!(eddy_section(&printer, "settings")["tap_z_offset"], 0.0);
+
+    run(&mut printer, "SAVE_CONFIG").unwrap();
+
+    assert_eq!(eddy_section(&printer, "settings")["tap_z_offset"], -0.025);
+    assert_eq!(eddy_section(&printer, "config")["tap_z_offset"], "-0.025");
+
+    // The next run starts from the saved value, as Klipper reads it from `configfile.settings`.
+    run(&mut printer, "Z_OFFSET_APPLY_PROBE METHOD=tap").unwrap();
+    assert_eq!(
+        printer.configfile_json()["save_config_pending_items"]["probe_eddy_current eddy"]["tap_z_offset"],
+        "-0.050"
+    );
+}
+
+#[test]
+fn eddy_tap_configures_the_tap_threshold_from_the_start() {
+    let plain = Printer::with_profile(1.0, MachineProfile::voron());
+    assert_eq!(eddy_section(&plain, "settings")["tap_threshold"], 0.0);
+    assert!(eddy_section(&plain, "config").get("tap_threshold").is_none());
+
+    let tap = Printer::with_profile(1.0, MachineProfile::voron().with_eddy_tap().unwrap());
+
+    assert_eq!(eddy_section(&tap, "settings")["tap_threshold"], 0.582);
+    assert_eq!(eddy_section(&tap, "config")["tap_threshold"], "0.582");
+    assert!(MachineProfile::basic().with_eddy_tap().is_err());
+}
+
+#[test]
+fn only_the_voron_profile_configures_axis_twist_and_exclude_object_without_listing_twist() {
+    let voron = Printer::with_profile(1.0, MachineProfile::voron());
+    let settings = &voron.configfile_json()["settings"];
+    assert_eq!(settings["axis_twist_compensation"]["calibrate_y"], 150.0);
+    assert!(settings["exclude_object"].is_object());
+    // The module has no `get_status`, so `printer.objects.list` does not show it.
+    assert!(!names(&voron).contains(&"axis_twist_compensation".to_owned()));
+    let basic = Printer::with_profile(1.0, MachineProfile::basic());
+    assert!(basic.configfile_json()["settings"].get("axis_twist_compensation").is_none());
+    assert!(basic.configfile_json()["settings"].get("exclude_object").is_none());
+}
+
+#[test]
+fn axis_twist_and_adaptive_mesh_work_through_g_code() {
+    let mut voron = Printer::with_profile(1.0, MachineProfile::voron());
+    run(&mut voron, "G28").unwrap();
+    run(&mut voron, "AXIS_TWIST_COMPENSATION_CALIBRATE SAMPLE_COUNT=2").unwrap();
+    for _ in 0..2 {
+        run(&mut voron, "TESTZ Z=-0.1\nACCEPT").unwrap();
+    }
+    let console = voron.take_console().join("\n");
+    assert!(console.contains("Probing point 2 of 2") && console.contains("Calibration complete"), "{console}");
+    assert!(voron.configfile_json()["save_config_pending_items"]["axis_twist_compensation"].is_object());
+
+    run(&mut voron, "SAVE_CONFIG").unwrap();
+    run(&mut voron, "BED_MESH_CALIBRATE ADAPTIVE=1").unwrap();
+    assert!(voron.take_console().is_empty(), "no objects defined yet");
+    assert_eq!(voron.status()["bed_mesh"]["profile_name"], "default");
+
+    let mut basic = Printer::with_profile(1.0, MachineProfile::basic());
+    run(&mut basic, "G28\nBED_MESH_CALIBRATE ADAPTIVE=1").unwrap();
+    assert_eq!(basic.take_console(), ["Exclude objects not enabled. Using full mesh..."]);
+    assert!(run(&mut basic, "AXIS_TWIST_COMPENSATION_CALIBRATE").is_err());
+}
+
+fn voron_with(profile: MachineProfile) -> Printer {
+    let mut printer = Printer::with_profile(1.0, profile);
+    run(&mut printer, "G28").unwrap();
+    printer
+}
+
+fn pending(printer: &Printer, section: &str) -> Value {
+    printer.configfile_json()["save_config_pending_items"][section].clone()
+}
+
+fn waits(printer: &mut Printer, seconds: u64) {
+    printer.advance(Duration::from_secs(seconds));
+}
+
+const DRIFT: &str = "TEMPERATURE_PROBE_CALIBRATE PROBE=eddy TARGET=";
+
+#[test]
+fn the_drift_calibration_takes_samples_and_leaves_the_polynomials_for_save_config() {
+    let mut printer = voron_with(MachineProfile::voron());
+    assert_eq!(printer.status()["temperature_probe eddy"]["in_calibration"], false);
+    assert!(run(&mut printer, "TEMPERATURE_PROBE_NEXT").is_err(), "registered only during a calibration");
+
+    run(&mut printer, &format!("{DRIFT}37")).unwrap();
+    assert_eq!(printer.status()["temperature_probe eddy"]["in_calibration"], true);
+    assert_eq!(printer.status()["manual_probe"]["is_active"], true);
+    run(&mut printer, "TESTZ Z=-1.6\nACCEPT").unwrap();
+    assert_eq!(
+        printer.take_console(),
+        ["temperature_probe eddy: collected sample 1/3 at temp 31.00C, next sample scheduled at temp 33.00C"]
+    );
+    assert_eq!(printer.status()["manual_probe"]["is_active"], false);
+
+    // The coil heats and the next paper test starts by itself at the scheduled temperature.
+    waits(&mut printer, 19);
+    assert_eq!(printer.status()["manual_probe"]["is_active"], false);
+    waits(&mut printer, 2);
+    assert_eq!(printer.status()["manual_probe"]["is_active"], true);
+    run(&mut printer, "ACCEPT").unwrap();
+    assert!(printer.take_console()[0].contains("collected sample 2/3 at temp 33.1"));
+
+    // `TEMPERATURE_PROBE_NEXT` takes the third sample without waiting for the temperature.
+    run(&mut printer, "TEMPERATURE_PROBE_NEXT").unwrap();
+    assert!(run(&mut printer, "TEMPERATURE_PROBE_COMPLETE").is_err(), "a paper test is running");
+    run(&mut printer, "ACCEPT\nTEMPERATURE_PROBE_COMPLETE").unwrap();
+    assert_eq!(printer.status()["temperature_probe eddy"]["in_calibration"], false);
+    let console = printer.take_console().join("\n");
+    assert!(console.contains("temperature_probe eddy: generated 9 2D polynomials"), "{console}");
+    let options = pending(&printer, "temperature_probe eddy");
+    assert_eq!(options["drift_calibration_min_temp"], "31.0");
+    assert_eq!(options["drift_calibration"].as_str().unwrap().lines().count(), 10);
+
+    run(&mut printer, "SAVE_CONFIG").unwrap();
+    let settings = &printer.configfile_json()["settings"]["temperature_probe eddy"];
+    assert_eq!(settings["drift_calibration_min_temp"], 31.0);
+    assert_eq!(settings["max_temp"], 100.0);
+}
+
+#[test]
+fn the_drift_calibration_refuses_what_klipper_refuses() {
+    let mut printer = Printer::with_profile(1.0, MachineProfile::voron());
+    let error = |printer: &mut Printer, script: &str| run(printer, script).unwrap_err().message().to_owned();
+    assert_eq!(error(&mut printer, &format!("{DRIFT}40")), "Printer must be homed before calibration");
+    run(&mut printer, "G28").unwrap();
+    assert_eq!(
+        error(&mut printer, &format!("{DRIFT}35")),
+        "Invalid STEP and/or TARGET parameters resulted in too few expected samples: 2"
+    );
+    assert!(error(&mut printer, &format!("{DRIFT}30")).ends_with("TARGET must be above 31.0"));
+    assert_eq!(
+        error(&mut printer, "TEMPERATURE_PROBE_CALIBRATE PROBE=nope TARGET=40"),
+        "The value 'nope' is not valid for PROBE. Options: 'eddy'"
+    );
+    run(&mut printer, "MANUAL_PROBE").unwrap();
+    assert_eq!(error(&mut printer, &format!("{DRIFT}40")), "Already in a manual Z probe. Use ABORT to abort it.");
+    run(&mut printer, "ABORT").unwrap();
+    run(&mut printer, &format!("{DRIFT}40")).unwrap();
+    run(&mut printer, "ACCEPT").unwrap();
+    assert!(
+        error(&mut printer, &format!("{DRIFT}40")).starts_with("Already in probe drift calibration."),
+        "a calibration runs"
+    );
+}
+
+#[test]
+fn complete_without_three_samples_and_abort_end_the_calibration_without_results() {
+    let mut printer = voron_with(MachineProfile::voron());
+    run(&mut printer, &format!("{DRIFT}60")).unwrap();
+    run(&mut printer, "ACCEPT\nTEMPERATURE_PROBE_COMPLETE").unwrap();
+    assert_eq!(printer.take_console().last().unwrap(), "temperature_probe eddy: calibration aborted");
+    assert!(pending(&printer, "temperature_probe eddy").is_null());
+
+    run(&mut printer, &format!("{DRIFT}60")).unwrap();
+    run(&mut printer, "ABORT").unwrap();
+    assert_eq!(printer.status()["temperature_probe eddy"]["in_calibration"], false);
+    assert_eq!(printer.status()["manual_probe"]["is_active"], false);
+    run(&mut printer, &format!("{DRIFT}60")).unwrap();
+    run(&mut printer, "ACCEPT\nABORT").unwrap();
+    assert_eq!(printer.status()["temperature_probe eddy"]["in_calibration"], false);
+    assert!(!printer.configfile_json()["save_config_pending"].as_bool().unwrap());
+}
+
+#[test]
+fn the_drift_commands_show_in_gcode_help_only_during_the_calibration() {
+    let mut printer = voron_with(MachineProfile::voron());
+    let names =
+        |printer: &Printer| -> Vec<&'static str> { printer.eddy_commands().iter().map(|(name, _)| *name).collect() };
+    assert!(names(&printer).contains(&"TEMPERATURE_PROBE_CALIBRATE"));
+    assert!(names(&printer).contains(&"PROBE_EDDY_CURRENT_TAP_CALIBRATE"));
+    assert!(!names(&printer).contains(&"TEMPERATURE_PROBE_NEXT"));
+    run(&mut printer, &format!("{DRIFT}40")).unwrap();
+    assert!(names(&printer).contains(&"TEMPERATURE_PROBE_NEXT"));
+    assert!(names(&printer).contains(&"TEMPERATURE_PROBE_COMPLETE"));
+    assert!(Printer::with_profile(1.0, MachineProfile::basic()).eddy_commands().is_empty());
+    let sensors = printer.status()["heaters"]["available_sensors"].clone();
+    assert!(sensors.as_array().unwrap().contains(&json!("temperature_probe eddy")));
+}
+
+#[test]
+fn the_z_heights_with_the_tap_method_need_no_paper_test_and_a_tap_threshold() {
+    let mut printer = voron_with(MachineProfile::voron());
+    let script = "PROBE_EDDY_CURRENT_CALIBRATE CHIP=eddy MANUAL_METHOD=tap";
+    run(&mut printer, script).unwrap();
+    assert_eq!(printer.take_console(), ["!! Tap not configured"]);
+    assert!(pending(&printer, "probe_eddy_current eddy").is_null());
+    let error = run(&mut printer, "PROBE_EDDY_CURRENT_CALIBRATE CHIP=eddy MANUAL_METHOD=scan").unwrap_err();
+    assert_eq!(error.message(), "Not supported manual method");
+
+    let mut tap = voron_with(MachineProfile::voron().with_eddy_tap().unwrap());
+    run(&mut tap, script).unwrap();
+    assert_eq!(tap.status()["manual_probe"]["is_active"], false);
+    assert!(pending(&tap, "probe_eddy_current eddy")["calibrate"].as_str().unwrap().contains(':'));
+    assert!(pending(&tap, "temperature_probe eddy")["calibration_temp"].as_str().unwrap().starts_with("31.000000"));
+    assert!(tap.take_console()[0].starts_with("temperature_probe eddy: Z Calibration Temperature set to 31.00."));
+
+    let mut unhomed = Printer::with_profile(1.0, MachineProfile::voron().with_eddy_tap().unwrap());
+    assert_eq!(run(&mut unhomed, script).unwrap_err().message(), "Must home axis first");
+}
+
+#[test]
+fn the_first_setup_sets_z_without_homing_and_shows_the_force_move_section() {
+    let mut printer = Printer::with_profile(1.0, MachineProfile::voron().with_eddy_fresh().unwrap());
+    assert_eq!(printer.configfile_json()["settings"]["force_move"]["enable_force_move"], true);
+    assert_eq!(printer.status()["toolhead"]["homed_axes"], "");
+
+    run(&mut printer, "G28 X Y").unwrap();
+    assert_eq!(printer.status()["toolhead"]["homed_axes"], "xy");
+    run(&mut printer, "SET_STEPPER_ENABLE STEPPER=stepper_z\nSET_KINEMATIC_POSITION Z=25").unwrap();
+    assert_eq!(printer.status()["toolhead"]["homed_axes"], "xyz");
+    assert_eq!(printer.status()["toolhead"]["position"][2], 25.0);
+    run(&mut printer, "PROBE_EDDY_CURRENT_CALIBRATE CHIP=eddy").unwrap();
+    run(&mut printer, "ACCEPT").unwrap();
+    assert!(pending(&printer, "probe_eddy_current eddy")["calibrate"].is_string());
+
+    run(&mut printer, "SET_KINEMATIC_POSITION X=10 Y=20 SET_HOMED=x CLEAR_HOMED=zy").unwrap();
+    assert_eq!(printer.status()["toolhead"]["homed_axes"], "x");
+    assert_eq!(printer.status()["toolhead"]["position"][1], 20.0);
+    let error = run(&mut printer, "SET_STEPPER_ENABLE STEPPER=stepper_q").unwrap_err();
+    assert!(error.message().starts_with("The value 'stepper_q' is not valid for STEPPER. Options: 'stepper_x'"));
+    let error = run(&mut printer, "SET_KINEMATIC_POSITION Z=high").unwrap_err();
+    assert_eq!(error.message(), "Error on 'SET_KINEMATIC_POSITION Z=high': unable to parse high");
+}
+
+#[test]
+fn without_an_eddy_probe_there_is_no_force_move_and_no_set_kinematic_position() {
+    let mut printer = Printer::with_profile(1.0, MachineProfile::basic());
+    assert!(printer.configfile_json()["settings"].get("force_move").is_none());
+    let error = run(&mut printer, "SET_KINEMATIC_POSITION Z=25").unwrap_err();
+    assert_eq!(error.message(), "Unknown command:\"SET_KINEMATIC_POSITION\"");
+}
+
+#[test]
+fn eddy_fresh_starts_without_a_table_and_a_drive_current() {
+    let fresh = Printer::with_profile(1.0, MachineProfile::voron().with_eddy_fresh().unwrap());
+    let raw = eddy_section(&fresh, "config");
+    assert!(raw.get("calibrate").is_none() && raw.get("reg_drive_current").is_none());
+    assert_eq!(eddy_section(&fresh, "settings")["calibrate"], Value::Null);
+    let normal = Printer::with_profile(1.0, MachineProfile::voron());
+    assert!(eddy_section(&normal, "config").get("calibrate").is_some());
+    assert!(MachineProfile::basic().with_eddy_fresh().is_err());
+}
+
+fn settings_of(printer: &Printer, section: &str) -> Value {
+    printer.configfile_json()["settings"][section].clone()
+}
+
+#[test]
+fn rotation_distance_is_read_set_and_back_to_the_config_value_after_a_restart() {
+    let mut voron = Printer::with_profile(1.0, MachineProfile::voron());
+    assert_eq!(settings_of(&voron, "extruder")["rotation_distance"], 22.6789511);
+    assert_eq!(settings_of(&voron, "extruder")["max_extrude_only_distance"], 150.0);
+    let basic = Printer::with_profile(1.0, MachineProfile::basic());
+    assert_eq!(settings_of(&basic, "extruder")["max_extrude_only_distance"], 50.0);
+
+    run(&mut voron, "SET_EXTRUDER_ROTATION_DISTANCE EXTRUDER=extruder").unwrap();
+    run(&mut voron, "SET_EXTRUDER_ROTATION_DISTANCE EXTRUDER=extruder DISTANCE=21.5").unwrap();
+    run(&mut voron, "SET_EXTRUDER_ROTATION_DISTANCE EXTRUDER=extruder").unwrap();
+    assert_eq!(
+        voron.take_console(),
+        [
+            "// Extruder 'extruder' rotation distance set to 22.678951",
+            "// Extruder 'extruder' rotation distance set to 21.500000",
+            "// Extruder 'extruder' rotation distance set to 21.500000",
+        ]
+    );
+    assert_eq!(settings_of(&voron, "extruder")["rotation_distance"], 22.6789511, "the config does not change");
+
+    voron.restart();
+    run(&mut voron, "SET_EXTRUDER_ROTATION_DISTANCE EXTRUDER=extruder").unwrap();
+    assert_eq!(voron.take_console(), ["// Extruder 'extruder' rotation distance set to 22.678951"]);
+}
+
+#[test]
+fn rotation_distance_refuses_zero_an_unknown_extruder_and_a_missing_one() {
+    let mut voron = Printer::with_profile(1.0, MachineProfile::voron());
+    let error = run(&mut voron, "SET_EXTRUDER_ROTATION_DISTANCE EXTRUDER=extruder DISTANCE=0").unwrap_err();
+    assert_eq!(error.message(), "Rotation distance can not be zero");
+    let error = run(&mut voron, "SET_EXTRUDER_ROTATION_DISTANCE EXTRUDER=extruder1").unwrap_err();
+    assert_eq!(error.message(), "The value 'extruder1' is not valid for EXTRUDER. Options: 'extruder'");
+    let error = run(&mut voron, "SET_EXTRUDER_ROTATION_DISTANCE").unwrap_err();
+    assert_eq!(error.message(), "Error on 'SET_EXTRUDER_ROTATION_DISTANCE': missing EXTRUDER");
+
+    let mut changer = Printer::with_profile(1.0, MachineProfile::toolchanger());
+    run(&mut changer, "SET_EXTRUDER_ROTATION_DISTANCE EXTRUDER=extruder1 DISTANCE=-20").unwrap();
+    assert_eq!(changer.take_console(), ["// Extruder 'extruder1' rotation distance set to -20.000000"]);
+    assert_eq!(settings_of(&changer, "extruder1")["rotation_distance"], 22.6789511);
+}
+
+#[test]
+fn resonance_commands_exist_only_with_the_section_and_are_not_listed_as_objects() {
+    let mut voron = Printer::with_profile(1.0, MachineProfile::voron());
+    assert_eq!(settings_of(&voron, "resonance_tester")["accel_chip"], "adxl345");
+    assert_eq!(settings_of(&voron, "resonance_tester")["probe_points"], json!([[150.0, 150.0, 20.0]]));
+    assert!(settings_of(&voron, "adxl345").is_object());
+    let listed = names(&voron);
+    assert!(!listed.contains(&"resonance_tester".to_owned()) && !listed.contains(&"adxl345".to_owned()));
+
+    run(&mut voron, "ACCELEROMETER_QUERY\nMEASURE_AXES_NOISE").unwrap();
+    let console = voron.take_console();
+    assert!(console[0].starts_with("// accelerometer values (x, y, z): "), "{console:?}");
+    assert!(console[1].starts_with("// Axes noise for xy-axis accelerometer: "), "{console:?}");
+    assert_eq!(voron.take_setup_wait(), Duration::from_secs(3), "one second of the query plus two of the noise");
+
+    let mut basic = Printer::with_profile(1.0, MachineProfile::basic());
+    for command in ["SHAPER_CALIBRATE", "ACCELEROMETER_QUERY", "MEASURE_AXES_NOISE"] {
+        let error = run(&mut basic, command).unwrap_err();
+        assert_eq!(error.message(), format!("Unknown command:\"{command}\""));
+    }
+}
+
+#[test]
+fn shaper_calibrate_needs_homed_axes_and_leaves_the_input_shaper_pending() {
+    let mut voron = Printer::with_profile(10.0, MachineProfile::voron());
+    let error = run(&mut voron, "SHAPER_CALIBRATE").unwrap_err();
+    assert!(error.message().starts_with("Must home axis first: 150.000 150.000 20.000 ["), "{}", error.message());
+    assert!(voron.take_console().is_empty() && voron.take_setup_wait().is_zero());
+
+    run(&mut voron, "G28\nSHAPER_CALIBRATE AXIS=X").unwrap();
+    let console = voron.take_console();
+    assert!(console.contains(&"// Recommended shaper_type_x = mzv, shaper_freq_x = 53.8 Hz".to_owned()));
+    assert!(voron.take_setup_wait() > Duration::ZERO);
+    let pending = &voron.configfile_json()["save_config_pending_items"]["input_shaper"];
+    assert_eq!(pending["shaper_type_x"], "mzv");
+    assert_eq!(pending["shaper_freq_x"], "53.8");
+    assert!(pending.get("shaper_type_y").is_none());
+    let position = &voron.status()["toolhead"]["position"];
+    assert_eq!(
+        (position[0].clone(), position[1].clone(), position[2].clone()),
+        (json!(150.0), json!(150.0), json!(20.0))
+    );
+
+    run(&mut voron, "SHAPER_CALIBRATE").unwrap();
+    assert_eq!(voron.configfile_json()["save_config_pending_items"]["input_shaper"]["shaper_freq_y"], "46.2");
+    run(&mut voron, "SAVE_CONFIG").unwrap();
+    assert!(voron.configfile_json()["save_config_pending_items"].get("input_shaper").is_none());
+}
+
+#[test]
+fn the_hardware_checks_answer_like_klipper() {
+    let mut voron = Printer::with_profile(1.0, MachineProfile::voron());
+    assert_eq!(voron.status()["query_endstops"]["last_query"], json!({}));
+    run(&mut voron, "QUERY_ENDSTOPS").unwrap();
+    assert_eq!(voron.take_console(), ["stepper_x:open stepper_y:open stepper_z:open"], "no `// ` for a raw answer");
+    assert_eq!(voron.status()["query_endstops"]["last_query"]["stepper_x"], 0);
+    assert!(names(&voron).contains(&"query_endstops".to_owned()));
+
+    run(&mut voron, "STEPPER_BUZZ STEPPER=stepper_z1").unwrap();
+    assert!(voron.take_console().is_empty(), "a buzz answers nothing");
+    assert_eq!(voron.take_setup_wait(), Duration::from_secs(10));
+    let error = run(&mut voron, "STEPPER_BUZZ STEPPER=stepper_q").unwrap_err();
+    assert!(error.message().starts_with("The value 'stepper_q' is not valid for STEPPER. Options: 'stepper_x'"));
+
+    // An Eddy probe has no endstop to query; PROBE_ACCURACY needs Z homed after its header.
+    assert_eq!(run(&mut voron, "QUERY_PROBE").unwrap_err().message(), "Probe does not support QUERY_PROBE");
+    let error = run(&mut voron, "PROBE_ACCURACY SAMPLES=5").unwrap_err();
+    assert_eq!(error.message(), "Must home before probe");
+    assert!(voron.take_console()[0].starts_with("// PROBE_ACCURACY at X:0.000 Y:0.000 Z:0.000 (samples=5 "));
+    run(&mut voron, "G28\nPROBE_ACCURACY").unwrap();
+    let console = voron.take_console();
+    assert!(console[1].starts_with("// probe: at ") && console.len() == 12, "{console:?}");
+    assert!(console[11].starts_with("// probe accuracy results: maximum "));
+    run(&mut voron, "PROBE").unwrap();
+    assert!(voron.take_console()[1].starts_with("// Result: at "));
+    assert_eq!(
+        run(&mut voron, "PROBE_ACCURACY SAMPLES=0").unwrap_err().message(),
+        "Error on 'PROBE_ACCURACY SAMPLES=0': SAMPLES must have minimum of 1"
+    );
+
+    let mut basic = Printer::with_profile(1.0, MachineProfile::basic());
+    run(&mut basic, "QUERY_PROBE").unwrap();
+    assert_eq!(basic.take_console(), ["// probe: open"]);
+    let no_probe = MachineProfile { probe: false, ..MachineProfile::basic() };
+    let error = run(&mut Printer::with_profile(1.0, no_probe), "PROBE_ACCURACY").unwrap_err();
+    assert_eq!(error.message(), "Unknown command:\"PROBE_ACCURACY\"");
+}
+
+#[test]
+fn get_position_answers_in_klippers_seven_lines() {
+    let mut basic = Printer::with_profile(1.0, MachineProfile::bltouch());
+    run(&mut basic, "G28\nG1 X100 Y50 Z10\nSET_GCODE_OFFSET Z=0.2").unwrap();
+    basic.take_console();
+    run(&mut basic, "GET_POSITION").unwrap();
+    let lines: Vec<String> = basic.take_console().join("").lines().map(str::to_owned).collect();
+    assert_eq!(lines.len(), 7);
+    assert!(lines[0].starts_with("// mcu: stepper_x:") && lines[1].starts_with("// stepper: stepper_x:"));
+    assert_eq!(lines[2], "// kinematic: X:100.000000 Y:50.000000 Z:10.000000");
+    assert_eq!(lines[3], "// toolhead: X:100.000000 Y:50.000000 Z:10.000000 E:0.000000");
+    assert_eq!(lines[5], "// gcode base: X:0.000000 Y:0.000000 Z:0.200000 E:0.000000");
+    assert_eq!(lines[6], "// gcode homing: X:0.000000 Y:0.000000 Z:0.200000");
+    // CoreXY moves the motors with x + y and x - y; the bed slinger with x and y.
+    assert!(lines[1].starts_with("// stepper: stepper_x:100.000000 stepper_y:50.000000"));
+    let mut voron = Printer::with_profile(1.0, MachineProfile::voron());
+    run(&mut voron, "G28\nG1 X100 Y50\nGET_POSITION").unwrap();
+    assert!(voron.take_console().join("").contains("stepper: stepper_x:150.000000 stepper_y:50.000000"));
+}
+
+#[test]
+fn the_bltouch_profile_has_its_sections_commands_and_no_mesh() {
+    let mut printer = Printer::with_profile(1.0, MachineProfile::bltouch());
+    let settings = |printer: &Printer, section: &str| settings_of(printer, section);
+    assert_eq!(settings(&printer, "printer")["kinematics"], "cartesian");
+    assert!(settings(&printer, "bltouch").is_object() && settings(&printer, "probe").is_null());
+    assert_eq!(settings(&printer, "stepper_z")["position_endstop"], 0.0);
+    assert!(settings(&printer, "bed_tilt")["points"].is_array() && settings(&printer, "bed_mesh").is_null());
+    assert!(settings(&printer, "tmc2209 stepper_z").is_object());
+    assert!(!names(&printer).contains(&"bed_tilt".to_owned()) && !names(&printer).contains(&"bed_mesh".to_owned()));
+    assert_eq!(printer.status()["probe"]["name"], "bltouch");
+
+    run(&mut printer, "BLTOUCH_DEBUG COMMAND=pin_down\nBLTOUCH_DEBUG\nQUERY_PROBE").unwrap();
+    let console = printer.take_console();
+    assert_eq!(console[0], "// Sending BLTOUCH_DEBUG COMMAND=pin_down");
+    assert!(console[1].starts_with("// BLTouch commands: output_mode_store, pin_down"));
+    assert_eq!(console[2], "// probe: open");
+    let voron = &mut Printer::with_profile(1.0, MachineProfile::voron());
+    assert_eq!(run(voron, "BLTOUCH_DEBUG").unwrap_err().message(), "Unknown command:\"BLTOUCH_DEBUG\"");
+}
+
+#[test]
+fn bed_tilt_calibrate_needs_homing_and_leaves_the_adjustments_pending() {
+    let mut printer = Printer::with_profile(1.0, MachineProfile::bltouch());
+    let error = run(&mut printer, "BED_TILT_CALIBRATE").unwrap_err();
+    assert!(error.message().starts_with("Must home axis first: "), "{}", error.message());
+    run(&mut printer, "G28\nBED_TILT_CALIBRATE").unwrap();
+    let console = printer.take_console();
+    assert_eq!(console.len(), 4);
+    assert!(
+        console[3].starts_with("// x_adjust: 0.000250 y_adjust: -0.000120 z_adjust: 0.043100\n// The above parameters")
+    );
+    let pending = &printer.configfile_json()["save_config_pending_items"]["bed_tilt"];
+    assert_eq!(pending["z_adjust"], "0.043100");
+    assert!(printer.take_setup_wait() > Duration::ZERO);
+    let mut basic = Printer::with_profile(1.0, MachineProfile::basic());
+    assert_eq!(run(&mut basic, "BED_TILT_CALIBRATE").unwrap_err().message(), "Unknown command:\"BED_TILT_CALIBRATE\"");
+}
+
+#[test]
+fn endstop_phase_counts_every_z_homing_and_reports_or_saves_the_best_phase() {
+    let mut printer = Printer::with_profile(1.0, MachineProfile::bltouch());
+    run(&mut printer, "ENDSTOP_PHASE_CALIBRATE").unwrap();
+    assert_eq!(printer.take_console(), ["// No steppers found. (Be sure to home at least once.)"]);
+    assert_eq!(printer.status()["endstop_phase"]["last_home"], json!({}));
+    assert_eq!(
+        run(&mut printer, "ENDSTOP_PHASE_CALIBRATE STEPPER=stepper_z").unwrap_err().message(),
+        "Stats not available for stepper stepper_z"
+    );
+
+    run(&mut printer, "G28 X").unwrap();
+    run(&mut printer, "ENDSTOP_PHASE_CALIBRATE").unwrap();
+    assert!(printer.take_console().is_empty(), "only rails with a driver have statistics");
+    for _ in 0..8 {
+        run(&mut printer, "G28 Z").unwrap();
+    }
+    assert_eq!(printer.status()["endstop_phase"]["last_home"]["stepper_z"]["phases"], 64);
+    run(&mut printer, "ENDSTOP_PHASE_CALIBRATE").unwrap();
+    assert_eq!(printer.take_console(), ["// stepper_z: trigger_phase=21/64 (range 20 to 22)"]);
+    run(&mut printer, "ENDSTOP_PHASE_CALIBRATE STEPPER=stepper_z").unwrap();
+    let pending = &printer.configfile_json()["save_config_pending_items"]["endstop_phase stepper_z"];
+    assert_eq!(pending["trigger_phase"], "21/64");
+    run(&mut printer, "SAVE_CONFIG").unwrap();
+    assert!(!printer.configfile_json()["save_config_pending"].as_bool().unwrap());
+    let mut voron = Printer::with_profile(1.0, MachineProfile::voron());
+    assert!(run(&mut voron, "ENDSTOP_PHASE_CALIBRATE").is_err());
+    assert!(voron.status().get("endstop_phase").is_none());
+}
+
+#[test]
+fn the_load_cell_profile_probes_with_the_cell_and_answers_its_commands() {
+    let mut printer = Printer::with_profile(1.0, MachineProfile::load_cell());
+    assert_eq!(settings_of(&printer, "load_cell_probe")["counts_per_gram"], 1408.25);
+    assert!(settings_of(&printer, "probe_eddy_current eddy").is_null());
+    let probe = printer.status()["probe"].clone();
+    assert_eq!(
+        (probe["name"].clone(), probe["is_calibrated"].clone(), probe["force_g"].clone()),
+        (json!("load_cell_probe"), json!(true), json!(0.0))
+    );
+    assert_eq!(probe["sample_rate"], 80.0);
+    assert!(probe["is_last_tap_valid"] == json!(false));
+
+    run(&mut printer, "LOAD_CELL_READ\nLOAD_CELL_TARE LOAD_CELL=load_cell_probe\nLOAD_CELL_DIAGNOSTIC").unwrap();
+    let console = printer.take_console();
+    assert_eq!(console[0], "// 0.0g (0.26%)");
+    assert_eq!(console[1], "// Load cell tare value: 0.26% (21700)");
+    assert_eq!(console[2], "// Collecting load cell data for 10 seconds...");
+    assert_eq!(printer.take_setup_wait(), Duration::from_secs(12));
+    assert_eq!(
+        run(&mut printer, "LOAD_CELL_READ LOAD_CELL=other").unwrap_err().message(),
+        "The value 'other' is not valid for LOAD_CELL. Options: 'load_cell_probe'"
+    );
+
+    assert_eq!(run(&mut printer, "QUERY_PROBE").unwrap_err().message(), "Probe does not support QUERY_PROBE");
+    run(&mut printer, "LOAD_CELL_TEST_TAP TAPS=2").unwrap();
+    let console = printer.take_console();
+    assert_eq!(
+        console,
+        ["// Tap the load cell 2 times:", "// Tap Detected!", "// Tap Detected!", "// Test complete, 2 taps detected"]
+    );
+    assert_eq!(run(&mut printer, "PROBE").unwrap_err().message(), "Must home before probe");
+    run(&mut printer, "G28\nPROBE").unwrap();
+    assert!(printer.take_console()[1].starts_with("// Result: at "));
+    let mut voron = Printer::with_profile(1.0, MachineProfile::voron());
+    assert_eq!(run(&mut voron, "LOAD_CELL_READ").unwrap_err().message(), "Unknown command:\"LOAD_CELL_READ\"");
+}
+
+#[test]
+fn the_load_cell_tool_registers_its_commands_only_while_it_runs() {
+    let mut printer = Printer::with_profile(1.0, MachineProfile::load_cell().with_load_cell_fresh().unwrap());
+    assert_eq!(printer.status()["probe"]["is_calibrated"], false);
+    assert!(printer.status()["probe"].get("force_g").is_none());
+    run(&mut printer, "LOAD_CELL_READ").unwrap();
+    assert_eq!(printer.take_console(), ["// ---.-g (0.26%)"]);
+    let helps = |printer: &Printer| printer.eddy_commands().into_iter().map(|(name, _)| name).collect::<Vec<_>>();
+    assert!(helps(&printer).contains(&"LOAD_CELL_TEST_TAP") && !helps(&printer).contains(&"CALIBRATE"));
+    for command in ["TARE", "CALIBRATE GRAMS=500", "ACCEPT"] {
+        assert!(run(&mut printer, command).is_err(), "{command} is unknown outside the tool");
+    }
+
+    run(&mut printer, "LOAD_CELL_CALIBRATE").unwrap();
+    assert!(printer.take_console()[0].starts_with("// Starting load cell calibration.\n// 1.) Remove all load"));
+    assert!(["TARE", "CALIBRATE", "ACCEPT", "ABORT"].iter().all(|name| helps(&printer).contains(name)));
+    assert_eq!(
+        run(&mut printer, "LOAD_CELL_CALIBRATE").unwrap_err().message(),
+        "Already Calibrating a Load Cell. Use ABORT to quit."
+    );
+    run(&mut printer, "TARE\nCALIBRATE GRAMS=500").unwrap();
+    let console = printer.take_console();
+    assert!(console[0].starts_with("// Load cell tare value: 0.26% (21700)"), "{console:?}");
+    assert!(console.last().unwrap() == "// Accept calibration with the ACCEPT command.");
+    run(&mut printer, "ACCEPT").unwrap();
+    assert!(printer.take_console()[0].contains("counts_per_gram: 1410.000000"));
+    assert!(!helps(&printer).contains(&"CALIBRATE"));
+    assert_eq!(printer.status()["probe"]["is_calibrated"], true);
+    let pending = &printer.configfile_json()["save_config_pending_items"]["load_cell_probe"];
+    assert_eq!(
+        (pending["counts_per_gram"].clone(), pending["reference_tare_counts"].clone()),
+        (json!("1410.00000"), json!("21700"))
+    );
+
+    run(&mut printer, "LOAD_CELL_CALIBRATE\nABORT").unwrap();
+    assert_eq!(printer.take_console().last().unwrap(), "// Load cell calibration aborted");
+}
+
+#[test]
+fn the_load_cell_probe_is_listed_under_its_section_and_as_the_probe() {
+    let names = Printer::with_profile(1.0, MachineProfile::load_cell()).object_names();
+    assert!(["load_cell_probe", "probe", "gcode"].iter().all(|name| names.iter().any(|listed| listed == name)));
+}
+
+#[test]
+fn the_gcode_object_lists_the_load_cell_tool_commands_only_while_it_runs() {
+    let mut printer = Printer::with_profile(1.0, MachineProfile::load_cell());
+    let has = |printer: &Printer, name: &str| printer.status()["gcode"]["commands"].get(name).is_some();
+    assert!(has(&printer, "LOAD_CELL_CALIBRATE") && !has(&printer, "TARE"));
+    run(&mut printer, "LOAD_CELL_CALIBRATE").unwrap();
+    assert!(["TARE", "CALIBRATE", "ACCEPT", "ABORT"].iter().all(|name| has(&printer, name)));
+    assert_eq!(printer.status()["gcode"]["commands"]["TARE"]["help"], "Tare the load cell");
+    run(&mut printer, "TARE\nCALIBRATE GRAMS=500\nACCEPT").unwrap();
+    assert!(!has(&printer, "TARE"));
+    run(&mut printer, "LOAD_CELL_CALIBRATE\nABORT").unwrap();
+    assert!(!has(&printer, "TARE"));
+    assert!(Printer::with_profile(1.0, MachineProfile::voron()).status().get("gcode").is_none());
+}
+
+#[test]
+fn the_rails_have_stepper_sections_with_pins_and_endstops() {
+    let pin = |printer: &Printer, section: &str, option: &str| settings_of(printer, section)[option].clone();
+    let voron = Printer::with_profile(1.0, MachineProfile::voron());
+    assert_eq!(pin(&voron, "stepper_x", "step_pin"), "PF0");
+    assert_eq!(pin(&voron, "stepper_z3", "step_pin"), "z:PA4");
+    assert_eq!(pin(&voron, "stepper_z", "endstop_pin"), "probe:z_virtual_endstop");
+    assert!(settings_of(&voron, "stepper_z1").is_object());
+    assert!(settings_of(&voron, "stepper_z1").get("endstop_pin").is_none());
+    let load_cell = Printer::with_profile(1.0, MachineProfile::load_cell());
+    assert_eq!(pin(&load_cell, "stepper_z", "endstop_pin"), "probe:z_virtual_endstop");
+    let basic = Printer::with_profile(1.0, MachineProfile::basic());
+    assert_eq!(pin(&basic, "stepper_z", "endstop_pin"), "!P1.27");
+    assert!(basic.configfile_json()["settings"].get("stepper_z1").is_none());
+    let bltouch = Printer::with_profile(1.0, MachineProfile::bltouch());
+    assert_eq!(pin(&bltouch, "stepper_z", "endstop_pin"), "!P1.27");
+    assert_eq!(pin(&bltouch, "stepper_z", "position_endstop"), 0.0);
+    assert!(run(&mut Printer::with_profile(1.0, MachineProfile::basic()), "STEPPER_BUZZ STEPPER=stepper_z1").is_err());
+}
+
+#[test]
+fn probe_leaves_the_toolhead_at_the_triggered_z() {
+    let mut printer = Printer::with_profile(1.0, MachineProfile::basic());
+    run(&mut printer, "G28").unwrap();
+    printer.take_console();
+    run(&mut printer, "PROBE").unwrap();
+    let console = printer.take_console();
+    assert!(console[0].starts_with("// probe: at ") && console[1].starts_with("// Result: at "), "{console:?}");
+    // Contact height 0.0125 plus the probe's z_offset 1.0 (`manual_probe.py` l.18-22).
+    assert_eq!(printer.status()["toolhead"]["position"][2], 1.013); // 1.0125 rounded to three places
+    run(&mut printer, "GET_POSITION").unwrap();
+    assert!(printer.take_console()[0].contains("toolhead: X:"), "GET_POSITION shows the probed Z");
+    run(&mut printer, "PROBE_ACCURACY SAMPLES=2").unwrap();
+    // The last sample's trigger Z (0.0100 + 1.0) lifted by `sample_retract_dist` 2.
+    assert_eq!(printer.status()["toolhead"]["position"][2], 3.01);
+}

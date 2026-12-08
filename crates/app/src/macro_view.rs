@@ -29,7 +29,7 @@ pub struct MacroView {
     details: RefCell<Arc<BTreeMap<String, MacroDetails>>>,
     loaded: RefCell<Option<MacrosLoaded>>,
     runs: RefCell<MacroRuns>,
-    /// The macro chosen on the Routines › Macros tab; its last run is shown.
+    /// The macro chosen on the Actions › Macros tab; its last run is shown.
     selected: RefCell<String>,
     run_lines: Rc<VecModel<ConsoleItem>>,
     run_clock: RefCell<ClockRows>,
@@ -75,12 +75,14 @@ impl MacroView {
         reached
     }
 
-    /// The answer of a run came; `error` is why it failed.
-    pub fn run_ended(&self, printer: &Printer, id: u64, error: Option<String>, now: f64) {
-        let ended = self.runs.borrow_mut().finish(id, error, now).is_some_and(|name| self.is_selected(name));
-        if ended {
+    /// The answer of a run came; `error` is why it failed. Returns the finished run, unless a newer run of its macro
+    /// replaced it already.
+    pub fn run_ended(&self, printer: &Printer, id: u64, error: Option<String>, now: f64) -> Option<MacroRun> {
+        let name = self.runs.borrow_mut().finish(id, error, now).map(str::to_owned)?;
+        if self.is_selected(&name) {
             self.show_run(printer);
         }
+        self.runs.borrow().last(&name).cloned()
     }
 
     /// Another printer: its macros and runs are others.
@@ -98,6 +100,21 @@ impl MacroView {
             run.map(|run| run.lines.iter().flat_map(|line| clock.rows(line)).collect()).unwrap_or_default();
         self.run_lines.set_vec(lines);
         *self.run_clock.borrow_mut() = clock;
+    }
+
+    /// Whether a run of one of these macros is still going: a line that just came reached it.
+    pub fn any_running(&self, names: &[String]) -> bool {
+        let runs = self.runs.borrow();
+        names.iter().any(|name| runs.is_running(name))
+    }
+
+    /// The console lines of the newest run among these macros, one entry per line of text, shown like the console:
+    /// without Klipper's `//` and `!!` marks and without markup.
+    pub fn newest_run_lines(&self, names: &[String]) -> Vec<String> {
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let runs = self.runs.borrow();
+        let lines = runs.newest_of(&names).map(|run| run.lines.iter()).into_iter().flatten();
+        lines.flat_map(|line| line.text().lines().map(str::to_owned).collect::<Vec<_>>()).collect()
     }
 
     /// Called with the printer's macros after a connection, so the settings can forget vanished ones.

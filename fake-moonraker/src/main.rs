@@ -10,8 +10,8 @@ const DEFAULT_PORT: u16 = 7125;
 const DEFAULT_TIME_SCALE: f64 = 10.0;
 const DEFAULT_MMU_GATES: usize = 4;
 const USAGE: &str = "Usage: fake-moonraker [--port <port>] [--time-scale <factor>] \
-    [--profile basic|voron|happy-hare|ercf|happy-hare-encoder|happy-hare-co|happy-hare-to|toolchanger|toolchanger-required|happy-hare-units|toolchanger-mmu|toolchanger-mixed|afc|afc-toolchanger] \
-    [--gates <1-16>, only for the Happy Hare profiles] [--auth <user>:<password>] [--tls] [--no-history] [--no-gcode-help] [--round-bed] \
+    [--profile basic|voron|happy-hare|ercf|happy-hare-encoder|happy-hare-co|happy-hare-to|toolchanger|toolchanger-required|happy-hare-units|toolchanger-mmu|toolchanger-mixed|afc|afc-toolchanger|bltouch|load-cell] \
+    [--gates <1-16>, only for the Happy Hare profiles] [--auth <user>:<password>] [--tls] [--no-history] [--no-gcode-help] [--eddy-tap and --eddy-fresh, only for the profile voron] [--load-cell-fresh, only for the profile load-cell] [--round-bed] \
     [--long-names, long but realistic names and texts, with every profile] \
     [--spoolman-mode off|readonly|push|pull, only for the Happy Hare profiles] \
     [--no-spoolman, only for the profiles afc, afc-toolchanger, toolchanger and toolchanger-required]";
@@ -31,6 +31,8 @@ enum Profile {
     ToolchangerMixed,
     Afc,
     AfcToolchanger,
+    Bltouch,
+    LoadCell,
 }
 
 struct Options {
@@ -46,6 +48,9 @@ struct Options {
     spoolman_mode: Option<SpoolmanMode>,
     no_spoolman: bool,
     long_names: bool,
+    eddy_tap: bool,
+    eddy_fresh: bool,
+    load_cell_fresh: bool,
 }
 
 impl Options {
@@ -55,6 +60,21 @@ impl Options {
         let profile = if self.no_gcode_help { profile.without_gcode_help() } else { profile };
         let profile = if self.round_bed { profile.with_round_bed() } else { profile };
         let profile = if self.long_names { profile.with_long_names() } else { profile };
+        let profile = match (self.eddy_tap, &self.profile) {
+            (true, Profile::Voron) => profile.with_eddy_tap()?,
+            (true, _) => return Err("--eddy-tap only applies to the profile voron".to_owned()),
+            (false, _) => profile,
+        };
+        let profile = match (self.eddy_fresh, &self.profile) {
+            (true, Profile::Voron) => profile.with_eddy_fresh()?,
+            (true, _) => return Err("--eddy-fresh only applies to the profile voron".to_owned()),
+            (false, _) => profile,
+        };
+        let profile = match (self.load_cell_fresh, &self.profile) {
+            (true, Profile::LoadCell) => profile.with_load_cell_fresh()?,
+            (true, _) => return Err("--load-cell-fresh only applies to the profile load-cell".to_owned()),
+            (false, _) => profile,
+        };
         let profile = match self.spoolman_mode {
             Some(mode) => profile.with_spoolman_mode(mode)?,
             None => profile,
@@ -78,6 +98,8 @@ impl Options {
             Profile::ToolchangerMixed => MachineProfile::toolchanger_mixed(),
             Profile::Afc => MachineProfile::afc(),
             Profile::AfcToolchanger => MachineProfile::afc_toolchanger(),
+            Profile::Bltouch => MachineProfile::bltouch(),
+            Profile::LoadCell => MachineProfile::load_cell(),
         }
     }
 }
@@ -96,6 +118,9 @@ fn parse_options(mut args: impl Iterator<Item = String>) -> Result<Options, Stri
         spoolman_mode: None,
         no_spoolman: false,
         long_names: false,
+        eddy_tap: false,
+        eddy_fresh: false,
+        load_cell_fresh: false,
     };
 
     while let Some(flag) = args.next() {
@@ -118,6 +143,18 @@ fn parse_options(mut args: impl Iterator<Item = String>) -> Result<Options, Stri
             }
             "--no-spoolman" => {
                 options.no_spoolman = true;
+                continue;
+            }
+            "--eddy-tap" => {
+                options.eddy_tap = true;
+                continue;
+            }
+            "--eddy-fresh" => {
+                options.eddy_fresh = true;
+                continue;
+            }
+            "--load-cell-fresh" => {
+                options.load_cell_fresh = true;
                 continue;
             }
             "--long-names" => {
@@ -166,6 +203,8 @@ fn parse_profile(value: &str) -> Result<Profile, String> {
         "toolchanger-mixed" => Ok(Profile::ToolchangerMixed),
         "afc" => Ok(Profile::Afc),
         "afc-toolchanger" => Ok(Profile::AfcToolchanger),
+        "bltouch" => Ok(Profile::Bltouch),
+        "load-cell" => Ok(Profile::LoadCell),
         _ => Err(format!("unknown profile '{value}'")),
     }
 }
@@ -227,6 +266,34 @@ async fn main() -> ExitCode {
         Err(message) => {
             eprintln!("{message}\n{USAGE}");
             ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn profile_of(args: &[&str]) -> Result<MachineProfile, String> {
+        parse_options(args.iter().map(|arg| (*arg).to_owned()))?.machine_profile()
+    }
+
+    #[test]
+    fn eddy_tap_is_valid_for_the_voron_profile_only() {
+        assert!(profile_of(&["--profile", "voron", "--eddy-tap"]).unwrap().eddy_tap);
+        assert!(profile_of(&["--eddy-tap"]).unwrap().eddy_tap);
+        assert!(!profile_of(&["--profile", "voron"]).unwrap().eddy_tap);
+        for profile in ["basic", "happy-hare", "toolchanger", "afc"] {
+            assert!(profile_of(&["--profile", profile, "--eddy-tap"]).is_err(), "{profile}");
+        }
+    }
+
+    #[test]
+    fn eddy_fresh_is_valid_for_the_voron_profile_only() {
+        assert!(profile_of(&["--eddy-fresh"]).unwrap().eddy_fresh);
+        assert!(!profile_of(&["--profile", "voron"]).unwrap().eddy_fresh);
+        for profile in ["basic", "happy-hare", "toolchanger", "afc"] {
+            assert!(profile_of(&["--profile", profile, "--eddy-fresh"]).is_err(), "{profile}");
         }
     }
 }
