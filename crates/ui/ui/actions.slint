@@ -29,6 +29,8 @@ export global Actions {
     // Temperature history of a heater or sensor (Klipper object name) in an overlay.
     callback open-history(string);
     callback close-history();
+    // The chart's drawing area changed shape: its lines must be drawn again for `Navigation.history-aspect`.
+    callback history-aspect-changed();
     // The Heaters helper (Actions › Setup) follows the temperature history of a heater without the dialog; an empty
     // name takes the one followed before, else the first heater that can be tuned. `unfollow-pid` ends it.
     callback follow-pid(string);

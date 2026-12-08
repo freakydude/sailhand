@@ -323,6 +323,7 @@ export component StepPanel inherits Rectangle {
     // The block of notes above the buttons exists only when one of its parts does.
     property <bool> has-notes: (!root.step.available && root.step.lock != "") || root.step.hint != ""
         || Printer.setup-notes.length > 0 || root.step.key == "first_layer" || root.step.key == "save_config"
+        || (root.step.key == "apply_offset" && root.step.available && !Printer.can-apply-z-offset)
         || (root.step.key == "tune" && Printer.history-pid-available && root.tune-running);
     background: Theme.surface;
     border-radius: Theme.radius;
@@ -498,6 +499,11 @@ export component StepPanel inherits Rectangle {
             }
             if root.step.key == "first_layer": Note {
                 text: @tr("Adjust while the first layer prints.");
+                wrap: no-wrap;
+            }
+            // Klipper answers "Nothing to do" to a babystep of 0 (`manual_probe.py` l.123).
+            if root.step.key == "apply_offset" && root.step.available && !Printer.can-apply-z-offset: Note {
+                text: @tr("Nothing to apply.");
                 wrap: no-wrap;
             }
             if root.step.key == "save_config": Note {

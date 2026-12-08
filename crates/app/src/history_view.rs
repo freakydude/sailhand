@@ -134,6 +134,11 @@ impl HistoryView {
         }
     }
 
+    /// Draws the open chart again with the stored series, for a new shape of its drawing area.
+    pub fn redraw(&self, status: &PrinterStatus) {
+        self.render(status);
+    }
+
     /// Called once a second: true when an open chart should ask the store again.
     pub fn refresh_due(&self) -> bool {
         if self.shown.borrow().is_none() {

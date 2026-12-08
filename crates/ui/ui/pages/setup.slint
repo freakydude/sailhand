@@ -245,7 +245,8 @@ component HelperView inherits VerticalLayout {
     callback edit-pid-target();
     callback edit-input(SetupInputItem);
     property <length> list-width: 220px;
-    property <length> row-step: Theme.row-height-small + Theme.spacing;
+    // The pitch of lists, so that the five steps of the longest helpers fit without scrolling.
+    property <length> row-step: Theme.list-row-pitch;
 
     HorizontalLayout {
         padding: Theme.padding;

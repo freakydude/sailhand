@@ -619,6 +619,11 @@ impl Presenter {
         self.history.close();
     }
 
+    /// The chart changed shape: its lines are drawn for the old one until they are drawn again.
+    pub fn redraw_history(&self) {
+        self.history.redraw(&self.cache.borrow().snapshot.status);
+    }
+
     /// The Heaters helper shows a heater (empty: the one chosen there, else the one before, else the first): its history is shown there, not in the
     /// dialog.
     pub fn follow_pid(&self, object: &str) {
