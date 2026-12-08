@@ -199,8 +199,9 @@ impl StepId {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {
-    Basics,
-    ZAndBed,
+    Hardware,
+    Probe,
+    Bed,
 }
 
 /// How a step runs: one command, a Klipper mode the dialog guides, a long run, `SAVE_CONFIG`, only looking, or a
@@ -245,7 +246,7 @@ pub struct Helper {
     pub pending: bool,
 }
 
-/// The helpers this printer has, Basics first, with the steps it can run now or after the print.
+/// The helpers this printer has, Hardware first, with the steps it can run now or after the print.
 pub fn catalog(setup: &Setup, status: &PrinterStatus) -> Vec<Helper> {
     let targets = tunable_heaters(status);
     let mut helpers = Vec::new();
@@ -259,47 +260,52 @@ pub fn catalog(setup: &Setup, status: &PrinterStatus) -> Vec<Helper> {
     // Klipper's checks come before tuning the heaters (`docs/Config_checks.md` l.59-112 before l.125-146).
     let hardware = hardware_steps(setup);
     if !hardware.is_empty() {
-        add(HelperId::HardwareCheck, Group::Basics, Vec::new(), hardware);
+        add(HelperId::HardwareCheck, Group::Hardware, Vec::new(), hardware);
     }
     if !targets.is_empty() {
-        add(HelperId::Heaters, Group::Basics, targets.clone(), vec![(Tune, Run), (SaveConfig, Save)]);
+        add(HelperId::Heaters, Group::Hardware, targets.clone(), vec![(Tune, Run), (SaveConfig, Save)]);
     }
     // Only Klipper's extruders; the gear of an MMU is its own (Block B).
     let extruders: Vec<String> = setup.extruders.iter().map(|extruder| extruder.name.clone()).collect();
     if !extruders.is_empty() {
         add(
             HelperId::Extruder,
-            Group::Basics,
+            Group::Hardware,
             extruders,
             vec![(Heat, Command), (Extrude, Command), (RotationDistance, Command)],
         );
     }
+    if setup.calibration.endstop_phase {
+        // Home several times, look at the phases, keep those of the chosen steppers (`docs/Endstop_Phase.md` l.47-72).
+        let steps = vec![(Home, Command), (PhaseReport, Command), (PhaseCalibrate, Command), (SaveConfig, Save)];
+        add(HelperId::EndstopPhase, Group::Hardware, Vec::new(), steps);
+    }
     if setup.resonance_tester {
         // Klipper's order: query, noise, then calibrate (`docs/Measuring_Resonances.md` l.406-445).
         let steps = vec![(Home, Command), (Accelerometer, Command), (Shaper, Run), (SaveConfig, Save)];
-        add(HelperId::Resonances, Group::Basics, Vec::new(), steps);
+        add(HelperId::Resonances, Group::Hardware, Vec::new(), steps);
     }
     // The load cell before probing with it (`docs/Load_Cell.md` l.247-262), the probe's X/Y offset before its Z offset
     // (`docs/Probe_Calibrate.md` l.7-44).
     if !setup.load_cells.is_empty() {
-        add(HelperId::LoadCell, Group::ZAndBed, setup.load_cells.clone(), load_cell_steps(setup));
+        add(HelperId::LoadCell, Group::Probe, setup.load_cells.clone(), load_cell_steps(setup));
     }
     if setup.probe || setup.probe_kind.is_some() {
-        add(HelperId::Probe, Group::ZAndBed, Vec::new(), probe_steps(setup));
+        add(HelperId::Probe, Group::Probe, Vec::new(), probe_steps(setup));
     }
     if let Some(reference) = setup.z_reference() {
         // An Eddy probe registers no `PROBE_CALIBRATE`; its paper test is part of the Eddy probe helper.
         let mut steps =
             if reference == ZReference::Eddy { Vec::new() } else { vec![(Home, Command), (PaperTest, Mode)] };
         steps.extend([(FirstLayer, Live), (ApplyOffset, Command), (SaveConfig, Save)]);
-        add(HelperId::ZHeight, Group::ZAndBed, Vec::new(), steps);
+        add(HelperId::ZHeight, Group::Probe, Vec::new(), steps);
     }
     if setup.eddy_probe.is_some() {
-        add(HelperId::EddyProbe, Group::ZAndBed, Vec::new(), eddy_steps(setup, status));
+        add(HelperId::EddyProbe, Group::Probe, Vec::new(), eddy_steps(setup, status));
     }
     let leveling = leveling_steps(setup);
     if !leveling.is_empty() {
-        add(HelperId::Leveling, Group::ZAndBed, Vec::new(), leveling);
+        add(HelperId::Leveling, Group::Bed, Vec::new(), leveling);
     }
     if setup.calibration.bed_mesh {
         // Klipper's order: the twist before the mesh (`docs/Axis_Twist_Compensation.md` l.24-54).
@@ -308,12 +314,7 @@ pub fn catalog(setup: &Setup, status: &PrinterStatus) -> Vec<Helper> {
             steps.push((AxisTwist, Mode));
         }
         steps.extend([(MeasureMesh, Command), (MeshProfiles, View), (SaveConfig, Save)]);
-        add(HelperId::BedMesh, Group::ZAndBed, Vec::new(), steps);
-    }
-    if setup.calibration.endstop_phase {
-        // Home several times, look at the phases, keep those of the chosen steppers (`docs/Endstop_Phase.md` l.47-72).
-        let steps = vec![(Home, Command), (PhaseReport, Command), (PhaseCalibrate, Command), (SaveConfig, Save)];
-        add(HelperId::EndstopPhase, Group::ZAndBed, Vec::new(), steps);
+        add(HelperId::BedMesh, Group::Bed, Vec::new(), steps);
     }
     helpers
 }
@@ -640,7 +641,7 @@ mod tests {
         let status = PrinterStatus { heaters: vec![tunable("extruder")], ..PrinterStatus::default() };
         let helpers = catalog(&setup, &status);
         assert_eq!(helpers[0].id, HelperId::HardwareCheck);
-        assert_eq!(helpers[0].group, Group::Basics);
+        assert_eq!(helpers[0].group, Group::Hardware);
         assert_eq!(
             steps_of(&helpers[0]),
             [StepId::Endstops, StepId::Steppers, StepId::Accelerometer],
@@ -693,7 +694,7 @@ mod tests {
         let helpers = catalog(&setup, &PrinterStatus::default());
         assert_eq!(ids_of(&helpers), [HelperId::HardwareCheck, HelperId::Probe, HelperId::ZHeight, HelperId::BedMesh]);
         let probe = helper_of(&helpers, HelperId::Probe);
-        assert_eq!(probe.group, Group::ZAndBed);
+        assert_eq!(probe.group, Group::Probe);
         assert_eq!(steps_of(probe), [StepId::Home, StepId::ProbeOffset, StepId::ProbeAccuracy]);
 
         let load_cell_probe = Setup {
@@ -812,7 +813,7 @@ mod tests {
             PrinterStatus { heaters: vec![tunable("extruder"), tunable("heater_bed")], ..PrinterStatus::default() };
         let helpers = catalog(&setup, &status);
         assert_eq!(helpers[0].id, HelperId::Heaters);
-        assert_eq!(helpers[0].group, Group::Basics);
+        assert_eq!(helpers[0].group, Group::Hardware);
         assert_eq!(helpers[0].targets, ["extruder", "heater_bed"]);
         assert_eq!(helpers[1].id, HelperId::BedMesh);
     }

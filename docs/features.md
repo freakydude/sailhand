@@ -78,7 +78,7 @@ on its own, in any order. Sailhand only starts Klipper's commands.
   the console (e.g. of `SHAPER_CALIBRATE` or `PROBE_ACCURACY`) become the step's result, and a box beside the step
   shows the console lines of the run. Values still waiting for `SAVE_CONFIG` show as pending, also when the console or
   Mainsail started the run.
-- Hardware check (only looks): endstops (`QUERY_ENDSTOPS`), each stepper buzzed on its own (`STEPPER_BUZZ`, one button
+- Hardware check (helper "Check" in the group Hardware; only looks): endstops (`QUERY_ENDSTOPS`), each stepper buzzed on its own (`STEPPER_BUZZ`, one button
   per stepper), the probe's pin (`QUERY_PROBE`; with a BLTouch also pin down, pin up and touch mode), each
   accelerometer (`ACCELEROMETER_QUERY`).
 - Heaters: every heater with `control: pid`, its temperature chart, a target (230 °C nozzle, 70 °C bed) and **PID

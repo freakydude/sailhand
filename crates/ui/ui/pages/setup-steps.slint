@@ -304,16 +304,26 @@ export component StepPanel inherits Rectangle {
     }
     // The offset table holds the positions read from the console, and both offsets must be seen without scrolling.
     property <bool> table-replaces-output: root.step.key == "probe_offset" && Printer.setup-values.length > 0;
-    // Every button of the panel is as wide as a cell of a three-column grid of the content, so the steps look alike.
-    property <length> button-width: (root.width - 2 * Theme.padding - 2 * Theme.spacing) / 3;
-    // From three buttons of the core on, they stand in a grid above the bottom row, three per row.
-    property <bool> action-grid: Printer.setup-actions.length >= 3;
-    property <int> grid-columns: 3;
-    property <int> grid-rows: ceil(Printer.setup-actions.length / root.grid-columns);
-    // The steps whose own buttons share the bottom row.
-    property <bool> fixed-buttons: root.step.key == "home" || root.step.key == "paper_test" || root.step.key == "level"
-        || root.step.key == "measure_screws" || root.step.key == "adjust_screws" || root.step.key == "measure_mesh"
-        || root.step.key == "apply_offset" || root.step.key == "save_config";
+    // All buttons of a step stand in one grid: the core's (the adaptive mesh is no cell, it lives in the Measure button of
+    // its step, the only one where the core offers it), then the step's own.
+    property <int> core-count: root.step.key == "measure_mesh" ? 0 : Printer.setup-actions.length;
+    property <int> own-count: root.step.key == "measure_mesh" ? 2
+        : root.step.key == "apply_offset" ? (Printer.z-offset-tap ? 2 : 1)
+        : (root.step.key == "home" || root.step.key == "paper_test" || root.step.key == "level"
+            || root.step.key == "measure_screws" || root.step.key == "adjust_screws" || root.step.key == "save_config") ? 1 : 0;
+    property <int> button-count: root.core-count + root.own-count;
+    // Up to four buttons in two columns, from five on in three; every button has the width of a column.
+    property <int> grid-columns: root.button-count <= 4 ? 2 : 3;
+    property <length> button-width: (root.width - 2 * Theme.padding - (root.grid-columns - 1) * Theme.spacing) / root.grid-columns;
+    property <int> grid-rows: ceil(root.button-count / root.grid-columns);
+    property <length> grid-height: root.grid-rows * Theme.touch-wide + (root.grid-rows - 1) * Theme.spacing;
+    // Rows fill from the left; a last incomplete row stays left.
+    pure function cell-x(index: int) -> length { return mod(index, root.grid-columns) * (root.button-width + Theme.spacing); }
+    pure function cell-y(index: int) -> length { return floor(index / root.grid-columns) * (Theme.touch-wide + Theme.spacing); }
+    // The block of notes above the buttons exists only when one of its parts does.
+    property <bool> has-notes: (!root.step.available && root.step.lock != "") || root.step.hint != ""
+        || Printer.setup-notes.length > 0 || root.step.key == "first_layer" || root.step.key == "save_config"
+        || (root.step.key == "tune" && Printer.history-pid-available && root.tune-running);
     background: Theme.surface;
     border-radius: Theme.radius;
 
@@ -429,7 +439,6 @@ export component StepPanel inherits Rectangle {
                     selected <=> UiSettings.z-offset-step;
                     changed => { UiSettings.steps-changed(); }
                 }
-                Note { text: @tr("Adjust while the first layer prints."); }
             }
             // Read only: the value the button writes into the configuration.
             if root.step.key == "apply_offset": VerticalLayout {
@@ -442,16 +451,6 @@ export component StepPanel inherits Rectangle {
                     font-weight: 600;
                 }
             }
-            if root.step.key == "save_config": VerticalLayout {
-                Note {
-                    text: Printer.save-config-pending ? Printer.pending-config : @tr("Nothing to save.");
-                    wrap: no-wrap;
-                }
-                if Printer.save-config-pending: Note {
-                    text: @tr("Takes effect after Save config, which restarts Klipper.");
-                    wrap: no-wrap;
-                }
-            }
             if root.step.key != "tune" && root.step.key != "measure_screws": Rectangle { vertical-stretch: 1; }
         }
 
@@ -459,19 +458,6 @@ export component StepPanel inherits Rectangle {
         if Printer.setup-values.length > 0 && root.step.key != "tune" && root.step.key != "first_layer": ScrollValueTable {
             min-rows: root.table-replaces-output ? 2 : 1;
         }
-        for note in Printer.setup-notes: Note {
-            text: note;
-            wrap: no-wrap;
-        }
-        if root.step.hint != "": Note {
-            text: root.step.hint;
-            wrap: no-wrap;
-        }
-        if !root.step.available && root.step.lock != "": Note {
-            text: root.step.lock;
-            wrap: no-wrap;
-        }
-
         // Our own PID_CALIBRATE has not been answered: Klipper is busy.
         if root.step.key == "tune" && Printer.history-pid-available && root.tune-running: HorizontalLayout {
             min-height: Theme.touch;
@@ -483,42 +469,73 @@ export component StepPanel inherits Rectangle {
                 height: Theme.icon-large;
                 cross-axis-self-alignment: center;
             }
-            VerticalLayout {
+            Text {
                 horizontal-stretch: 1;
-                alignment: center;
-                Text {
-                    overflow: elide;
-                    text: @tr("PID_CALIBRATE at {}", Units.temperature(Printer.history-pid-running-target, 0));
-                    color: Theme.foreground;
-                    font-size: Theme.font-normal;
-                    font-weight: 600;
-                }
-                Note { text: @tr("Klipper accepts no other command until it ends. Only the emergency stop ends it early."); }
+                overflow: elide;
+                text: @tr("PID_CALIBRATE at {}", Units.temperature(Printer.history-pid-running-target, 0));
+                color: Theme.foreground;
+                font-size: Theme.font-normal;
+                font-weight: 600;
+                vertical-alignment: center;
             }
         }
 
-        if root.step.key != "tune" && root.action-grid: Rectangle {
-            height: root.grid-rows * Theme.touch-wide + (root.grid-rows - 1) * Theme.spacing;
-            for action[index] in Printer.setup-actions: SetupActionButton {
-                x: mod(index, root.grid-columns) * (root.button-width + Theme.spacing);
-                y: floor(index / root.grid-columns) * (Theme.touch-wide + Theme.spacing);
+        // The explanations of the step in one block above its buttons (at the bottom for a step without): why it cannot
+        // run, the hint, the core's notes, then what only this step says.
+        if root.has-notes: VerticalLayout {
+            spacing: Theme.spacing;
+            if !root.step.available && root.step.lock != "": Note {
+                text: root.step.lock;
+                wrap: no-wrap;
+            }
+            if root.step.hint != "": Note {
+                text: root.step.hint;
+                wrap: no-wrap;
+            }
+            for note in Printer.setup-notes: Note {
+                text: note;
+                wrap: no-wrap;
+            }
+            if root.step.key == "first_layer": Note {
+                text: @tr("Adjust while the first layer prints.");
+                wrap: no-wrap;
+            }
+            if root.step.key == "save_config": Note {
+                text: Printer.save-config-pending ? Printer.pending-config : @tr("Nothing to save.");
+                wrap: no-wrap;
+            }
+            if root.step.key == "save_config" && Printer.save-config-pending: Note {
+                text: @tr("Takes effect after Save config, which restarts Klipper.");
+                wrap: no-wrap;
+            }
+            if root.step.key == "tune" && Printer.history-pid-available && root.tune-running: Note {
+                text: @tr("Klipper accepts no other command until it ends. Only the emergency stop ends it early.");
+            }
+        }
+
+        // All buttons of the step in one grid: the core's, then the step's own. A step that cannot run now keeps them,
+        // greyed. The tuning has its own beside the chart.
+        if root.step.key != "tune" && root.button-count > 0: Rectangle {
+            height: root.grid-height;
+            // The buttons the core adds; the adaptive mesh lives in the dialog of the Measure button.
+            for action[index] in Printer.setup-actions: Rectangle {
+                x: root.cell-x(index);
+                y: root.cell-y(index);
                 width: root.button-width;
                 height: Theme.touch-wide;
-                action: action;
-                icon: root.action-icon(action.icon);
-                available: root.step.available;
+                if action.key != "measure_adaptive": SetupActionButton {
+                    width: parent.width;
+                    height: parent.height;
+                    action: action;
+                    icon: root.action-icon(action.icon);
+                    available: root.step.available;
+                }
             }
-        }
-
-        // The buttons sit at the right like Start or Exclude; a step that cannot run now keeps them, greyed. The tuning has
-        // its own beside the chart.
-        if root.step.key != "tune" && (!root.action-grid || root.fixed-buttons): HorizontalLayout {
-            spacing: Theme.spacing;
-            height: Theme.touch-wide;
-            Rectangle { horizontal-stretch: 1; }
-
             if root.step.key == "home": IconButton {
+                x: root.cell-x(root.core-count);
+                y: root.cell-y(root.core-count);
                 width: root.button-width;
+                height: Theme.touch-wide;
                 horizontal: true;
                 icon: Icons.motion-home;
                 text: @tr("Home all");
@@ -528,7 +545,10 @@ export component StepPanel inherits Rectangle {
                 clicked => { Actions.home(true, true, true); }
             }
             if root.step.key == "paper_test": IconButton {
+                x: root.cell-x(root.core-count);
+                y: root.cell-y(root.core-count);
                 width: root.button-width;
+                height: Theme.touch-wide;
                 horizontal: true;
                 icon: Printer.z-calibration == "probe" ? Icons.calibration-probe : Icons.calibration-z-offset;
                 text: Printer.z-calibration == "probe" ? @tr("Probe Z offset") : @tr("Z endstop");
@@ -536,7 +556,10 @@ export component StepPanel inherits Rectangle {
                 clicked => { Actions.calibrate-z(); }
             }
             if root.step.key == "level": IconButton {
+                x: root.cell-x(root.core-count);
+                y: root.cell-y(root.core-count);
                 width: root.button-width;
+                height: Theme.touch-wide;
                 horizontal: true;
                 icon: Icons.calibration-gantry-level;
                 text: root.step.title;
@@ -546,7 +569,10 @@ export component StepPanel inherits Rectangle {
                 clicked => { Actions.level(); }
             }
             if root.step.key == "measure_screws": IconButton {
+                x: root.cell-x(root.core-count);
+                y: root.cell-y(root.core-count);
                 width: root.button-width;
+                height: Theme.touch-wide;
                 horizontal: true;
                 icon: Icons.calibration-probe;
                 text: Printer.setup-screws-measured != "" ? @tr("Measure again") : root.step.title;
@@ -554,7 +580,10 @@ export component StepPanel inherits Rectangle {
                 clicked => { Actions.calculate-screws-tilt(); }
             }
             if root.step.key == "adjust_screws": IconButton {
+                x: root.cell-x(root.core-count);
+                y: root.cell-y(root.core-count);
                 width: root.button-width;
+                height: Theme.touch-wide;
                 horizontal: true;
                 icon: Icons.calibration-bed-screws;
                 text: root.step.title;
@@ -562,7 +591,10 @@ export component StepPanel inherits Rectangle {
                 clicked => { Actions.adjust-bed-screws(); }
             }
             if root.step.key == "measure_mesh": IconButton {
+                x: root.cell-x(root.core-count);
+                y: root.cell-y(root.core-count);
                 width: root.button-width;
+                height: Theme.touch-wide;
                 horizontal: true;
                 icon: Icons.ui-delete;
                 text: @tr("Clear");
@@ -571,7 +603,10 @@ export component StepPanel inherits Rectangle {
             }
             // With the core's adaptive action the button opens the dialog: the same button, drawn once more on top.
             if root.step.key == "measure_mesh": Rectangle {
+                x: root.cell-x(root.core-count + 1);
+                y: root.cell-y(root.core-count + 1);
                 width: root.button-width;
+                height: Theme.touch-wide;
                 IconButton {
                     width: parent.width;
                     height: parent.height;
@@ -596,7 +631,10 @@ export component StepPanel inherits Rectangle {
                 }
             }
             if root.step.key == "apply_offset" && Printer.z-offset-tap: IconButton {
+                x: root.cell-x(root.core-count);
+                y: root.cell-y(root.core-count);
                 width: root.button-width;
+                height: Theme.touch-wide;
                 horizontal: true;
                 icon: Icons.calibration-probe;
                 text: @tr("Apply to probe");
@@ -604,7 +642,10 @@ export component StepPanel inherits Rectangle {
                 clicked => { Actions.apply-z-offset(); }
             }
             if root.step.key == "apply_offset" && Printer.z-offset-tap: IconButton {
+                x: root.cell-x(root.core-count + 1);
+                y: root.cell-y(root.core-count + 1);
                 width: root.button-width;
+                height: Theme.touch-wide;
                 horizontal: true;
                 icon: Icons.calibration-z-offset;
                 text: @tr("Apply to tap");
@@ -612,7 +653,10 @@ export component StepPanel inherits Rectangle {
                 clicked => { Actions.apply-z-offset-to-tap(); }
             }
             if root.step.key == "apply_offset" && !Printer.z-offset-tap: IconButton {
+                x: root.cell-x(root.core-count);
+                y: root.cell-y(root.core-count);
                 width: root.button-width;
+                height: Theme.touch-wide;
                 horizontal: true;
                 icon: Printer.has-probe ? Icons.calibration-probe : Icons.calibration-z-offset;
                 text: @tr("Apply offset");
@@ -620,22 +664,12 @@ export component StepPanel inherits Rectangle {
                 clicked => { Actions.apply-z-offset(); }
             }
             if root.step.key == "save_config": SaveConfigButton {
+                x: root.cell-x(root.core-count);
+                y: root.cell-y(root.core-count);
                 width: root.button-width;
-            }
-            // The buttons the core adds; the adaptive mesh lives in the dialog of the Measure button.
-            if !root.action-grid: HorizontalLayout {
-                spacing: Theme.spacing;
-                for action in Printer.setup-actions: Rectangle {
-                    width: action.key != "measure_adaptive" ? root.button-width : 0px;
-                    if action.key != "measure_adaptive": SetupActionButton {
-                        width: parent.width;
-                        height: parent.height;
-                        action: action;
-                        icon: root.action-icon(action.icon);
-                        available: root.step.available;
-                    }
-                }
+                height: Theme.touch-wide;
             }
         }
     }
 }
+

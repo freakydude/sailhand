@@ -147,10 +147,10 @@ export global Sample {
     // the heaters; Heaters asks for a look, as Klipper has a PID result waiting.
     public function setup-helpers() {
         Printer.setup-helpers = [
-            { key: "heaters", group: "Basics", title: "Heaters", state: "2 heaters", attention: true },
-            { key: "z_height", group: "Z and bed", title: "Z height", state: "12:43" },
-            { key: "leveling", group: "Z and bed", title: "Leveling", state: "" },
-            { key: "bed_mesh", group: "Z and bed", title: "Bed mesh", state: "default" },
+            { key: "heaters", group: "Hardware", title: "Heaters", state: "2 heaters", attention: true },
+            { key: "z_height", group: "Probe", title: "Z height", state: "12:43" },
+            { key: "leveling", group: "Bed", title: "Leveling", state: "" },
+            { key: "bed_mesh", group: "Bed", title: "Bed mesh", state: "default" },
         ];
     }
 

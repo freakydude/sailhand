@@ -121,7 +121,7 @@ component HelperRow inherits Rectangle {
     }
 }
 
-// One column of the list. The first group (Basics) stands in the left column, the other groups in the right one.
+// One column of the list. The first group stands in the left column, the other groups in the right one.
 component HelperColumn inherits VerticalLayout {
     in property <bool> left;
     property <string> first-group: Printer.setup-helpers[0].group;

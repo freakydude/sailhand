@@ -271,8 +271,9 @@ where
 
 fn group_title(group: Group) -> &'static str {
     match group {
-        Group::Basics => "Basics",
-        Group::ZAndBed => "Z and bed",
+        Group::Hardware => "Hardware",
+        Group::Probe => "Probe",
+        Group::Bed => "Bed",
     }
 }
 
@@ -285,7 +286,7 @@ fn helper_title(helper: HelperId) -> &'static str {
         HelperId::BedMesh => "Bed mesh",
         HelperId::Extruder => "Extruder",
         HelperId::Resonances => "Resonances",
-        HelperId::HardwareCheck => "Hardware check",
+        HelperId::HardwareCheck => "Check",
         HelperId::Probe => "Probe",
         HelperId::LoadCell => "Load cell",
         HelperId::EndstopPhase => "Endstop phase",
