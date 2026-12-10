@@ -4,7 +4,7 @@
 
 use super::pages::prepared_job;
 use crate::session::Session;
-use sailhand::{ChangerTab, FilamentTab, HeatTab, MmuDialogs, Navigation, Page, Printer, SpoolPicker};
+use sailhand::{ChangerTab, FilamentTab, HeatTab, MmuDialogs, Navigation, Page, Place, Printer, SpoolPicker};
 use sailhand_core::Command;
 use slint::ComponentHandle;
 use slint::Model;
@@ -12,8 +12,11 @@ use std::time::Duration;
 
 /// The button of the row of T2 on Changer › Heads, in the 800x480 layout.
 const HEADS_BUTTON_T2: (f32, f32) = (724.0, 319.0);
-/// The hint in the tab row: its Initialize button, or the hint itself, which leads to the Service tab on an error.
+/// The hint in the tab row: its Initialize button.
 const NOTE_BUTTON: (f32, f32) = (550.0, 80.0);
+/// The field of the status bar, in the 800x480 layout. When a fault begins, its message lies over the whole field and
+/// over the fault chip for a while; field and chip both open the messages.
+const STATUS_FIELD: (f32, f32) = (300.0, 20.0);
 
 /// Without a tool changer or without Spoolman the scene is skipped.
 pub(super) fn toolchanger(session: &mut Session) -> Result<(), String> {
@@ -164,16 +167,28 @@ fn head_level(session: &mut Session) -> Result<(), String> {
             // `initialize_on: first-use`: nothing to tell, the next selection initializes by itself.
             break;
         }
-        // The error hint leads to the Service tab, where Recover is; that place lights up for a moment.
+        // The status bar opens the messages; the message of the fault leads to the Service tab, where Recover is, and that
+        // place lights up for a moment.
         if state == "error" && reference {
-            session.tap(NOTE_BUTTON.0, NOTE_BUTTON.1);
+            if !session.window.global::<Printer>().get_fault_visible() {
+                return Err("the changer error should show as a chip in the status bar".into());
+            }
+            session.tap(STATUS_FIELD.0, STATUS_FIELD.1);
+            session.pump(Duration::from_millis(300));
+            if !session.window.global::<Navigation>().get_messages_open() {
+                return Err("a tap on the status bar should open the messages".into());
+            }
+            session.capture("toolchanger-error-messages")?;
+            session.jump_to_standing_fault(Place::ChangerService)?;
             // With the 200 ms of `capture` the picture falls on the peak of the second pulse (`Highlight`).
             session.pump(Duration::from_millis(600));
             session.capture("toolchanger-error-jump")?;
-            if session.window.global::<Navigation>().get_page() != Page::Changer {
-                return Err("the error hint should lead to the Changer page".into());
+            let navigation = session.window.global::<Navigation>();
+            if navigation.get_page() != Page::Changer || navigation.get_changer_tab() != ChangerTab::Service {
+                return Err("the message of the error should lead to Changer > Service".into());
             }
-            session.window.global::<Navigation>().set_page(Page::Filament);
+            navigation.invoke_close_messages();
+            navigation.set_page(Page::Filament);
         }
     }
     if reference && !session.window.global::<Printer>().get_changer_note().is_empty() {

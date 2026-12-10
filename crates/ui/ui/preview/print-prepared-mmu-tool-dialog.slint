@@ -1,0 +1,12 @@
+// Preview: the dialog of T3 opened from the tool-to-gate map of the print page, over the page. Open in the Slint
+// preview or render with scripts/ui-preview.sh.
+
+import { MmuDialogs, Printer } from "../state.slint";
+import { PrintPreparedMmuPreview } from "print-prepared-mmu.slint";
+
+export component PrintPreparedMmuToolDialogPreview inherits PrintPreparedMmuPreview {
+    init => {
+        Printer.has-spoolman = true;
+        MmuDialogs.tool = 3;
+    }
+}

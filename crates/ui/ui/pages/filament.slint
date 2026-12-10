@@ -70,8 +70,6 @@ component ExtruderTab inherits Rectangle {
                 Card {
                     title: root.has-head ? @tr("Nozzle {}", root.head.label) : @tr("Nozzle");
                     icon: Icons.thermal-nozzle;
-                    tappable: true;
-                    clicked => { Navigation.show-heaters(); }
                     HorizontalLayout {
                         spacing: Theme.spacing;
                         Text {
@@ -163,7 +161,7 @@ component ExtruderTab inherits Rectangle {
     }
 }
 
-// The empty head tab of a tool changer: no head is on the carriage; heads are changed on Changer › Heads.
+// The empty head tab of a tool changer: no head is on the carriage.
 component NoHeadTab inherits Rectangle {
     VerticalLayout {
         x: 0;
@@ -175,14 +173,6 @@ component NoHeadTab inherits Rectangle {
             icon: Icons.ui-info;
             text: @tr("No head mounted");
             color: StateIcons.severity-color(Severity.info);
-        }
-        IconButton {
-            cross-axis-self-alignment: center;
-            width: 200px;
-            icon: Icons.mmu-tool-head;
-            text: @tr("Go to Heads");
-            horizontal: true;
-            clicked => { Navigation.go(Place.changer-heads, ""); }
         }
     }
 }

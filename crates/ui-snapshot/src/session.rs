@@ -7,7 +7,7 @@ use sailhand::network_controller::NetworkController;
 use sailhand::presenter::Presenter;
 use sailhand::printers_controller::{PrinterBridges, PrintersController};
 use sailhand::settings_controller::{Bridges, SettingsController};
-use sailhand::{Actions, AppWindow, Navigation, Page, Printer, RoutinesTab, actions};
+use sailhand::{Actions, AppWindow, Navigation, Page, Place, Printer, RoutinesTab, actions};
 use sailhand_core::backlight::{BacklightBackend, BacklightService, BacklightState};
 use sailhand_core::network::{NetworkBackend, NetworkChannels, NetworkService};
 use sailhand_core::printers::{DiscoveryBackend, DiscoveryService, DiscoveryState};
@@ -16,7 +16,7 @@ use sailhand_core::{CredentialStore, Endpoint, PrinterService, ServiceChannels, 
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, WindowAdapter};
 use slint::platform::{PointerEventButton, WindowEvent};
-use slint::{ComponentHandle, LogicalPosition, PhysicalSize, Rgb8Pixel};
+use slint::{ComponentHandle, LogicalPosition, Model, PhysicalSize, Rgb8Pixel};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -277,6 +277,19 @@ impl Session {
         self.pump(Duration::from_millis(60));
         self.release(x, y);
         self.pump(Duration::from_millis(60));
+    }
+
+    /// The jump of the standing fault in the message list, as a tap on its row leads there. The row's position is not
+    /// fixed, so the jump goes through the place and name the row carries; it must be `expected`.
+    pub fn jump_to_standing_fault(&mut self, expected: Place) -> Result<(), String> {
+        let navigation = self.window.global::<Navigation>();
+        let message = self.window.global::<Printer>().get_messages().iter().find(|message| message.standing);
+        let Some(message) = message else { return Err("no standing fault in the message list".into()) };
+        if message.place != expected {
+            return Err(format!("the standing fault leads to {:?}, expected {expected:?}", message.place));
+        }
+        navigation.invoke_go(message.place, message.place_name);
+        Ok(())
     }
 
     /// Presses and releases a key of the physical keyboard (`text` is the character or a `slint::platform::Key`).

@@ -69,9 +69,6 @@ export global Printer {
     in property <string> interruption-position;
     // The first fact of it alone, for the status bar.
     in property <string> interruption-headline;
-    // The nozzle a pause offers to heat because it is too cold to extrude and has no target that would reach the
-    // minimum: Klipper object name (empty = no offer), label and the range of targets Klipper takes.
-    in property <string> heat-offer-heater;
     // What a macro shows with M117 or SET_DISPLAY_TEXT (`display_status.message`); empty when none is set or an
     // empty M117 cleared it.
     in property <string> display-message;
@@ -448,7 +445,6 @@ export global Printer {
     in property <bool> fault-visible;
     in property <string> fault-label;
     in property <Severity> fault-severity;
-    in property <Place> fault-place;
     // Further standing faults beside the one the chip names.
     in property <int> fault-more;
     // The fault is the state the summary names (connection, Klipper, print): the chip takes the summary's word.
@@ -835,8 +831,8 @@ export global Navigation {
     out property <Place> highlight: Place.none;
     out property <string> highlight-name;
 
-    // A message or a hint leads to the place where its matter is dealt with, in the page's usual layout, instead of
-    // offering its own buttons (Frank 2026-11-26).
+    // A message (and the macro hint) leads to the place where its matter is dealt with, in the page's usual layout,
+    // instead of offering its own buttons (Frank 2026-11-26); other hints only say what is the matter.
     public function go(place: Place, name: string) {
         self.close-messages();
         self.light-open = false;

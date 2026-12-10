@@ -2,7 +2,7 @@
 
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { Backlight, Confirm, Dialogs, Navigation, Page, Place, Printer, PrinterChoice, Severity } from "../state.slint";
+import { Backlight, Confirm, Dialogs, Navigation, Page, Printer, PrinterChoice, Severity } from "../state.slint";
 import { StateIcons } from "../state-icons.slint";
 import { BusyWheel } from "busy-wheel.slint";
 
@@ -93,9 +93,10 @@ component UnreadCounter inherits Rectangle {
 }
 
 // The fault that stands, as long as its state lasts: a pale chip in its colour with its symbol and short name. A tap
-// leads to the place where it is dealt with.
+// opens the message list, where the fault leads to its place.
 // It hangs from the top edge like the other grounds of the status bar.
 component FaultChip inherits Rectangle {
+    callback clicked();
     min-width: chip-row.min-width;
     preferred-width: chip-row.preferred-width;
     border-bottom-left-radius: Theme.radius;
@@ -104,7 +105,7 @@ component FaultChip inherits Rectangle {
     accessible-role: button;
     accessible-label: Printer.fault-label;
     chip-touch := TouchArea {
-        clicked => { Navigation.go(Printer.fault-place, ""); }
+        clicked => { root.clicked(); }
     }
     chip-row := HorizontalLayout {
         padding-left: Theme.spacing;
@@ -245,7 +246,9 @@ export component StatusBar inherits Rectangle {
                     spacing: Theme.spacing;
                     // The state's symbol is on Print in the navigation, beside this field. The chip hangs over the
                     // full height of the field.
-                    if Printer.fault-visible: FaultChip { }
+                    if Printer.fault-visible: FaultChip {
+                        clicked => { root.toggle-messages(); }
+                    }
                     // The progress of a print stays whole when the detail is shortened. The progress line runs below
                     // these texts, beside the chip, not under it.
                     Rectangle {

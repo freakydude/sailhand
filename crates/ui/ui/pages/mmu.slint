@@ -112,6 +112,7 @@ export component MmuGatesTab inherits Rectangle {
                 visible: root.pages > 1;
                 min-width: root.pages > 1 ? Theme.touch : 0px;
                 max-width: self.min-width;
+                // not-a-jump: the next page of gates
                 icon: Icons.ui-chevron-right;
                 enabled: root.page < root.pages - 1;
                 clicked => { Navigation.mmu-page = root.page + 1; }

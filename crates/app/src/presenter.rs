@@ -678,7 +678,6 @@ impl Presenter {
         let (details, position) = interruption_details(status, &shown, &notice);
         printer.set_interruption_text(details.into());
         printer.set_interruption_position(position.into());
-        printer.set_heat_offer_heater(heat_offer(status, &shown).into());
         if let Some(origin) = texts.expectation_origin {
             self.note_origin("print time expectation", Some(origin));
         }
@@ -1463,15 +1462,6 @@ fn interruption_details(status: &PrinterStatus, shown: &ShownJob, notice: &[Stri
         Some(details) => (details, view::interruption_position(&shown.job)),
         None => (String::new(), String::new()),
     }
-}
-
-/// The object name of the nozzle the banner of a pause leads to; empty without an offer.
-fn heat_offer(status: &PrinterStatus, shown: &ShownJob) -> String {
-    let heater = match shown.loss {
-        Some(_) => None,
-        None => pause::interruption(status).and_then(|interruption| view::heat_offer(&interruption, status)),
-    };
-    heater.map_or_else(String::new, |heater| heater.object.clone())
 }
 
 #[cfg(test)]

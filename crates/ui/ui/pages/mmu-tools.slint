@@ -6,7 +6,7 @@ import { Theme } from "../theme.slint";
 import { StateIcons } from "../state-icons.slint";
 import { ToolLabel } from "../components/tool-label.slint";
 import { Icons } from "../icons.slint";
-import { Actions, Confirm, FilamentTab, MmuDialogs, MmuGateItem, Navigation, Page, SpoolPicker, ToolMatchItem, Printer, Severity } from "../state.slint";
+import { Actions, Confirm, MmuDialogs, MmuGateItem, SpoolPicker, ToolMatchItem, Printer, Severity } from "../state.slint";
 import { BarColors } from "../structs.slint";
 import { ButtonKind, IconButton, ScrollList, ToggleRow } from "../components/controls.slint";
 import { FilamentCompare } from "../components/filament-compare.slint";
@@ -67,8 +67,8 @@ component ToolRow inherits Rectangle {
     // The gate, and the head it feeds where there are several heads.
     property <string> gate-name: root.mapping.head != "" ? @tr("Gate {} · on {}", root.mapping.gate, root.mapping.head) : @tr("Gate {}", root.mapping.gate);
     property <length> tool-column-width: 40px;
-    // Both sides equally wide: padding, tool number, arrow and three gaps take the rest.
-    property <length> half-width: (root.width - 2 * Theme.spacing-medium - root.tool-column-width - Theme.icon-small - 3 * Theme.spacing-medium) / 2;
+    // Both sides equally wide: padding, tool number and two gaps take the rest.
+    property <length> half-width: (root.width - 2 * Theme.spacing-medium - root.tool-column-width - 2 * Theme.spacing-medium) / 2;
 
     border-radius: Theme.radius;
     background: Theme.surface;
@@ -108,11 +108,6 @@ component ToolRow inherits Rectangle {
                 material: @tr("Not used");
                 material-color: Theme.muted;
             }
-        }
-        if root.has-file: Image {
-            width: Theme.icon-small;
-            source: Icons.ui-chevron-right;
-            colorize: Theme.muted;
         }
         FilamentHalf {
             horizontal-stretch: 1;
@@ -436,24 +431,6 @@ component LoadedLine inherits FilamentLine {
     }
 }
 
-// Opens the gate of a tool on the Gates tab.
-component OpenGateButton inherits IconButton {
-    // The gate's index (its name) and its row in `Printer.mmu-gates`.
-    in property <int> gate;
-    in property <int> gate-row;
-    callback opened;
-
-    icon: Icons.mmu-gate-map;
-    text: @tr("Open gate {}", root.gate);
-    horizontal: true;
-    clicked => {
-        MmuDialogs.gate-row = root.gate-row;
-        root.opened();
-        Navigation.filament-tab = FilamentTab.gates;
-        Navigation.page = Page.filament;
-    }
-}
-
 // One tool, compact: what the file asks of it next to what its gate holds, yellow where they differ.
 export component ToolDialog inherits Scrim {
     property <ToolMatchItem> mapping: Printer.mmu-tools[MmuDialogs.tool];
@@ -509,12 +486,6 @@ export component ToolDialog inherits Scrim {
                     clicked => {
                         Actions.run-tool(root.mapping.tool);
                     }
-                }
-                if root.mapping.gate >= 0: OpenGateButton {
-                    height: Theme.touch;
-                    gate: root.mapping.gate;
-                    gate-row: root.mapping.gate-row;
-                    opened => { root.close(); }
                 }
                 if Printer.has-spoolman && root.mapping.gate >= 0: IconButton {
                     height: Theme.touch;
@@ -630,12 +601,6 @@ export component ToolGateDialog inherits Scrim {
                         mapping: root.mapping;
                     }
                     Rectangle { vertical-stretch: 1; }
-                    if root.mapping.gate >= 0: OpenGateButton {
-                        height: Theme.touch;
-                        gate: root.mapping.gate;
-                        gate-row: root.mapping.gate-row;
-                        opened => { root.close(); }
-                    }
                 }
                 VerticalLayout {
                     horizontal-stretch: 1;

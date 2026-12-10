@@ -1,5 +1,6 @@
-// Jumps instead of buttons in messages and hints (Frank 2026-11-26): a hint says what is the matter and leads to the
-// place where it is dealt with; that place lights up for a moment.
+// Jumps instead of buttons in messages (Frank 2026-11-26): a message says what is the matter and leads to the place
+// where it is dealt with; that place lights up for a moment. The arrow › marks a jump and nothing else: never in the
+// navigation or the status bar, never on a button that acts or opens a dialog, and no jump to a place a tap away.
 
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
@@ -43,8 +44,8 @@ export component Highlight inherits Rectangle {
     }
 }
 
-// The arrow at the end of whatever leads somewhere else (hints, a setup run to its console line): it tells a jump
-// from a button that acts in place.
+// The arrow at the end of whatever jumps somewhere else (messages, the macro hint, a setup run to its console line): it
+// tells a jump from a button that acts in place. Every chevron that marks a jump is this component.
 // Its row centres it (`cross-axis-self-alignment` cannot stand on a component's root).
 export component JumpArrow inherits Image {
     source: Icons.ui-chevron-right;
@@ -53,20 +54,24 @@ export component JumpArrow inherits Image {
     height: Theme.icon-small;
 }
 
-// A hint that leads somewhere: a pale ground in the colour of its severity, its symbol, the text and an arrow; the
-// whole row is the touch area. No button of its own: the place it leads to has the controls.
-export component JumpHint inherits Rectangle {
+// A hint: a pale ground in the colour of its severity, its symbol and the text. Without a jump it is only shown, no
+// tap and no arrow; the arrow is what tells a jump from a note.
+export component Note inherits Rectangle {
     in property <Severity> severity;
     in property <string> text;
     // A smaller text for a narrow place (beside tabs); it may wrap to two lines.
     in property <bool> narrow;
+    // Leads somewhere: the whole row is the touch area and ends in the arrow. No button of its own: the place it leads
+    // to has the controls.
+    in property <bool> jumps;
     callback clicked();
     min-height: Theme.row-height-small;
     border-radius: Theme.radius;
-    background: touch.pressed ? Theme.surface-active : StateIcons.severity-tint(root.severity);
-    accessible-role: button;
+    background: root.jumps && touch.pressed ? Theme.surface-active : StateIcons.severity-tint(root.severity);
+    accessible-role: AccessibleRole.text;
     accessible-label: root.text;
     touch := TouchArea {
+        enabled: root.jumps;
         clicked => { root.clicked(); }
     }
     HorizontalLayout {
@@ -87,6 +92,12 @@ export component JumpHint inherits Rectangle {
             color: Theme.foreground;
             font-size: root.narrow ? Theme.font-small : Theme.font-normal;
         }
-        JumpArrow { cross-axis-self-alignment: center; }
+        if root.jumps: JumpArrow { cross-axis-self-alignment: center; }
     }
+}
+
+// A hint that jumps (the macro hint): a `Note` with the arrow, the whole row a touch area.
+export component JumpHint inherits Note {
+    jumps: true;
+    accessible-role: AccessibleRole.button;
 }

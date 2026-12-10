@@ -202,7 +202,7 @@ With klipper-toolchanger or klipper-toolchanger-easy the machine has several hea
   **Pick up** or **Drop** (`UNSELECT_TOOL`) change the head; locked during a print.
 - The **Filament page** follows the mounted head. Its first tab shows the lanes of every head as tiles (**Spools** for a
   tool changer alone, **Gates** or **Lanes** with an MMU), the second tab (`Head`, or the name of the mounted head)
-  its nozzle, spool and filament path. With no head mounted it says so and leads to Changer › Heads.
+  its nozzle, spool and filament path. With no head mounted it says so.
 - A lane of a head that is not mounted still takes a spool; loading waits until the head is picked up (**Pick up T1**
   in its dialog).
 - A hint line appears when the changer is not initialized (**Initialize**), reports an error (**Recover**), or

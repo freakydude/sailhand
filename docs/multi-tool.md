@@ -781,7 +781,7 @@ today before building it.
 
 - The head tab is `FilamentTab.extruder`; with two mounted heads (IDEX) the second is chosen by
   `Navigation.filament-head-tab`, an index into `Printer.mounted-heads`. Changer › Heads has its own place
-  (`Place.changer-heads`), which "No head mounted" leads to.
+  (`Place.changer-heads`).
 - The direct feed of a swappable head is a lane of its own for the commands: `LaneId::Head(name)`. Loading and
   unloading refuse while the head is docked (`CommandError::HeadNotMounted`, decided in the core; the tile carries
   `docked-head`), assigning a spool goes through the head's `T<n>` (`AssignToolSpool`), eject, material and
