@@ -203,6 +203,11 @@ fn add_content(draft: &mut Draft, kind: &str, text: &str) {
     }
 }
 
+/// `// action:prompt_show`: a macro shows its prompt now.
+pub fn is_shown(line: &ConsoleLine) -> bool {
+    parse_line(line).is_some_and(|(kind, _)| kind == "show")
+}
+
 /// The part after `action:prompt_` and the rest of the line, for a response that is a prompt line.
 fn parse_line(line: &ConsoleLine) -> Option<(&str, &str)> {
     if line.kind != ConsoleKind::Response {

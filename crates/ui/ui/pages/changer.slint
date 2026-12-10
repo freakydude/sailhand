@@ -9,7 +9,7 @@ import { Icons } from "../icons.slint";
 import { Actions, ChangerTab, Confirm, Navigation, Place, Printer, Severity } from "../state.slint";
 import { StateIcons } from "../state-icons.slint";
 import { ButtonKind, Card, IconButton, IconLabel, ScrollList, TabBar, TabButton } from "../components/controls.slint";
-import { Highlight, JumpHint } from "../components/jump.slint";
+import { Highlight } from "../components/jump.slint";
 import { FilamentSensorSwitchGrid, SensorPlaceCard } from "../components/sensor-grid.slint";
 import { HeadsTab } from "changer-heads.slint";
 import { AfcServiceTab } from "afc-service.slint";
@@ -81,13 +81,12 @@ component ToolchangerCard inherits Card {
                 text: root.status-text;
             }
             // The plugin states no reason; the console has its message.
-            if root.status == "error": JumpHint {
-                severity: Severity.error;
+            if root.status == "error": IconLabel {
+                icon: StateIcons.severity-icon(Severity.error);
+                color: StateIcons.severity-color(root.severity);
                 text: root.status-text;
-                clicked => { Navigation.go(Place.console, ""); }
             }
-            // Left out in an error, so the hint keeps the card no higher than its buttons; Recover is what helps then.
-            if Printer.changer-initialize-on != "" && root.status != "error": Text {
+            if Printer.changer-initialize-on != "": Text {
                 text: @tr("Initializes on: {}", root.initialize-on-text);
                 color: Theme.muted;
                 font-size: Theme.font-small;

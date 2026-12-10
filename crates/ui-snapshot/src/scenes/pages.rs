@@ -43,22 +43,20 @@ pub(super) fn prepared_job(session: &mut Session) -> Result<(), String> {
     Ok(())
 }
 
-/// A tap on a tool of the Tool-to-gate map leads to Changer > Tools with that tool's dialog open.
-/// Afterwards back to the print page with the dialog closed, as the later scenes expect.
+/// A tap on a tool of the Tool-to-gate map opens that tool's dialog over the print page.
+/// Afterwards the dialog is closed again, as the later scenes expect.
 fn tool_chip_opens_its_dialog(session: &mut Session) -> Result<(), String> {
     session.tap(PREPARED_CHIP_T1.0, PREPARED_CHIP_T1.1);
     session.pump(Duration::from_millis(300));
-    let (page, tab) = {
-        let navigation = session.window.global::<Navigation>();
-        (navigation.get_page(), navigation.get_changer_tab())
-    };
+    let page = session.window.global::<Navigation>().get_page();
     let tool = session.window.global::<MmuDialogs>().get_tool();
-    if page != Page::Changer || tab != ChangerTab::Tools || tool != 1 {
-        return Err(format!("tap on T1 of the map: expected Changer > Tools with the dialog of T1, got tool {tool}"));
+    if page != Page::Print || tool != 1 {
+        return Err(format!("tap on T1 of the map: expected the dialog of T1 over the print page, got tool {tool}"));
     }
     session.capture("print-prepared-tool-dialog")?;
     session.window.global::<MmuDialogs>().set_tool(-1);
-    session.show_page(Page::Print, "print-prepared-back")
+    session.pump(Duration::from_millis(100));
+    Ok(())
 }
 
 pub(super) fn pages(session: &mut Session) -> Result<(), String> {

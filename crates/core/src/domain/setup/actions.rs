@@ -322,8 +322,6 @@ pub enum StepNote {
     RotationNotSaved,
     /// More than 2 mm off: set it, then measure again (`docs/Rotation_Distance.md` l.76-80).
     RotationMeasureAgain,
-    /// An axis noise of 1000 or more points at a loose or faulty sensor (`docs/Measuring_Resonances.md` l.433-437).
-    NoiseHigh,
     /// The test shakes the machine hard: watch it, the emergency stop at hand, and do not repeat it often
     /// (`docs/Measuring_Resonances.md` l.450-453, l.896-904).
     ShaperRisk,
@@ -346,20 +344,12 @@ pub enum StepNote {
     /// Pin down, pin up; then pin down, touch mode, query (open), push the pin up gently with a fingernail, query
     /// (TRIGGERED), pin up (`docs/BLTouch.md` l.53-72).
     BlTouchOrder,
-    /// The range of the last accuracy test is above 0.025 mm: the probe is not accurate enough for bed leveling
-    /// (`docs/Probe_Calibrate.md` l.126-128).
-    ProbeRangeHigh,
     /// Centre, put a mark under the probe, probe, lift Z, move the nozzle over the mark (Motion page), then read where
     /// the nozzle stands (`docs/Probe_Calibrate.md` l.9-38).
     ProbeOffsetSteps,
     /// `x_offset` and `y_offset` go into the probe's section by hand, then `RESTART` (`docs/Probe_Calibrate.md`
     /// l.40-44).
     ProbeOffsetByHand,
-    /// The diagnosis found saturated samples: the load cell sees more force than it can measure
-    /// (`docs/Load_Cell.md` l.34-35).
-    LoadCellSaturated,
-    /// The diagnosis found a single value: very likely a wiring issue (`docs/Load_Cell.md` l.36-37).
-    LoadCellWiring,
     /// Remove all load and tare, put a known weight on and enter it, then accept (`load_cell.py` l.158-163).
     LoadCellCalibrateSteps,
     /// Tap and probe with the nozzle at about 140 °C, below oozing, and clean (`docs/Load_Cell.md` l.269-306).
@@ -422,7 +412,7 @@ pub fn step_detail(
         HelperId::Resonances => resonance_detail(setup, status, step.id, results, &mut detail),
         HelperId::HardwareCheck => hardware_detail(setup, status, step.id, &mut detail),
         HelperId::Probe => probe_detail(setup, status, step.id, results, &mut detail),
-        HelperId::LoadCell => load_cell_detail(status, step.id, target, inputs, results, &mut detail),
+        HelperId::LoadCell => load_cell_detail(status, step.id, target, inputs, &mut detail),
         HelperId::EndstopPhase => phase_detail(setup, status, step.id, results, &mut detail),
         _ => other_detail(setup, status, helper.id, step.id, &mut detail),
     }

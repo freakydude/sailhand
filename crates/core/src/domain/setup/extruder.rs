@@ -8,7 +8,7 @@ use super::results::{ResultKey, SetupResults, StepResult};
 use crate::commands::SetupEffect;
 use crate::sources::PrinterStatus;
 use crate::sources::klipper::commands::{self as klipper, ROTATION_DISTANCE};
-use crate::sources::klipper::{DEFAULT_MIN_EXTRUDE_TEMP, ExtruderConfig, Setup};
+use crate::sources::klipper::{DEFAULT_MIN_EXTRUDE_TEMP, ExtruderConfig, Setup, replies};
 
 /// The names of the values the steps keep and show.
 pub const ROTATION_DISTANCE_VALUE: &str = "rotation_distance";
@@ -30,9 +30,6 @@ const EXTRUDE_SPEED_MM_S: f64 = 1.0;
 const MEASURE_AGAIN_ABOVE_MM: f64 = 2.0;
 /// Klipper's guide rounds the new value to three decimals (`docs/Rotation_Distance.md` l.72-75).
 pub const ROTATION_DECIMALS: usize = 3;
-/// The prefix of the answer `Extruder '<name>' rotation distance set to %0.6f` (`extruder.py` l.130-131).
-const ANSWER_PREFIX: &str = "Extruder '";
-const ANSWER_MIDDLE: &str = "' rotation distance set to ";
 
 pub(super) fn extruder_detail(
     setup: &Setup,
@@ -212,7 +209,7 @@ fn number(value: f64, decimals: usize) -> String {
 /// The result of a finished `SET_EXTRUDER_ROTATION_DISTANCE` run: with an extrusion the value in use and the length
 /// (step Extrude), with `DISTANCE=` the value set (step Rotation distance); a bare question is none.
 pub(super) fn rotation_result(script: &str, lines: &[&str], now: i64) -> Option<(ResultKey, StepResult)> {
-    let (extruder, value) = lines.iter().find_map(|line| answer(line))?;
+    let (extruder, value) = replies::rotation_distance(lines)?;
     let extrusion = script
         .lines()
         .find_map(|line| line.trim().strip_prefix("G1 E")?.split_whitespace().next()?.parse::<f64>().ok());
@@ -228,13 +225,6 @@ pub(super) fn rotation_result(script: &str, lines: &[&str], now: i64) -> Option<
     };
     let key = ResultKey { helper: HelperId::Extruder, step, target: Some(extruder.to_owned()) };
     Some((key, StepResult { at: now, section: None, values }))
-}
-
-/// `Extruder '<name>' rotation distance set to <value>` → name and value.
-fn answer(line: &str) -> Option<(&str, &str)> {
-    let rest = line.strip_prefix(ANSWER_PREFIX)?;
-    let (name, value) = rest.split_once(ANSWER_MIDDLE)?;
-    Some((name, value.trim()))
 }
 
 #[cfg(test)]

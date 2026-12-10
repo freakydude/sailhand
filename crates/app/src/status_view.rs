@@ -193,7 +193,6 @@ fn show_fault(printer: &Printer, log: &IncidentLog) {
     printer.set_fault_visible(first.is_some());
     printer.set_fault_label(first.map(view::fault_label).unwrap_or_default().into());
     printer.set_fault_severity(first.map_or(Severity::Error, |fault| fault_severity(fault.level())));
-    printer.set_fault_place(first.map_or(Place::None, |fault| place_of(&fault.place())));
     printer.set_fault_is_state(first.is_some_and(Fault::is_machine_state));
     printer.set_fault_more(i32::try_from(standing.count()).unwrap_or(i32::MAX));
 }

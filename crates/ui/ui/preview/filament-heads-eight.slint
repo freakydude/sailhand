@@ -28,14 +28,14 @@ export component FilamentHeadsEightPreview inherits AppWindow {
         Printer.has-lanes = true;
         Printer.lane-word = LaneWord.spools;
         Printer.mmu-gates = [
-            { title: "T0", index: -1, availability: "", name: "Red PLA", material: "PLA", colors: { first: #e03131, count: 1 }, has-color: true, spool-text: "812 g", spool-id: 1, sets-filament: false, can-pick-spool: true, docked-head: "T0", docked-head-row: 0 },
-            { title: "T1", index: -1, availability: "", name: "", material: "", colors: { first: #000000 }, spool-id: -1, sets-filament: false, can-pick-spool: true, docked-head: "T1", docked-head-row: 1 },
-            { title: "T2", index: -1, availability: "", name: "", material: "", colors: { first: #000000 }, spool-id: -1, sets-filament: false, can-pick-spool: true, docked-head: "T2", docked-head-row: 2 },
-            { title: "T3", index: -1, availability: "", name: "", material: "", colors: { first: #000000 }, spool-id: -1, sets-filament: false, can-pick-spool: true, docked-head: "T3", docked-head-row: 3 },
+            { title: "T0", index: -1, availability: "", name: "Red PLA", material: "PLA", colors: { first: #e03131, count: 1 }, has-color: true, spool-text: "812 g", spool-id: 1, sets-filament: false, can-pick-spool: true, docked-head: "T0", load-waits-for-head: true, docked-head-row: 0 },
+            { title: "T1", index: -1, availability: "", name: "", material: "", colors: { first: #000000 }, spool-id: -1, sets-filament: false, can-pick-spool: true, docked-head: "T1", load-waits-for-head: true, docked-head-row: 1 },
+            { title: "T2", index: -1, availability: "", name: "", material: "", colors: { first: #000000 }, spool-id: -1, sets-filament: false, can-pick-spool: true, docked-head: "T2", load-waits-for-head: true, docked-head-row: 2 },
+            { title: "T3", index: -1, availability: "", name: "", material: "", colors: { first: #000000 }, spool-id: -1, sets-filament: false, can-pick-spool: true, docked-head: "T3", load-waits-for-head: true, docked-head-row: 3 },
             { title: "T4", index: -1, availability: "", name: "", material: "", colors: { first: #000000 }, spool-id: -1, selected: true, sets-filament: false, can-pick-spool: true, docked-head: "", docked-head-row: -1 },
-            { title: "T5", index: -1, availability: "", name: "", material: "", colors: { first: #000000 }, spool-id: -1, sets-filament: false, can-pick-spool: true, docked-head: "T5", docked-head-row: 5 },
-            { title: "T6", index: -1, availability: "", name: "", material: "", colors: { first: #000000 }, spool-id: -1, sets-filament: false, can-pick-spool: true, docked-head: "T6", docked-head-row: 6 },
-            { title: "T7", index: -1, availability: "", name: "", material: "", colors: { first: #000000 }, spool-id: -1, sets-filament: false, can-pick-spool: true, docked-head: "T7", docked-head-row: 7 },
+            { title: "T5", index: -1, availability: "", name: "", material: "", colors: { first: #000000 }, spool-id: -1, sets-filament: false, can-pick-spool: true, docked-head: "T5", load-waits-for-head: true, docked-head-row: 5 },
+            { title: "T6", index: -1, availability: "", name: "", material: "", colors: { first: #000000 }, spool-id: -1, sets-filament: false, can-pick-spool: true, docked-head: "T6", load-waits-for-head: true, docked-head-row: 6 },
+            { title: "T7", index: -1, availability: "", name: "", material: "", colors: { first: #000000 }, spool-id: -1, sets-filament: false, can-pick-spool: true, docked-head: "T7", load-waits-for-head: true, docked-head-row: 7 },
         ];
         Printer.mmu-pages = [
             { first-row: 0, count: 5, bypass: false, unit: "", head: "", first-gate: -1, last-gate: -1 },

@@ -13,9 +13,9 @@ import { SpoolStrip } from "../components/spool-strip.slint";
 import { MmuStrip } from "mmu.slint";
 import { FileBrowser } from "files.slint";
 import { PreparedJob } from "print-prepared.slint";
+import { ToolDialog, ToolGateDialog } from "mmu-tools.slint";
 
-// A paused or failed print and what the sources state about it; the reason is never guessed. With a nozzle too cold to
-// extrude the whole banner is a jump to that heater, where the target is set.
+// A paused or failed print and what the sources state about it; the reason is never guessed.
 component InterruptionBanner inherits Rectangle {
     in property <bool> failed;
     in property <string> details;
@@ -24,15 +24,9 @@ component InterruptionBanner inherits Rectangle {
     // Since when a pause lasts, after the title; empty if not known.
     in property <string> since;
     property <color> tone: root.failed ? StateIcons.severity-color(Severity.error) : StateIcons.severity-color(Severity.attention);
-    property <bool> jumps: Printer.heat-offer-heater != "";
-    background: touch.pressed && root.jumps ? Theme.surface-active : StateIcons.severity-tint(root.failed ? Severity.error : Severity.attention);
+    background: StateIcons.severity-tint(root.failed ? Severity.error : Severity.attention);
     border-radius: Theme.radius;
     min-height: Theme.row-height-small;
-
-    touch := TouchArea {
-        enabled: root.jumps;
-        clicked => { Navigation.go(Place.heater, Printer.heat-offer-heater); }
-    }
 
     HorizontalLayout {
         padding-top: Theme.spacing-medium;
@@ -86,13 +80,6 @@ component InterruptionBanner inherits Rectangle {
                 wrap: word-wrap;
                 overflow: elide;
             }
-        }
-        if root.jumps: Image {
-            cross-axis-self-alignment: center;
-            source: Icons.ui-chevron-right;
-            colorize: Theme.muted;
-            width: Theme.icon-small;
-            height: Theme.icon-small;
         }
     }
 }
@@ -500,4 +487,8 @@ export component PrintPage inherits Rectangle {
     objects-dialog := ExcludeObjectsDialog { }
 
     layer-pause-dialog := LayerPauseDialog { }
+
+    // A tap on a tool of the tool-to-gate map opens its dialog here, over the print page.
+    if Printer.has-mmu: ToolDialog { }
+    if Printer.has-mmu: ToolGateDialog { }
 }

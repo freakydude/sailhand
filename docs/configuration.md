@@ -394,8 +394,8 @@ slider (10–100 %) and **Off**. System → Settings → Display sets when the s
 idle and printing; both are **Never** by default.
 
 The next touch wakes the screen and does nothing else; touches in the next half second are ignored as well. The
-printer wakes it too: a print starts, ends, pauses or fails, Klipper shuts down, the connection drops or Klipper
-answers with an error (`!!`).
+printer wakes it too: a print starts, pauses, resumes, ends or fails, a macro shows a prompt, Klipper shuts down, the
+connection drops or Klipper answers with an error (`!!`).
 
 The backlight needs the udev rule `70-sailhand-backlight.rules` and the user in the group `video`. The installer sets
 up both; with a package add the user yourself:

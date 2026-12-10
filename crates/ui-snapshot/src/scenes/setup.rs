@@ -2,7 +2,7 @@
 //! shaper, and the hardware check, probe, load cell, bed tilt and endstop phase helpers. Their results come from the console, so each scene waits for the step's result line in the list.
 
 use crate::session::Session;
-use sailhand::{Actions, Printer};
+use sailhand::{Actions, MacroRunState, Printer};
 use sailhand_core::Command;
 use sailhand_core::sources::klipper::{Axis, ProbeKind, Setup};
 use slint::{ComponentHandle, Model};
@@ -85,7 +85,7 @@ fn probe(session: &mut Session, klipper: &Setup) -> Result<(), String> {
     home(session)?;
     session.open_setup("probe/probe_accuracy/");
     action(session, "probe_accuracy");
-    wait_for_result(session, "probe_accuracy")?;
+    wait_for_answer(session)?;
     session.capture("setup-probe-accuracy")?;
 
     if klipper.probe_kind.is_some_and(ProbeKind::has_xy_offset) {
@@ -111,13 +111,14 @@ fn load_cell_helper(session: &mut Session, target: &str, probe: bool) -> Result<
     let path = |step: &str| format!("load_cell/{step}/{target}");
     session.open_setup(&path("diagnose"));
     action(session, "load_cell_diagnose");
-    wait_for_result(session, "diagnose")?;
+    wait_for_answer(session)?;
     session.capture("setup-load-cell-diagnose")?;
 
     session.open_setup(&path("calibrate"));
     action(session, "load_cell_calibrate");
     wait_for_action(session, "load_cell_tare")?;
     action(session, "load_cell_tare");
+    wait_for_answer(session)?;
     input(session, "load_grams", CALIBRATION_WEIGHT_G);
     session.capture("setup-load-cell-calibrate")?;
     action(session, "load_cell_grams");
@@ -126,7 +127,7 @@ fn load_cell_helper(session: &mut Session, target: &str, probe: bool) -> Result<
     if probe {
         session.open_setup(&path("test_tap"));
         action(session, "test_tap");
-        wait_for_result(session, "test_tap")?;
+        wait_for_answer(session)?;
         session.capture("setup-load-cell-tap")?;
     }
     Ok(())
@@ -176,7 +177,7 @@ fn resonances(session: &mut Session) -> Result<(), String> {
     session.open_setup("resonances/accelerometer/");
     action(session, "query_accelerometer");
     action(session, "axes_noise");
-    wait_for_result(session, "accelerometer")?;
+    wait_for_answer(session)?;
     session.capture("setup-resonance-noise")?;
 
     session.service.send(Command::Home { x: true, y: true, z: true });
@@ -186,6 +187,15 @@ fn resonances(session: &mut Session) -> Result<(), String> {
     wait_for_result(session, "shaper")?;
     session.capture("setup-resonance-shaper")?;
     Ok(())
+}
+
+/// Pumps until the open step's last run has ended and Klipper's answer, which these steps show as it is, is there.
+fn wait_for_answer(session: &mut Session) -> Result<(), String> {
+    wait_for(session, "the answer of the run", |session| {
+        let printer = session.window.global::<Printer>();
+        let state = printer.get_setup_run().state;
+        matches!(state, MacroRunState::Done | MacroRunState::Failed) && printer.get_setup_answer().row_count() > 0
+    })
 }
 
 /// Pumps until the open step's value table has a row named `name`.

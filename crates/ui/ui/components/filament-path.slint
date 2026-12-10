@@ -109,6 +109,7 @@ export component FilamentPath inherits HorizontalLayout {
             width: Theme.icon-small;
             height: Theme.icon-large;
             image-fit: contain;
+            // not-a-jump: the direction the filament moves along the path
             source: root.direction < 0 ? Icons.ui-chevron-left : Icons.ui-chevron-right;
             colorize: Theme.accent;
             // The place stays, so the tube does not move when the filament starts or stops.

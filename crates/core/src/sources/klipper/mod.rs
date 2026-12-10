@@ -3,6 +3,7 @@
 
 mod bed_mesh;
 mod calibration;
+pub mod command_status;
 pub mod commands;
 mod devices;
 mod eddy;
@@ -20,6 +21,7 @@ mod macros;
 mod motion;
 pub mod moves;
 mod pending;
+pub mod replies;
 mod setup;
 mod setup_config;
 mod status;
@@ -33,7 +35,7 @@ pub use calibration::{
 pub use devices::{Fan, FanKind, Led, WhiteChannel, instance, is_hidden, is_led, white_channel};
 pub use eddy::{CentreOf, EddyOption, EddyProbe, EddyTap, TAP_HEIGHT_MM, centre_target, table_span, tap_height_fits};
 pub use exclude_object::{PrintObject, object_at};
-pub use extruder::ExtruderState;
+pub use extruder::{ExtruderLimits, ExtruderState};
 pub use fan_watch::FanWatch;
 pub use filament_sensors::{FilamentSensor, SensorOwner};
 pub use firmware_retraction::Retraction;

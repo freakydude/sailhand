@@ -1,0 +1,24 @@
+// Preview: Actions › Setup, the generic parts of a step: two actions (one asks first), two inputs (one empty),
+// two notes and a refused run with two answer lines.
+
+import { AppWindow } from "../app.slint";
+import { MacroRunState, Printer } from "../state.slint";
+import { Sample } from "sample.slint";
+
+export component SetupRunFailedPreview inherits AppWindow {
+    init => {
+        Sample.calibration();
+        Sample.z-height-steps();
+        Printer.setup-actions = [
+            { key: "probe_accuracy", label: "Probe accuracy", icon: "probe", enabled: true },
+            { key: "set_offset", label: "Set offset", icon: "set", enabled: true, confirm-title: "Set offset", confirm-text: "Writes the value into the configuration.", confirm-button: "Set" },
+        ];
+        Printer.setup-inputs = [
+            { key: "samples", label: "Samples", value: 10, shown: "10", min: 1, max: 50, decimals: 0 },
+            { key: "height", label: "Height", value: 0, shown: "", unit: "mm", min: 0, max: 5, decimals: 2 },
+        ];
+        Printer.setup-notes = ["Heat the nozzle first.", "The probe must be clean."];
+        Printer.setup-run = { state: MacroRunState.failed, script: "PROBE_ACCURACY SAMPLES=10", started: "14:02:11", duration: "", error: "Must home axis first: 0.000 0.000 0.000 [0.000]" };
+        Printer.setup-answer = ["PROBE_ACCURACY SAMPLES=10", "!! Must home axis first: 0.000 0.000 0.000 [0.000]"];
+    }
+}

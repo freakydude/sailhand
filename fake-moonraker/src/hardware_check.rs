@@ -75,14 +75,27 @@ pub fn endstops_status(queried: bool, eddy: bool) -> Value {
     json!({ "last_query": last_query })
 }
 
-/// `QUERY_PROBE` (pr l.75-83).
-pub fn query_probe(kind: ProbeKind) -> Result<String, CommandError> {
+/// `QUERY_PROBE` (pr l.75-83): the console line and the state `last_query` reports afterwards (pr l.82 `last_state`,
+/// l.72 `get_status`); the simulated switch is open.
+pub fn query_probe(kind: ProbeKind) -> Result<(String, bool), CommandError> {
     match kind {
         ProbeKind::Eddy { .. } | ProbeKind::LoadCell { .. } => {
             Err(CommandError::new("Probe does not support QUERY_PROBE"))
         }
-        ProbeKind::Switch { .. } => Ok("// probe: open".to_owned()),
+        ProbeKind::Switch { .. } => Ok(("// probe: open".to_owned(), false)),
     }
+}
+
+/// `probe.last_probe_position` before the first `PROBE`: `gcode.Coord((0., 0., 0.))` (pr l.52), which pads to four values
+/// (`klippy/gcode.py` l.11-16).
+pub const INITIAL_PROBE_POSITION: [f64; 4] = [0.0; 4];
+
+/// What `PROBE` leaves behind: the console lines and `last_probe_position`, `Coord((bed_x, bed_y, bed_z))` (pr l.90-92;
+/// the same numbers as the `Result:` line, pr l.87-88).
+#[derive(Debug)]
+pub struct ProbeOutcome {
+    pub lines: Vec<String>,
+    pub position: [f64; 4],
 }
 
 /// The result of one probing (mp l.18-22 `create_probe_result`; the contact height itself is made up): `bed_x = x + x_offset`,
@@ -132,14 +145,15 @@ pub fn probe_accuracy_end_z(samples: i64, z_offset: f64) -> f64 {
 
 /// `PROBE` (pr l.85-91 and the report l.372-375): the single probing and its two lines (checked 2026-12-08: both are
 /// printed, `_probe` first, then `cmd_PROBE`).
-pub fn probe(kind: ProbeKind, homed: [bool; 3], position: [f64; 4]) -> Result<Vec<String>, CommandError> {
+pub fn probe(kind: ProbeKind, homed: [bool; 3], position: [f64; 4]) -> Result<ProbeOutcome, CommandError> {
     check_can_probe(kind, homed)?;
     let result = sample(kind, position, 0);
-    Ok(vec![
+    let lines = vec![
         report_line(&result),
         // pr l.87-88
         format!("// Result: at {:.3},{:.3} estimate contact at z={:.6}", result.bed_x, result.bed_y, result.bed_z),
-    ])
+    ];
+    Ok(ProbeOutcome { lines, position: [result.bed_x, result.bed_y, result.bed_z, 0.0] })
 }
 
 /// `PROBE_ACCURACY [SAMPLES=]` (pr l.124-169): the header comes first, then the checks of the first probing, then the
@@ -215,14 +229,16 @@ mod tests {
 
     #[test]
     fn query_probe_works_on_a_switch_probe_only() {
-        assert_eq!(query_probe(SWITCH).unwrap(), "// probe: open");
+        assert_eq!(query_probe(SWITCH).unwrap(), ("// probe: open".to_owned(), false));
         assert_eq!(query_probe(EDDY).unwrap_err().message(), "Probe does not support QUERY_PROBE");
     }
 
     #[test]
     fn probe_needs_z_homed_and_reports_the_probe_position() {
         assert_eq!(probe(SWITCH, [true, true, false], POSITION).unwrap_err().message(), "Must home before probe");
-        let lines = probe(SWITCH, HOMED, POSITION).unwrap();
+        let outcome = probe(SWITCH, HOMED, POSITION).unwrap();
+        let lines = outcome.lines;
+        assert_eq!(outcome.position, [173.0, 127.5, 0.0125, 0.0], "the status holds the numbers of the text");
         assert_eq!(lines[0], "// probe: at 173.000,127.500 bed will contact at z=0.012500");
         assert_eq!(lines[1], "// Result: at 173.000,127.500 estimate contact at z=0.012500");
         let uncalibrated = ProbeKind::Eddy { x_offset: -21.0, y_offset: 0.0, calibrated: false };

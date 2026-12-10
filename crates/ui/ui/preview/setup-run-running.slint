@@ -1,0 +1,23 @@
+// Preview: Actions › Setup, a step with one input while its run goes on: Klipper's two newest answer lines beside the
+// field (wording of `load_cell.py` l.231-232), two actions, two notes.
+
+import { AppWindow } from "../app.slint";
+import { MacroRunState, Printer } from "../state.slint";
+import { Sample } from "sample.slint";
+
+export component SetupRunRunningPreview inherits AppWindow {
+    init => {
+        Sample.calibration();
+        Sample.z-height-steps();
+        Printer.setup-actions = [
+            { key: "probe_accuracy", label: "Probe accuracy", icon: "probe", enabled: true },
+            { key: "set_offset", label: "Set offset", icon: "set", enabled: true, confirm-title: "Set offset", confirm-text: "Writes the value into the configuration.", confirm-button: "Set" },
+        ];
+        Printer.setup-inputs = [
+            { key: "load_grams", label: "Known weight", value: 500, shown: "500", unit: "g", min: 50, max: 25000, decimals: 0 },
+        ];
+        Printer.setup-notes = ["Heat the nozzle first.", "The probe must be clean."];
+        Printer.setup-run = { state: MacroRunState.running, script: "TARE", started: "14:02:11", duration: "", error: "" };
+        Printer.setup-answer = ["Load cell tare value: 4.01% (123456)", "Now apply a known force to the load cell and enter the force value with:", "CALIBRATE GRAMS=nnn"];
+    }
+}

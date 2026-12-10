@@ -330,6 +330,9 @@ pub enum AfcCommand {
     /// `FAKE_AFC_ERROR [LANE=]`: test hook of the fake, not in AFC. AFC goes into its error state; with `LANE` as
     /// after a load that stopped between hub and toolhead (the lane's filament past the hub, nothing in the toolhead).
     FakeError { lane: Option<String> },
+    /// `FAKE_AFC_INSERT LANE=`: test hook of the fake, not in AFC. A user pushes filament into the empty lane `LANE`;
+    /// AFC's prep sensor callback loads it (`AFC_lane.py` L1379-1498 `prep_callback`).
+    FakeInsert { lane: Option<String> },
 }
 
 /// `SET_VELOCITY_LIMIT`; every value is optional, as in Klipper.

@@ -94,12 +94,6 @@ pub fn mesh_deviation(millimetres: f64) -> String {
     quantity(millimetres, LENGTH, Fit::width(4, 0.001))
 }
 
-/// A share of a sensor's range in percent: two decimals from 0.1 %, four below (`4.01 %`, `0.0052 %`).
-pub fn range_share(percent: f64) -> String {
-    let decimals = if percent.abs() >= 0.1 { 2 } else { 4 };
-    format!("{percent:.decimals$} %")
-}
-
 /// A nozzle diameter as given (`0.4 mm`, `0.25 mm`).
 pub fn nozzle_diameter(millimetres: f64) -> String {
     format!("{millimetres} mm")
@@ -298,8 +292,6 @@ mod tests {
         assert_eq!(encoder_headroom(7.5, 12.0), "7.5 / 12.0 mm");
         assert_eq!(mesh_deviation(0.1234), "0.123 mm");
         assert_eq!(nozzle_diameter(0.25), "0.25 mm");
-        assert_eq!(range_share(4.014), "4.01 %");
-        assert_eq!(range_share(0.00524), "0.0052 %");
         assert_eq!(job_name("parts/Voron Cube.gcode"), "Voron Cube");
         assert_eq!(job_name("plain"), "plain");
     }

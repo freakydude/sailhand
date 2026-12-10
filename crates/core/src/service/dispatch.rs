@@ -6,6 +6,7 @@ use super::{Event, LONG_COMMAND, NEXT_COMMAND_ID};
 use crate::commands::{Command, CommandError};
 use crate::moonraker::{Call, CallError, PendingCall};
 use crate::sources::PrinterStatus;
+use crate::sources::klipper::command_status;
 use crate::sources::moonraker_server::gcode_store::{ConsoleKind, ConsoleLine};
 use crate::sources::moonraker_server::wled;
 use serde_json::Value;
@@ -131,8 +132,9 @@ impl Session<'_> {
     fn start_macro_run(&self, call: &Call) -> MacroRunAnswer {
         let id = NEXT_COMMAND_ID.fetch_add(1, Ordering::Relaxed);
         let script = gcode_script(call).unwrap_or_default().to_owned();
+        let status_query = command_status::query_after(&script);
         self.outputs.event(Event::MacroRunStarted { id, script, time: unix_now() });
-        MacroRunAnswer { id, answers: self.run_answers.clone() }
+        MacroRunAnswer { id, status_query, answers: self.run_answers.clone() }
     }
 
     /// Reports a command that is not carried out, and why.
@@ -201,6 +203,7 @@ fn unix_now() -> f64 {
 /// Where the answer of a macro run goes: back to the session loop, which ends the run after the responses before it.
 pub(super) struct MacroRunAnswer {
     id: u64,
+    status_query: Option<Value>,
     answers: mpsc::UnboundedSender<RunAnswer>,
 }
 
@@ -213,7 +216,8 @@ impl MacroRunAnswer {
             CallError::Closed => CommandError::ConnectionClosed.to_string(),
             CallError::TimedOut => error.to_string(),
         });
-        let answer = RunAnswer { id: self.id, error, time: unix_now() };
+        let status_query = if error.is_none() { self.status_query } else { None };
+        let answer = RunAnswer { id: self.id, error, time: unix_now(), status_query, status: None };
         let unsent = if closed { Some(answer) } else { self.answers.send(answer).err().map(|unsent| unsent.0) };
         if let Some(answer) = unsent {
             let _ = events.send(answer.into_event());
@@ -226,10 +230,13 @@ pub(super) struct RunAnswer {
     id: u64,
     error: Option<String>,
     time: f64,
+    /// What to ask for once the run has finished well (`printer.objects.query` parameters).
+    pub(super) status_query: Option<Value>,
+    pub(super) status: Option<Value>,
 }
 
 impl RunAnswer {
     pub(super) fn into_event(self) -> Event {
-        Event::MacroRunEnded { id: self.id, error: self.error, time: self.time }
+        Event::MacroRunEnded { id: self.id, error: self.error, time: self.time, status: self.status }
     }
 }

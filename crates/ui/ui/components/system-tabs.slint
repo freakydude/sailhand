@@ -20,6 +20,8 @@ component SystemTab inherits TabButton {
 // The pages around it have their own padding.
 export component SystemTabs inherits TabBar {
     inset: 0px;
+    // Every system page shows these tabs: the page that creates them is the one the System entry leads back to.
+    init => { Navigation.last-system-page = Navigation.page; }
     SystemTab { page: Page.system; icon: Icons.system-host; label: @tr("Machine"); }
     if Printer.has-update-manager: SystemTab {
         page: Page.updates;

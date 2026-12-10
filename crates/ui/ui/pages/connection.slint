@@ -2,7 +2,7 @@
 
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { Actions, Confirm, Navigation, Page, Place, Printer, Severity } from "../state.slint";
+import { Actions, Confirm, Place, Printer, Severity } from "../state.slint";
 import { StateIcons } from "../state-icons.slint";
 import { ButtonKind, IconButton } from "../components/controls.slint";
 import { Highlight } from "../components/jump.slint";
@@ -145,20 +145,6 @@ export component ConnectionPage inherits Rectangle {
                 align-start: true;
                 kind: ButtonKind.accent;
                 clicked => { Confirm.ask(@tr("Firmware restart"), @tr("Restarts Klipper and resets all MCUs, e.g. after a firmware update or an MCU error."), "firmware-restart", "", false); }
-            }
-            IconButton {
-                icon: Icons.nav-printer;
-                text: @tr("Printers");
-                horizontal: true;
-                align-start: true;
-                clicked => { Navigation.page = Page.printers; }
-            }
-            IconButton {
-                icon: Icons.nav-settings;
-                text: @tr("Settings");
-                horizontal: true;
-                align-start: true;
-                clicked => { Navigation.page = Page.settings; }
             }
         }
     }

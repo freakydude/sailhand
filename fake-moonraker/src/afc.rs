@@ -541,6 +541,7 @@ impl Afc {
                 Ok(())
             }
             AfcCommand::FakeError { lane } => self.fake_error(lane.as_deref()),
+            AfcCommand::FakeInsert { lane } => self.fake_insert(lane.as_deref(), printing),
         }
     }
 
@@ -618,6 +619,45 @@ impl Afc {
             self.lanes[index].loaded_to_hub = true;
         }
         self.error = true;
+        Ok(())
+    }
+
+    /// The test hook `FAKE_AFC_INSERT LANE=` (not in AFC): a user pushes filament into the empty lane, which sets the
+    /// prep sensor, so `AFCLane.prep_callback` (`AFC_lane.py` L1379-1498, AFC 9d18ca2) runs. The fake does it in one
+    /// step, as it simulates no AFC move over time.
+    /// - Printing: AFC's error `Cannot load <lane> spool while printer is actively moving or homing` (L1438-1442,
+    ///   `AFC_error(..., False)`, no pause); the lane stays as it was. The fake only knows `printing`, not moving
+    ///   or homing, and no other lane with `prep_active`.
+    /// - Lane not empty (prep already set): the callback would not load (L1426-1428 needs the load sensor false;
+    ///   with both set L1488-1496 reports an error). The fake only answers a fake-only error text.
+    /// - Otherwise `prep_load` moves until the load sensor triggers (`AFC_BoxTurtle.py` L636-666), `status` is
+    ///   `None` (L1451), `prep_post_load` sets `loaded_to_hub` if the lane's hub is no direct hub and `load_to_hub`
+    ///   is on (`AFC_BoxTurtle.py` L668-687; global default true, `AFC.py` L305), then `set_loaded` (L1790-1798)
+    ///   sets status `Loaded` and `_set_values` (`AFC_spool.py` L1612-1640) gives a lane without spool and colour
+    ///   the default material and 1000 g (the fake has no `remember_spool` and no `next_spool_id`). `prep` and `load`
+    ///   are true, `get_filament_status` (`AFC_functions.py` L711-718) reports `Ready`.
+    /// - Assumption: a lane on the direct hub of a tool changer (`afc-toolchanger`) gets the same plain state change
+    ///   with `loaded_to_hub` false; AFC's `direct_load` hub would run `TOOL_LOAD` itself (L1456-1471), but the
+    ///   behaviour of the U1 unit's `prep_load` is not traced.
+    fn fake_insert(&mut self, lane: Option<&str>, printing: bool) -> Result<(), CommandError> {
+        let index = self.mux_lane(lane)?;
+        let lane = &mut self.lanes[index];
+        if lane.loaded {
+            return Err(CommandError::new(format!("FAKE_AFC_INSERT: '{}' already has filament", lane.name)));
+        }
+        if printing {
+            return Err(CommandError::new(format!(
+                "Cannot load {} spool while printer is actively moving or homing",
+                lane.name
+            )));
+        }
+        lane.loaded = true;
+        lane.loaded_to_hub = lane.hub != DIRECT_HUB;
+        lane.status = LANE_LOADED;
+        if lane.spool_id.is_none() && lane.color.is_empty() {
+            lane.material = DEFAULT_MATERIAL_TYPE.to_owned();
+            lane.weight = DEFAULT_LANE_WEIGHT;
+        }
         Ok(())
     }
 
@@ -1396,6 +1436,62 @@ mod tests {
         assert_eq!(bypass(&afc), (json!(true), json!(true)));
         afc.set_virtual_bypass(false);
         assert_eq!(bypass(&afc), (json!(false), json!(false)));
+    }
+
+    fn insert(lane: &str) -> AfcCommand {
+        AfcCommand::FakeInsert { lane: Some(lane.into()) }
+    }
+
+    #[test]
+    fn an_empty_lane_is_filled_by_the_insert_hook() {
+        let mut afc = box_turtle();
+        assert_eq!(lane(&afc, "lane4")["filament_status"], "Not Ready");
+
+        run(&mut afc, insert("lane4")).unwrap();
+
+        let filled = lane(&afc, "lane4");
+        assert_eq!(filled["prep"], true);
+        assert_eq!(filled["load"], true);
+        assert_eq!(filled["filament_status"], "Ready");
+        assert_eq!(filled["loaded_to_hub"], true);
+        assert_eq!(filled["status"], "Loaded");
+        assert_eq!(filled["tool_loaded"], false);
+        assert_eq!(filled["material"], DEFAULT_MATERIAL_TYPE);
+        assert_eq!(filled["weight"], 1000.0);
+        let sensors = afc.status();
+        assert_eq!(sensors["filament_switch_sensor lane4_prep"]["filament_detected"], true);
+        assert_eq!(sensors["filament_switch_sensor lane4_load"]["filament_detected"], true);
+    }
+
+    #[test]
+    fn the_insert_hook_fills_the_empty_lane_of_a_tool_changer_without_a_hub() {
+        let mut afc = prepped(AfcLayout::Toolchanger, false);
+        run(&mut afc, insert("e3")).unwrap();
+        let filled = afc.status()["AFC_lane e3"].clone();
+        assert_eq!(filled["filament_status"], "Ready");
+        assert_eq!(filled["status"], "Loaded");
+        assert_eq!(filled["loaded_to_hub"], false);
+    }
+
+    #[test]
+    fn the_insert_hook_refuses_while_printing_and_for_a_bad_lane() {
+        let mut afc = box_turtle();
+        let refused = afc.apply(insert("lane4"), true, true).unwrap_err();
+        assert_eq!(refused.message(), "Cannot load lane4 spool while printer is actively moving or homing");
+        assert_eq!(lane(&afc, "lane4")["load"], false);
+        assert_eq!(lane(&afc, "lane4")["status"], "None");
+
+        let unknown = run(&mut afc, insert("lane9")).unwrap_err();
+        assert!(unknown.contains("lane9"), "{unknown}");
+        assert!(run(&mut afc, AfcCommand::FakeInsert { lane: None }).is_err());
+    }
+
+    #[test]
+    fn the_insert_hook_leaves_a_filled_lane_alone() {
+        let mut afc = box_turtle();
+        let before = lane(&afc, "lane1");
+        assert_eq!(run(&mut afc, insert("lane1")), Err("FAKE_AFC_INSERT: 'lane1' already has filament".into()));
+        assert_eq!(lane(&afc, "lane1"), before);
     }
 
     #[test]

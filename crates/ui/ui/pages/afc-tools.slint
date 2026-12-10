@@ -80,7 +80,7 @@ export component AfcToolsTab inherits Rectangle {
                 font-size: Theme.font-small;
                 vertical-alignment: center;
             }
-            IconButton {
+            if Printer.afc-can-reset-tool-map: IconButton {
                 width: 112px;
                 height: Theme.touch;
                 icon: Icons.ui-reset;

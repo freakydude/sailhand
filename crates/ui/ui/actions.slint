@@ -51,6 +51,8 @@ export global Actions {
     callback calibrate-bed-mesh();
     // A button of the open Setup step that the core added (`Printer.setup-actions`), by its key.
     callback setup-action(key: string);
+    // The open Setup step's last run leads into the console (`Printer.setup-run`); the page switches in Slint.
+    callback show-setup-run-in-console();
     // A number typed for the open Setup step (`Printer.setup-inputs`), by its key.
     callback setup-input(key: string, value: float);
     callback load-bed-mesh(string);
@@ -74,6 +76,10 @@ export global Actions {
     callback abort-calibration();
     callback set-speed-factor(float);
     callback extrude(float, float);
+    // Extrude (negative: retract) with the extruder of a docked head: its section name, length, speed.
+    callback extrude-docked-head(string, float, float);
+    // Make this Klipper extruder the active one.
+    callback activate-extruder(string);
     callback load-filament();
     callback unload-filament();
     callback run-macro(string);

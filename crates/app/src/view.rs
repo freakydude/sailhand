@@ -11,13 +11,12 @@ use sailhand_core::domain::lane_filament::Remaining;
 use sailhand_core::domain::machine_tree;
 use sailhand_core::domain::pause::{Interruption, InterruptionFact};
 use sailhand_core::domain::print_hints::PrintHint;
-use sailhand_core::sources::PrinterStatus;
 use sailhand_core::sources::happy_hare::{
     BufferSides, Emphasis, EncoderHeadroom, FlowGuardState, FlowGuardStatement, GateAvailability, LoadedFilament,
     ServoPosition, SyncFeedbackState,
 };
 use sailhand_core::sources::klipper::tuning::TuningRange;
-use sailhand_core::sources::klipper::{FanKind, Heater, PrintJob, PrintState, label};
+use sailhand_core::sources::klipper::{FanKind, PrintJob, PrintState, label};
 use sailhand_core::sources::mainsail_config::{self, PlannedLayerPause};
 use sailhand_core::sources::moonraker_server::files::FileMetadata;
 use sailhand_core::sources::moonraker_server::history::{FinishedJob, JobOutcome, LastPrint};
@@ -243,17 +242,6 @@ fn fact_text(fact: &InterruptionFact) -> String {
             }
         }
     }
-}
-
-/// The nozzle to offer heating for while a pause states it is too cold and no target would reach the minimum.
-/// A target at or above the minimum is already heating; nothing to offer then.
-pub fn heat_offer<'a>(interruption: &Interruption, status: &'a PrinterStatus) -> Option<&'a Heater> {
-    interruption.facts.iter().find_map(|fact| match fact {
-        InterruptionFact::NozzleCold { heater, target, min_extrude, .. } if target < min_extrude => {
-            status.heater(heater)
-        }
-        _ => None,
-    })
 }
 
 /// `Layer 50 · 10.00 mm`, or the part that is known.
@@ -871,24 +859,6 @@ mod tests {
         assert_eq!(fact_text(&cold_nozzle(0)), "Extruder1 48 °C, extrudes from 170 °C");
         assert_eq!(fact_text(&cold_nozzle(169)), "Extruder1 48 °C, extrudes from 170 °C");
         assert_eq!(fact_text(&cold_nozzle(215)), "Extruder1 48 °C, heating to 215 °C");
-    }
-
-    #[test]
-    fn heating_is_offered_only_while_the_target_stays_below_the_minimum() {
-        let status = PrinterStatus {
-            heaters: vec![Heater { object: "extruder1".into(), ..Heater::default() }],
-            ..PrinterStatus::default()
-        };
-        let offer = |target| heat_offer(&Interruption { failed: false, facts: vec![cold_nozzle(target)] }, &status);
-
-        assert_eq!(offer(0).map(|heater| heater.object.as_str()), Some("extruder1"));
-        assert!(offer(215).is_none());
-        let none = Interruption { failed: false, facts: Vec::new() };
-        assert!(heat_offer(&none, &status).is_none());
-        assert!(
-            heat_offer(&Interruption { failed: false, facts: vec![cold_nozzle(0)] }, &PrinterStatus::default())
-                .is_none()
-        );
     }
 
     #[test]

@@ -14,7 +14,7 @@ export component CalibrationDialog inherits Scrim {
     // Closed here; stays hidden until Klipper reports the end of the mode or the printer is back.
     property <bool> closing;
     property <bool> ready: Printer.ready;
-    property <int> dismissals: Dialogs.dismissals;
+    property <int> dismissals: Dialogs.mode-dismissals;
     visible: root.mode != "" && !root.closing;
 
     changed dismissals => {

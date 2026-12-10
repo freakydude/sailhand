@@ -224,6 +224,19 @@ pub enum Command {
         length: f64,
         speed: f64,
     },
+    /// [`Command::Extrude`] with the extruder of a docked head of viesturz's tool changer or KTC-easy; the head stays
+    /// in its dock (see [`crate::domain::heads::docked_extrude`]). `head` is the section name
+    /// ([`HeadRow::name`](crate::domain::heads::HeadRow::name)).
+    ExtrudeDockedHead {
+        head: String,
+        length: f64,
+        speed: f64,
+    },
+    /// Makes `extruder` the one Klipper moves (`ACTIVATE_EXTRUDER`), as after a docked extrusion that failed halfway
+    /// ([`crate::domain::heads::ChangerNote::ExtruderMismatch`]).
+    ActivateExtruder {
+        extruder: String,
+    },
     /// Loads or unloads with what the printer has: Happy Hare, else the macros `LOAD_FILAMENT`/`UNLOAD_FILAMENT`.
     LoadFilament,
     UnloadFilament,
@@ -471,6 +484,7 @@ impl Command {
             Self::ScrewAdjusted => run_gcode(klipper::ADJUSTED),
             Self::AbortCalibration => run_gcode(klipper::ABORT),
             Self::Extrude { length, speed } => run_gcode(klipper::extrude(*length, *speed)),
+            Self::ActivateExtruder { extruder } => run_gcode(klipper::activate_extruder(extruder)?),
             Self::RunMacro { name } => run_gcode(name.clone()),
             Self::RunGcode { script } | Self::SetupScript { script, .. } => run_gcode(script.clone()),
             Self::ExcludeObject { name } => run_gcode(klipper::exclude_object(name)?),
@@ -535,6 +549,7 @@ impl Command {
             | Self::SetGateFilament { .. }
             | Self::SetEndlessSpoolGroup { .. }
             | Self::DropHead
+            | Self::ExtrudeDockedHead { .. }
             | Self::LoadLane { .. }
             | Self::UnloadLane { .. }
             | Self::EjectLane { .. }
@@ -661,6 +676,8 @@ impl Command {
                 | Self::AdjustBedScrews
                 | Self::SetupScript { effect: SetupEffect::Moves | SetupEffect::Extrudes, .. }
                 | Self::Extrude { .. }
+                | Self::ExtrudeDockedHead { .. }
+                | Self::ActivateExtruder { .. }
                 | Self::LoadFilament
                 | Self::UnloadFilament
                 | Self::MmuSelectGate { .. }

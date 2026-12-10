@@ -3,7 +3,7 @@
 use crate::sources::ObjectStore;
 use crate::sources::fields::{flag, number};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The extruder Klipper starts with, and the one a printer without a reported active extruder has.
 pub(super) const MAIN_EXTRUDER: &str = "extruder";
@@ -26,6 +26,25 @@ pub struct ExtruderState {
     /// Configured `max_extrude_only_distance` in mm of the active extruder: Klipper refuses longer moves of the
     /// extruder alone.
     pub max_extrude_only_mm: Option<f64>,
+    /// Every extruder section by name, the active one included: what an extruder that is not active would need to
+    /// move alone (a docked head's, `docs/multi-tool.md` D8).
+    pub extruders: BTreeMap<String, ExtruderLimits>,
+}
+
+/// What decides whether an extruder may move alone.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ExtruderLimits {
+    /// `extruder<n>.can_extrude`: the heater is at its `min_extrude_temp` (klippy/extras/heaters.py).
+    pub can_extrude: bool,
+    /// Configured `max_extrude_only_distance` in mm; `None` while the configuration is unknown.
+    pub max_extrude_only_mm: Option<f64>,
+}
+
+impl ExtruderLimits {
+    /// Klipper's limit for extruding alone in mm (its default while the configuration is unknown).
+    pub fn extrude_limit(&self) -> f64 {
+        self.max_extrude_only_mm.unwrap_or(DEFAULT_MAX_EXTRUDE_ONLY_MM)
+    }
 }
 
 impl ExtruderState {
@@ -57,6 +76,11 @@ impl ExtruderState {
         }
         std::iter::once(limit).chain(configured.iter().copied()).collect()
     }
+
+    /// The limits of the extruder `name`; cold and at Klipper's default limit where nothing is reported of it.
+    pub fn limits_of(&self, name: &str) -> ExtruderLimits {
+        self.extruders.get(name).copied().unwrap_or_default()
+    }
 }
 
 /// The state of the extruder `toolhead` names as active; `settings` is `configfile.settings` (all configured sections).
@@ -75,6 +99,7 @@ pub(super) fn read_extruder(store: &ObjectStore) -> ExtruderState {
         .filter(|(name, _)| is_extruder_section(name))
         .filter_map(|(name, section)| Some((name.clone(), section.get("filament_diameter")?.as_f64()?)))
         .collect();
+    let extruders = extruder_limits(store, settings);
     ExtruderState {
         pressure_advance: number(extruder, "pressure_advance"),
         smooth_time: number(extruder, "smooth_time"),
@@ -84,7 +109,28 @@ pub(super) fn read_extruder(store: &ObjectStore) -> ExtruderState {
         max_extrude_only_mm: configuration
             .and_then(|section| section.get("max_extrude_only_distance"))
             .and_then(Value::as_f64),
+        extruders,
     }
+}
+
+/// The limits of every extruder Klipper reports as an object or configures as a section.
+fn extruder_limits(store: &ObjectStore, settings: Option<&Value>) -> BTreeMap<String, ExtruderLimits> {
+    let sections = settings.and_then(Value::as_object).into_iter().flat_map(|sections| sections.keys());
+    let names: BTreeSet<&str> =
+        store.names().chain(sections.map(String::as_str)).filter(|name| is_extruder_section(name)).collect();
+    names
+        .into_iter()
+        .map(|name| {
+            let limits = ExtruderLimits {
+                can_extrude: store.object(name).is_some_and(|extruder| flag(extruder, "can_extrude")),
+                max_extrude_only_mm: settings
+                    .and_then(|settings| settings.get(name))
+                    .and_then(|section| section.get("max_extrude_only_distance"))
+                    .and_then(Value::as_f64),
+            };
+            (name.to_owned(), limits)
+        })
+        .collect()
 }
 
 /// `extruder` or `extruder<n>`.
@@ -137,6 +183,33 @@ mod tests {
         assert_eq!((extruder.pressure_advance, extruder.smooth_time), (0.06, 0.02));
         assert!(!extruder.can_extrude);
         assert_eq!(extruder.max_extrude_only_mm, Some(150.0));
+    }
+
+    #[test]
+    fn every_extruder_has_its_own_limits_beside_the_active_one() {
+        let status = status(json!({
+            "toolhead": { "extruder": "extruder" },
+            "extruder": { "can_extrude": true },
+            "extruder1": { "can_extrude": false },
+            "extruder2": { "can_extrude": true },
+            "extruder_stepper belt": { "can_extrude": true },
+            "configfile": { "settings": {
+                "extruder": { "max_extrude_only_distance": 100.0 },
+                "extruder1": { "max_extrude_only_distance": 150.0 },
+                "extruder3": { "max_extrude_only_distance": 30.0 }
+            } }
+        }));
+
+        let extruder = &status.extruder;
+        assert_eq!(extruder.extruders.keys().collect::<Vec<_>>(), ["extruder", "extruder1", "extruder2", "extruder3"]);
+        assert_eq!(
+            extruder.limits_of("extruder1"),
+            ExtruderLimits { can_extrude: false, max_extrude_only_mm: Some(150.0) }
+        );
+        assert!(extruder.limits_of("extruder2").can_extrude);
+        assert_eq!(extruder.limits_of("extruder2").extrude_limit(), DEFAULT_MAX_EXTRUDE_ONLY_MM);
+        assert!(!extruder.limits_of("extruder3").can_extrude, "configured but not reported is cold");
+        assert_eq!(extruder.limits_of("extruder9"), ExtruderLimits::default());
     }
 
     #[test]

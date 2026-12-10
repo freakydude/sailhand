@@ -1,6 +1,7 @@
 //! Turns the intents of [`Command`] into the commands a printer needs, area by area.
 
 mod calibration;
+mod docked_head;
 mod filament;
 mod heating;
 mod lanes;
@@ -43,6 +44,7 @@ impl Command {
             Self::ToggleLight { light } => lighting::toggle(sources, status, &light)?,
             Self::LoadFilament => filament::load(sources, status)?,
             Self::UnloadFilament => filament::unload(sources, status)?,
+            Self::ExtrudeDockedHead { head, length, speed } => docked_head::extrude(status, &head, length, speed)?,
             Self::DropHead => {
                 let script = heads::drop_command(setup, status).ok_or(CommandError::NoDropCommand)?;
                 vec![Self::RunGcode { script: script.to_owned() }]
@@ -56,7 +58,7 @@ impl Command {
             Self::EjectLane { lane } => lanes::eject(status, lane)?,
             Self::AssignGateSpool { gate, spool_id } => mmu::assign_gate_spool(status, gate, spool_id)?,
             Self::AssignLaneSpool { lane: LaneId::Head(name), spool_id } => {
-                assign_tool_spool(sources, status, lanes::head_tool(status, &name)?, spool_id)?
+                assign_tool_spool(sources, status, lanes::head_tool(setup, status, &name)?, spool_id)?
             }
             Self::AssignLaneSpool { lane, spool_id } => lanes::assign_spool(status, lane, spool_id)?,
             Self::RefreshLaneSpool { lane } => lanes::refresh_spool(status, lane)?,

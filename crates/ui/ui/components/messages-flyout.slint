@@ -6,6 +6,7 @@ import { Icons } from "../icons.slint";
 import { Actions, Navigation, Printer } from "../state.slint";
 import { FlyoutPanel, IconButton, ScrollList } from "controls.slint";
 import { DialogHeader } from "dialog.slint";
+import { JumpArrow } from "jump.slint";
 
 component SectionHeading inherits Text {
     overflow: elide;
@@ -123,10 +124,7 @@ export component MessagesFlyout inherits Rectangle {
                             font-size: Theme.font-small;
                             vertical-alignment: center;
                         }
-                        Image {
-                            source: Icons.ui-chevron-right;
-                            colorize: Theme.muted;
-                            width: Theme.icon-small;
+                        JumpArrow {
                             height: root.line-band;
                             image-fit: contain;
                         }

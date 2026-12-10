@@ -217,6 +217,28 @@ The tree only says what is there; commands stay with the source that carries the
   the source provides, so the UI shows a button only on nodes that have one.
 - What happens inside these commands (docking, offsets, purging, parking) is the macro's business and is not
   modelled.
+- **A control exists only where its command does** (decided 2026-12-10). A missing capability hides the control; a
+  control is disabled, with a short hint, only for a passing state (print running, cold nozzle, changer not ready,
+  head docked).
+- **How a command is known to exist:** a source's object stands for the commands that source registers itself (read
+  in its code). A single command is looked up in `printer.gcode.help` only where a version or the configuration can
+  take it away (`UNSELECT_TOOL` without `require_tool_present`, `AFC_UNSELECT_TOOL`, `AFC_RESET_MAPPING` with its
+  older name). A macro by convention counts by its exact name in the object list. The help list is asked at `ready`;
+  AFC registers its `T<n>` later, in its PREP.
+- **Read in the sources (2026-12-10):**
+  - AFC registers `AFC_RESET_MAPPING` at config load (AFC `9d18ca2` `AFC.py:374` → `AFC_spool.py:138`), so it is in the
+    list asked at `ready`. On 2026-08-15 it replaced `RESET_AFC_MAPPING` (`CHANGELOG.md:339-340`); the old name is no
+    alias. "Reset tools" is hidden when the list names neither. Without a list, Sailhand sends the current name.
+  - Happy Hare does not register `T<n>` in its code. They are `gcode_macro T<n>` from the installed configuration
+    (Happy Hare `c096ee2` `config/base/mmu_macro_vars.cfg:58-60`), and a user can remove them. So "Run T<n>" on the
+    Tools tab of Happy Hare is shown only for a `T<n>` the list has.
+  - viesturz registers `T<n>` itself for every head with a `tool_number` (`tool.py:150-163`; its `toolchanger.md`:
+    "When set, creates the T<n> macro"), and that number is the one Sailhand shows. AFC creates `T<n>` from its tool
+    map. Their "Run T<n>" and a pick-up through `T<n>` are not checked. Only a pick-up whose number comes from a
+    Happy Hare tool map is checked.
+  - The user documentation says nothing against these findings. It confirms `AFC_RESET_MAPPING RUNOUT=no` (AFC docs,
+    "Lane mapping") and that `SAVE_GCODE_STATE` keeps M221 and the E position (Klipper G-Codes). The rest is
+    documented only in the code.
 
 ## Overrides (the last resort)
 
@@ -228,7 +250,9 @@ never needed for setups the detection covers:
 2. **Sailhand macros by convention**: if the printer defines, say, `SAILHAND_SELECT_TOOL` or
    `SAILHAND_PARK`, Sailhand calls them instead of the source's command, as it already does with
    `LOAD_FILAMENT` (`macro_conventions.rs`). That is the hook for experiments and new hardware that no source knows
-   yet. Names and parameters to be defined once a real case needs them.
+   yet. Names and parameters to be defined once a real case needs them, together with what the macro leaves to read
+   afterwards: without such a state the UI could only show that the command ran. They are an offer, never a
+   requirement; a printer without them loses nothing the detection covers.
 
 ## Status
 
@@ -751,8 +775,61 @@ always shows what is mounted. No chip, no picker, no "viewed head" that differs 
 | IDEX | Lanes, T0, T1 (both while copy/mirror) | Heads per carriage, … |
 | INDX | Lanes, Nozzle | Nozzles, … |
 
-**Later: loading into a docked head** (decided to do, not in the first step). Klipper allows it: any extruder heats,
-`ACTIVATE_EXTRUDER` switches the extruder without moving the head. Read in the sources (2026-12-06):
+**Loading into a docked head** (decided 2026-12-10, package 6c; plan in the project notes). Each source decides,
+in the order Happy Hare, AFC, then viesturz/KTC-easy. Where a source has no way, the control is hidden.
+
+- **Happy Hare: not offered.** Happy Hare never changes heads. It does load a unit whose extruder is not the active
+  one, and heats that unit's extruder (Happy Hare `c096ee2` `mmu_controller.py:3186-3205`). But its cold-extrusion
+  check and its stepper lock use the active extruder (`mmu_controller.py:576`, `mmu_filament_movement.py:1792, 3231,
+  3323`). Nothing shows that such a load is safe. A gate of a docked head keeps "T1 is not mounted" and "Pick up T1".
+- **AFC with its own tool changer: AFC's way, which picks the head up.** `TOOL_LOAD` and `CHANGE_TOOL` swap to the
+  lane's head first (AFC `9d18ca2` `AFC.py:1764-1766` → `AFC_Toolchanger.py:204-272`, `SELECT_TOOL` or
+  `custom_tool_swap`). Then they heat the lane's own extruder and load. The head that was mounted is docked with its
+  filament left in (`AFC.py:2261-2301`), and `TOOL_LOAD` refuses only a lane that is already loaded. AFC never loads
+  into a head in its dock. So "Load" on such a lane is enabled and sends the same `CHANGE_TOOL LANE=` as on the
+  mounted head; AFC fetches the head. The line "T1 is not mounted" stays as information. Unload stays disabled while
+  the head is docked.
+- **viesturz and KTC-easy: Sailhand's own sequence** for the direct feed of a docked head. Neither plugin has a load
+  command per head, and the load macros work on the active extruder and park or purge. So the lane dialog of a
+  docked head offers what the head tab offers for the mounted one: the nozzle temperature with heat and off, and
+  "Extrude" and "Retract" with the shared length and speed. Load and Unload stay disabled there. The extrusion is
+  one script:
+
+  ```
+  SAVE_GCODE_STATE NAME=sailhand_other_extruder
+  ACTIVATE_EXTRUDER EXTRUDER=<extruder of the docked head>
+  M83
+  G1 E<length> F<speed>
+  ACTIVATE_EXTRUDER EXTRUDER=<active extruder, toolhead.extruder>
+  RESTORE_GCODE_STATE NAME=sailhand_other_extruder
+  ```
+
+  In the code: `Command::ExtrudeDockedHead` (`commands/resolve/docked_head.rs`), the capability
+  `heads::docked_extrude`, the command list check for `ACTIVATE_EXTRUDER`, and `heads::load_waits_for_head` for the
+  AFC case.
+
+  - The head does not move; only the extruder motor of the docked head turns.
+  - The plugin does not react to the manual switch: there is no handler for `extruder:activate_extruder` (viesturz
+    `94756dfd` `toolchanger.py:46, 154-160`). The next `SELECT_TOOL` sets the extruder again in `Tool.activate()`
+    (`tool.py:165-179`).
+  - `ACTIVATE_EXTRUDER` resets the E base and the extrusion factor (M221) to 100 % (Klipper `716ec7c2`
+    `gcode_move.py:75-78`). `RESTORE_GCODE_STATE` brings both back.
+  - Heating does not block: `SET_HEATER_TEMPERATURE HEATER=<extruder> TARGET=`, at the temperature a lane of that
+    head would use. `M104`/`M109 T<n>` would heat without switching too (`extruder.py:260-276`).
+  - Before sending, the core refuses for every condition below; Klipper's limits apply as they are, without
+    tolerances:
+    - a print is running;
+    - the changer is not `ready`;
+    - the head is mounted (the normal extrude applies);
+    - an extruder is unknown;
+    - the docked head is below its `min_extrude_temp`;
+    - the length is above that extruder's `max_extrude_only_distance`.
+  - If the script fails halfway anyway, the docked head's extruder stays active. The core sees that
+    `toolhead.extruder` differs from the mounted head's extruder. It shows a changer note under the tabs with a
+    button that activates the mounted head's extruder again.
+  - Whether a head in its dock drips or soils the dock is the user's call; Sailhand does not ask.
+
+Read in the sources before (2026-12-06), still valid:
 
 - viesturz `klipper-toolchanger`: nothing blocks it; `SET_TOOL_TEMPERATURE` heats any tool; `ACTIVATE_EXTRUDER` is
   only called in `Tool.activate()`, which the next `SELECT_TOOL` runs if the extruder differs, so a manual switch is
@@ -763,9 +840,7 @@ always shows what is mounted. No chip, no picker, no "viewed head" that differs 
 - No plugin has a load macro per tool. Our Load runs `LOAD_FILAMENT` without parameters on the active extruder
   (`commands/resolve/filament.rs`); such macros often park and purge, which does not fit a head in its dock.
 
-So it needs an own sequence: heat the docked head (KTC: hold its state), switch the extruder, extrude, switch back to
-the mounted head's extruder; behind a capability check per plugin. Ask the first tester how they load a docked head
-today before building it.
+KTC v1 and v2 and StealthChanger are no source Sailhand detects, so they get nothing.
 
 **Rejected:**
 
@@ -781,7 +856,7 @@ today before building it.
 
 - The head tab is `FilamentTab.extruder`; with two mounted heads (IDEX) the second is chosen by
   `Navigation.filament-head-tab`, an index into `Printer.mounted-heads`. Changer › Heads has its own place
-  (`Place.changer-heads`), which "No head mounted" leads to.
+  (`Place.changer-heads`).
 - The direct feed of a swappable head is a lane of its own for the commands: `LaneId::Head(name)`. Loading and
   unloading refuse while the head is docked (`CommandError::HeadNotMounted`, decided in the core; the tile carries
   `docked-head`), assigning a spool goes through the head's `T<n>` (`AssignToolSpool`), eject, material and

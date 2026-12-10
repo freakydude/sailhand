@@ -118,6 +118,28 @@ cage_rotates_by_itself() {
   grep -q "Rotate the output" <<< "$(/usr/bin/cage -h 2>&1 || true)"
 }
 
+# The architecture of an ELF file as dpkg names it, read from e_machine (bytes 18-19, little endian).
+elf_architecture() {
+  case $(od -An -tx1 -j18 -N2 "$1" | tr -d ' \n') in
+    3e00) echo amd64 ;;
+    b700) echo arm64 ;;
+    2800) echo armhf ;;
+    *) echo unknown ;;
+  esac
+}
+
+# The architecture of the installed packages: a 32-bit Raspberry Pi OS often runs on a 64-bit kernel.
+system_architecture() {
+  local architecture
+  architecture=$(dpkg --print-architecture 2> /dev/null || uname -m)
+  case $architecture in
+    x86_64) echo amd64 ;;
+    aarch64) echo arm64 ;;
+    armv7l) echo armhf ;;
+    *) echo "$architecture" ;;
+  esac
+}
+
 if [ "$EUID" -eq 0 ]; then
   echo "Run as normal user; sudo is used where needed."
   exit 1
@@ -204,8 +226,10 @@ if [ -n "$glibc" ] && ! printf '%s\n%s\n' "$MIN_GLIBC" "$glibc" | sort -V -C; th
   echo "This system has glibc $glibc; Sailhand needs $MIN_GLIBC or newer: $SUPPORTED_SYSTEMS."
   exit 1
 fi
-if ! "$SOURCE_DIR/$NAME" --version > /dev/null 2>&1; then
-  echo "The program in this folder does not run on this system ($(uname -m)); download the zip for its architecture."
+program_architecture=$(elf_architecture "$SOURCE_DIR/$NAME")
+if [ "$program_architecture" != "$(system_architecture)" ]; then
+  echo "The program in this folder is built for $program_architecture, this system is $(system_architecture);"
+  echo "download the zip for its architecture."
   exit 1
 fi
 # A package (.deb, Arch) brings its own kiosk service sailhand@<user>; it and this one both want tty1.
@@ -232,6 +256,17 @@ fi
 sudo apt-get install -y "${packages[@]}"
 if [ -z "$FRAMEBUFFER_ONLY" ] && [ "$ROTATION" != 0 ] && ! cage_rotates_by_itself; then
   sudo apt-get install -y wlr-randr
+fi
+# The libraries come with the packages above, so the program can only start now.
+if ! start_error=$("$SOURCE_DIR/$NAME" --version 2>&1 > /dev/null); then
+  echo "The program does not start: $start_error"
+  missing_libraries=$(ldd "$SOURCE_DIR/$NAME" 2> /dev/null | awk '/not found/ {print $1}' | paste -sd ' ' || true)
+  if [ -n "$missing_libraries" ]; then
+    echo "Missing libraries: $missing_libraries."
+    echo "Sailhand's package list ($SOURCE_DIR/system-dependencies.json) lacks them; please report this at"
+    echo "https://github.com/freakydude/sailhand/issues"
+  fi
+  exit 1
 fi
 sudo usermod -aG video,input,render "$USER" || true
 # Monitors on DDC/CI (brightness through ddcutil, if installed) need access to /dev/i2c-*.

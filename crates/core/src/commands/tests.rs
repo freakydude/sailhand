@@ -776,7 +776,7 @@ fn the_tool_map_resets_in_the_source_in_charge() {
 
     let reset = Command::ResetToolMap.resolve(&printer(&[]), &afc_only);
 
-    assert_eq!(reset, Ok(vec![Command::RunGcode { script: "RESET_AFC_MAPPING RUNOUT=no".into() }]));
+    assert_eq!(reset, Ok(vec![Command::RunGcode { script: "AFC_RESET_MAPPING RUNOUT=no".into() }]));
     assert_eq!(Command::ResetToolMap.resolve(&printer(&[]), &PrinterStatus::default()), Err(CommandError::NoAfc));
 }
 
@@ -796,6 +796,15 @@ fn afc_resets_its_tool_map_under_the_name_klipper_lists() {
 
     assert_eq!(current, Ok(vec![Command::RunGcode { script: "AFC_RESET_MAPPING RUNOUT=no".into() }]));
     assert_eq!(older, Ok(vec![Command::RunGcode { script: "RESET_AFC_MAPPING RUNOUT=no".into() }]));
+
+    // Without the list the current AFC is assumed; a list with neither name refuses.
+    let mut asked_not = printer(&[]);
+    assert_eq!(
+        Command::ResetToolMap.resolve(&asked_not, &afc_only),
+        Ok(vec![Command::RunGcode { script: "AFC_RESET_MAPPING RUNOUT=no".into() }])
+    );
+    asked_not.apply_help(&json!({ "G28": "Home" }));
+    assert_eq!(Command::ResetToolMap.resolve(&asked_not, &afc_only), Err(CommandError::NoAfcResetMapping));
 }
 
 fn status_with_heads(mounted: Option<&str>) -> PrinterStatus {
@@ -905,4 +914,112 @@ fn the_spool_of_a_direct_feed_is_assigned_through_the_tool_of_its_head() {
 
     assert!(through_lane.is_ok());
     assert_eq!(through_lane, through_tool);
+}
+
+/// T0 mounted with `extruder` active; T1 docked, its `extruder1` hot with a limit of 100 mm.
+fn status_with_docked_head() -> PrinterStatus {
+    use crate::sources::klipper::ExtruderLimits;
+    let mut status = status_with_heads(Some("T0"));
+    status.extruder.active = Some("extruder".into());
+    let limits = ExtruderLimits { can_extrude: true, max_extrude_only_mm: Some(100.0) };
+    status.extruder.extruders.insert("extruder1".into(), limits);
+    status
+}
+
+fn extrude_docked(head: &str, length: f64) -> Command {
+    Command::ExtrudeDockedHead { head: head.into(), length, speed: 5.0 }
+}
+
+#[test]
+fn a_docked_head_extrudes_with_its_extruder_and_hands_the_toolhead_back() {
+    let resolve = |command: Command| command.resolve(&printer(&[]), &status_with_docked_head());
+
+    let retract = resolve(extrude_docked("T1", -10.0)).unwrap().into_iter().map(script).collect::<Vec<_>>();
+
+    assert_eq!(
+        retract,
+        ["SAVE_GCODE_STATE NAME=sailhand_other_extruder\nACTIVATE_EXTRUDER EXTRUDER=extruder1\nM83\nG1 E-10 F300\n\
+          ACTIVATE_EXTRUDER EXTRUDER=extruder\nRESTORE_GCODE_STATE NAME=sailhand_other_extruder"]
+    );
+    assert!(resolve(extrude_docked("T1", 100.0)).is_ok(), "Klipper's limit itself is taken");
+    assert!(extrude_docked("T1", 5.0).moves_machine());
+}
+
+#[test]
+fn a_docked_head_extrudes_only_what_klipper_would_take() {
+    use crate::sources::afc::{AfcHead, AfcStatus};
+    let sources = printer(&[]);
+    let refusal = |status: &PrinterStatus, command: Command| command.resolve(&sources, status).unwrap_err();
+    let docked = status_with_docked_head;
+    let afc_heads = AfcStatus {
+        heads: vec![
+            AfcHead { name: "e0".into(), extruder: "extruder".into(), mounted: true },
+            AfcHead { name: "e1".into(), extruder: "extruder1".into(), mounted: false },
+        ],
+        ..AfcStatus::default()
+    };
+    let afc_changer = PrinterStatus { afc: Some(afc_heads), ..PrinterStatus::default() };
+    let with = |change: fn(&mut PrinterStatus)| {
+        let mut status = docked();
+        change(&mut status);
+        status
+    };
+    let not_ready = with(|status| status.toolchanger.as_mut().unwrap().status = "changing".into());
+    let no_extruder = with(|status| status.toolchanger.as_mut().unwrap().heads[1].extruder = None);
+    let no_active = with(|status| status.extruder.active = None);
+    let cold = with(|status| status.extruder.extruders.get_mut("extruder1").unwrap().can_extrude = false);
+    let cold_and_not_ready = with(|status| {
+        status.toolchanger.as_mut().unwrap().status = "error".into();
+        status.extruder.extruders.clear();
+    });
+
+    assert_eq!(refusal(&afc_changer, extrude_docked("e1", 5.0)), CommandError::NoDockedExtrude);
+    assert_eq!(refusal(&PrinterStatus::default(), extrude_docked("T1", 5.0)), CommandError::NoDockedExtrude);
+    assert_eq!(refusal(&docked(), extrude_docked("T9", 5.0)), CommandError::UnknownHead("T9".into()));
+    assert_eq!(refusal(&docked(), extrude_docked("T0", 5.0)), CommandError::HeadMounted("T0".into()));
+    assert_eq!(refusal(&not_ready, extrude_docked("T0", 5.0)), CommandError::HeadMounted("T0".into()));
+    assert_eq!(refusal(&not_ready, extrude_docked("T1", 5.0)), CommandError::ChangerNotReady("changing".into()));
+    assert_eq!(refusal(&cold_and_not_ready, extrude_docked("T1", 5.0)), CommandError::ChangerNotReady("error".into()));
+    assert_eq!(refusal(&no_extruder, extrude_docked("T1", 5.0)), CommandError::NoHeadExtruder("T1".into()));
+    assert_eq!(refusal(&no_active, extrude_docked("T1", 5.0)), CommandError::NoActiveExtruder);
+    assert_eq!(refusal(&cold, extrude_docked("T1", 5.0)), CommandError::ExtruderCold("extruder1".into()));
+    assert_eq!(
+        refusal(&docked(), extrude_docked("T1", -100.5)),
+        CommandError::ExtrudeTooLong("100.5".into(), "extruder1".into(), "100".into())
+    );
+}
+
+#[test]
+fn the_active_extruder_is_switched_by_its_name() {
+    assert_eq!(
+        script(Command::ActivateExtruder { extruder: "extruder".into() }),
+        "ACTIVATE_EXTRUDER EXTRUDER=extruder"
+    );
+    assert!(Command::ActivateExtruder { extruder: "two words".into() }.to_call().is_none());
+    assert!(Command::ActivateExtruder { extruder: "extruder".into() }.moves_machine());
+}
+
+#[test]
+fn an_afc_lane_loads_while_its_head_is_docked() {
+    use crate::sources::afc::{AfcHead, AfcLane, AfcStatus};
+    let lane = |name: &str, extruder: &str| AfcLane {
+        name: name.into(),
+        unit: "Tools".into(),
+        extruder: extruder.into(),
+        ..AfcLane::default()
+    };
+    let afc = AfcStatus {
+        lanes: vec![lane("e0", "extruder"), lane("e1", "extruder1")],
+        heads: vec![
+            AfcHead { name: "e0".into(), extruder: "extruder".into(), mounted: true },
+            AfcHead { name: "e1".into(), extruder: "extruder1".into(), mounted: false },
+        ],
+        current_load: Some("e0".into()),
+        ..AfcStatus::default()
+    };
+    let status = PrinterStatus { afc: Some(afc), ..PrinterStatus::default() };
+
+    let load = Command::LoadLane { lane: LaneId::Afc("e1".into()) }.resolve(&printer(&[]), &status);
+
+    assert_eq!(load, Ok(vec![Command::RunGcode { script: "CHANGE_TOOL LANE=e1".into() }]));
 }

@@ -1,0 +1,55 @@
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { StateIcons } from "../state-icons.slint";
+import { MacroRun, MacroRunState, Severity } from "../structs.slint";
+import { BusyWheel } from "busy-wheel.slint";
+
+// State of the last run: symbol and word, then the detail muted.
+export component RunHeader inherits HorizontalLayout {
+    in property <MacroRun> run;
+    property <MacroRunState> state: root.run.state;
+    property <string> word: root.state == MacroRunState.running ? @tr("Running since {}", root.run.started)
+        : root.state == MacroRunState.done ? @tr("Done") : root.state == MacroRunState.failed ? @tr("Failed") : "";
+    property <string> detail: root.state == MacroRunState.done ? root.run.duration + " · " + @tr("started {}", root.run.started)
+        : root.state == MacroRunState.failed ? root.run.error : "";
+    spacing: Theme.spacing;
+    height: Theme.icon-large;
+
+    if root.state == MacroRunState.running: BusyWheel {
+        cross-axis-self-alignment: center;
+        width: Theme.icon-large;
+        height: Theme.icon-large;
+    }
+    if root.state == MacroRunState.done: Image {
+        cross-axis-self-alignment: center;
+        source: Icons.ui-check;
+        colorize: Theme.success;
+        width: Theme.icon-large;
+        height: Theme.icon-large;
+    }
+    if root.state == MacroRunState.failed: Image {
+        cross-axis-self-alignment: center;
+        source: StateIcons.severity-icon(Severity.error);
+        colorize: StateIcons.severity-color(Severity.error);
+        width: Theme.icon-large;
+        height: Theme.icon-large;
+    }
+    Text {
+        text: root.word;
+        color: root.state == MacroRunState.failed ? StateIcons.severity-color(Severity.error) : Theme.foreground;
+        font-size: Theme.font-normal;
+        font-weight: 700;
+        vertical-alignment: center;
+        overflow: elide;
+        // The word stays whole; the detail gives way.
+        min-width: min(self.preferred-width, 200px);
+    }
+    Text {
+        horizontal-stretch: 1;
+        text: root.detail;
+        color: Theme.muted;
+        font-size: Theme.font-normal;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}

@@ -22,6 +22,7 @@ pub mod macro_runs;
 pub mod pause;
 pub mod pid_tuning;
 pub mod prepared_job;
+pub mod print_events;
 pub mod print_hints;
 pub mod routines;
 pub mod screen_wake;

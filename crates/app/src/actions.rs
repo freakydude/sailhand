@@ -193,6 +193,17 @@ fn bind_filament(actions: &Actions, service: &PrinterService) {
     actions.on_extrude(move |length, speed| {
         extrude_service.send(Command::Extrude { length: f64::from(length), speed: f64::from(speed) });
     });
+    let docked_service = service.clone();
+    actions.on_extrude_docked_head(move |head, length, speed| {
+        docked_service.send(Command::ExtrudeDockedHead {
+            head: head.into(),
+            length: f64::from(length),
+            speed: f64::from(speed),
+        });
+    });
+    actions.on_activate_extruder(with(service, |service, extruder: SharedString| {
+        service.send(Command::ActivateExtruder { extruder: extruder.into() });
+    }));
     actions.on_load_filament(send(service, || Command::LoadFilament));
     actions.on_unload_filament(send(service, || Command::UnloadFilament));
     actions.on_pick_up_head(with(service, |service, head: SharedString| {
@@ -453,6 +464,7 @@ fn bind_status_messages(actions: &Actions, presenter: &Rc<Presenter>) {
     actions.on_show_message_in_console(with_presenter(presenter, |presenter, id: SharedString| {
         presenter.show_message_in_console(&id);
     }));
+    actions.on_show_setup_run_in_console(run_presenter(presenter, Presenter::show_setup_run_in_console));
 }
 
 /// Planning a pause at a layer. A short notice confirms what was sent; the plan itself shows on the Layer tile once

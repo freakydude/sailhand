@@ -9,11 +9,10 @@ use crate::sources::PrinterStatus;
 use crate::sources::klipper::commands::{self as klipper, parameter_value};
 use crate::sources::klipper::{ProbeKind, Setup, accelerometer_query};
 
-/// How Klipper reports an endstop or the probe (`query_endstops.py` l.40-41, `probe.py` l.83).
+/// How Klipper words the state of an endstop or the probe (`query_endstops.py` l.40-41, `probe.py` l.83).
 const OPEN: &str = "open";
 const TRIGGERED: &str = "TRIGGERED";
-/// The answer of `QUERY_PROBE`, `probe: open` (`probe.py` l.83); also the name of its value.
-const PROBE_ANSWER: &str = "probe: ";
+/// The name of the probe's value.
 pub const PROBE_VALUE: &str = "probe";
 /// Extruders and extruder steppers; the others are the rails' steppers.
 const EXTRUDER_PREFIX: &str = "extruder";
@@ -73,33 +72,23 @@ fn probe_check_detail(kind: Option<ProbeKind>, status: &PrinterStatus, detail: &
     detail.actions.push(action(ActionId::QueryProbe, query, SetupEffect::Quiet, false, status));
 }
 
-/// The raw line of `QUERY_ENDSTOPS`, without `// `: `stepper_x:open stepper_z:TRIGGERED` (`query_endstops.py`
-/// l.34-42); each endstop by the name its rail registered (`stepper.py` l.338-339, l.434-441).
-pub(super) fn endstops_result(lines: &[&str], now: i64) -> Option<(ResultKey, StepResult)> {
-    let values = lines.iter().find_map(|line| endstop_states(line))?;
+/// The endstops `QUERY_ENDSTOPS` queried, each by the name its rail registered (`stepper.py` l.338-339, l.434-441),
+/// as Klipper words their state.
+pub(super) fn endstops_result(states: Vec<(String, bool)>, now: i64) -> (ResultKey, StepResult) {
+    let values = states.into_iter().map(|(name, triggered)| (name, state_word(triggered).to_owned())).collect();
     let key = ResultKey { helper: HelperId::HardwareCheck, step: StepId::Endstops, target: None };
-    Some((key, StepResult { at: now, section: None, values }))
+    (key, StepResult { at: now, section: None, values })
 }
 
-fn endstop_states(line: &str) -> Option<Vec<(String, String)>> {
-    let states: Option<Vec<(String, String)>> = line
-        .split_whitespace()
-        .map(|part| {
-            let (name, state) = part.rsplit_once(':')?;
-            [OPEN, TRIGGERED].contains(&state).then(|| (name.to_owned(), state.to_owned()))
-        })
-        .collect();
-    states.filter(|states| !states.is_empty())
+/// Whether the probe triggered at `QUERY_PROBE`.
+pub(super) fn probe_query_result(triggered: bool, now: i64) -> (ResultKey, StepResult) {
+    let key = ResultKey { helper: HelperId::HardwareCheck, step: StepId::ProbeCheck, target: None };
+    let values = vec![(PROBE_VALUE.to_owned(), state_word(triggered).to_owned())];
+    (key, StepResult { at: now, section: None, values })
 }
 
-/// `probe: open` or `probe: TRIGGERED` (`probe.py` l.77-83).
-pub(super) fn probe_query_result(lines: &[&str], now: i64) -> Option<(ResultKey, StepResult)> {
-    let state = lines.iter().find_map(|line| line.strip_prefix(PROBE_ANSWER)).map(str::trim)?;
-    [OPEN, TRIGGERED].contains(&state).then(|| {
-        let key = ResultKey { helper: HelperId::HardwareCheck, step: StepId::ProbeCheck, target: None };
-        let values = vec![(PROBE_VALUE.to_owned(), state.to_owned())];
-        (key, StepResult { at: now, section: None, values })
-    })
+fn state_word(triggered: bool) -> &'static str {
+    if triggered { TRIGGERED } else { OPEN }
 }
 
 #[cfg(test)]
@@ -184,18 +173,17 @@ mod tests {
     }
 
     #[test]
-    fn the_raw_endstop_line_gives_each_endstop() {
-        let (key, result) = endstops_result(&["stepper_x:open stepper_y:TRIGGERED stepper_z:open z1:open"], 7).unwrap();
+    fn each_endstop_is_worded_as_klipper_words_it() {
+        let states = vec![("x".to_owned(), false), ("y".to_owned(), true)];
+        let (key, result) = endstops_result(states, 7);
         assert_eq!(key.step, StepId::Endstops);
-        assert_eq!(result.values[1], ("stepper_y".to_owned(), "TRIGGERED".to_owned()));
-        assert_eq!(result.values.len(), 4);
-        assert!(endstops_result(&["Unknown command:\"QUERY_ENDSTOPS\""], 7).is_none());
+        assert_eq!(result.values, [("x".to_owned(), "open".to_owned()), ("y".to_owned(), "TRIGGERED".to_owned())]);
     }
 
     #[test]
-    fn the_probe_answers_open_or_triggered() {
-        let (key, result) = probe_query_result(&["probe: TRIGGERED"], 3).unwrap();
+    fn the_probe_is_open_or_triggered() {
+        let (key, result) = probe_query_result(true, 3);
         assert_eq!((key.step, result.values[0].1.as_str()), (StepId::ProbeCheck, "TRIGGERED"));
-        assert!(probe_query_result(&["Probe does not support QUERY_PROBE"], 3).is_none());
+        assert_eq!(probe_query_result(false, 3).1.values[0].1, "open");
     }
 }

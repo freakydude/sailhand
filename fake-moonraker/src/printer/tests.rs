@@ -1402,6 +1402,8 @@ fn the_hardware_checks_answer_like_klipper() {
     let mut basic = Printer::with_profile(1.0, MachineProfile::basic());
     run(&mut basic, "QUERY_PROBE").unwrap();
     assert_eq!(basic.take_console(), ["// probe: open"]);
+    assert_eq!(basic.status()["probe"]["last_query"], json!(false));
+    assert_eq!(basic.status()["probe"]["last_probe_position"], json!([0.0, 0.0, 0.0, 0.0]));
     let no_probe = MachineProfile { probe: false, ..MachineProfile::basic() };
     let error = run(&mut Printer::with_profile(1.0, no_probe), "PROBE_ACCURACY").unwrap_err();
     assert_eq!(error.message(), "Unknown command:\"PROBE_ACCURACY\"");
@@ -1628,4 +1630,23 @@ fn probe_leaves_the_toolhead_at_the_triggered_z() {
     run(&mut printer, "PROBE_ACCURACY SAMPLES=2").unwrap();
     // The last sample's trigger Z (0.0100 + 1.0) lifted by `sample_retract_dist` 2.
     assert_eq!(printer.status()["toolhead"]["position"][2], 3.01);
+}
+
+#[test]
+fn probe_status_follows_probe_and_query_probe() {
+    let mut printer = Printer::with_profile(1.0, MachineProfile::basic());
+    let initial = printer.status()["probe"].clone();
+    assert_eq!(initial["last_probe_position"], json!([0.0, 0.0, 0.0, 0.0]));
+    // A failed PROBE (Z not homed) changes nothing.
+    assert_eq!(run(&mut printer, "PROBE").unwrap_err().message(), "Must home before probe");
+    assert_eq!(printer.status()["probe"], initial);
+    run(&mut printer, "G28\nPROBE").unwrap();
+    let console = printer.take_console();
+    let position = printer.status()["probe"]["last_probe_position"].clone();
+    let [x, y, z, pad] = [0, 1, 2, 3].map(|index| position[index].as_f64().unwrap());
+    assert_eq!(pad, 0.0);
+    let text = console.iter().find(|line| line.starts_with("// Result: at ")).unwrap();
+    assert_eq!(*text, format!("// Result: at {x:.3},{y:.3} estimate contact at z={z:.6}"));
+    run(&mut printer, "QUERY_PROBE").unwrap();
+    assert_eq!(printer.status()["probe"]["last_query"], json!(false));
 }

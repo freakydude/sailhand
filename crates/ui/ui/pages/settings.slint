@@ -503,6 +503,8 @@ export component SettingsPage inherits Rectangle {
     property <bool> has-logs: UiSettings.log-export-available;
     property <bool> has-macros: Printer.macro-items.length > 0;
     property <bool> network-shown: Navigation.page == Page.network;
+    // Settings and its Network section share this page: the tabs above are created only once for both.
+    changed network-shown => { Navigation.last-system-page = Navigation.page; }
     // The chosen section, or the first one with content when it has none (e.g. after logging out).
     property <SettingsSection> shown: Navigation.settings-section == SettingsSection.display
             ? SettingsSection.display
