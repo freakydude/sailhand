@@ -217,6 +217,14 @@ The tree only says what is there; commands stay with the source that carries the
   the source provides, so the UI shows a button only on nodes that have one.
 - What happens inside these commands (docking, offsets, purging, parking) is the macro's business and is not
   modelled.
+- **A control exists only where its command does** (decided 2026-12-10). A missing capability hides the control; a
+  control is disabled, with a short hint, only for a passing state (print running, cold nozzle, changer not ready,
+  head docked).
+- **How a command is known to exist:** a source's object stands for the commands that source registers itself (read
+  in its code). A single command is looked up in `printer.gcode.help` only where a version or the configuration can
+  take it away (`UNSELECT_TOOL` without `require_tool_present`, `AFC_UNSELECT_TOOL`, `AFC_RESET_MAPPING` with its
+  older name). A macro by convention counts by its exact name in the object list. The help list is asked at `ready`;
+  AFC registers its `T<n>` later, in its PREP.
 
 ## Overrides (the last resort)
 
@@ -228,7 +236,9 @@ never needed for setups the detection covers:
 2. **Sailhand macros by convention**: if the printer defines, say, `SAILHAND_SELECT_TOOL` or
    `SAILHAND_PARK`, Sailhand calls them instead of the source's command, as it already does with
    `LOAD_FILAMENT` (`macro_conventions.rs`). That is the hook for experiments and new hardware that no source knows
-   yet. Names and parameters to be defined once a real case needs them.
+   yet. Names and parameters to be defined once a real case needs them, together with what the macro leaves to read
+   afterwards: without such a state the UI could only show that the command ran. They are an offer, never a
+   requirement; a printer without them loses nothing the detection covers.
 
 ## Status
 
