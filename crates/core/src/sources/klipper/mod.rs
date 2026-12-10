@@ -3,6 +3,7 @@
 
 mod bed_mesh;
 mod calibration;
+pub mod command_status;
 pub mod commands;
 mod devices;
 mod eddy;
@@ -20,6 +21,7 @@ mod macros;
 mod motion;
 pub mod moves;
 mod pending;
+pub mod replies;
 mod setup;
 mod setup_config;
 mod status;

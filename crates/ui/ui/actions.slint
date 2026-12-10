@@ -51,6 +51,8 @@ export global Actions {
     callback calibrate-bed-mesh();
     // A button of the open Setup step that the core added (`Printer.setup-actions`), by its key.
     callback setup-action(key: string);
+    // The open Setup step's last run leads into the console (`Printer.setup-run`); the page switches in Slint.
+    callback show-setup-run-in-console();
     // A number typed for the open Setup step (`Printer.setup-inputs`), by its key.
     callback setup-input(key: string, value: float);
     callback load-bed-mesh(string);

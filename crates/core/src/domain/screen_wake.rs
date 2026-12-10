@@ -2,10 +2,12 @@
 //! print starts or ends. The standby itself lives in [`crate::backlight`]; this only reads the printer.
 
 use super::pause::{Interruption, interruption};
+use super::print_events::is_print_event;
 use crate::moonraker::ConnectionState;
 use crate::sources::PrinterStatus;
 use crate::sources::klipper::{KlippyState, PrintState};
 use crate::sources::moonraker_server::gcode_store::ConsoleLine;
+use crate::sources::moonraker_server::prompt;
 
 /// The parts of the printer state whose change can wake the screen.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -27,7 +29,7 @@ impl WakeFacts {
     }
 
     /// Why going from `before` to these facts needs a look at the screen, for the log; `None` when nothing does.
-    /// Start and end of a print wake through [`printing`](Self::printing) already; this covers the rest.
+    /// Every print event wakes it ([`is_print_event`]), the start as well.
     pub fn wake_after(&self, before: &Self) -> Option<String> {
         if self.connection != before.connection && self.connection != ConnectionState::Connected {
             return Some(format!("connection {:?}", self.connection));
@@ -35,9 +37,7 @@ impl WakeFacts {
         if self.klippy != before.klippy && matches!(self.klippy, KlippyState::Shutdown | KlippyState::Error) {
             return Some(format!("Klipper {:?}", self.klippy));
         }
-        let print_needs_look =
-            matches!(self.print, PrintState::Paused | PrintState::Error | PrintState::Complete | PrintState::Cancelled);
-        if self.print != before.print && print_needs_look {
+        if is_print_event(before.print, self.print) {
             return Some(format!("print {:?}", self.print));
         }
         // A new reason during the same pause (for example Happy Hare after a runout).
@@ -48,9 +48,12 @@ impl WakeFacts {
     }
 }
 
-/// An error answer of Klipper (`!!`) on the console wakes the screen; replies to commands sent from here included.
-/// Returns the reason for the log.
+/// An error answer of Klipper (`!!`) on the console wakes the screen, replies to commands sent from here included,
+/// and so does a macro prompt being shown: the printer waits for an answer. Returns the reason for the log.
 pub fn console_line_wake(line: &ConsoleLine) -> Option<String> {
+    if prompt::is_shown(line) {
+        return Some("macro prompt".to_owned());
+    }
     line.is_error().then(|| format!("console error: {}", line.text()))
 }
 
@@ -59,6 +62,7 @@ mod tests {
     use super::*;
     use crate::sources::happy_hare::MmuStatus;
     use crate::sources::klipper::PrintJob;
+    use crate::sources::moonraker_server::gcode_store::ConsoleKind;
 
     fn status(klippy: KlippyState, print: PrintState) -> PrinterStatus {
         PrinterStatus {
@@ -87,7 +91,17 @@ mod tests {
             assert!(facts(KlippyState::Ready, state).wake_after(&printing).is_some(), "{state:?}");
         }
         assert!(facts(KlippyState::Ready, PrintState::Printing).wake_after(&printing).is_none());
-        assert!(printing.wake_after(&facts(KlippyState::Ready, PrintState::Paused)).is_none(), "resuming is no reason");
+        assert!(printing.wake_after(&facts(KlippyState::Ready, PrintState::Paused)).is_some(), "resuming wakes too");
+        let complete = facts(KlippyState::Ready, PrintState::Complete);
+        assert!(facts(KlippyState::Ready, PrintState::Standby).wake_after(&complete).is_none(), "clearing the job");
+    }
+
+    #[test]
+    fn a_shown_macro_prompt_wakes_and_its_other_lines_do_not() {
+        let line = |message: &str| ConsoleLine { kind: ConsoleKind::Response, message: message.into(), time: 0.0 };
+        assert!(console_line_wake(&line("// action:prompt_show")).is_some());
+        assert!(console_line_wake(&line("// action:prompt_begin Load filament")).is_none());
+        assert!(console_line_wake(&line("// Homing done")).is_none());
     }
 
     #[test]

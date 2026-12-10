@@ -5,7 +5,7 @@ use crate::console_view::ClockRows;
 use crate::format;
 use crate::items::replace_rows;
 use crate::{ConsoleItem, MacroItem, MacroParamItem, MacroRun as MacroRunItem, MacroRunState, Printer};
-use sailhand_core::domain::macro_runs::{MacroRun, MacroRuns, RunOutcome, macro_name};
+use sailhand_core::domain::macro_runs::{MacroRun, MacroRuns, RunOutcome, StatusAfter, macro_name};
 use sailhand_core::sources::klipper::{MacroDetails, MacroForm, offered_macros};
 use sailhand_core::sources::moonraker_server::gcode_store::ConsoleLine;
 use slint::{Model, ModelRc, SharedString, VecModel};
@@ -77,8 +77,15 @@ impl MacroView {
 
     /// The answer of a run came; `error` is why it failed. Returns the finished run, unless a newer run of its macro
     /// replaced it already.
-    pub fn run_ended(&self, printer: &Printer, id: u64, error: Option<String>, now: f64) -> Option<MacroRun> {
-        let name = self.runs.borrow_mut().finish(id, error, now).map(str::to_owned)?;
+    pub fn run_ended(
+        &self,
+        printer: &Printer,
+        id: u64,
+        error: Option<String>,
+        now: f64,
+        status: Option<StatusAfter>,
+    ) -> Option<MacroRun> {
+        let name = self.runs.borrow_mut().finish(id, error, now, status).map(str::to_owned)?;
         if self.is_selected(&name) {
             self.show_run(printer);
         }
@@ -108,13 +115,10 @@ impl MacroView {
         names.iter().any(|name| runs.is_running(name))
     }
 
-    /// The console lines of the newest run among these macros, one entry per line of text, shown like the console:
-    /// without Klipper's `//` and `!!` marks and without markup.
-    pub fn newest_run_lines(&self, names: &[String]) -> Vec<String> {
+    /// The newest run among these macros, e.g. the actions of one setup step.
+    pub fn newest_run(&self, names: &[String]) -> Option<MacroRun> {
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        let runs = self.runs.borrow();
-        let lines = runs.newest_of(&names).map(|run| run.lines.iter()).into_iter().flatten();
-        lines.flat_map(|line| line.text().lines().map(str::to_owned).collect::<Vec<_>>()).collect()
+        self.runs.borrow().newest_of(&names).cloned()
     }
 
     /// Called with the printer's macros after a connection, so the settings can forget vanished ones.
@@ -221,7 +225,7 @@ impl MacroView {
     }
 }
 
-fn run_item(run: &MacroRun) -> MacroRunItem {
+pub(crate) fn run_item(run: &MacroRun) -> MacroRunItem {
     let (state, error) = match &run.outcome {
         RunOutcome::Running => (MacroRunState::Running, ""),
         RunOutcome::Done => (MacroRunState::Done, ""),

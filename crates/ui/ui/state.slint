@@ -186,12 +186,16 @@ export global Printer {
     in property <[SetupStepItem]> setup-steps;
     in property <[SetupValueItem]> setup-values;
     // Generic parts of the open step, filled by the core: `setup-actions` the buttons beside the fixed ones,
-    // `setup-inputs` the numbers the person enters, `setup-notes` short sentences the core chose, `setup-output` the
-    // console lines of the step's last run.
+    // `setup-inputs` the numbers the person enters, `setup-notes` short sentences the core chose.
     in property <[SetupActionItem]> setup-actions;
     in property <[SetupInputItem]> setup-inputs;
     in property <[string]> setup-notes;
-    in property <[string]> setup-output;
+    // The last run of the open step's scripts from this display, like a macro's (`script` is the command's first line;
+    // state `none` before the first run), and Klipper's answer to it without `//` and the error: while it runs, and
+    // once it ended without a result the step could take from it (then the answer is the result). Empty once the
+    // step took its result, which `setup-values` shows.
+    in property <MacroRun> setup-run;
+    in property <[string]> setup-answer;
     in property <[string]> setup-targets;
     in property <[string]> setup-target-labels;
     // PID tuning of the heater the history follows: it can be tuned, the target to start with (0: the person types
@@ -781,6 +785,11 @@ export global Navigation {
     // The page of the Actions entry shown last (Routines or Console), set by the pages when they open: the navigation entry
     // leads back there.
     in-out property <Page> last-commands-page: Page.routines;
+    // The system page shown last (Machine, Updates, Printers, Settings or its Network section), set by the pages: the
+    // System entry leads back there.
+    in-out property <Page> last-system-page: Page.system;
+    // The G-code typed into the console and not sent yet: it waits there while other pages are shown.
+    in-out property <string> console-draft;
     // Set by the Routines page: the Heaters helper of its Setup tab is open, so the temperature history follows the
     // chosen heater.
     in-out property <bool> pid-shown;
@@ -804,6 +813,14 @@ export global Navigation {
             self.messages-open = false;
             Actions.messages-closed();
         }
+    }
+
+    // A print started, paused, resumed or ended, here or elsewhere (Rust decides): the print page, without the file
+    // list and the temperature history, every dialog of this display closed (`Dialogs.discard`).
+    public function follow-print() {
+        self.files-open = false;
+        Dialogs.discard();
+        self.page = Page.print;
     }
 
     // A tap on a temperature reading leads to the heaters; a quiet shortcut, not styled as a button.
@@ -871,6 +888,15 @@ export global Navigation {
             return Page.console;
         }
         return self.last-commands-page;
+    }
+
+    // Where the System entry of the navigation leads: back to its page shown last; to Machine when that page is gone
+    // (Updates without a connection or without Moonraker's update manager).
+    public pure function system-page() -> Page {
+        if (self.last-system-page == Page.updates && !(Printer.is-connected && Printer.has-update-manager)) {
+            return Page.system;
+        }
+        return self.last-system-page;
     }
 
     public function highlight-done() {
@@ -977,12 +1003,25 @@ export global MeshDialogs {
 // dialog before the button does its own work (Frank, 2026-10-27): `dismiss` closes the dialogs of the window, and
 // the dialogs of the pages close when `dismissals` changes.
 export global Dialogs {
+    // Counts `discard`: dialogs in pages listen to it and close.
     out property <int> dismissals;
+    // Counts `dismiss`: the dialog of a calibration mode listens to it and closes.
+    out property <int> mode-dismissals;
     // The dialog that switches Klipper's own filament sensors (Extruder tab).
     in-out property <bool> filament-sensors-open;
 
+    // A tap on the status bar or the navigation: every dialog closes like a cancel, the message list too, and a
+    // calibration mode's dialog leaves the mode (Frank, 2026-10-28).
     public function dismiss() {
         Navigation.close-messages();
+        self.discard();
+        if (Printer.ready && Printer.calibration-mode != "") { Actions.abort-calibration(); }
+        self.mode-dismissals += 1;
+    }
+
+    // The dialogs opened on this display close like a cancel; what the printer asks (macro prompt, calibration mode)
+    // and the flyouts (messages, light) stay. Used when a print event leads to the print page (Frank, 2026-12-09).
+    public function discard() {
         Confirm.open = false;
         SpoolPicker.open = false;
         self.filament-sensors-open = false;
@@ -996,8 +1035,6 @@ export global Dialogs {
         MeshDialogs.profiles-open = false;
         MeshMeasureDialog.open = false;
         if (Navigation.history-open) { Actions.close-history(); }
-        // Closing the dialog of a calibration mode leaves the mode (Frank, 2026-10-28).
-        if (Printer.ready && Printer.calibration-mode != "") { Actions.abort-calibration(); }
         self.dismissals += 1;
     }
 }

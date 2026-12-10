@@ -11,6 +11,7 @@ import { BusyWheel } from "../components/busy-wheel.slint";
 import { ConsoleRow, ConsoleRows } from "../components/console-row.slint";
 import { Highlight, JumpHint } from "../components/jump.slint";
 import { MacroFormDialog } from "../components/macro-form.slint";
+import { RunHeader } from "../components/run-header.slint";
 
 // One macro of the list; the chosen one has the accent border like the entries of the section list.
 component MacroRow inherits Rectangle {
@@ -77,55 +78,6 @@ component MacroList inherits Rectangle {
     }
 }
 
-// State of the last run: symbol and word, then the detail muted.
-component RunHeader inherits HorizontalLayout {
-    property <MacroRunState> state: Printer.macro-run.state;
-    property <string> word: root.state == MacroRunState.running ? @tr("Running since {}", Printer.macro-run.started)
-        : root.state == MacroRunState.done ? @tr("Done") : root.state == MacroRunState.failed ? @tr("Failed") : "";
-    property <string> detail: root.state == MacroRunState.done ? Printer.macro-run.duration + " · " + @tr("started {}", Printer.macro-run.started)
-        : root.state == MacroRunState.failed ? Printer.macro-run.error : "";
-    spacing: Theme.spacing;
-    height: Theme.icon-large;
-
-    if root.state == MacroRunState.running: BusyWheel {
-        cross-axis-self-alignment: center;
-        width: Theme.icon-large;
-        height: Theme.icon-large;
-    }
-    if root.state == MacroRunState.done: Image {
-        cross-axis-self-alignment: center;
-        source: Icons.ui-check;
-        colorize: Theme.success;
-        width: Theme.icon-large;
-        height: Theme.icon-large;
-    }
-    if root.state == MacroRunState.failed: Image {
-        cross-axis-self-alignment: center;
-        source: StateIcons.severity-icon(Severity.error);
-        colorize: StateIcons.severity-color(Severity.error);
-        width: Theme.icon-large;
-        height: Theme.icon-large;
-    }
-    Text {
-        text: root.word;
-        color: root.state == MacroRunState.failed ? StateIcons.severity-color(Severity.error) : Theme.foreground;
-        font-size: Theme.font-normal;
-        font-weight: 700;
-        vertical-alignment: center;
-        overflow: elide;
-        // The word stays whole; the detail gives way.
-        min-width: min(self.preferred-width, 200px);
-    }
-    Text {
-        horizontal-stretch: 1;
-        text: root.detail;
-        color: Theme.muted;
-        font-size: Theme.font-normal;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-}
-
 component RunCard inherits Rectangle {
     property <MacroRunState> state: Printer.macro-run.state;
     property <string> empty-text: root.state == MacroRunState.none ? @tr("Not run yet from this display.")
@@ -137,7 +89,7 @@ component RunCard inherits Rectangle {
     VerticalLayout {
         padding: Theme.padding;
         spacing: Theme.spacing;
-        if root.state != MacroRunState.none: RunHeader { }
+        if root.state != MacroRunState.none: RunHeader { run: Printer.macro-run; }
         if root.state != MacroRunState.none: Text {
             text: Printer.macro-run.script;
             color: Theme.muted;

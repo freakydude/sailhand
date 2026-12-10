@@ -1,6 +1,6 @@
-//! The resonance helper: check the accelerometer, measure each axis with `SHAPER_CALIBRATE`, and read the
-//! recommendation from the console (`docs/Measuring_Resonances.md` l.406-445). Klipper keeps only the shaper for
-//! `SAVE_CONFIG`; the suggested `max_accel` exists only in the console.
+//! The resonance helper: check the accelerometer, measure each axis with `SHAPER_CALIBRATE`, and keep the
+//! recommendation (`docs/Measuring_Resonances.md` l.406-445). Klipper keeps only the shaper for `SAVE_CONFIG`; the
+//! suggested `max_accel` exists only in its answer.
 
 use super::actions::{ActionId, StepDetail, StepNote, action};
 use super::catalog::{HelperId, INPUT_SHAPER_SECTION, StepId};
@@ -8,19 +8,15 @@ use super::results::{ResultKey, SetupResults, StepResult};
 use crate::commands::SetupEffect;
 use crate::sources::PrinterStatus;
 use crate::sources::klipper::commands::{MEASURE_AXES_NOISE, SHAPER_CALIBRATE};
+use crate::sources::klipper::replies;
 use crate::sources::klipper::{Setup, accelerometer_query};
-use std::collections::BTreeMap;
 
 /// The values the steps keep and show; per axis with `_x` or `_y` behind.
 pub const SHAPER_TYPE_VALUE: &str = "shaper_type";
 pub const SHAPER_FREQ_VALUE: &str = "shaper_freq";
 pub const MAX_ACCEL_VALUE: &str = "max_accel";
-pub const NOISE_VALUE: &str = "noise";
 
-/// An axis noise from here on points at a loose or faulty sensor (`docs/Measuring_Resonances.md` l.433-437).
-const NOISE_SUSPECT: f64 = 1000.0;
 const AXES: [&str; 2] = ["x", "y"];
-const NOISE_AXES: [&str; 3] = ["x", "y", "z"];
 
 pub(super) fn resonance_detail(
     setup: &Setup,
@@ -44,12 +40,6 @@ pub(super) fn resonance_detail(
             }
             let noise = MEASURE_AXES_NOISE.to_owned();
             detail.actions.push(action(ActionId::AxesNoise, noise, SetupEffect::Heats, false, status));
-            if let Some(result) = result(StepId::Accelerometer) {
-                detail.computed.extend(result.values.iter().cloned());
-                if noise_is_high(result) {
-                    detail.notes.push(StepNote::NoiseHigh);
-                }
-            }
         }
         StepId::Shaper => {
             for (id, axis) in [(ActionId::ShaperX, "X"), (ActionId::ShaperY, "Y")] {
@@ -91,76 +81,35 @@ fn shaper_values(result: &StepResult, detail: &mut StepDetail) {
     }
 }
 
-fn noise_is_high(result: &StepResult) -> bool {
-    result.values.iter().filter_map(|(_, value)| value.parse::<f64>().ok()).any(|noise| noise >= NOISE_SUSPECT)
-}
-
-/// `Axes noise for xy-axis accelerometer: %.6f (x), %.6f (y), %.6f (z)` for each chip (`resonance_tester.py`
-/// l.525-527): the highest noise of each axis.
-pub(super) fn noise_result(lines: &[&str], now: i64) -> Option<(ResultKey, StepResult)> {
-    let mut highest: BTreeMap<&str, f64> = BTreeMap::new();
-    for line in lines.iter().filter(|line| line.starts_with("Axes noise for ")) {
-        let Some((_, values)) = line.split_once(": ") else { continue };
-        for part in values.split(", ") {
-            let Some((value, axis)) = part.trim().split_once(" (") else { continue };
-            let (Ok(value), Some(axis)) = (value.parse::<f64>(), axis.strip_suffix(')')) else { continue };
-            let Some(axis) = NOISE_AXES.iter().find(|candidate| **candidate == axis) else { continue };
-            let entry = highest.entry(axis).or_insert(value);
-            *entry = entry.max(value);
-        }
-    }
-    if highest.is_empty() {
-        return None;
-    }
-    let values = NOISE_AXES
-        .iter()
-        .filter_map(|axis| Some((format!("{NOISE_VALUE}_{axis}"), format!("{:.1}", highest.get(axis)?))))
-        .collect();
-    let key = ResultKey { helper: HelperId::Resonances, step: StepId::Accelerometer, target: None };
-    Some((key, StepResult { at: now, section: None, values }))
-}
-
-/// The recommendation of each measured axis: `To avoid too much smoothing with '<shaper>', suggested max_accel <= %.0f
-/// mm/sec^2` for every fitted shaper (`shaper_calibrate.py` l.402-408), then `Recommended shaper_type_x = mzv,
-/// shaper_freq_x = %.1f Hz` (`resonance_tester.py` l.489-492). Kept beside the other axis of an earlier run.
-pub(super) fn shaper_result(lines: &[&str], results: &SetupResults, now: i64) -> Option<(ResultKey, StepResult)> {
+/// After `SHAPER_CALIBRATE`: the shaper and frequency of each axis as they wait for `SAVE_CONFIG` (`pending`, set by
+/// `shaper_calibrate.py` l.418-425), each with the `max_accel` Klipper suggested for that shaper in its answer. An
+/// axis this run did not measure keeps its suggestion as long as its shaper stays the same.
+pub(super) fn shaper_result(
+    pending: &[(String, String)],
+    lines: &[&str],
+    results: &SetupResults,
+    now: i64,
+) -> Option<(ResultKey, StepResult)> {
     let key = ResultKey { helper: HelperId::Resonances, step: StepId::Shaper, target: None };
-    let mut values = results.get(&key).map(|result| result.values.clone()).unwrap_or_default();
-    let mut suggested: BTreeMap<&str, &str> = BTreeMap::new();
-    let mut found = false;
-    for line in lines {
-        if let Some((shaper, accel)) = suggestion(line) {
-            suggested.insert(shaper, accel);
-        } else if let Some((axis, shaper, freq)) = recommendation(line) {
-            let mut set = |name: &str, value: Option<&str>| {
-                let name = format!("{name}_{axis}");
-                values.retain(|(key, _)| *key != name);
-                if let Some(value) = value {
-                    values.push((name, value.to_owned()));
-                }
-            };
-            set(SHAPER_TYPE_VALUE, Some(shaper));
-            set(SHAPER_FREQ_VALUE, Some(freq));
-            set(MAX_ACCEL_VALUE, suggested.get(shaper).copied());
-            suggested.clear();
-            found = true;
-        }
+    let earlier = results.get(&key);
+    let suggested = replies::suggested_max_accel(lines);
+    let option = |name: &str| pending.iter().find(|(option, _)| option == name).map(|(_, value)| value.clone());
+    let mut values = Vec::new();
+    for axis in AXES {
+        let type_name = format!("{SHAPER_TYPE_VALUE}_{axis}");
+        let Some(shaper) = option(&type_name) else { continue };
+        let freq_name = format!("{SHAPER_FREQ_VALUE}_{axis}");
+        let accel_name = format!("{MAX_ACCEL_VALUE}_{axis}");
+        let new_accel = suggested.iter().find(|(measured, fitted, _)| *measured == axis && *fitted == shaper);
+        let kept_accel = earlier
+            .filter(|earlier| earlier.value(&type_name) == Some(shaper.as_str()))
+            .and_then(|earlier| earlier.value(&accel_name));
+        let accel = new_accel.map(|(_, _, accel)| *accel).or(kept_accel).map(str::to_owned);
+        values.push((type_name, shaper.clone()));
+        values.extend(option(&freq_name).map(|freq| (freq_name, freq)));
+        values.extend(accel.map(|accel| (accel_name, accel)));
     }
-    found.then(|| (key, StepResult { at: now, section: Some(INPUT_SHAPER_SECTION.to_owned()), values }))
-}
-
-fn suggestion(line: &str) -> Option<(&str, &str)> {
-    let rest = line.strip_prefix("To avoid too much smoothing with '")?;
-    let (shaper, rest) = rest.split_once("', suggested max_accel <= ")?;
-    Some((shaper, rest.split_whitespace().next()?))
-}
-
-fn recommendation(line: &str) -> Option<(&str, &str, &str)> {
-    let rest = line.strip_prefix("Recommended shaper_type_")?;
-    let (axis, rest) = rest.split_once(" = ")?;
-    let (shaper, rest) = rest.split_once(", ")?;
-    let freq = rest.split_once(" = ")?.1.split_whitespace().next()?;
-    AXES.contains(&axis).then_some((axis, shaper, freq))
+    (!values.is_empty()).then(|| (key, StepResult { at: now, section: Some(INPUT_SHAPER_SECTION.to_owned()), values }))
 }
 
 #[cfg(test)]
@@ -188,9 +137,14 @@ mod tests {
         detail
     }
 
+    fn pending(options: &[(&str, &str)]) -> Vec<(String, String)> {
+        options.iter().map(|(option, value)| ((*option).to_owned(), (*value).to_owned())).collect()
+    }
+
     #[test]
     fn each_axis_keeps_its_shaper_and_the_suggestion_of_that_shaper() {
-        let (key, result) = shaper_result(&X_RUN, &SetupResults::default(), 5).unwrap();
+        let x_pending = pending(&[("shaper_type_x", "mzv"), ("shaper_freq_x", "53.8")]);
+        let (key, result) = shaper_result(&x_pending, &X_RUN, &SetupResults::default(), 5).unwrap();
         assert_eq!(result.section.as_deref(), Some("input_shaper"));
         let value = |name: &str| result.value(name).map(str::to_owned);
         assert_eq!(value("shaper_type_x").as_deref(), Some("mzv"));
@@ -202,15 +156,27 @@ mod tests {
             "Recommended shaper_type_y = ei, shaper_freq_y = 48.2 Hz",
         ];
         let results = SetupResults([(key, result)].into());
-        let (_, both) = shaper_result(&y_run, &results, 9).unwrap();
+        let both_pending = pending(&[
+            ("shaper_type_x", "mzv"),
+            ("shaper_freq_x", "53.8"),
+            ("shaper_type_y", "ei"),
+            ("shaper_freq_y", "48.2"),
+        ]);
+        let (_, both) = shaper_result(&both_pending, &y_run, &results, 9).unwrap();
         assert_eq!(both.value("shaper_type_x"), Some("mzv"), "the X run stays");
+        assert_eq!(both.value("max_accel_x"), Some("8400"), "with its suggestion");
         assert_eq!(both.value("max_accel_y"), Some("6100"));
-        assert!(shaper_result(&["Testing axis x"], &SetupResults::default(), 1).is_none());
+
+        let (_, unread) = shaper_result(&x_pending, &["Answer in other words"], &SetupResults::default(), 1).unwrap();
+        assert_eq!(unread.value("shaper_type_x"), Some("mzv"), "the shaper comes from the status");
+        assert_eq!(unread.value("max_accel_x"), None);
+        assert!(shaper_result(&[], &X_RUN, &SetupResults::default(), 1).is_none());
     }
 
     #[test]
     fn the_shaper_step_shows_the_lower_suggestion_and_asks_before_each_axis() {
-        let (key, result) = shaper_result(&X_RUN, &SetupResults::default(), 5).unwrap();
+        let x_pending = pending(&[("shaper_type_x", "mzv"), ("shaper_freq_x", "53.8")]);
+        let (key, result) = shaper_result(&x_pending, &X_RUN, &SetupResults::default(), 5).unwrap();
         let mut values = result.values.clone();
         values.push(("max_accel_y".into(), "6100".into()));
         let results = SetupResults([(key, StepResult { values, ..result })].into());
@@ -227,24 +193,10 @@ mod tests {
     }
 
     #[test]
-    fn the_highest_noise_per_axis_counts_and_1000_is_suspect() {
-        let lines = [
-            "Axes noise for xy-axis accelerometer: 12.345678 (x), 15.000000 (y), 30.100000 (z)",
-            "Axes noise for z-axis accelerometer: 20.000000 (x), 1200.000000 (y), 2.000000 (z)",
-        ];
-        let (key, result) = noise_result(&lines, 3).unwrap();
-        assert_eq!(
-            result.values,
-            [
-                ("noise_x".to_owned(), "20.0".to_owned()),
-                ("noise_y".to_owned(), "1200.0".to_owned()),
-                ("noise_z".to_owned(), "30.1".to_owned())
-            ]
-        );
-        let results = SetupResults([(key, result)].into());
-        let detail = detail(&PrinterStatus::default(), StepId::Accelerometer, &results);
-        assert_eq!(detail.notes, [StepNote::NoiseHigh]);
-        assert_eq!(detail.actions[0].id, ActionId::QueryAccelerometer);
-        assert!(noise_result(&["Testing axis x"], 3).is_none());
+    fn the_accelerometer_step_queries_each_chip_and_measures_the_noise() {
+        let detail = detail(&PrinterStatus::default(), StepId::Accelerometer, &SetupResults::default());
+        let ids: Vec<ActionId> = detail.actions.iter().map(|action| action.id).collect();
+        assert_eq!(ids, [ActionId::QueryAccelerometer, ActionId::AxesNoise]);
+        assert!(detail.computed.is_empty(), "Klipper's answer is shown as it is");
     }
 }

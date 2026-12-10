@@ -1,8 +1,8 @@
 // Preview: Actions › Setup, the generic parts of a step: two actions (one asks first), two inputs (one empty),
-// two notes and four console lines.
+// two notes and a finished run with four answer lines.
 
 import { AppWindow } from "../app.slint";
-import { Printer } from "../state.slint";
+import { MacroRunState, Printer } from "../state.slint";
 import { Sample } from "sample.slint";
 
 export component SetupGenericPreview inherits AppWindow {
@@ -18,6 +18,7 @@ export component SetupGenericPreview inherits AppWindow {
             { key: "height", label: "Height", value: 0, shown: "", unit: "mm", min: 0, max: 5, decimals: 2 },
         ];
         Printer.setup-notes = ["Heat the nozzle first.", "The probe must be clean."];
-        Printer.setup-output = ["probe at -3.000,0.000 is z=1.512300", "probe at 0.000,3.000 is z=1.510100", "probe at 3.000,0.000 is z=1.511800", "probe accuracy: range 0.002200"];
+        Printer.setup-run = { state: MacroRunState.done, script: "PROBE_ACCURACY SAMPLES=10", started: "14:02:11", duration: "3 s", error: "" };
+        Printer.setup-answer = ["probe at -3.000,0.000 is z=1.512300", "probe at 0.000,3.000 is z=1.510100", "probe at 3.000,0.000 is z=1.511800", "probe accuracy: range 0.002200"];
     }
 }

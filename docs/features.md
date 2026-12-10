@@ -8,6 +8,7 @@ heaters, sensors, fans, LEDs, LED effects and filament sensors.
 
 - The navigation runs down the left edge. Its first entry, Print, shows the printer's state (ready, printing,
   paused, error).
+- Every entry comes back to the tab and selection shown last, until Sailhand restarts.
 - The status bar shows state, current job, temperatures, light and emergency stop. A tap opens the messages.
 - Every message leads to where it is dealt with: a fault to its page, a macro run or calibration to its routine,
   anything else to its line in the console.
@@ -21,6 +22,8 @@ heaters, sensors, fans, LEDs, LED effects and filament sensors.
 - Layer with current and object height, speed and flow.
 - Start, pause, resume and cancel; [pause at a layer](printer-setup.md#pause-at-a-layer); exclude objects, on a map
   of the bed when the slicer defines their outlines.
+- A print that starts, pauses, resumes or ends, here or from elsewhere, brings up the print page; dialogs opened on
+  the display close, a macro's prompt and the message and light panels stay.
 - After the end: when it ended, total time, and how far a cancelled or failed print got. A print lost in a Klipper
   shutdown stays as failed until the next one.
 - File browser with thumbnail, material per tool, nozzle and print time.
@@ -74,10 +77,12 @@ stop.
 **Setup:** one helper per topic the printer has the hardware or config for. A helper lists its steps; each can be run
 on its own, in any order. Sailhand only starts Klipper's commands.
 
-- Results: each step keeps its last result per printer (the time beside it) until it runs again. Klipper's answers in
-  the console (e.g. of `SHAPER_CALIBRATE` or `PROBE_ACCURACY`) become the step's result, and a box beside the step
-  shows the console lines of the run. Values still waiting for `SAVE_CONFIG` show as pending, also when the console or
-  Mainsail started the run.
+- Results: each step keeps its last result per printer (the time beside it) until it runs again. Results come from
+  Klipper's status (endstops, probe, toolhead position, values waiting for `SAVE_CONFIG`); only the rotation distance,
+  the suggested `max_accel` and the endstop phase report are read from Klipper's text answer. Other answers (e.g. of
+  `PROBE_ACCURACY` or `MEASURE_AXES_NOISE`) show as Klipper wrote them. The step shows whether its last run is going,
+  done or failed, with Klipper's reason, and leads to the run in the console. Values still waiting for `SAVE_CONFIG`
+  show as pending, also when the console or Mainsail started the run.
 - Hardware check (helper "Check" in the group Hardware; only looks): endstops (`QUERY_ENDSTOPS`), each stepper buzzed on its own (`STEPPER_BUZZ`, one button
   per stepper), the probe's pin (`QUERY_PROBE`; with a BLTouch also pin down, pin up and touch mode), each
   accelerometer (`ACCELEROMETER_QUERY`).

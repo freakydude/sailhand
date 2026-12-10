@@ -453,6 +453,7 @@ fn bind_status_messages(actions: &Actions, presenter: &Rc<Presenter>) {
     actions.on_show_message_in_console(with_presenter(presenter, |presenter, id: SharedString| {
         presenter.show_message_in_console(&id);
     }));
+    actions.on_show_setup_run_in_console(run_presenter(presenter, Presenter::show_setup_run_in_console));
 }
 
 /// Planning a pause at a layer. A short notice confirms what was sent; the plan itself shows on the Layer tile once

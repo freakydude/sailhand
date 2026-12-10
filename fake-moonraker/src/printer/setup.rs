@@ -29,6 +29,10 @@ pub(super) struct SetupState {
     pub(super) rotation_distances: RotationDistances,
     /// `query_endstops.last_query` is filled only after a query (`query_endstops.py` l.22-23, 34-42).
     endstops_queried: bool,
+    /// `probe.last_query` (`probe.py` l.72, 82): the state `QUERY_PROBE` read last.
+    probe_last_query: bool,
+    /// `probe.last_probe_position` (`probe.py` l.52, 73, 90-92): the bed position of the last `PROBE`.
+    probe_last_position: [f64; 4],
     /// Simulated seconds the answer of the script has to wait (a buzz, a resonance test, probing).
     wait_seconds: f64,
     /// Homings of the rails since the start (`endstop_phase.py`).
@@ -47,6 +51,8 @@ impl SetupState {
         Self {
             rotation_distances: RotationDistances::new(profile.rotation_distance),
             endstops_queried: false,
+            probe_last_query: false,
+            probe_last_position: hardware_check::INITIAL_PROBE_POSITION,
             wait_seconds: 0.0,
             endstop_phase: EndstopPhases::default(),
             load_cell: profile.load_cell.then(|| LoadCell::new(profile.load_cell_fresh)),
@@ -76,13 +82,16 @@ impl Printer {
             }
             SetupCommand::QueryProbe => {
                 let kind = self.probe_kind("QUERY_PROBE")?;
-                self.responses.push(hardware_check::query_probe(kind)?);
+                let (line, triggered) = hardware_check::query_probe(kind)?;
+                self.setup.probe_last_query = triggered;
+                self.responses.push(line);
                 Ok(())
             }
             SetupCommand::Probe => {
                 let kind = self.probe_kind("PROBE")?;
-                let lines = hardware_check::probe(kind, self.homed, self.position)?;
-                self.responses.extend(lines);
+                let outcome = hardware_check::probe(kind, self.homed, self.position)?;
+                self.setup.probe_last_position = outcome.position;
+                self.responses.extend(outcome.lines);
                 self.position[2] = hardware_check::probe_end_z(self.trigger_z_offset(kind));
                 self.setup.wait_seconds += 2.0;
                 Ok(())
@@ -375,6 +384,11 @@ impl Printer {
             "query_endstops".to_owned(),
             hardware_check::endstops_status(self.setup.endstops_queried, virtual_z),
         );
+        // `probe.get_status` (`probe.py` l.70-75); the calibration builds the object with the initial values.
+        if let Some(Value::Object(probe)) = objects.get_mut("probe") {
+            probe.insert("last_query".to_owned(), json!(self.setup.probe_last_query));
+            probe.insert("last_probe_position".to_owned(), json!(self.setup.probe_last_position));
+        }
         if self.profile.endstop_phase {
             objects.insert("endstop_phase".to_owned(), self.setup.endstop_phase.status());
         }

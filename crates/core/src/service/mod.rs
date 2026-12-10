@@ -26,6 +26,7 @@ use crate::sources::moonraker_server::temperature_store::TemperatureSeries;
 use crate::sources::moonraker_server::update_manager::UpdateInfo;
 use crate::sources::spoolman::{Spool, SpoolmanState};
 use crate::sources::{PrinterStatus, Sources};
+use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -158,6 +159,9 @@ pub enum Event {
         error: Option<String>,
         /// Unix time in seconds when the answer came.
         time: f64,
+        /// The fields the script changed, asked for once it finished (see `command_status`); `None` for a script
+        /// whose result is not in the status, after a failure, or if the question failed.
+        status: Option<Value>,
     },
     /// Moonraker refused the login; Moonraker's reason.
     LoginFailed(String),

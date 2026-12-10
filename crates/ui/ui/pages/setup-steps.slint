@@ -7,8 +7,10 @@ import { Theme } from "../theme.slint";
 import { Units } from "../units.slint";
 import { Icons } from "../icons.slint";
 import { StateIcons } from "../state-icons.slint";
-import { Confirm, MeshDialogs, MeshMeasureDialog, Printer, ScrewItem, SetupActionItem, SetupInputItem, SetupStepItem, SetupValueItem, UiSettings } from "../state.slint";
+import { Confirm, MacroRunState, MeshDialogs, Navigation, Page, MeshMeasureDialog, Printer, ScrewItem, SetupActionItem, SetupInputItem, SetupStepItem, SetupValueItem, UiSettings } from "../state.slint";
 import { Actions } from "../actions.slint";
+import { RunHeader } from "../components/run-header.slint";
+import { JumpArrow } from "../components/jump.slint";
 import { ButtonKind, IconButton, Note, ScrollList, StepSelector } from "../components/controls.slint";
 import { Adjuster } from "../components/adjuster.slint";
 import { MeshMap } from "../components/bed-mesh.slint";
@@ -207,9 +209,12 @@ component ScrollValueTable inherits Rectangle {
     }
 }
 
-// The console lines of the step's last run (`Printer.setup-output`), small and monospace like the console page.
-component StepOutput inherits Rectangle {
+// Klipper's answer lines of the step's last run (`Printer.setup-answer`), small and monospace like the console page.
+component StepAnswer inherits Rectangle {
     property <length> line-height: Theme.font-small + 6px;
+    // The lines wrap, so they are as wide as the box less the scroll bar (36 px and a gap), whether it shows or not:
+    // their width must not depend on their height.
+    property <length> bar-reserve: 40px;
     background: Theme.surface-raised;
     border-radius: Theme.radius;
     vertical-stretch: 1;
@@ -218,22 +223,76 @@ component StepOutput inherits Rectangle {
         padding: Theme.spacing-small;
         lines := ScrollList {
             vertical-stretch: 1;
-            content-height: Printer.setup-output.length * root.line-height;
+            content-height: content.preferred-height;
             // Newest lines at the bottom, and the end stays in view while new ones come: the result is there.
             offset: min(0px, self.height - self.content-height);
-            for line[index] in Printer.setup-output: Text {
-                y: index * root.line-height;
-                width: lines.row-width;
-                height: root.line-height;
-                text: line;
-                color: Theme.foreground;
-                font-size: Theme.font-small;
-                font-family: "monospace";
-                vertical-alignment: center;
-                overflow: elide;
+            content := VerticalLayout {
+                x: 0;
+                y: 0;
+                width: root.width - 2 * Theme.spacing-small - root.bar-reserve;
+                alignment: start;
+                for line in Printer.setup-answer: Text {
+                    // no-elide: wraps inside a scrolling list, so nothing is cut
+                    min-height: root.line-height;
+                    text: line;
+                    color: Theme.foreground;
+                    font-size: Theme.font-small;
+                    font-family: "monospace";
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
             }
         }
     }
+}
+
+// Klipper's two newest answer lines of the step's last run, where a box for the whole answer does not fit: wrapped into
+// the height of the entry field beside it.
+component StepAnswerLine inherits Text {
+    property <int> count: Printer.setup-answer.length;
+    // Two lines keep a request like "… enter the force value with:" together with the command it names.
+    text: (self.count > 1 ? Printer.setup-answer[self.count - 2] + "\n" : "") + Printer.setup-answer[self.count - 1];
+    color: Theme.foreground;
+    font-size: Theme.font-small;
+    font-family: "monospace";
+    wrap: word-wrap;
+    overflow: elide;
+    vertical-alignment: center;
+    min-width: 0;
+    min-height: 0;
+}
+
+// The step's last run like on the Macros tab: state, duration or error, and a jump to the console.
+component StepRunBar inherits Rectangle {
+    min-height: Theme.row-height-small;
+    border-radius: Theme.radius;
+    background: touch.pressed ? Theme.surface-active : transparent;
+    accessible-role: button;
+    accessible-label: @tr("Show in console");
+    touch := TouchArea {
+        clicked => {
+            Navigation.page = Page.console;
+            Actions.show-setup-run-in-console();
+        }
+    }
+    HorizontalLayout {
+        padding-right: Theme.spacing;
+        spacing: Theme.spacing;
+        RunHeader {
+            run: Printer.setup-run;
+            horizontal-stretch: 1;
+            cross-axis-self-alignment: center;
+        }
+        // Like a message, the run leads to its line in the console.
+        JumpArrow { cross-axis-self-alignment: center; }
+    }
+}
+
+// The run bar and, while there is one, Klipper's answer under it; a step that took a result shows the bar only.
+component StepRun inherits VerticalLayout {
+    spacing: Theme.spacing;
+    StepRunBar { }
+    if Printer.setup-answer.length > 0: StepAnswer { }
 }
 
 // A button the core adds to a step; where the core asks first, the question comes before the action.
@@ -302,8 +361,10 @@ export component StepPanel inherits Rectangle {
         if (word == "run") { return Icons.calibration-run; }
         return Icons.calibration-wizard;
     }
-    // The offset table holds the positions read from the console, and both offsets must be seen without scrolling.
-    property <bool> table-replaces-output: root.step.key == "probe_offset" && Printer.setup-values.length > 0;
+    // The offset table holds the positions read after each run, and both offsets must be seen without scrolling: the
+    // run shows there only when it failed.
+    property <bool> table-replaces-output: root.step.key == "probe_offset" && Printer.setup-values.length > 0
+        && Printer.setup-run.state != MacroRunState.failed;
     // All buttons of a step stand in one grid: the core's (the adaptive mesh is no cell, it lives in the Measure button of
     // its step, the only one where the core offers it), then the step's own.
     property <int> core-count: root.step.key == "measure_mesh" ? 0 : Printer.setup-actions.length;
@@ -341,21 +402,22 @@ export component StepPanel inherits Rectangle {
         VerticalLayout {
             vertical-stretch: 1;
             spacing: Theme.spacing;
-            // The console answer stands beside the entry fields, so that a step with values and notes keeps its buttons.
+            // With entry fields a box for the answer does not fit: the run bar stands above them, and beside a single
+            // field Klipper's newest line in the room that is left (the console has the rest), so that a step with
+            // values and notes keeps its buttons. Steps with more fields read their result themselves.
+            if root.step.key != "tune" && Printer.setup-inputs.length > 0 && Printer.setup-run.state != MacroRunState.none: StepRunBar { }
             if root.step.key != "tune" && Printer.setup-inputs.length > 0: HorizontalLayout {
                 spacing: Theme.spacing;
                 for input in Printer.setup-inputs: InputField {
                     input: input;
                     tapped => { root.edit-input(input); }
                 }
-                if Printer.setup-output.length > 0: StepOutput {
+                if Printer.setup-inputs.length == 1 && Printer.setup-answer.length > 0: StepAnswerLine {
                     horizontal-stretch: 1;
-                    vertical-stretch: 0;
-                    min-height: 0;
                 }
-                if Printer.setup-output.length == 0: Rectangle { horizontal-stretch: 1; }
+                if Printer.setup-inputs.length > 1 || Printer.setup-answer.length == 0: Rectangle { horizontal-stretch: 1; }
             }
-            if root.step.key != "tune" && Printer.setup-inputs.length == 0 && Printer.setup-output.length > 0 && !root.table-replaces-output: StepOutput { }
+            if root.step.key != "tune" && Printer.setup-inputs.length == 0 && Printer.setup-run.state != MacroRunState.none && !root.table-replaces-output: StepRun { }
             if root.step.key == "measure_screws": ScrewResults { vertical-stretch: 1; }
             if root.step.key == "measure_mesh" && Printer.bed-mesh-map.shown: MeshMapTile { }
             if root.step.key == "mesh_profiles": MeshProfilesTile { }

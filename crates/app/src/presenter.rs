@@ -36,17 +36,18 @@ use sailhand_core::domain::job_end::{self, ShownJob};
 use sailhand_core::domain::machine_tree::LaneId;
 use sailhand_core::domain::macro_runs::MacroRun;
 use sailhand_core::domain::prepared_job::PreparedJob;
+use sailhand_core::domain::print_events::is_print_event;
 use sailhand_core::domain::print_hints;
 use sailhand_core::domain::routines::{Routine, routine_of};
 use sailhand_core::domain::setup;
-use sailhand_core::domain::setup::{ResultWatcher, SetupResults, console_result};
+use sailhand_core::domain::setup::{ResultWatcher, SetupResults, run_result};
 use sailhand_core::domain::spools::{self, Lane};
 use sailhand_core::domain::temperature_limits::{BarReading, HeaterWatch};
 use sailhand_core::domain::{chamber, estimates, light, pause};
 use sailhand_core::sources::PrinterStatus;
 use sailhand_core::sources::klipper::commands::{MeshNameProblem, mesh_name_problem};
 use sailhand_core::sources::klipper::{Axis, BED_HEATER, KlippyState, Leveling, moves, tuning};
-use sailhand_core::sources::klipper::{ExtruderState, Heater, PrintJob};
+use sailhand_core::sources::klipper::{ExtruderState, Heater, PrintJob, PrintState};
 use sailhand_core::sources::moonraker_server::files::{FileEntry, FileMetadata, ThumbnailImage};
 use sailhand_core::sources::moonraker_server::gcode_store::{ConsoleKind, ConsoleLine};
 use sailhand_core::sources::moonraker_server::history::{FinishedJob, PrintHistory};
@@ -138,6 +139,8 @@ pub struct Presenter {
     host_interfaces: Rc<VecModel<HostInterfaceItem>>,
     /// Commands from here that wait long for their answer, oldest first (`Event::CommandRunning`).
     running_commands: RefCell<Vec<(u64, Command, String)>>,
+    /// The printer and its print state the UI followed last; `None` while it is not ready.
+    followed_print: RefCell<Option<(String, PrintState)>>,
     status: Rc<StatusView>,
 }
 
@@ -184,6 +187,7 @@ impl Presenter {
             updates: Rc::default(),
             host_interfaces: Rc::default(),
             running_commands: RefCell::default(),
+            followed_print: RefCell::default(),
             status: StatusView::new(window),
         });
         let printer = window.global::<Printer>();
@@ -287,6 +291,7 @@ impl Presenter {
         let ready = snapshot.connection == ConnectionState::Connected && status.klippy_state == KlippyState::Ready;
 
         self.show_connection(&printer, snapshot, ready);
+        self.follow_print(&window, snapshot, ready);
         self.watch_results(snapshot, ready);
         if ready && let Some(observer) = self.ready_observer.borrow().as_ref() {
             observer(snapshot);
@@ -775,9 +780,9 @@ impl Presenter {
                 }
                 self.show_setup_output();
             }
-            Event::MacroRunEnded { id, error, time } => {
+            Event::MacroRunEnded { id, error, time, status } => {
                 let Some(window) = self.window.upgrade() else { return };
-                if let Some(run) = self.macros.run_ended(&window.global::<Printer>(), id, error, time) {
+                if let Some(run) = self.macros.run_ended(&window.global::<Printer>(), id, error, time, status) {
                     self.note_console_result(&run);
                 }
             }
@@ -880,7 +885,7 @@ impl Presenter {
         if snapshot.endpoint != self.setup_results.borrow().0 {
             return;
         }
-        let Some((key, result)) = console_result(run, &self.setup_results.borrow().1, unix_now()) else { return };
+        let Some((key, result)) = run_result(run, &self.setup_results.borrow().1, unix_now()) else { return };
         let results = {
             let mut stored = self.setup_results.borrow_mut();
             stored.1.0.insert(key, result);
@@ -898,9 +903,36 @@ impl Presenter {
         self.show_setup_output();
     }
 
-    /// The open setup step's console box follows the newest run of its scripts.
+    /// A print event of the printer shown leads to the print page ([`is_print_event`]). A state seen first, after
+    /// connecting, a Klipper restart or a switch of printers, is none.
+    fn follow_print(&self, window: &AppWindow, snapshot: &Snapshot, ready: bool) {
+        let now = ready.then(|| (snapshot.endpoint.clone(), snapshot.status.job.state));
+        let before = self.followed_print.replace(now.clone());
+        if let (Some((endpoint_before, before)), Some((endpoint, now))) = (before, now)
+            && endpoint_before == endpoint
+            && is_print_event(before, now)
+        {
+            log::info!("print {before:?} -> {now:?}: showing the print page");
+            window.global::<Navigation>().invoke_follow_print();
+        }
+    }
+
+    /// The open setup step shows the newest run of its scripts.
     fn show_setup_output(&self) {
-        self.setup.show_output(self.macros.newest_run_lines(&self.setup.output_macros()));
+        let Some(window) = self.window.upgrade() else { return };
+        let run = self.macros.newest_run(&self.setup.output_macros());
+        self.setup.show_run(&window.global::<Printer>(), run.as_ref());
+    }
+
+    /// The open setup step's last run leads into the console: its command's row is marked once the history arrived.
+    pub fn show_setup_run_in_console(&self) {
+        let Some(window) = self.window.upgrade() else { return };
+        // A new target even when it is the row of the last jump, so that the console scrolls to it again.
+        window.global::<Printer>().set_console_target(-1);
+        match self.macros.newest_run(&self.setup.output_macros()) {
+            Some(run) => self.console.jump_to(run.started, run.script.lines().next().map(str::to_owned)),
+            None => window.global::<Navigation>().invoke_highlight_done(),
+        }
     }
 
     /// The tab chose a helper, step or target: shows it, and the Heaters helper follows its heater.

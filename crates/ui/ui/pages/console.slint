@@ -13,7 +13,7 @@ import { CommandsTabs } from "../components/commands-tabs.slint";
 
 export component ConsolePage inherits Rectangle {
     property <length> line-height: ConsoleRows.height;
-    property <string> draft;
+    property <string> draft <=> Navigation.console-draft;
 
     init => {
         Navigation.last-commands-page = Page.console;

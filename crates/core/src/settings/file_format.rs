@@ -450,6 +450,9 @@ fn read_saved(saved: &Document, settings: &mut Settings) {
 fn read_setup_results(section: &Section, printer: &mut SavedPrinter) {
     for (key, value, line) in section.entries() {
         match stored::parse_result(key, value) {
+            Ok((result_key, _)) if !stored::is_kept(&result_key) => {
+                log::debug!("settings: {} line {line}: {key} is no longer kept, dropped", section.title());
+            }
             Ok((result_key, result)) => {
                 printer.setup_results.0.insert(result_key, result);
             }

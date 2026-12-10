@@ -2,7 +2,7 @@
 // and four actions. The buttons and notes stay whole; the rows scroll under the header.
 
 import { AppWindow } from "../app.slint";
-import { Printer, SetupNav } from "../state.slint";
+import { MacroRunState, Printer, SetupNav } from "../state.slint";
 import { Sample } from "sample.slint";
 
 export component SetupManyValuesPreview inherits AppWindow {
@@ -34,6 +34,7 @@ export component SetupManyValuesPreview inherits AppWindow {
         ];
         Printer.setup-has-config = true;
         Printer.setup-notes = ["Mark the bed, probe it, lift Z, put the nozzle on the mark.", "Enter x_offset and y_offset in the probe's section, then RESTART."];
-        Printer.setup-output = ["probe at -3.000,0.000 is z=1.512300", "probe at 0.000,3.000 is z=1.510100", "probe at 3.000,0.000 is z=1.511800", "probe at 0.000,-3.000 is z=1.511000", "probe at 0.000,0.000 is z=1.511500", "probe accuracy: range 0.002200"];
+        Printer.setup-run = { state: MacroRunState.done, script: "PROBE_ACCURACY SAMPLES=10", started: "14:02:11", duration: "3 s", error: "" };
+        Printer.setup-answer = [];
     }
 }

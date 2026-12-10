@@ -43,6 +43,16 @@ export component Highlight inherits Rectangle {
     }
 }
 
+// The arrow at the end of whatever leads somewhere else (hints, a setup run to its console line): it tells a jump
+// from a button that acts in place.
+// Its row centres it (`cross-axis-self-alignment` cannot stand on a component's root).
+export component JumpArrow inherits Image {
+    source: Icons.ui-chevron-right;
+    colorize: Theme.muted;
+    width: Theme.icon-small;
+    height: Theme.icon-small;
+}
+
 // A hint that leads somewhere: a pale ground in the colour of its severity, its symbol, the text and an arrow; the
 // whole row is the touch area. No button of its own: the place it leads to has the controls.
 export component JumpHint inherits Rectangle {
@@ -77,12 +87,6 @@ export component JumpHint inherits Rectangle {
             color: Theme.foreground;
             font-size: root.narrow ? Theme.font-small : Theme.font-normal;
         }
-        Image {
-            cross-axis-self-alignment: center;
-            source: Icons.ui-chevron-right;
-            colorize: Theme.muted;
-            width: Theme.icon-small;
-            height: Theme.icon-small;
-        }
+        JumpArrow { cross-axis-self-alignment: center; }
     }
 }

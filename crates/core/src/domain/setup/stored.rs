@@ -23,6 +23,19 @@ pub fn entry(key: &ResultKey, result: &StepResult) -> (String, String) {
     (name, fields.join(FIELD_SEPARATOR))
 }
 
+/// Steps whose answer the step shows as Klipper wrote it, without a result; earlier versions kept one.
+const NOT_KEPT: [(HelperId, StepId); 4] = [
+    (HelperId::Probe, StepId::ProbeAccuracy),
+    (HelperId::Resonances, StepId::Accelerometer),
+    (HelperId::LoadCell, StepId::Diagnose),
+    (HelperId::LoadCell, StepId::TestTap),
+];
+
+/// Whether a result read back is still kept; one of a step that no longer has a result is dropped.
+pub fn is_kept(key: &ResultKey) -> bool {
+    !NOT_KEPT.contains(&(key.helper, key.step))
+}
+
 /// Reads one line back; the error names what is wrong, the caller skips the line.
 pub fn parse_result(key: &str, value: &str) -> Result<(ResultKey, StepResult), String> {
     let mut parts = key.splitn(3, '.');
@@ -93,6 +106,8 @@ mod tests {
         assert!(parse_result("z_height.paper_test", "nonsense").is_err());
         assert!(parse_result("z_height.paper_test", "z_offset=0.5").is_err(), "no time");
         assert!(parse_result("future.step", "at=1").is_err());
+        let (accuracy, _) = parse_result("probe.probe_accuracy", "at=1; range=0.01").unwrap();
+        assert!(!is_kept(&accuracy) && is_kept(&tune_key()));
         assert!(parse_result("heaters.tune.extruder", "at=1").is_err(), "target only in the key");
     }
 }

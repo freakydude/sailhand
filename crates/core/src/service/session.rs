@@ -17,6 +17,7 @@ use crate::moonraker::{
     CallError, CertificateFingerprint, Connection, ConnectionState, Endpoint, Notification, Tls, UntrustedCertificate,
 };
 use crate::sources::happy_hare::stale_gate_map;
+use crate::sources::klipper::command_status;
 use crate::sources::klipper::{FanWatch, HeightWatch, JobWatch, KlippyState, PendingMoves, PendingTargets, PrintState};
 use crate::sources::moonraker_server::files;
 use crate::sources::moonraker_server::gcode_store::ConsoleKind;
@@ -476,9 +477,19 @@ impl<'a> Session<'a> {
 
     /// The answer of a macro run, after the responses that came before it: the connection hands responses to the
     /// session's queue before it hands the answer to the waiting task, so they are all queued when this runs.
-    async fn end_macro_run(&mut self, answer: RunAnswer, notifications: &mut mpsc::UnboundedReceiver<Notification>) {
+    async fn end_macro_run(
+        &mut self,
+        mut answer: RunAnswer,
+        notifications: &mut mpsc::UnboundedReceiver<Notification>,
+    ) {
         while let Ok(notification) = notifications.try_recv() {
             self.handle_notification(notification).await;
+        }
+        if let Some(query) = answer.status_query.take() {
+            match self.connection.call("printer.objects.query", Some(query)).await {
+                Ok(result) => answer.status = Some(command_status::answered_status(&result)),
+                Err(error) => log::warn!("status after a setup script: query failed: {error}"),
+            }
         }
         self.outputs.event(answer.into_event());
     }

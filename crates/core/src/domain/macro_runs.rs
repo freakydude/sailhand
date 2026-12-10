@@ -7,7 +7,11 @@
 //!
 //! Only the last run of each macro is kept, for as long as the app talks to the same printer.
 
+use serde_json::Value;
 use std::collections::VecDeque;
+
+/// Objects of Klipper's status as `printer.objects.query` answers them.
+pub type StatusAfter = Value;
 
 use crate::sources::moonraker_server::gcode_store::{ConsoleKind, ConsoleLine};
 
@@ -37,6 +41,9 @@ pub struct MacroRun {
     pub outcome: RunOutcome,
     /// The responses while it ran, oldest first; without temperature reports and the protocol of macro prompts.
     pub lines: VecDeque<ConsoleLine>,
+    /// The fields of Klipper's status the script changed, asked for once it finished well (see
+    /// [`command_status`](crate::sources::klipper::command_status)); `None` for other scripts.
+    pub status_after: Option<StatusAfter>,
 }
 
 impl MacroRun {
@@ -70,6 +77,7 @@ impl MacroRuns {
             ended: None,
             outcome: RunOutcome::Running,
             lines: VecDeque::new(),
+            status_after: None,
         });
     }
 
@@ -91,9 +99,10 @@ impl MacroRuns {
 
     /// The answer of a run came: `None` when Klipper ran it, else the reason it failed. Returns its macro's name,
     /// unless a newer run of the same macro replaced it already.
-    pub fn finish(&mut self, id: u64, error: Option<String>, now: f64) -> Option<&str> {
+    pub fn finish(&mut self, id: u64, error: Option<String>, now: f64, status: Option<StatusAfter>) -> Option<&str> {
         let run = self.runs.iter_mut().find(|run| run.id == id)?;
         run.ended = Some(now);
+        run.status_after = status;
         run.outcome = error.map_or(RunOutcome::Done, RunOutcome::Failed);
         Some(run.name.as_str())
     }
@@ -148,7 +157,7 @@ mod tests {
         runs.add_line(&response("// before"));
         runs.start(1, "HEAT_SOAK TEMP=60", 100.0);
         assert_eq!(runs.add_line(&response("// soaking")), ["HEAT_SOAK"]);
-        assert_eq!(runs.finish(1, None, 160.0), Some("HEAT_SOAK"));
+        assert_eq!(runs.finish(1, None, 160.0, None), Some("HEAT_SOAK"));
         assert!(runs.add_line(&response("// after")).is_empty());
 
         let run = runs.last("heat_soak").unwrap();
@@ -175,7 +184,7 @@ mod tests {
         runs.start(1, "PARK", 0.0);
         runs.start(2, "WIPE", 1.0);
         assert_eq!(runs.add_line(&response("// both")), ["PARK", "WIPE"]);
-        runs.finish(1, None, 2.0);
+        runs.finish(1, None, 2.0, None);
         runs.add_line(&response("// wipe only"));
 
         assert_eq!(texts(runs.last("PARK").unwrap()), ["// both"]);
@@ -193,7 +202,7 @@ mod tests {
         assert_eq!((run.id, run.script.as_str()), (2, "park Z=20"));
         assert!(run.lines.is_empty());
         // The answer of the replaced run changes nothing.
-        assert_eq!(runs.finish(1, None, 2.0), None);
+        assert_eq!(runs.finish(1, None, 2.0, None), None);
         assert!(runs.is_running("PARK"));
     }
 
@@ -201,7 +210,7 @@ mod tests {
     fn a_failed_run_keeps_the_reason() {
         let mut runs = MacroRuns::default();
         runs.start(1, "PARK", 0.0);
-        runs.finish(1, Some("Must home axis first".into()), 0.5);
+        runs.finish(1, Some("Must home axis first".into()), 0.5, None);
         assert_eq!(runs.last("PARK").unwrap().outcome, RunOutcome::Failed("Must home axis first".into()));
     }
 

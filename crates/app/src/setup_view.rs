@@ -5,13 +5,15 @@ use crate::calibration_view::screw_item;
 use crate::format;
 use crate::history_view::label;
 use crate::items::replace_rows;
+use crate::macro_view::run_item;
 use crate::setup_detail;
 use crate::{
-    AppWindow, Printer, ScrewItem, SetupActionItem, SetupHelperItem, SetupInputItem, SetupNav, SetupStepItem,
-    SetupValueItem,
+    AppWindow, MacroRun as MacroRunItem, Printer, ScrewItem, SetupActionItem, SetupHelperItem, SetupInputItem,
+    SetupNav, SetupStepItem, SetupValueItem,
 };
 use chrono::{DateTime, Local, TimeZone};
 use sailhand_core::Command;
+use sailhand_core::domain::macro_runs::MacroRun;
 use sailhand_core::domain::pid_tuning::PidTuning;
 use sailhand_core::domain::setup::catalog::DELTA_RADIUS;
 use sailhand_core::domain::setup::endstop_phase::RANGE_SUFFIX;
@@ -19,20 +21,15 @@ use sailhand_core::domain::setup::extruder::{
     EXTRUDED_VALUE, LENGTH_VALUE, MARK_VALUE, ROTATION_DECIMALS, ROTATION_DISTANCE_VALUE,
 };
 use sailhand_core::domain::setup::hardware::PROBE_VALUE;
-use sailhand_core::domain::setup::load_cell::{
-    CAPACITY_VALUE, CONFIGURED_RATE_VALUE, ERRORS_VALUE, GOOD_VALUE, MEASURED_RATE_VALUE, OVERFLOWS_VALUE,
-    RANGE_MAX_VALUE, RANGE_MIN_VALUE, SATURATED_VALUE, TAPS_VALUE, TIMED_OUT_VALUE, UNIQUE_VALUE, YES,
-};
 use sailhand_core::domain::setup::probe::{
-    NOZZLE_X_VALUE, NOZZLE_Y_VALUE, PROBE_X_VALUE, PROBE_Y_VALUE, RANGE_VALUE, X_OFFSET_VALUE, Y_OFFSET_VALUE,
-    xy_offset,
+    NOZZLE_X_VALUE, NOZZLE_Y_VALUE, PROBE_X_VALUE, PROBE_Y_VALUE, X_OFFSET_VALUE, Y_OFFSET_VALUE, xy_offset,
 };
 use sailhand_core::domain::setup::resonance::{MAX_ACCEL_VALUE, SHAPER_FREQ_VALUE, SHAPER_TYPE_VALUE};
 use sailhand_core::domain::setup::stored_screws;
 use sailhand_core::domain::setup::{
     Availability, Group, Helper, HelperId, InputId, InputKey, ResultKey, SetupResults, Step, StepDetail, StepId,
     StepInputs, StepResult, TABLE_SHIFT, TAP_Z_OFFSET, Z_OFFSET_SECTIONS, catalog, eddy_step_values, find_action,
-    is_eddy_section, mesh_profile_not_loaded, offers_tap_offset, step_detail,
+    is_eddy_section, mesh_profile_not_loaded, offers_tap_offset, step_detail, step_run,
 };
 use sailhand_core::domain::setup::{DRIFT_MIN_TEMP, DRIVE_CURRENT, TABLE_RANGE, TAP_THRESHOLD};
 use sailhand_core::sources::PrinterStatus;
@@ -72,8 +69,8 @@ pub struct SetupView {
     actions: Rc<VecModel<SetupActionItem>>,
     input_fields: Rc<VecModel<SetupInputItem>>,
     notes: Rc<VecModel<SharedString>>,
-    output: Rc<VecModel<SharedString>>,
-    /// The macros the open step's scripts call: their newest run is the step's console output.
+    answer: Rc<VecModel<SharedString>>,
+    /// The macros the open step's scripts call: their newest run is the step's run.
     output_macros: RefCell<Vec<String>>,
     inputs: RefCell<StepInputs>,
 }
@@ -89,7 +86,7 @@ impl SetupView {
         printer.set_setup_actions(ModelRc::from(self.actions.clone()));
         printer.set_setup_inputs(ModelRc::from(self.input_fields.clone()));
         printer.set_setup_notes(ModelRc::from(self.notes.clone()));
-        printer.set_setup_output(ModelRc::from(self.output.clone()));
+        printer.set_setup_answer(ModelRc::from(self.answer.clone()));
     }
 
     /// Shows what this printer offers and corrects the choice where it points at something that is gone.
@@ -141,14 +138,22 @@ impl SetupView {
         replace_rows(&self.target_labels, labels);
     }
 
-    /// The macros whose newest run is the open step's console output.
+    /// The macros whose newest run is the open step's run.
     pub fn output_macros(&self) -> Vec<String> {
         self.output_macros.borrow().clone()
     }
 
-    /// The console lines of the open step's newest run.
-    pub fn show_output(&self, lines: Vec<String>) {
-        replace_rows(&self.output, lines.into_iter().map(Into::into).collect());
+    /// The open step's newest run, like a macro's, with its first line as the command, and Klipper's answer where
+    /// the step shows it ([`step_run`]).
+    pub fn show_run(&self, printer: &Printer, run: Option<&MacroRun>) {
+        let Some(run) = run else {
+            printer.set_setup_run(MacroRunItem::default());
+            replace_rows(&self.answer, Vec::new());
+            return;
+        };
+        let shown = step_run(run);
+        printer.set_setup_run(MacroRunItem { script: shown.command.into(), ..run_item(run) });
+        replace_rows(&self.answer, shown.answer.into_iter().map(Into::into).collect());
     }
 
     /// Keeps a number entered at the open step; an unknown key or a step without helper is ignored.
@@ -473,13 +478,6 @@ fn result_text(step: StepId, result: &StepResult) -> String {
             _ => String::new(),
         },
         StepId::RotationDistance => value(ROTATION_DISTANCE_VALUE).map(rotation).unwrap_or_default(),
-        StepId::Accelerometer => result
-            .values
-            .iter()
-            .filter_map(|(_, noise)| noise.parse::<f64>().ok())
-            .reduce(f64::max)
-            .map(|noise| format!("noise {noise:.0}"))
-            .unwrap_or_default(),
         StepId::Shaper => ["x", "y"]
             .iter()
             .filter_map(|axis| {
@@ -490,9 +488,6 @@ fn result_text(step: StepId, result: &StepResult) -> String {
             .join(" · "),
         StepId::Endstops => endstops_text(result),
         StepId::ProbeCheck => value(PROBE_VALUE).map(state_text).unwrap_or_default(),
-        StepId::ProbeAccuracy => number(value(RANGE_VALUE))
-            .map(|range| format!("Range {}", format::mesh_deviation(range)))
-            .unwrap_or_default(),
         StepId::ProbeOffset => match xy_offset(result) {
             // The long names do not fit the list: X and Y stand for `x_offset` and `y_offset`, the table has them.
             Some(offsets) => offsets
@@ -503,16 +498,6 @@ fn result_text(step: StepId, result: &StepResult) -> String {
                 .join(" · "),
             None if value(PROBE_X_VALUE).is_some() => "Probe read".to_owned(),
             None => String::new(),
-        },
-        StepId::Diagnose => match number(value(ERRORS_VALUE)) {
-            Some(0.0) => "No errors".to_owned(),
-            Some(errors) => counted(errors, "error"),
-            None => String::new(),
-        },
-        StepId::TestTap => match (number(value(TAPS_VALUE)), value(TIMED_OUT_VALUE)) {
-            (Some(taps), Some(YES)) => format!("Timed out after {}", counted(taps, "tap")),
-            (Some(taps), _) => counted(taps, "tap"),
-            _ => String::new(),
         },
         StepId::PhaseReport => match result.values.iter().filter(|(name, _)| !name.ends_with(RANGE_SUFFIX)).count() {
             0 => "No phases yet".to_owned(),
@@ -749,16 +734,7 @@ where
     if step.id == StepId::Tune {
         return tune_items(helper, &choice.target, context);
     }
-    if matches!(
-        step.id,
-        StepId::Endstops
-            | StepId::ProbeCheck
-            | StepId::ProbeAccuracy
-            | StepId::ProbeOffset
-            | StepId::Diagnose
-            | StepId::TestTap
-            | StepId::PhaseReport
-    ) {
+    if matches!(step.id, StepId::Endstops | StepId::ProbeCheck | StepId::ProbeOffset | StepId::PhaseReport) {
         return result_rows(step.id, helper, choice, context);
     }
     if !matches!(
@@ -800,7 +776,6 @@ where
     Tz::Offset: Display,
 {
     let Some(stored) = context.results.get(&result_key(helper, step, &choice.target)) else { return Vec::new() };
-    let value_of = |name: &str| stored.values.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str());
     let row = |name: String, result: String, config: String| SetupValueItem {
         name: name.into(),
         result: result.into(),
@@ -816,22 +791,9 @@ where
             let (shown_name, shown, config) = match step {
                 StepId::Endstops => (klipper_label(name), state_text(value), String::new()),
                 StepId::ProbeCheck => ("Probe".to_owned(), state_text(value), String::new()),
-                StepId::ProbeAccuracy => {
-                    (capitalised_name(name), measured(parsed.map(format::mesh_deviation)), String::new())
-                }
                 StepId::ProbeOffset => {
                     (position_name(name)?, measured(parsed.map(format::axis_position)), String::new())
                 }
-                StepId::Diagnose => {
-                    let (shown_name, shown) = diagnosis_row(name, value, parsed, value_of(RANGE_MAX_VALUE))?;
-                    let config = if name == MEASURED_RATE_VALUE {
-                        value_of(CONFIGURED_RATE_VALUE).unwrap_or_default().to_owned()
-                    } else {
-                        String::new()
-                    };
-                    (shown_name, shown, config)
-                }
-                StepId::TestTap => (capitalised_name(name), value.clone(), String::new()),
                 StepId::PhaseReport => phase_row(name, value, stored)?,
                 _ => return None,
             };
@@ -840,42 +802,12 @@ where
         .collect()
 }
 
-/// `standard_deviation` as `Standard deviation`.
-fn capitalised_name(name: &str) -> String {
-    let mut words = name.replace('_', " ");
-    if let Some(first) = words.get_mut(..1) {
-        first.make_ascii_uppercase();
-    }
-    words
-}
-
 fn position_name(name: &str) -> Option<String> {
     match name {
         PROBE_X_VALUE => Some("Probe X".to_owned()),
         PROBE_Y_VALUE => Some("Probe Y".to_owned()),
         NOZZLE_X_VALUE => Some("Nozzle X".to_owned()),
         NOZZLE_Y_VALUE => Some("Nozzle Y".to_owned()),
-        _ => None,
-    }
-}
-
-/// The load cell's diagnosis: a name and a value per line (the samples are good plus saturated, the range one row); the configured rate stands beside the measured one.
-fn diagnosis_row(name: &str, value: &str, parsed: Option<f64>, range_max: Option<&str>) -> Option<(String, String)> {
-    let share = || parsed.map(format::range_share).unwrap_or_else(|| value.to_owned());
-    let row = |name: &str, shown: String| Some((name.to_owned(), shown));
-    match name {
-        ERRORS_VALUE => row("Errors", value.to_owned()),
-        OVERFLOWS_VALUE => row("Overflows", value.to_owned()),
-        MEASURED_RATE_VALUE => row("Samples per second", value.to_owned()),
-        GOOD_VALUE => row("Good samples", value.to_owned()),
-        SATURATED_VALUE => row("Saturated samples", value.to_owned()),
-        UNIQUE_VALUE => row("Unique values", value.to_owned()),
-        RANGE_MIN_VALUE => {
-            let high = number(range_max).map(format::range_share).unwrap_or_default();
-            let low = share();
-            row("Range", format!("{} – {high}", low.trim_end_matches(" %")))
-        }
-        CAPACITY_VALUE => row("Of capacity", share()),
         _ => None,
     }
 }
@@ -995,11 +927,6 @@ mod tests {
             "Triggered: Stepper Z"
         );
         assert_eq!(line(StepId::ProbeCheck, &[("probe", "TRIGGERED")]), "Triggered");
-        assert_eq!(line(StepId::ProbeAccuracy, &[("range", "0.014999")]), "Range 0.015 mm");
-        assert_eq!(line(StepId::Diagnose, &[("errors", "0")]), "No errors");
-        assert_eq!(line(StepId::Diagnose, &[("errors", "3")]), "3 errors");
-        assert_eq!(line(StepId::TestTap, &[("taps", "3"), ("timed_out", "no")]), "3 taps");
-        assert_eq!(line(StepId::TestTap, &[("taps", "2"), ("timed_out", "yes")]), "Timed out after 2 taps");
         assert_eq!(line(StepId::PhaseReport, &[]), "No phases yet");
         let phases = [("stepper_z", "7/64"), ("stepper_z range", "6-8")];
         assert_eq!(line(StepId::PhaseReport, &phases), "1 stepper");
@@ -1010,7 +937,7 @@ mod tests {
     }
 
     #[test]
-    fn the_result_rows_name_each_value_and_put_the_phase_range_beside_it() {
+    fn the_phase_rows_put_each_steppers_range_beside_its_phase() {
         let calibration = CalibrationSetup { endstop_phase: true, ..CalibrationSetup::default() };
         let setup = Setup { probe: true, probe_kind: Some(ProbeKind::Probe), calibration, ..Setup::default() };
         let status = PrinterStatus::default();
@@ -1018,8 +945,6 @@ mod tests {
         let key = |helper, step| ResultKey { helper, step, target: None };
         let phases = [("stepper_z", "7/64"), ("stepper_z range", "6-8")];
         results.0.insert(key(HelperId::EndstopPhase, StepId::PhaseReport), result(at(12, 7), &phases));
-        let accuracy = [("range", "0.014999"), ("standard_deviation", "0.004225")];
-        results.0.insert(key(HelperId::Probe, StepId::ProbeAccuracy), result(at(12, 7), &accuracy));
         let context = Context { setup: &setup, status: &status, results: &results, now: &now() };
         let rows = |helper_id, step: &str| {
             let helper = the_helper(&setup, &status, helper_id);
@@ -1030,10 +955,6 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(rows(HelperId::EndstopPhase, "phase_report"), [("Stepper Z".into(), "7/64 (6-8)".into())]);
-        assert_eq!(
-            rows(HelperId::Probe, "probe_accuracy"),
-            [("Range".into(), "0.015 mm".into()), ("Standard deviation".into(), "0.004 mm".into())]
-        );
     }
 
     #[test]
