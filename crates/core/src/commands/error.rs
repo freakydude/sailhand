@@ -48,6 +48,8 @@ pub enum CommandError {
     UnknownGate(usize),
     #[error("this printer has no AFC")]
     NoAfc,
+    #[error("AFC has no command to reset the tool map")]
+    NoAfcResetMapping,
     #[error("AFC has no lane {0}")]
     UnknownLane(String),
     #[error("the bypass has no spool, material or ejection of its own")]
@@ -60,6 +62,22 @@ pub enum CommandError {
     UnknownHead(String),
     #[error("the tool changer of this printer has no command to drop the head")]
     NoDropCommand,
+    #[error("only the heads of klipper-toolchanger extrude in their dock")]
+    NoDockedExtrude,
+    #[error("{0} is mounted: extrude as usual")]
+    HeadMounted(String),
+    /// `{0}` is the status the changer reports.
+    #[error("the tool changer is not ready ({0})")]
+    ChangerNotReady(String),
+    #[error("{0} has no extruder")]
+    NoHeadExtruder(String),
+    #[error("Klipper reports no active extruder")]
+    NoActiveExtruder,
+    #[error("{0} is below its minimum extrusion temperature")]
+    ExtruderCold(String),
+    /// `{0}` is the length asked for, `{1}` the extruder, `{2}` its `max_extrude_only_distance`.
+    #[error("{0} mm is more than {1} extrudes at once ({2} mm)")]
+    ExtrudeTooLong(String, String, String),
     #[error("the macro T{0} declares no spool_id")]
     NoToolSpoolVariable(usize),
     /// A source or Klipper did not accept the command or a value in it; their reason.

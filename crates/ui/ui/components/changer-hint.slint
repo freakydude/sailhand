@@ -16,6 +16,8 @@ export component ChangerHint inherits HorizontalLayout {
     // Beside the path tabs there is room for two short lines only: smaller text that wraps, a narrower button.
     in property <bool> narrow;
     spacing: Theme.spacing;
+    // A deviation to look at: heads disagree, or Klipper moves another extruder than the mounted head's.
+    property <bool> attention: Printer.changer-note == "mismatch" || Printer.changer-note == "extruder";
 
     if Printer.changer-note == "error": Note {
         horizontal-stretch: 1;
@@ -25,16 +27,17 @@ export component ChangerHint inherits HorizontalLayout {
     }
     if Printer.changer-note != "error": Image {
         cross-axis-self-alignment: center;
-        source: Printer.changer-note == "mismatch" ? Icons.ui-warning : Icons.ui-info;
-        colorize: StateIcons.severity-color(Printer.changer-note == "mismatch" ? Severity.attention : Severity.info);
+        source: root.attention ? Icons.ui-warning : Icons.ui-info;
+        colorize: StateIcons.severity-color(root.attention ? Severity.attention : Severity.info);
         width: Theme.icon-small;
         height: Theme.icon-small;
     }
     if Printer.changer-note != "error": WrapText {
         horizontal-stretch: 1;
         text: Printer.changer-note == "mismatch" ? @tr("{} selected, {} detected", Printer.changer-selected, Printer.changer-detected)
+            : Printer.changer-note == "extruder" ? @tr("Extruder of {} not active", Printer.changer-selected)
             : @tr("Not initialized");
-        color: StateIcons.severity-color(Printer.changer-note == "mismatch" ? Severity.attention : Severity.info);
+        color: StateIcons.severity-color(root.attention ? Severity.attention : Severity.info);
         font-size: root.narrow ? Theme.font-small : Theme.font-normal;
     }
     if Printer.changer-note == "uninitialized": IconButton {
@@ -44,6 +47,14 @@ export component ChangerHint inherits HorizontalLayout {
         width: root.narrow ? 130px : 150px;
         enabled: !Printer.motion-locked;
         clicked => { Actions.initialize-toolchanger(false); }
+    }
+    if Printer.changer-note == "extruder": IconButton {
+        icon: Icons.ui-refresh;
+        text: @tr("Activate {}", Printer.changer-selected);
+        horizontal: true;
+        width: root.narrow ? 130px : 150px;
+        enabled: !Printer.motion-locked;
+        clicked => { Actions.activate-extruder(Printer.changer-detected); }
     }
 }
 

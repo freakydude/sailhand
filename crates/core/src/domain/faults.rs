@@ -118,7 +118,7 @@ pub fn standing(snapshot: &Snapshot, spoolman_offline: bool) -> Vec<Fault> {
     if changer::afc_service(status).is_some_and(|service| service.error) {
         faults.push(Fault::AfcError);
     }
-    if status.toolchanger.as_ref().and_then(heads::changer_note) == Some(ChangerNote::Error) {
+    if heads::changer_note(status) == Some(ChangerNote::Error) {
         faults.push(Fault::ChangerError);
     }
     if spoolman_offline {

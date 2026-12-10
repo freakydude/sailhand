@@ -3,7 +3,7 @@
 //! `SET_SPOOL_ID`, `SET_MAP`, `AFC_SET_SPOOL_TEMP`, registered per lane); the map and service commands
 //! `AFC_RESET_MAPPING` (`AFC_spool.py` L138), `RESET_FAILURE` (`AFC_error.py` L74), `AFC_QUIET_MODE` (`AFC.py` L360),
 //! `AFC_LANE_RESET` (`AFC_functions.py` L280), `AFC_UNSELECT_TOOL` (`AFC_Toolchanger.py` L52) and `PREP`
-//! (`AFC_prep.py` L41); the test hook `FAKE_AFC_ERROR`. The old name `RESET_AFC_MAPPING` is gone since 2026-08-15 and,
+//! (`AFC_prep.py` L41); the test hooks `FAKE_AFC_ERROR` and `FAKE_AFC_INSERT`. The old name `RESET_AFC_MAPPING` is gone since 2026-08-15 and,
 //! like every unknown command, is ignored.
 
 use super::*;
@@ -29,6 +29,7 @@ pub(super) fn parse(name: &str, args: &[&str]) -> Result<Option<Command>, Comman
         "AFC_LANE_RESET" => AfcCommand::LaneReset { lane },
         "AFC_UNSELECT_TOOL" => AfcCommand::UnselectTool,
         "FAKE_AFC_ERROR" => AfcCommand::FakeError { lane },
+        "FAKE_AFC_INSERT" => AfcCommand::FakeInsert { lane },
         _ => return Ok(None),
     };
     Ok(Some(Command::Afc(command)))

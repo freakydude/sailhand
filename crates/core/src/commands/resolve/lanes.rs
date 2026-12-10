@@ -13,7 +13,7 @@ pub(super) fn load(sources: &Sources, status: &PrinterStatus, lane: LaneId) -> R
         LaneId::Bypass => Command::MmuLoadBypass,
         LaneId::Afc(name) => gcode(afc::load_lane(afc_lane(status, &name)?)),
         LaneId::Head(name) => {
-            require_mounted(status, &name)?;
+            require_mounted(&sources.klipper, status, &name)?;
             return filament::load(sources, status);
         }
     }])
@@ -25,7 +25,7 @@ pub(super) fn unload(sources: &Sources, status: &PrinterStatus, lane: LaneId) ->
         LaneId::Gate(_) | LaneId::Bypass => Command::MmuUnload,
         LaneId::Afc(name) => gcode(afc::unload_lane(afc_lane(status, &name)?)),
         LaneId::Head(name) => {
-            require_mounted(status, &name)?;
+            require_mounted(&sources.klipper, status, &name)?;
             return filament::unload(sources, status);
         }
     }])
@@ -122,7 +122,8 @@ pub(super) fn reset_tool_map(setup: &Setup, status: &PrinterStatus) -> Result<Ve
         return Ok(vec![Command::MmuResetToolMap]);
     }
     status.afc.as_ref().ok_or(CommandError::NoAfc)?;
-    Ok(vec![gcode(afc::reset_tool_map(setup.has_afc_reset_mapping))])
+    let command = afc::reset_tool_map_command(setup).ok_or(CommandError::NoAfcResetMapping)?;
+    Ok(vec![gcode(afc::reset_tool_map(command))])
 }
 
 pub(super) fn afc_reset_failure(status: &PrinterStatus) -> Result<Command, CommandError> {
@@ -147,16 +148,16 @@ pub(super) fn afc_reset_lane(status: &PrinterStatus, name: &str) -> Result<Comma
 
 /// The tool `T<n>` of the swappable head `name`, which its direct feed answers to (the spool of that feed is assigned
 /// through it).
-pub(super) fn head_tool(status: &PrinterStatus, name: &str) -> Result<usize, CommandError> {
-    let rows = heads::head_rows(&tree_of(status), status, &[]);
+pub(super) fn head_tool(setup: &Setup, status: &PrinterStatus, name: &str) -> Result<usize, CommandError> {
+    let rows = heads::head_rows(setup, &tree_of(status), status, &[]);
     let row = rows.iter().find(|row| row.name == name).ok_or_else(|| CommandError::UnknownHead(name.to_owned()))?;
     row.number.ok_or_else(|| CommandError::UnknownHead(name.to_owned()))
 }
 
 /// Loading and unloading work on the extruder in use, so the direct feed of a head that is not on the carriage
 /// refuses them.
-fn require_mounted(status: &PrinterStatus, name: &str) -> Result<(), CommandError> {
-    let rows = heads::head_rows(&tree_of(status), status, &[]);
+fn require_mounted(setup: &Setup, status: &PrinterStatus, name: &str) -> Result<(), CommandError> {
+    let rows = heads::head_rows(setup, &tree_of(status), status, &[]);
     let row = rows.iter().find(|row| row.name == name).ok_or_else(|| CommandError::UnknownHead(name.to_owned()))?;
     if row.mounted { Ok(()) } else { Err(CommandError::HeadNotMounted(name.to_owned())) }
 }

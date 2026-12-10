@@ -4,8 +4,9 @@ import { Theme } from "../theme.slint";
 import { Units } from "../units.slint";
 import { StateIcons } from "../state-icons.slint";
 import { Icons } from "../icons.slint";
-import { Actions, Confirm, HeadItem, MmuDialogs, MmuGateItem, Printer, SpoolPicker, Severity } from "../state.slint";
-import { IconButton, IconLabel, TextWithValue } from "../components/controls.slint";
+import { Actions, Confirm, HeadItem, MmuDialogs, MmuGateItem, Navigation, Place, Printer, Severity, SpoolPicker, UiSettings } from "../state.slint";
+import { ButtonKind, IconButton, IconLabel, TextWithValue } from "../components/controls.slint";
+import { JumpHint } from "../components/jump.slint";
 import { ActiveSpoolNotice } from "../components/active-spool-notice.slint";
 import { FilamentColors, FilamentEdge, FilamentSwatch } from "../components/filament-swatch.slint";
 import { DialogHeader, DialogPanel, Scrim } from "../components/dialog.slint";
@@ -74,6 +75,8 @@ export component GateDialog inherits Scrim {
     property <bool> docked: root.item.docked-head != "";
     property <HeadItem> dock: Printer.heads[root.item.docked-head-row];
     property <bool> pick-up-possible: root.item.docked-head-row >= 0 && root.item.docked-head-row < Printer.heads.length && root.dock.pick-up != "";
+    // Extruding with the docked head's own extruder (D8): the core decides whether it is offered and what limits it.
+    property <bool> docked-can-extrude: !Printer.motion-locked && root.item.docked-hot && root.item.docked-changer-ready && UiSettings.extrude-length <= root.item.docked-limit;
     property <string> temperature-text: root.item.temperature > 0 ? Units.temperature(root.item.temperature, 0) : "";
     visible: MmuDialogs.gate-row >= 0 && MmuDialogs.gate-row < Printer.mmu-gates.length;
 
@@ -292,6 +295,49 @@ export component GateDialog inherits Scrim {
                     }
                 }
             }
+            // The direct feed of a docked head: heat its nozzle and extrude with its extruder (the core decides).
+            if root.item.docked-extrude: HorizontalLayout {
+                spacing: Theme.spacing;
+                height: Theme.touch;
+                Text {
+                    overflow: elide;
+                    text: Units.temperature-of(root.dock.temperature, root.dock.target, 1);
+                    color: Theme.foreground;
+                    font-size: Theme.font-large;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                if !Printer.motion-locked && !root.item.docked-hot: IconLabel {
+                    horizontal-stretch: 1;
+                    icon: Icons.ui-warning;
+                    text: @tr("Too cold to extrude");
+                    color: StateIcons.severity-color(Severity.attention);
+                    font-size: Theme.font-small;
+                }
+                if Printer.motion-locked || root.item.docked-hot: Rectangle { horizontal-stretch: 1; }
+                if root.item.docked-heat-target > 0: IconButton {
+                    width: 200px;
+                    icon: Icons.thermal-heating;
+                    text: @tr("Heat {}", Units.temperature(root.item.docked-heat-target, 0));
+                    horizontal: true;
+                    enabled: !Printer.motion-locked;
+                    clicked => { Actions.set-heater(root.item.docked-extruder, root.item.docked-heat-target); }
+                }
+                if root.item.docked-heat-target <= 0: JumpHint {
+                    width: 200px;
+                    severity: Severity.info;
+                    text: @tr("Heaters");
+                    clicked => { Navigation.go(Place.heater, root.item.docked-extruder); }
+                }
+                if root.dock.target > 0: IconButton {
+                    width: 120px;
+                    icon: Icons.thermal-off;
+                    text: @tr("Off");
+                    horizontal: true;
+                    enabled: !Printer.motion-locked;
+                    clicked => { Actions.set-heater(root.item.docked-extruder, 0); }
+                }
+            }
             if !Printer.motion-locked && Printer.has-mmu && root.item.index >= 0 && !root.item.selected && Printer.mmu-filament == "loaded": IconLabel {
                 icon: Icons.ui-info;
                 text: @tr("Unload first: Happy Hare selects a gate only without loaded filament.");
@@ -310,11 +356,25 @@ export component GateDialog inherits Scrim {
                         Actions.mmu-select-gate(root.item.index);
                     }
                 }
+                // The direct feed of a docked head turns its extruder in the dock (the core decides).
+                if root.item.docked-extrude: IconButton {
+                    icon: Icons.filament-retract;
+                    text: @tr("Retract {}", Units.length(UiSettings.extrude-length, 0));
+                    enabled: root.docked-can-extrude;
+                    clicked => { Actions.extrude-docked-head(root.dock.name, -UiSettings.extrude-length, UiSettings.extrude-speed); }
+                }
+                if root.item.docked-extrude: IconButton {
+                    icon: Icons.filament-extrude;
+                    text: @tr("Extrude {}", Units.length(UiSettings.extrude-length, 0));
+                    kind: ButtonKind.accent;
+                    enabled: root.docked-can-extrude;
+                    clicked => { Actions.extrude-docked-head(root.dock.name, UiSettings.extrude-length, UiSettings.extrude-speed); }
+                }
                 // The loaded tile unloads, any other loads.
                 if !root.item.loaded: IconButton {
                     icon: Icons.mmu-load;
                     text: @tr("Load");
-                    enabled: !Printer.motion-locked && !root.docked && (!Printer.has-mmu || Printer.mmu-filament != "loaded") && root.item.availability != "empty";
+                    enabled: !Printer.motion-locked && !root.item.load-waits-for-head && (!Printer.has-mmu || Printer.mmu-filament != "loaded") && root.item.availability != "empty";
                     clicked => {
                         Actions.lane-load(MmuDialogs.gate-row);
                     }

@@ -481,7 +481,7 @@ impl Presenter {
     /// Nozzle and bed, the heaters with the hint of the spools, and the sensors.
     fn show_temperatures(&self, printer: &Printer, snapshot: &Snapshot, lanes: &[Lane]) {
         let status = &snapshot.status;
-        let head_rows = heads::head_rows(&snapshot.tree, status, lanes);
+        let head_rows = heads::head_rows(&snapshot.sources.klipper, &snapshot.tree, status, lanes);
         let head_nozzles = head_nozzles(&head_rows);
         let has_heads = !head_nozzles.is_empty();
         let nozzle_heater = snapshot.tree.selected_extruder(status.extruder.active_name());
@@ -545,7 +545,7 @@ impl Presenter {
         replace_rows(&self.filament_sensors, sensors);
         self.path_sensors.show(&filament::path_sensor_groups(status));
         self.cache.borrow_mut().prepared.follow_job(&status.job);
-        let heads = heads::head_rows(&snapshot.tree, status, lanes);
+        let heads = heads::head_rows(&snapshot.sources.klipper, &snapshot.tree, status, lanes);
         self.show_job_matches(printer, snapshot, lanes, &heads);
         let spoolman = SpoolmanLine {
             configured: snapshot.sources.moonraker.spoolman,
@@ -577,10 +577,11 @@ impl Presenter {
         replace_rows(&self.mounted_heads, mounted);
         printer.set_lane_word(view::lane_word(snapshot.tree.lane_word()));
         let changer = status.toolchanger.as_ref();
-        let (kind, selected, detected) = match changer.and_then(heads::changer_note) {
+        let (kind, selected, detected) = match heads::changer_note(status) {
             Some(ChangerNote::Uninitialized) => ("uninitialized", String::new(), String::new()),
             Some(ChangerNote::Error) => ("error", String::new(), String::new()),
             Some(ChangerNote::Mismatch { selected, detected }) => ("mismatch", selected, detected),
+            Some(ChangerNote::ExtruderMismatch { mounted, extruder }) => ("extruder", mounted, extruder),
             None => ("", String::new(), String::new()),
         };
         printer.set_changer_note(kind.into());
@@ -1008,7 +1009,11 @@ impl Presenter {
     fn show_job_matches(&self, printer: &Printer, snapshot: &Snapshot, lanes: &[Lane], heads: &[HeadRow]) {
         let status = &snapshot.status;
         let matches = self.job_matches(snapshot, lanes);
-        let file = JobFile { name: format::job_name(&self.job_file(status)), matches: &matches };
+        let file = JobFile {
+            name: format::job_name(&self.job_file(status)),
+            matches: &matches,
+            klipper: &snapshot.sources.klipper,
+        };
         self.mmu.show(printer, status, lanes, heads, &file, &self.spool_context(snapshot, lanes));
         if let Some(mmu) = status.happy_hare() {
             self.note_origin("MMU flow rate", mmu.flow_rate.map(|rate| rate.origin));
@@ -1063,7 +1068,7 @@ impl Presenter {
         let Some(window) = self.window.upgrade() else { return };
         let snapshot = self.snapshot();
         let lanes = self.lanes(&snapshot);
-        let heads = heads::head_rows(&snapshot.tree, &snapshot.status, &lanes);
+        let heads = heads::head_rows(&snapshot.sources.klipper, &snapshot.tree, &snapshot.status, &lanes);
         self.show_job_matches(&window.global::<Printer>(), &snapshot, &lanes, &heads);
     }
 

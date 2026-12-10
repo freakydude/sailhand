@@ -11,6 +11,7 @@ mod accent;
 mod bed_mesh_dense;
 mod calibrate;
 mod console;
+mod docked;
 mod lanes;
 mod login;
 mod macros;
@@ -31,6 +32,7 @@ mod z_height;
 use bed_mesh_dense::bed_mesh_dense;
 use calibrate::calibrate;
 use console::typing;
+use docked::docked;
 use lanes::lanes;
 use login::{log_in, logged_in};
 use macros::macros;
@@ -58,6 +60,9 @@ pub enum Scene {
     /// dialog of AFC lanes, the path card, the head's part of the path and the sensors of the machine on System; with AFC
     /// also the Changer page (tool map, service) and the error state.
     Lanes,
+    /// Loading into a docked head (`-p toolchanger`, `-p afc-toolchanger`): the lane dialog with the head's nozzle and
+    /// Retract/Extrude, cold and hot; with AFC the lane of a docked head with Load enabled. Only run when chosen.
+    Docked,
     /// System > Network: list, connecting, confirmation, read-only fallback; System > Printers.
     Network,
     /// Taps that last longer than a status update still count while the temperatures change.
@@ -88,11 +93,12 @@ pub enum Scene {
 }
 
 impl Scene {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Pages,
         Self::Spools,
         Self::Toolchanger,
         Self::Lanes,
+        Self::Docked,
         Self::Network,
         Self::Taps,
         Self::Typing,
@@ -135,7 +141,7 @@ impl Scene {
     fn parse(name: &str) -> Result<Self, String> {
         Self::ALL.into_iter().find(|scene| scene.name() == name).ok_or_else(|| {
             format!(
-                "unknown scene '{name}' (pages, spools, toolchanger, lanes, network, taps, typing, macros, calibrate, setup, setup-steps, z-height, bed-mesh-dense, printing, shutdown, idle, \
+                "unknown scene '{name}' (pages, spools, toolchanger, lanes, docked, network, taps, typing, macros, calibrate, setup, setup-steps, z-height, bed-mesh-dense, printing, shutdown, idle, \
                  login, all)"
             )
         })
@@ -147,6 +153,7 @@ impl Scene {
             Self::Spools => "spools",
             Self::Toolchanger => "toolchanger",
             Self::Lanes => "lanes",
+            Self::Docked => "docked",
             Self::Network => "network",
             Self::Taps => "taps",
             Self::Typing => "typing",
@@ -169,6 +176,7 @@ impl Scene {
             Self::Spools => spools(session),
             Self::Toolchanger => toolchanger(session),
             Self::Lanes => lanes(session),
+            Self::Docked => docked(session),
             Self::Network => network(session),
             Self::Taps => taps(session),
             Self::Typing => typing(session),

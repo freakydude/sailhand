@@ -203,8 +203,14 @@ With klipper-toolchanger or klipper-toolchanger-easy the machine has several hea
 - The **Filament page** follows the mounted head. Its first tab shows the lanes of every head as tiles (**Spools** for a
   tool changer alone, **Gates** or **Lanes** with an MMU), the second tab (`Head`, or the name of the mounted head)
   its nozzle, spool and filament path. With no head mounted it says so.
-- A lane of a head that is not mounted still takes a spool; loading waits until the head is picked up (**Pick up T1**
-  in its dialog).
+- A lane of a head that is not mounted still takes a spool. Its dialog says **T1 is not mounted** and offers
+  **Pick up T1**. What it offers besides depends on the source:
+  - **klipper-toolchanger and -easy**, a head fed directly: the head stays in its dock. The dialog heats its nozzle,
+    and **Extrude** and **Retract** turn its extruder. Sailhand switches to that extruder for the move and back
+    (`ACTIVATE_EXTRUDER`), so the head does not move. Load and Unload wait for the head to be picked up.
+  - **AFC** with its own tool changer: **Load** works as on the mounted head. AFC picks the head up itself, and the
+    head that was on the carriage keeps its filament.
+  - **Happy Hare**: loading waits until the head is picked up.
 - A hint line appears when the changer is not initialized (**Initialize**), reports an error (**Recover**), or
   selected and detected head differ.
 - The status bar shows the nozzle of the selected head, presets heat it, and Fans lists its part fan first.

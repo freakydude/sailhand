@@ -119,8 +119,9 @@ export global Printer {
     in property <[int]> mounted-heads;
     // The word for the first tab and its tiles.
     in property <LaneWord> lane-word: LaneWord.gates;
-    // The deviation of the tool changer worth a line: "" | "uninitialized" | "error" | "mismatch" (`changer-selected`
-    // and `changer-detected` name the heads of a mismatch).
+    // The deviation of the tool changer worth a line: "" | "uninitialized" | "error" | "mismatch" | "extruder"
+    // (`changer-selected` and `changer-detected` name the heads of a mismatch; for "extruder" the mounted head and the
+    // extruder to activate).
     in property <string> changer-note;
     in property <string> changer-selected;
     in property <string> changer-detected;
@@ -247,6 +248,8 @@ export global Printer {
     in property <bool> afc-bypass;
     in property <[AfcHubReturnItem]> afc-hub-returns;
     in property <[AfcToolItem]> afc-tools;
+    // Klipper has a command that resets the tool map of AFC (its name changed in 2026); without it no Reset button.
+    in property <bool> afc-can-reset-tool-map;
     // The Gates tab has tiles: the gates of Happy Hare or the lanes of AFC (then only the tabs Gates and Extruder).
     in property <bool> has-lanes;
     in property <bool> mmu-unsupported;

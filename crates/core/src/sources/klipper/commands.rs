@@ -12,8 +12,11 @@ const SECONDS_PER_MINUTE: f64 = 60.0;
 const FAN_PWM_MAX: f64 = 255.0;
 /// The G-code state Sailhand's moves save and restore.
 const MOVE_STATE: &str = "sailhand_move";
+/// The G-code state saved while another extruder than the active one moves.
+const OTHER_EXTRUDER_STATE: &str = "sailhand_other_extruder";
 
 pub const DISABLE_MOTORS: &str = "M84";
+pub const ACTIVATE_EXTRUDER: &str = "ACTIVATE_EXTRUDER";
 pub const QUAD_GANTRY_LEVEL: &str = "QUAD_GANTRY_LEVEL";
 pub const Z_TILT_ADJUST: &str = "Z_TILT_ADJUST";
 pub const SET_GCODE_OFFSET: &str = "SET_GCODE_OFFSET";
@@ -195,11 +198,30 @@ pub fn speed_factor(percent: f64) -> String {
 /// Relative extrusion; `length` below zero retracts, the sign of `speed` does not count. Leaves the extrusion mode and
 /// the feed rate as they were, like [`move_axes`], so a macro or console line that expects absolute E still works.
 pub fn extrude(length: f64, speed: f64) -> String {
-    format!(
-        "SAVE_GCODE_STATE NAME={MOVE_STATE}\nM83\nG1 E{} F{}\nRESTORE_GCODE_STATE NAME={MOVE_STATE}",
-        number(length),
-        number(speed.abs() * SECONDS_PER_MINUTE)
-    )
+    format!("SAVE_GCODE_STATE NAME={MOVE_STATE}\n{}\nRESTORE_GCODE_STATE NAME={MOVE_STATE}", extrusion(length, speed))
+}
+
+/// Makes `extruder` the one the toolhead moves (`ACTIVATE_EXTRUDER`, registered per extruder: Klipper 716ec7c2
+/// `klippy/kinematics/extruder.py` l.189, 281-289). The name is a section name, one word.
+pub fn activate_extruder(extruder: &str) -> Option<String> {
+    (!extruder.is_empty() && !extruder.contains(char::is_whitespace))
+        .then(|| format!("{ACTIVATE_EXTRUDER} EXTRUDER={extruder}"))
+}
+
+/// [`extrude`] with `extruder`, which is not the active one, then back to `active`. `ACTIVATE_EXTRUDER` resets the E
+/// base and the extrusion factor (M221) to 1 (Klipper 716ec7c2 `klippy/gcode_move.py` l.75-78); the restored G-code
+/// state brings both back (Klipper G-Codes: `SAVE_GCODE_STATE` keeps the extruder override and the E position).
+pub fn extrude_with(extruder: &str, active: &str, length: f64, speed: f64) -> Option<String> {
+    Some(format!(
+        "SAVE_GCODE_STATE NAME={OTHER_EXTRUDER_STATE}\n{}\n{}\n{}\nRESTORE_GCODE_STATE NAME={OTHER_EXTRUDER_STATE}",
+        activate_extruder(extruder)?,
+        extrusion(length, speed),
+        activate_extruder(active)?
+    ))
+}
+
+fn extrusion(length: f64, speed: f64) -> String {
+    format!("M83\nG1 E{} F{}", number(length), number(speed.abs() * SECONDS_PER_MINUTE))
 }
 
 /// Switches a filament sensor (`filament_switch_sensor.py`: the name is the one after the kind, one word).
@@ -405,6 +427,14 @@ mod tests {
             extrude(-10.0, 5.0),
             "SAVE_GCODE_STATE NAME=sailhand_move\nM83\nG1 E-10 F300\nRESTORE_GCODE_STATE NAME=sailhand_move"
         );
+    }
+
+    #[test]
+    fn an_extruder_is_activated_by_its_one_word_name() {
+        assert_eq!(activate_extruder("extruder1").as_deref(), Some("ACTIVATE_EXTRUDER EXTRUDER=extruder1"));
+        assert_eq!(activate_extruder(""), None);
+        assert_eq!(activate_extruder("extruder 1"), None);
+        assert_eq!(extrude_with("extruder1", "my extruder", 5.0, 5.0), None);
     }
 
     #[test]

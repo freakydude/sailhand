@@ -66,9 +66,6 @@ pub struct Setup {
     /// Klipper has the command `AFC_UNSELECT_TOOL` (AFC with its own tool changer, `[AFC_Toolchanger]`); from the same
     /// answer.
     pub has_afc_unselect_tool: bool,
-    /// Klipper has the command `AFC_RESET_MAPPING` (AFC since 2026-08-15; before it was `RESET_AFC_MAPPING`); from the
-    /// same answer.
-    pub has_afc_reset_mapping: bool,
     /// The name of the Eddy current probe (`[probe_eddy_current <name>]`), the `CHIP` of its commands. Klipper registers
     /// no `PROBE_CALIBRATE` for it.
     pub eddy_probe: Option<String>,
@@ -247,6 +244,11 @@ impl Setup {
 
     pub fn has_macro(&self, name: &str) -> bool {
         self.macros.iter().any(|candidate| candidate.eq_ignore_ascii_case(name))
+    }
+
+    /// Whether Klipper's command list (`printer.gcode.help`) is known; without it no command can be ruled out.
+    pub fn has_command_list(&self) -> bool {
+        self.tool_commands.is_some()
     }
 
     /// Whether Klipper knows the command `T<tool>`; `None` without its command list.

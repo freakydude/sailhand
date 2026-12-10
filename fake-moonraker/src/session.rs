@@ -410,7 +410,8 @@ const MMU_SPOOLMAN_COMMAND: &str = "MMU_SPOOLMAN";
 fn gcode_help(backend: &Backend) -> Value {
     let status = backend.with_printer(|printer| printer.status());
     let mut help = serde_json::Map::new();
-    for command in ["G1", "G28", "M104", "M140", "SET_HEATER_TEMPERATURE"] {
+    // `ACTIVATE_EXTRUDER` is a mux command every `[extruder]` registers (Klipper 716ec7c2 `extruder.py:189`).
+    for command in ["G1", "G28", "M104", "M140", "SET_HEATER_TEMPERATURE", "ACTIVATE_EXTRUDER"] {
         help.insert(command.to_owned(), json!("Klipper command"));
     }
     let macros = status.as_object().into_iter().flat_map(|objects| objects.keys());

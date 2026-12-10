@@ -325,6 +325,17 @@ export struct MmuGateItem {
     // nozzle (load, extrude) waits for the head; `docked-head-row` is its row in `Printer.heads`, for "Pick up T1".
     docked-head: string,
     docked-head-row: int,
+    // Load waits for the head (`heads::load_waits_for_head`): not so for an AFC lane, which fetches its head itself.
+    load-waits-for-head: bool,
+    // The direct feed of a docked head can extrude with that head's extruder (D8, `heads::docked_extrude`); the rest
+    // is meaningful only then. `docked-limit` is the longest extrusion in mm, `docked-heat-target` the spool's nozzle
+    // temperature for the head (0 = none).
+    docked-extrude: bool,
+    docked-extruder: string,
+    docked-hot: bool,
+    docked-changer-ready: bool,
+    docked-limit: float,
+    docked-heat-target: float,
 }
 
 // A page of tiles on the Gates tab: a run of rows of `Printer.mmu-gates` (the gates of one unit, at most five), the
@@ -371,6 +382,8 @@ export struct AfcToolItem {
 // A tool of the MMU and the gate it takes its filament from (Happy Hare's tool-to-gate map).
 export struct ToolMatchItem {
     tool: int,
+    // Klipper's command list has no `T<tool>`, so "Run T<n>" is not offered (false without the list).
+    lacks-tool-command: bool,
     // -1: Happy Hare maps no gate to the tool (a tool of the file beyond the printer's tools).
     gate: int,
     // Row of that gate in `Printer.mmu-gates` (gate indices need not be positions), -1 without gate.

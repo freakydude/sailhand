@@ -20,8 +20,9 @@ use sailhand_core::domain::machine_tree::LaneId;
 use sailhand_core::domain::machine_tree::SpoolHolder;
 use sailhand_core::domain::spools::{self, FilamentColors, Lane};
 use sailhand_core::sources::PrinterStatus;
-use sailhand_core::sources::afc::HubReturnBlock;
+use sailhand_core::sources::afc::{self, HubReturnBlock};
 use sailhand_core::sources::happy_hare::{self, LoadedFilament, MmuStatus, PathSensor};
+use sailhand_core::sources::klipper::Setup;
 use sailhand_core::sources::spoolman::Spool;
 use slint::{Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
@@ -50,6 +51,8 @@ pub struct JobFile<'a> {
     pub name: String,
     /// How each tool of the file fits; empty without file or metadata.
     pub matches: &'a [ToolMatch],
+    /// Klipper's commands, for what is offered only where its command exists.
+    pub klipper: &'a Setup,
 }
 
 /// What decides how a lane's spool shows besides the lane itself.
@@ -110,9 +113,9 @@ impl MmuView {
         let tiles = tile_lanes(status, lanes);
         printer.set_has_lanes(in_charge.is_some() || !tiles.is_empty());
         *self.rows.borrow_mut() = tiles.iter().filter_map(Lane::id).collect();
-        replace_rows(&self.gates, tile_items(status, &tiles, heads, file.matches, spool));
+        replace_rows(&self.gates, tile_items(status, &tiles, heads, file, spool));
         self.show_lane_path(printer, status, lanes);
-        self.show_afc(printer, status, lanes, heads);
+        self.show_afc(printer, status, lanes, heads, file.klipper);
         let Some(mmu) = in_charge else {
             replace_rows(&self.sensors, Vec::new());
             replace_rows(&self.tools, Vec::new());
@@ -155,9 +158,10 @@ impl MmuView {
     }
 
     /// What the Changer page shows of AFC: its state, the tool map and the lanes that can go back to the hub.
-    fn show_afc(&self, printer: &Printer, status: &PrinterStatus, lanes: &[Lane], heads: &[HeadRow]) {
+    fn show_afc(&self, printer: &Printer, status: &PrinterStatus, lanes: &[Lane], heads: &[HeadRow], klipper: &Setup) {
         let service = changer::afc_service(status);
         printer.set_has_afc(service.is_some());
+        printer.set_afc_can_reset_tool_map(afc::reset_tool_map_command(klipper).is_some());
         printer.set_afc_error(service.as_ref().is_some_and(|service| service.error));
         printer.set_afc_quiet_mode(service.as_ref().is_some_and(|service| service.quiet_mode));
         let virtual_bypass = service.as_ref().and_then(|service| service.virtual_bypass);
@@ -303,6 +307,7 @@ impl MmuView {
             .enumerate()
             .map(|(row, (tool, gate, found))| {
                 let mut item = tool_match_item(tool, gate, matches);
+                item.lacks_tool_command = file.klipper.has_tool_command(tool) == Some(false);
                 item.gate_row = gate.map_or(-1, |gate| self.row_of(&LaneId::Gate(gate)));
                 item.head = head_label(heads, gate.and_then(|gate| lanes.iter().find(|lane| lane.gate == Some(gate))));
                 if let Some(state) = gate.and_then(|gate| mmu.gates.iter().find(|state| state.index == gate)) {
@@ -443,7 +448,7 @@ fn tile_items(
     status: &PrinterStatus,
     tiles: &[Lane],
     heads: &[HeadRow],
-    matches: &[ToolMatch],
+    file: &JobFile,
     spool: &SpoolContext,
 ) -> Vec<MmuGateItem> {
     tiles
@@ -453,13 +458,13 @@ fn tile_items(
                 (Some(gate), _) => status
                     .happy_hare()
                     .and_then(|mmu| mmu.gates.iter().find(|state| state.index == gate).map(|state| (mmu, state)))
-                    .map(|(mmu, state)| gate_item(status, mmu, state, matches))
+                    .map(|(mmu, state)| gate_item(status, mmu, state, file.matches))
                     .unwrap_or_default(),
                 (None, Some(name)) => lane_item(status, lane, name),
                 (None, None) => direct_item(lane, heads),
             };
             fill_lane_filament(&mut item, lane, status, spool);
-            fill_docked_head(&mut item, lane, heads);
+            fill_docked_head(&mut item, lane, heads, status, file.klipper);
             item
         })
         .collect()
@@ -471,10 +476,21 @@ fn head_label(heads: &[HeadRow], lane: Option<&Lane>) -> SharedString {
     lane.and_then(|lane| heads::lane_head(heads, lane)).map(|row| row.label.as_str().into()).unwrap_or_default()
 }
 
-fn fill_docked_head(item: &mut MmuGateItem, lane: &Lane, heads: &[HeadRow]) {
+fn fill_docked_head(item: &mut MmuGateItem, lane: &Lane, heads: &[HeadRow], status: &PrinterStatus, klipper: &Setup) {
     if let Some(row) = heads::docked_head(heads, lane) {
         item.docked_head = row.label.as_str().into();
         item.docked_head_row = heads.iter().position(|candidate| candidate.name == row.name).map_or(-1, |at| at as i32);
+    }
+    item.load_waits_for_head = heads::load_waits_for_head(heads, lane);
+    if let Some(extrude) = heads::docked_extrude(klipper, status, heads, lane) {
+        item.docked_extrude = true;
+        item.docked_extruder = extrude.extruder.into();
+        item.docked_hot = extrude.hot;
+        item.docked_changer_ready = extrude.changer_ready;
+        item.docked_limit = extrude.limit_mm as f32;
+        // The spool's temperature as the lane takes it; the lane is not in use, so `recommended_temperature` skips it.
+        let target = lane.spool.as_ref().and_then(|spool| lane_filament::spool_temperature(lane, spool, status));
+        item.docked_heat_target = target.map_or(0.0, |target| target.round() as f32);
     }
 }
 
@@ -694,7 +710,7 @@ mod tests {
         let status = afc_status();
         let lanes = [tile("lane1", false), tile("lane2", true)];
         let tiles = tile_lanes(&status, &lanes);
-        let items = tile_items(&status, &tiles, &[], &[], &no_notice());
+        let items = items_of(&status, &tiles, &[]);
         assert_eq!(items.iter().map(|item| item.title.to_string()).collect::<Vec<_>>(), ["lane1", "lane2"]);
         assert_eq!((items[0].loaded, items[1].loaded), (false, true));
         assert_eq!(
@@ -710,7 +726,7 @@ mod tests {
         let status = afc_status();
         let lanes = [Lane { tools: vec![0, 3], ..tile("lane1", false) }, tile("lane2", true)];
         let tiles = tile_lanes(&status, &lanes);
-        let items = tile_items(&status, &tiles, &[], &[], &no_notice());
+        let items = items_of(&status, &tiles, &[]);
         assert_eq!(items[0].tools.to_string(), "T0 T3");
     }
 
@@ -771,6 +787,20 @@ mod tests {
         }
     }
 
+    fn items_of(status: &PrinterStatus, tiles: &[Lane], heads: &[HeadRow]) -> Vec<MmuGateItem> {
+        items_in(status, tiles, heads, &no_notice())
+    }
+
+    fn items_with(status: &PrinterStatus, tiles: &[Lane], context: &SpoolContext) -> Vec<MmuGateItem> {
+        items_in(status, tiles, &[], context)
+    }
+
+    fn items_in(status: &PrinterStatus, tiles: &[Lane], heads: &[HeadRow], context: &SpoolContext) -> Vec<MmuGateItem> {
+        let setup = Setup::default();
+        let file = JobFile { name: String::new(), matches: &[], klipper: &setup };
+        tile_items(status, tiles, heads, &file, context)
+    }
+
     fn no_notice() -> SpoolContext {
         SpoolContext { spoolman_configured: true, active: ActiveSpoolNote::default() }
     }
@@ -780,7 +810,7 @@ mod tests {
         let mut status = afc_status();
         status.afc.as_mut().unwrap().lanes[0].weight = Some(812.0);
         let lanes = [tile("lane1", false), tile("lane2", true)];
-        let items = tile_items(&status, &tile_lanes(&status, &lanes), &[], &[], &no_notice());
+        let items = items_of(&status, &tile_lanes(&status, &lanes), &[]);
         assert_eq!(items[0].spool_text.as_str(), "~812 g");
         assert_eq!(items[0].material.as_str(), "PLA");
         // Without a spool the values are set by hand, and there is nothing to refresh.
@@ -799,7 +829,7 @@ mod tests {
         };
         let lanes =
             sailhand_core::domain::spools::lanes(&status, &spoolman_with(vec![spool(3, "PETG"), spool(4, "PLA")]));
-        let items = tile_items(&status, &tile_lanes(&status, &lanes), &[], &[], &no_notice());
+        let items = items_of(&status, &tile_lanes(&status, &lanes), &[]);
         // The copy still says PLA; Spoolman's PETG is kept beside it.
         assert_eq!(items[0].material.as_str(), "PLA");
         assert_eq!(items[0].spool_text.as_str(), "640 g");
@@ -822,7 +852,7 @@ mod tests {
             spoolman_configured: true,
             active: ActiveSpoolNote { differs: true, title: "Teal PETG".into(), ..ActiveSpoolNote::default() },
         };
-        let items = tile_items(&status, &tile_lanes(&status, &lanes), &[], &[], &context);
+        let items = items_with(&status, &tile_lanes(&status, &lanes), &context);
         assert_eq!((items[0].active_spool_differs, items[1].active_spool_differs), (false, true));
         assert_eq!(items[1].active_spool_title.as_str(), "Teal PETG");
         assert_eq!(items[0].active_spool_title.as_str(), "");
@@ -847,7 +877,7 @@ mod tests {
         });
         let tree = sailhand_core::domain::machine_tree::MachineTree::build(&status);
         let lanes = tree.lanes(&Default::default());
-        let rows = heads::head_rows(&tree, &status, &lanes);
+        let rows = heads::head_rows(&Default::default(), &tree, &status, &lanes);
         (status, lanes, rows)
     }
 
@@ -857,7 +887,7 @@ mod tests {
         let gates = status.mmu.as_ref().unwrap().gates.len();
 
         let tiles = tile_lanes(&status, &lanes);
-        let items = tile_items(&status, &tiles, &rows, &[], &no_notice());
+        let items = items_of(&status, &tiles, &rows);
 
         assert_eq!(tiles.len(), gates + 2);
         let titles: Vec<String> = items.iter().skip(gates).map(|item| item.title.to_string()).collect();
@@ -882,15 +912,16 @@ mod tests {
     #[test]
     fn a_lane_waits_for_its_head_while_that_head_is_docked() {
         let (status, lanes, rows) = mixed(0);
-        let items = tile_items(&status, &tile_lanes(&status, &lanes), &rows, &[], &no_notice());
+        let items = items_of(&status, &tile_lanes(&status, &lanes), &rows);
         let gates = status.mmu.as_ref().unwrap().gates.len();
 
         assert!(items[..gates].iter().all(|item| item.docked_head.is_empty()), "T0 carries the unit and is mounted");
         assert_eq!(items[gates].docked_head.as_str(), "T1");
         assert_eq!(items[gates].docked_head_row, 1);
+        assert!(items[gates].load_waits_for_head);
 
         let (status, lanes, rows) = mixed(1);
-        let items = tile_items(&status, &tile_lanes(&status, &lanes), &rows, &[], &no_notice());
+        let items = items_of(&status, &tile_lanes(&status, &lanes), &rows);
         assert!(items[..gates].iter().all(|item| item.docked_head.as_str() == "T0"));
         assert_eq!(items[gates].docked_head.as_str(), "");
     }

@@ -477,7 +477,7 @@ export component ToolDialog inherits Scrim {
             HorizontalLayout {
                 spacing: Theme.spacing;
                 // The printer's own T<n>: whatever its macros do to make this the tool in use.
-                IconButton {
+                if !root.mapping.lacks-tool-command: IconButton {
                     height: Theme.touch;
                     icon: Icons.mmu-select-gate;
                     text: @tr("Run T{}", root.mapping.tool);

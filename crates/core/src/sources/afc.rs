@@ -9,7 +9,7 @@
 
 use super::ObjectStore;
 use super::fields::{count, flag, section, text};
-use super::klipper::DEFAULT_MIN_EXTRUDE_TEMP;
+use super::klipper::{DEFAULT_MIN_EXTRUDE_TEMP, Setup};
 use super::subscription::Subscription;
 use crate::color::{self, Rgba};
 use serde_json::Value;
@@ -566,10 +566,18 @@ pub const RESET_MAPPING: &str = "AFC_RESET_MAPPING";
 /// Its name before (`AFC_spool.py` L527-566 at 5ea84ea).
 const OLD_RESET_MAPPING: &str = "RESET_AFC_MAPPING";
 
-/// Back to the tool map of the configuration and keeps the runout lanes: [`RESET_MAPPING`] where Klipper lists it
-/// (`has_reset_mapping`), else the older name.
-pub fn reset_tool_map(has_reset_mapping: bool) -> String {
-    let command = if has_reset_mapping { RESET_MAPPING } else { OLD_RESET_MAPPING };
+/// The command that goes back to the tool map of the configuration, under the name Klipper lists: [`RESET_MAPPING`],
+/// else the older name; without Klipper's command list the current name; `None` where the list has neither.
+pub fn reset_tool_map_command(klipper: &Setup) -> Option<&'static str> {
+    if !klipper.has_command_list() || klipper.knows_command(RESET_MAPPING) {
+        Some(RESET_MAPPING)
+    } else {
+        klipper.knows_command(OLD_RESET_MAPPING).then_some(OLD_RESET_MAPPING)
+    }
+}
+
+/// Back to the tool map of the configuration and keeps the runout lanes (`command` from [`reset_tool_map_command`]).
+pub fn reset_tool_map(command: &str) -> String {
     format!("{command} RUNOUT=no")
 }
 
@@ -826,8 +834,8 @@ mod tests {
 
     #[test]
     fn the_tool_map_resets_under_the_name_klipper_lists() {
-        assert_eq!(reset_tool_map(true), "AFC_RESET_MAPPING RUNOUT=no");
-        assert_eq!(reset_tool_map(false), "RESET_AFC_MAPPING RUNOUT=no");
+        assert_eq!(reset_tool_map(RESET_MAPPING), "AFC_RESET_MAPPING RUNOUT=no");
+        assert_eq!(reset_tool_map(OLD_RESET_MAPPING), "RESET_AFC_MAPPING RUNOUT=no");
     }
 
     #[test]
