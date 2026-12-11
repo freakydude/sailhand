@@ -1355,11 +1355,12 @@ impl Presenter {
 
     fn show_files(&self, files: Vec<FileEntry>) {
         {
-            let mut cache = self.cache.borrow_mut();
+            let mut guard = self.cache.borrow_mut();
+            let cache = &mut *guard;
             cache.files.forget_vanished_marks(&files);
             cache.prepared.follow_files(files.iter().map(|file| file.path.as_str()));
-            for changed in cache.files.catalog.set_entries(files) {
-                cache.files.thumbnails.remove(&changed);
+            for outdated in cache.files.catalog.set_entries(files, &cache.shown_filename) {
+                cache.files.thumbnails.remove(&outdated);
             }
         }
         self.show_file_rows();

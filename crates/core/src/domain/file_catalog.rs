@@ -43,23 +43,27 @@ pub struct FileCatalog {
 
 impl FileCatalog {
     /// Takes a new file list. A file that was changed since the last list loses its metadata, so it is loaded again;
-    /// the changed files are returned, because whatever else was kept for them (thumbnails) is outdated as well.
-    pub fn set_entries(&mut self, entries: Vec<FileEntry>) -> Vec<String> {
-        let before: HashMap<&str, f64> =
-            self.entries.iter().map(|entry| (entry.path.as_str(), entry.modified)).collect();
-        let changed: Vec<String> = entries
+    /// a file that left the list loses it too, except `in_use`, the file of the shown job, whose details the print
+    /// page still needs. Both kinds are returned, because whatever else was kept for them (thumbnails) is outdated.
+    pub fn set_entries(&mut self, entries: Vec<FileEntry>, in_use: &str) -> Vec<String> {
+        let now: HashMap<&str, f64> = entries.iter().map(|entry| (entry.path.as_str(), entry.modified)).collect();
+        let outdated: Vec<String> = self
+            .entries
             .iter()
-            .filter(|entry| before.get(entry.path.as_str()).is_some_and(|modified| *modified != entry.modified))
+            .filter(|entry| match now.get(entry.path.as_str()) {
+                Some(modified) => *modified != entry.modified,
+                None => entry.path != in_use,
+            })
             .map(|entry| entry.path.clone())
             .collect();
-        for path in &changed {
+        for path in &outdated {
             self.metadata.remove(path);
         }
         self.entries = entries;
         // A new list asks again for what is still missing, also after a query that failed.
         self.requested.clear();
         self.sort();
-        changed
+        outdated
     }
 
     /// Newest first: a file counts as new when it was uploaded, last started or last ended, whichever came last, so a
@@ -194,7 +198,7 @@ mod tests {
     #[test]
     fn the_catalog_joins_entry_metadata_and_last_print_of_a_file() {
         let mut catalog = FileCatalog::default();
-        catalog.set_entries(vec![entry("a.gcode"), entry("b.gcode")]);
+        catalog.set_entries(vec![entry("a.gcode"), entry("b.gcode")], "");
         catalog.store_metadata(metadata("a.gcode"));
         let last_print = LastPrint { start_time: 2.0, print_duration: 5.0, filament_used: 1.0, ..LastPrint::default() };
         catalog.store_history(last_prints([("a.gcode", last_print)]));
@@ -214,7 +218,7 @@ mod tests {
         let names: Vec<String> = (0..DETAILS_LIMIT + 5).map(|index| format!("f{index}.gcode")).collect();
         let newest_first =
             names.iter().enumerate().map(|(index, name)| FileEntry { modified: -(index as f64), ..entry(name) });
-        catalog.set_entries(newest_first.collect());
+        catalog.set_entries(newest_first.collect(), "");
         catalog.store_metadata(metadata("f0.gcode"));
 
         let needing = catalog.take_needing_details();
@@ -228,7 +232,7 @@ mod tests {
     #[test]
     fn the_spool_of_the_last_print_is_known_only_for_a_print_with_one_spool() {
         let mut catalog = FileCatalog::default();
-        catalog.set_entries(vec![entry("a.gcode"), entry("b.gcode")]);
+        catalog.set_entries(vec![entry("a.gcode"), entry("b.gcode")], "");
         let printed = |spool_ids: Vec<u32>| LastPrint { start_time: 2.0, spool_ids, ..LastPrint::default() };
         catalog.store_history(last_prints([("a.gcode", printed(vec![18])), ("b.gcode", printed(vec![18, 21]))]));
         catalog.store_spools([Spool { id: 18, ..Spool::default() }]);
@@ -240,15 +244,31 @@ mod tests {
     #[test]
     fn a_changed_file_needs_its_details_again() {
         let mut catalog = FileCatalog::default();
-        catalog.set_entries(vec![entry("a.gcode"), entry("b.gcode")]);
+        catalog.set_entries(vec![entry("a.gcode"), entry("b.gcode")], "");
         catalog.store_metadata(metadata("a.gcode"));
         catalog.store_metadata(metadata("b.gcode"));
 
-        let changed = catalog.set_entries(vec![FileEntry { modified: 2.0, ..entry("a.gcode") }, entry("b.gcode")]);
+        let changed = catalog.set_entries(vec![FileEntry { modified: 2.0, ..entry("a.gcode") }, entry("b.gcode")], "");
 
         assert_eq!(changed, ["a.gcode"]);
         assert_eq!(catalog.take_needing_details(), ["a.gcode"]);
         assert!(catalog.metadata("b.gcode").is_some());
+    }
+
+    #[test]
+    fn a_file_that_left_the_list_is_forgotten_unless_it_is_the_shown_job() {
+        let mut catalog = FileCatalog::default();
+        catalog.set_entries(vec![entry("deleted.gcode"), entry("job.gcode"), entry("kept.gcode")], "");
+        for path in ["deleted.gcode", "job.gcode", "kept.gcode"] {
+            catalog.store_metadata(metadata(path));
+        }
+
+        let outdated = catalog.set_entries(vec![entry("kept.gcode")], "job.gcode");
+
+        assert_eq!(outdated, ["deleted.gcode"]);
+        assert!(catalog.metadata("deleted.gcode").is_none());
+        assert!(catalog.metadata("job.gcode").is_some());
+        assert!(catalog.metadata("kept.gcode").is_some());
     }
 
     #[test]
@@ -264,11 +284,10 @@ mod tests {
     fn a_file_printed_after_newer_uploads_moves_to_the_top() {
         let mut catalog = FileCatalog::default();
         let uploaded = |path: &str, modified: f64| FileEntry { modified, ..entry(path) };
-        catalog.set_entries(vec![
-            uploaded("new.gcode", 300.0),
-            uploaded("mid.gcode", 200.0),
-            uploaded("old.gcode", 100.0),
-        ]);
+        catalog.set_entries(
+            vec![uploaded("new.gcode", 300.0), uploaded("mid.gcode", 200.0), uploaded("old.gcode", 100.0)],
+            "",
+        );
 
         catalog.store_history(PrintHistory {
             last_started: HashMap::from([("old.gcode".to_owned(), 400.0), ("mid.gcode".to_owned(), 150.0)]),
@@ -279,11 +298,10 @@ mod tests {
         assert_eq!(order, ["old.gcode", "new.gcode", "mid.gcode"]);
         assert_eq!(catalog.latest(&catalog.entries()[0]), 400.0);
         assert_eq!(catalog.latest(&catalog.entries()[2]), 200.0, "an older start does not count");
-        catalog.set_entries(vec![
-            uploaded("mid.gcode", 200.0),
-            uploaded("old.gcode", 100.0),
-            uploaded("newest.gcode", 500.0),
-        ]);
+        catalog.set_entries(
+            vec![uploaded("mid.gcode", 200.0), uploaded("old.gcode", 100.0), uploaded("newest.gcode", 500.0)],
+            "",
+        );
         let order: Vec<&str> = catalog.entries().iter().map(|entry| entry.path.as_str()).collect();
         assert_eq!(order, ["newest.gcode", "old.gcode", "mid.gcode"]);
     }
@@ -292,7 +310,7 @@ mod tests {
     fn a_file_shows_when_and_how_its_newest_print_ended() {
         let mut catalog = FileCatalog::default();
         let uploaded = |path: &str, modified: f64| FileEntry { modified, ..entry(path) };
-        catalog.set_entries(vec![uploaded("cancelled.gcode", 300.0), uploaded("failed.gcode", 200.0)]);
+        catalog.set_entries(vec![uploaded("cancelled.gcode", 300.0), uploaded("failed.gcode", 200.0)], "");
         catalog.store_history(PrintHistory {
             last_ended: HashMap::from([
                 ("failed.gcode".to_owned(), ended(400.0, 500.0, JobOutcome::Failed)),
@@ -320,7 +338,7 @@ mod tests {
     fn prints_of_a_file_before_it_changed_say_nothing_about_it() {
         let mut catalog = FileCatalog::default();
         let sliced_again = FileEntry { modified: 1000.0, ..entry("a.gcode") };
-        catalog.set_entries(vec![sliced_again, entry("b.gcode")]);
+        catalog.set_entries(vec![sliced_again, entry("b.gcode")], "");
         let printed = LastPrint { start_time: 500.0, print_duration: 5.0, ..LastPrint::default() };
         catalog.store_history(PrintHistory {
             last_ended: HashMap::from([

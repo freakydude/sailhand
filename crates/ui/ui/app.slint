@@ -122,7 +122,7 @@ export component AppWindow inherits Window {
                 // Dialogs cover only the content area: the status bar and the navigation stay usable, and a tap
                 // there cancels the dialog (`Dialogs.dismiss`).
                 HistoryDialog { }
-                SpoolDialog { }
+                if SpoolPicker.open: SpoolDialog { }
                 CalibrationDialog { }
                 BedMeshDialog { }
                 BedMeshProfilesDialog { }

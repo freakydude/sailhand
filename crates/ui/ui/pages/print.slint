@@ -482,7 +482,7 @@ export component PrintPage inherits Rectangle {
         }
     }
 
-    FileBrowser { }
+    if Navigation.files-open: FileBrowser { }
 
     objects-dialog := ExcludeObjectsDialog { }
 
