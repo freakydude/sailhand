@@ -49,12 +49,17 @@ slint = { version = "1.19.1", default-features = false }
 slint-build = "1.19.1"
 tempfile = "3.27.0"
 thiserror = "2.0.21"
+# `test-util` (paused clock in tests) is on for every build, not only as a dev-dependency: a feature that only tests
+# turn on changes tokio's build hash and, through zbus and Slint's winit backend, the large generated UI code, so
+# `cargo test` and `cargo build` each compiled sailhand-ui again (about 30 s per .slint change). It adds no work at run
+# time; the clock only pauses when a test calls `tokio::time::pause`.
 tokio = { version = "1.54.1", features = [
     "rt-multi-thread",
     "macros",
     "sync",
     "time",
     "net",
+    "test-util",
 ] }
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = [
     "connect",

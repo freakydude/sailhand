@@ -50,7 +50,8 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Clippy for the release configuration (without dev-mode)
-        run: cargo clippy -p sailhand --no-default-features -- -D warnings
+        # Workspace without ui-snapshot (it turns dev-mode on): same features as above, so Slint is not checked again.
+        run: cargo clippy --workspace --exclude ui-snapshot --no-default-features -- -D warnings
       - run: cargo test --workspace
       - name: Android SDK and NDK
         run: bash .github/scripts/setup-android.sh
