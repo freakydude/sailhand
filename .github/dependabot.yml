@@ -34,3 +34,8 @@ updates:
     schedule:
       interval: 'weekly'
       timezone: 'Europe/Berlin'
+    # One pull request per week for all actions instead of one per action.
+    groups:
+      github-actions:
+        patterns:
+          - '*'
