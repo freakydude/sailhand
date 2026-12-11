@@ -10,13 +10,13 @@ import { NumberEntryDialog } from "entry-dialogs.slint";
 import { DialogHeader, DialogPanel, Scrim } from "dialog.slint";
 
 // Picks a spool of Spoolman for the gate (or, without MMU, as the active spool), weighs it, or unlinks it again.
-// The list shows the spools in a lane first, then the most recently used ones.
+// The list shows the spools in a lane first, then the most recently used ones. Created only while open
+// (`if SpoolPicker.open`): hidden with `visible`, Slint would still keep a row for every spool.
 export component SpoolDialog inherits Scrim {
     property <int> selected: -1;
-    visible: SpoolPicker.open;
 
-    changed visible => {
-        root.selected = self.visible ? SpoolPicker.current : -1;
+    init => {
+        root.selected = SpoolPicker.current;
     }
 
     DialogPanel {
@@ -51,7 +51,13 @@ export component SpoolDialog inherits Scrim {
                     border-width: spool.id == root.selected ? 2px : 0px;
                     border-color: Theme.accent;
                     // The list opens at the spool in use (`selected` is set when the dialog opens).
-                    property <bool> reveal: root.visible && spool.id == root.selected;
+                    // A row made after `selected` was set has no change to react to.
+                    property <bool> reveal: spool.id == root.selected;
+                    init => {
+                        if (self.reveal) {
+                            spools-list.show-row(self.y, self.height);
+                        }
+                    }
                     changed reveal => {
                         if (self.reveal) {
                             spools-list.show-row(self.y, self.height);

@@ -121,13 +121,13 @@ component FileRow inherits Rectangle {
     }
 }
 
-// File list over the print page; scroll by swiping or with the bar at the right edge.
+// File list over the print page; scroll by swiping or with the bar at the right edge. Created only while open
+// (`if Navigation.files-open`): hidden with `visible`, Slint would still keep a row for every file.
 export component FileBrowser inherits Rectangle {
     property <length> row-height: 72px;
     property <length> row-step: root.row-height + Theme.spacing-small;
     property <bool> print-running: Printer.is-printing;
     background: Theme.background;
-    visible: Navigation.files-open;
 
     TouchArea { }
 
