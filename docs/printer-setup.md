@@ -211,7 +211,7 @@ spoolman_support: push
 
 - `push`: Happy Hare keeps the assignment and writes it to Spoolman.
 - `pull`: Spoolman leads.
-- `readonly`: Happy Hare does not fetch values after Moonraker has started
+- `readonly`: Happy Hare up to 4.2.0 does not fetch values after Moonraker has started
   ([#1571](https://github.com/moggieuk/Happy-Hare/issues/1571)); see
   [Troubleshooting](troubleshooting.md#colours-or-materials-from-spoolman-are-missing-at-the-gates).
 

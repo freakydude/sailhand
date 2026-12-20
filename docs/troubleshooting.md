@@ -73,10 +73,10 @@ Functions appear only when the printer has them:
 
 ## Colours or materials from Spoolman are missing at the gates
 
-Happy Hare with `spoolman_support: readonly` does not fetch values from Spoolman after Moonraker has started (Happy
-Hare issue [#1571](https://github.com/moggieuk/Happy-Hare/issues/1571), open). The gate shows its spool, but material
-and colour are missing or old. Either set `spoolman_support: push`, or press **Take from Spoolman** after every
-Moonraker start (not during a print), which sends:
+Happy Hare up to 4.2.0 with `spoolman_support: readonly` does not fetch values from Spoolman after Moonraker has
+started (issue [#1571](https://github.com/moggieuk/Happy-Hare/issues/1571), fixed on its `main` branch, not yet in a
+release). The gate shows its spool, but material and colour are missing or old. Either set `spoolman_support: push`, or
+press **Take from Spoolman** after every Moonraker start (not during a print), which sends:
 
 ```text
 MMU_SPOOLMAN REFRESH=1
