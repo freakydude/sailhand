@@ -19,7 +19,7 @@ Formerly FreakyMate; an installed FreakyMate does not update to Sailhand, see
 - **Printing:** files with thumbnails, start, pause, cancel, exclude objects, pause at a layer.
 - **Machine:** jog, move to a position or with joystick pads, home, level; bed calibration, PID tuning, macros;
   heaters, fans, light, console, updates and Wi-Fi.
-- **Multi-material and tool changers:** [Happy Hare](https://github.com/moggieuk/Happy-Hare) 4.1 or newer,
+- **Multi-material and tool changers:** current [Happy Hare](https://github.com/moggieuk/Happy-Hare) v4,
   [AFC](https://github.com/AFCProject/AFC-Klipper-Add-On),
   [klipper-toolchanger](https://github.com/viesturz/klipper-toolchanger) and
   [klipper-toolchanger-easy](https://github.com/jwellman80/klipper-toolchanger-easy), also combined, on one Changer page.

@@ -323,7 +323,7 @@ pub enum AfcCommand {
     /// `AFC_QUIET_MODE [ENABLE=] [SPEED=]` (`AFC.py` L937-958 at 5ea84ea); a missing `ENABLE` keeps the state, and the
     /// fake has no speed.
     QuietMode { enabled: Option<bool> },
-    /// `AFC_LANE_RESET LANE= [DISTANCE=]` (`AFC_functions.py` L178, L1640-1735); the fake does not move a distance.
+    /// `AFC_LANE_RESET LANE= [DISTANCE=]` (`AFC_functions.py` L3323-3438 at v1.3.0); the fake does not move a distance.
     LaneReset { lane: Option<String> },
     /// `AFC_UNSELECT_TOOL` (`AFC_Toolchanger.py` L51-52, L153-190); only AFC's tool changer has it.
     UnselectTool,

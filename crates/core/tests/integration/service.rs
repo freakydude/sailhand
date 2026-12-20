@@ -13,7 +13,6 @@ use sailhand_core::domain::machine_tree::LaneId;
 use sailhand_core::domain::{changer, heads, job_end, light, pause, spools};
 use sailhand_core::service::FlowRecording;
 use sailhand_core::sources::PrinterStatus;
-use sailhand_core::sources::afc::HubReturnBlock;
 use sailhand_core::sources::happy_hare::commands::{Gates, ServoCommand};
 use sailhand_core::sources::happy_hare::{GateAvailability, LoadedFilament, PathSensor, ServoPosition};
 use sailhand_core::sources::klipper::tuning::TuningKey;
@@ -1171,12 +1170,12 @@ async fn pulls_an_afc_lane_back_to_its_hub_and_clears_the_error() {
     })
     .await;
     let offered = changer::afc_service(&snapshot.status).unwrap();
-    assert!(offered.hub_returns.iter().any(|entry| entry.lane == "lane3" && entry.blocked.is_none()));
+    assert!(offered.hub_returns.iter().any(|entry| entry.lane == "lane3" && !entry.hub_clear));
 
     service.send(Command::AfcResetLane { lane: "lane3".into() });
     let snapshot = wait_for(&mut channels, |snapshot| hub_switch(snapshot) == Some(false)).await;
     let offered = changer::afc_service(&snapshot.status).unwrap();
-    assert!(offered.hub_returns.iter().all(|entry| entry.blocked == Some(HubReturnBlock::HubClear)));
+    assert!(offered.hub_returns.iter().all(|entry| entry.hub_clear));
 
     service.send(Command::AfcResetFailure);
     let snapshot = wait_for(&mut channels, |snapshot| snapshot.status.afc.as_ref().is_some_and(|afc| !afc.error)).await;

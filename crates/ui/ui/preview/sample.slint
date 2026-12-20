@@ -258,9 +258,9 @@ export global Sample {
             { tool: 3, lane: "lane4", lane-row: 3 },
         ];
         Printer.afc-hub-returns = [
-            { lane: "lane1", unit: "Turtle_1", enabled: false, reason: "Unload lane1 first" },
-            { lane: "lane2", unit: "Turtle_1", enabled: true, reason: "" },
-            { lane: "lane3", unit: "Turtle_1", enabled: true, reason: "" },
+            { lane: "lane1", unit: "Turtle_1", enabled: true, reason: "Unload lane1 first" },
+            { lane: "lane2", unit: "Turtle_1", enabled: true, reason: "Unload lane1 first" },
+            { lane: "lane3", unit: "Turtle_1", enabled: true, reason: "Unload lane1 first" },
         ];
         Printer.path-sensors-toolhead = [{
             first: { object: "filament_switch_sensor extruder_tool_start", label: "Extruder Tool Start", enabled: true, detected: true },

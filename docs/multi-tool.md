@@ -572,16 +572,14 @@ direction) and `Point` (`Free | Triggered | Disabled`).
 | `SET_MAP LANE= MAP=T<n>` | swaps: the lane gets `T<n>`, the lane that had it gets the lane's old tool (`AFC_spool.py` L147-185) | no | allowed (AFC uses it on a runout) |
 | `AFC_RESET_MAPPING RUNOUT=no` | the map of the configuration; `RUNOUT=no` keeps the runout lanes (L1893-1910 at main dd4adc8). Renamed 2026-08-15; sent where `printer.gcode.help` lists it, else the old `RESET_AFC_MAPPING` | no | allowed |
 | `RESET_FAILURE` | clears `error_state`, AFC idle; no resume (`AFC_error.py` L172-195) | no | allowed |
-| `AFC_LANE_RESET LANE=` | pulls the lane's filament back until the hub is clear (`AFC_functions.py` L1640-1750) | yes | not refused by AFC; refused here |
+| `AFC_LANE_RESET LANE=` | pulls the lane's filament back until the hub is clear (`AFC_functions.py` L3323-3438 at v1.3.0); refused while the hub is clear or a lane is loaded in the head | yes | not refused by AFC; refused here |
 
 - **Scope:** the Tools tab maps tools to lanes for both sources through one intent (`MapToolToLane`, `ResetToolMap`;
   Happy Hare: `MMU_TTG_MAP`, AFC: `SET_MAP`, `AFC_RESET_MAPPING RUNOUT=no`, older `RESET_AFC_MAPPING`). Service of
   AFC: "Clear error" (`AfcResetFailure`) while `AFC.error_state` is set, and per lane "Back to hub" (`AfcResetLane`),
-  not while printing. The button is also disabled while a lane is loaded in the head. That is a deliberate exception to "hints,
-  not locks": AFC prints "unload or check sensor before resetting lane" but lacks the `return`
-  (`AFC_functions.py` L1690-1692 at 5ea84ea) and pulls the filament anyway. We treat it as an AFC bug, not as behaviour
-  to build on; marked `AFC-BUG-WORKAROUND` in the core, to be removed when AFC fixes it
-  (AFCProject/AFC-Klipper-Add-On#903).
+  not while printing. While a lane is loaded in the head, the row says "Unload … first" and the button stays usable
+  ("hints, not locks"): AFC refuses by itself since v1.3.0 (older versions pull the filament anyway,
+  AFCProject/AFC-Klipper-Add-On#903).
 - **Left out:** `AFC_RESET` (only opens a Mainsail prompt with `AFC_LANE_RESET` per lane), `AFC_RECOVER_LANE`,
   `SET_LANE_LOADED`, `UNSET_LANE_LOADED`, `AFC_CALIBRATION` (their names depend on `show_macros`, and they are last
   resorts: the console is the way), runout lanes (`SET_RUNOUT`), buffer settings, tests, statistics, encoder details.
@@ -677,7 +675,7 @@ Changer tabs as `TabBar`, in this order, each only with content; the page as a w
 |---|---|---|
 | **Heads** | added by D8, see there | more than one head |
 | **Tools** | `T<n>` → lane map, EndlessSpool, Reset (`MapToolToLane`, `ResetToolMap`) | Happy Hare, or AFC (`SET_MAP` exists per lane, also for AFC's own changer: `AFC_spool.py` L54-59); not for a tool changer alone (`T<n>` is the head, nothing to change) |
-| **Service** | Happy Hare: Home, Motors off, Recover, Unlock, …. AFC: state card with "Clear error" while `error_state`, and "Back to hub" per lane, locked while a lane is loaded in the head ("Unload lane2 first") and offered only for lanes with filament at the load switch and with a hub (`AFC_functions.py` L1685-1692, AFC-Klipper-Add-On 5ea84ea); the Filament page shows "AFC error" with "Clear error" in the tab row. Tool changer: one state card (`status`, `initialize_on`, selected and detected head) with Initialize (`INITIALIZE_TOOLCHANGER`) and Recover (`INITIALIZE_TOOLCHANGER RECOVER=1`, confirmation). Several changers: one card each, in the order MMU, tool changer. The state card comes first, then the commands, so the reason for a disabled command is visible above it | any changer |
+| **Service** | Happy Hare: Home, Motors off, Recover, Unlock, …. AFC: state card with "Clear error" while `error_state`, and "Back to hub" per lane, locked while the hub is clear, with the hint "Unload lane2 first" while a lane is loaded in the head, and offered only for lanes with filament at the load switch and with a hub (`AFC_functions.py` L3375-3387 at v1.3.0); the Filament page shows "AFC error" with "Clear error" in the tab row. Tool changer: one state card (`status`, `initialize_on`, selected and detected head) with Initialize (`INITIALIZE_TOOLCHANGER`) and Recover (`INITIALIZE_TOOLCHANGER RECOVER=1`, confirmation). Several changers: one card each, in the order MMU, tool changer. The state card comes first, then the commands, so the reason for a disabled command is visible above it | any changer |
 | **Sensors** | the filament sensors with the warning dot on the tab | untied filament sensors on a printer with several heads |
 
 **Deviations from the draft** (found while building D7; the code is the truth where it differs):

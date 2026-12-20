@@ -9,7 +9,8 @@ use sailhand_core::sources::klipper::{BedMesh, MeshPoint, MeshSpan};
 use slint::{Color, Image, Rgba8Pixel, SharedPixelBuffer};
 
 /// Up to this many columns and rows the mesh is drawn as cells with values; the software renderer cannot scale a
-/// picture without smoothing, so this also keeps usual meshes sharp without a GPU.
+/// picture without smoothing, so this also keeps usual meshes sharp without a GPU. It also clips enlarged pictures
+/// (https://github.com/slint-ui/slint/issues/14590); check the limit again with the Slint release that has the fix.
 const CELLS_MAX: usize = 10;
 // Colours of theme.slint: the neutral cell (surface-active), low (info), high (danger), and the two text colours.
 const NEUTRAL: [u8; 3] = [0x3b, 0x42, 0x4b];

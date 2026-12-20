@@ -5,6 +5,8 @@
 //! transparent. winit loads its cursors from `XCURSOR_PATH`/`XCURSOR_THEME` (theme `default` if unset), and cage
 //! looks for its own pointer in the theme `default` on `XCURSOR_PATH` as well, so whatever shape is asked for, nothing
 //! shows. On the desktop and in a window the system's pointer stays.
+//!
+//! Workaround for https://github.com/slint-ui/slint/issues/14596; remove it with the Slint release that has the fix.
 
 use std::path::{Path, PathBuf};
 

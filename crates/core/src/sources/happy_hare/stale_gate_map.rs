@@ -9,7 +9,8 @@
 //! but kept its material, name and spool.
 //!
 //! So when `gate_status` or `gate_color_rgb` changes, the fields Happy Hare clears in place are queried once more.
-//! Remove this module and its one call in `service/session.rs` (`requery_stale_gate_map`) once Happy Hare copies every list before changing it.
+//! Reported and fixed upstream (https://github.com/moggieuk/Happy-Hare/issues/1495, `fe1f008`). Remove this module and
+//! its one call in `service/session.rs` (`requery_stale_gate_map`) with the first Happy Hare release that has the fix.
 
 use serde_json::{Value, json};
 

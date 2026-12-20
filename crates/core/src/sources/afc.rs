@@ -373,30 +373,19 @@ pub struct ToolLane {
     pub lane: String,
 }
 
-/// A lane whose filament AFC can pull back until its hub is clear (`AFC_LANE_RESET`), and why not right now.
+/// A lane whose filament AFC can pull back until its hub is clear (`AFC_LANE_RESET`), and what AFC would refuse now
+/// (`AFC_functions.py` L3375-3387 at v1.3.0, in this order).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HubReturn {
     pub lane: String,
     /// The unit of the lane where AFC has several, else `None`.
     pub unit: Option<String>,
-    /// `None` while AFC would carry it out.
-    pub blocked: Option<HubReturnBlock>,
-}
-
-/// Why AFC does not pull a lane back to its hub now (`AFC_functions.py` L1685-1692 at 5ea84ea).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum HubReturnBlock {
-    /// The named lane is loaded in the toolhead; AFC wants it unloaded first ("Toolhead is loaded with '…', unload or
-    /// check sensor before resetting lane"; AFC only logs it and goes on, so it is held back here).
-    ///
-    /// AFC-BUG-WORKAROUND: this block deliberately deviates from the rule "hints, not locks". Its message says the
-    /// reset must stop, but unlike the hub check right above it, `AFC_functions.py` L1690-1692 has no `return`, so AFC
-    /// pulls filament back out of a loaded head (verified at 5ea84ea, 2026-11-12). We treat this as a technical bug in
-    /// AFC, not as behaviour to rely on. Once AFC fixes it (issue: https://github.com/AFCProject/AFC-Klipper-Add-On/issues/903), remove this
-    /// variant, let `hub_returns` ignore `current_load` and show only a hint.
-    ToolLoaded(String),
-    /// The hub's switch sees no filament; AFC refuses ("Hub is already clear while trying to reset '…'").
-    HubClear,
+    /// The hub's switch sees no filament, so there is nothing to pull back ("Hub is already clear while trying to
+    /// reset '…'").
+    pub hub_clear: bool,
+    /// The lane loaded in the toolhead, which AFC wants unloaded first ("Toolhead is loaded with '…', unload or check
+    /// sensor before resetting lane"). A hint only: AFC stops by itself (before v1.3.0 it went on, AFC#903).
+    pub tool_loaded: Option<String>,
 }
 
 /// `current_state` while AFC moves nothing (`AFC.py` `State.IDLE`).
@@ -447,11 +436,6 @@ impl AfcStatus {
     /// (`AFC_lane.py` L611-615). With a virtual hub (`switch_pin: virtual`) the status `load` is `loaded_to_hub`
     /// instead of the switch (`AFC_lane.py` L1093-1103).
     pub fn hub_returns(&self) -> Vec<HubReturn> {
-        let blocked = |hub: &str| match &self.current_load {
-            Some(loaded) => Some(HubReturnBlock::ToolLoaded(loaded.clone())),
-            None if self.hub(hub).and_then(|hub| hub.switch) == Some(false) => Some(HubReturnBlock::HubClear),
-            None => None,
-        };
         self.lanes
             .iter()
             .filter(|lane| lane.load.unwrap_or(true))
@@ -460,7 +444,8 @@ impl AfcStatus {
                 Some(HubReturn {
                     lane: lane.name.clone(),
                     unit: self.several_units.then(|| lane.unit.clone()),
-                    blocked: blocked(hub),
+                    hub_clear: self.hub(hub).and_then(|hub| hub.switch) == Some(false),
+                    tool_loaded: self.current_load.clone(),
                 })
             })
             .collect()
@@ -589,7 +574,8 @@ pub fn quiet_mode(enabled: bool) -> String {
     format!("AFC_QUIET_MODE ENABLE={}", u8::from(enabled))
 }
 
-/// Pulls the filament of `lane` back until the hub is clear (`AFC_LANE_RESET`, `AFC_functions.py` L1640-1750).
+/// Pulls the filament of `lane` back until the hub is clear (`AFC_LANE_RESET`, `AFC_functions.py` L3323-3438 at
+/// v1.3.0).
 pub fn reset_lane(lane: &str) -> String {
     format!("AFC_LANE_RESET LANE={lane}")
 }

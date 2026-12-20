@@ -360,7 +360,8 @@ export struct MmuPageRange {
     start: int,
 }
 
-// A lane AFC can pull back out of its hub ("Back to hub"); `reason` says why not while `enabled` is false.
+// A lane AFC can pull back out of its hub ("Back to hub"); `reason` says why AFC would refuse now; only a clear
+// hub also disables the button.
 export struct AfcHubReturnItem {
     lane: string,
     // The unit of the lane where AFC has several, else "".
