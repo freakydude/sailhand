@@ -17,7 +17,7 @@ pub struct AfcService {
     /// The virtual bypass switch, where AFC has one: `Some(state)` from `bypass_state`; "Bypass" sends
     /// `SET_FILAMENT_SENSOR SENSOR=virtual_bypass ENABLE=`. A hardware `bypass` sensor is a filament sensor instead.
     pub virtual_bypass: Option<bool>,
-    /// The lanes "Back to hub" (`AFC_LANE_RESET`) can pull back, each with why not right now.
+    /// The lanes "Back to hub" (`AFC_LANE_RESET`) can pull back, each with what AFC would refuse now.
     pub hub_returns: Vec<HubReturn>,
 }
 
@@ -47,7 +47,7 @@ pub fn afc_service(status: &PrinterStatus) -> Option<AfcService> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sources::afc::{AfcHub, AfcLane, AfcStatus, HubReturnBlock};
+    use crate::sources::afc::{AfcHub, AfcLane, AfcStatus};
     use crate::sources::happy_hare::MmuStatus;
 
     fn lane(name: &str, tool: Option<usize>, hub: Option<&str>, load: Option<bool>) -> AfcLane {
@@ -85,9 +85,8 @@ mod tests {
         }
     }
 
-    fn returns(status: &PrinterStatus) -> Vec<(String, Option<HubReturnBlock>)> {
-        let service = afc_service(status).unwrap();
-        service.hub_returns.into_iter().map(|entry| (entry.lane, entry.blocked)).collect()
+    fn returns(status: &PrinterStatus) -> Vec<HubReturn> {
+        afc_service(status).unwrap().hub_returns
     }
 
     #[test]
@@ -108,19 +107,20 @@ mod tests {
     }
 
     #[test]
-    fn back_to_hub_offers_lanes_with_filament_at_their_hub_and_says_why_not_now() {
+    fn back_to_hub_offers_lanes_with_filament_at_their_hub_and_says_what_afc_refuses() {
         // The hub sees filament and the toolhead is empty: every lane with filament can go back.
         let free = returns(&afc(None, Some(true)));
-        assert_eq!(free, [("lane2".into(), None), ("lane1".into(), None), ("lane4".into(), None)]);
+        assert_eq!(free.iter().map(|entry| entry.lane.as_str()).collect::<Vec<_>>(), ["lane2", "lane1", "lane4"]);
+        assert!(free.iter().all(|entry| !entry.hub_clear && entry.tool_loaded.is_none()));
 
+        // A loaded toolhead is named, but does not count as a clear hub.
         let tool_loaded = returns(&afc(Some("lane2"), Some(true)));
-        assert!(tool_loaded.iter().all(|(_, blocked)| *blocked == Some(HubReturnBlock::ToolLoaded("lane2".into()))));
+        assert!(tool_loaded.iter().all(|entry| !entry.hub_clear && entry.tool_loaded.as_deref() == Some("lane2")));
 
-        let hub_clear = returns(&afc(None, Some(false)));
-        assert!(hub_clear.iter().all(|(_, blocked)| *blocked == Some(HubReturnBlock::HubClear)));
+        assert!(returns(&afc(None, Some(false))).iter().all(|entry| entry.hub_clear));
 
         // A virtual hub has no switch of its own; AFC decides from the lanes' load switches.
-        assert!(returns(&afc(None, None)).iter().all(|(_, blocked)| blocked.is_none()));
+        assert!(returns(&afc(None, None)).iter().all(|entry| !entry.hub_clear));
     }
 
     #[test]

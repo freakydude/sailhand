@@ -16,5 +16,6 @@ crate-type = ["cdylib"]
 # Only for Android, so `cargo check --workspace` on the desktop does not try to build them.
 [target.'cfg(target_os = "android")'.dependencies]
 sailhand = { workspace = true, default-features = false }
-android-activity = { version = "0.6.1", features = ["native-activity"] }
+# 0.6.2 or newer: before, `set_window_flags` from an input handler froze the app (android-activity#260).
+android-activity = { version = "0.6.2", features = ["native-activity"] }
 slint = { workspace = true, features = ["backend-android-activity-06"] }

@@ -565,9 +565,8 @@ impl Afc {
         self.console.push(format!("Tool mappings reset{}", if runout_too { " and runout lanes reset" } else { "" }));
     }
 
-    /// `AFC_functions.cmd_AFC_LANE_RESET` (L1640-1735) with AFC's messages. AFC only logs that the toolhead is loaded and
-    /// goes on; the fake stops there. Pulling back a lane whose filament is not the one in the hub never clears the
-    /// hub, so AFC gives up after the bowden length.
+    /// `AFC_functions.cmd_AFC_LANE_RESET` (L3323-3438 at v1.3.0) with AFC's messages. Pulling back a lane
+    /// whose filament is not the one in the hub never clears the hub, so AFC gives up after the bowden length.
     fn lane_reset(&mut self, lane: Option<&str>) -> Result<(), CommandError> {
         let name =
             lane.ok_or_else(|| CommandError::new("No lane selected to reset, please provide a lane to reset."))?;

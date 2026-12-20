@@ -68,15 +68,15 @@ Functions appear only when the printer has them:
 | Wi-Fi settings                    | NetworkManager, Moonraker on the same host, user in `netdev` ([Network settings](configuration.md#network-settings)) |
 | Brightness and standby            | a controllable backlight, user in `video` ([Brightness and standby](configuration.md#brightness-and-standby)) |
 | Thumbnails, layers, exclude objects | slicer settings ([Slicer settings](printer-setup.md#slicer-settings))                  |
-| Gates                             | Happy Hare 4.1 or newer; an older one shows a notice                                      |
+| Gates                             | a current Happy Hare v4; an older one shows a notice                                      |
 | Load and Unload                   | `LOAD_FILAMENT` and `UNLOAD_FILAMENT` ([Macros](printer-setup.md#macros))                 |
 
 ## Colours or materials from Spoolman are missing at the gates
 
-Happy Hare with `spoolman_support: readonly` does not fetch values from Spoolman after Moonraker has started (Happy
-Hare issue [#1571](https://github.com/moggieuk/Happy-Hare/issues/1571), open). The gate shows its spool, but material
-and colour are missing or old. Either set `spoolman_support: push`, or press **Take from Spoolman** after every
-Moonraker start (not during a print), which sends:
+The current Happy Hare v4 with `spoolman_support: readonly` does not fetch values from Spoolman after Moonraker has
+started (issue [#1571](https://github.com/moggieuk/Happy-Hare/issues/1571), fixed in its next release). The gate shows
+its spool, but material and colour are missing or old. Either set `spoolman_support: push`, or press **Take from
+Spoolman** after every Moonraker start (not during a print), which sends:
 
 ```text
 MMU_SPOOLMAN REFRESH=1

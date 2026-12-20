@@ -1,6 +1,6 @@
 // The AFC part of the Service tab of the Changer page: AFC's state with "Clear error" while it is in its error state, and
-// "Back to hub" for the lanes AFC can pull back until the hub is clear. A lane that cannot be pulled back now is
-// locked and says why. Without such lanes (a direct feed to the head) the second card is not there.
+// "Back to hub" for the lanes AFC can pull back until the hub is clear. A lane AFC would refuse
+// now says why; its button is only locked while the hub is clear. Without such lanes (a direct feed to the head) the second card is not there.
 
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
@@ -10,7 +10,7 @@ import { AfcHubReturnItem } from "../structs.slint";
 import { Highlight } from "../components/jump.slint";
 import { ButtonKind, Card, IconButton, IconLabel, ScrollList, ToggleRow } from "../components/controls.slint";
 
-// A lane with its button; the reason it is locked stands below its name.
+// A lane with its button; what AFC would refuse now stands below its name.
 component HubReturnRow inherits Rectangle {
     in property <AfcHubReturnItem> item;
     in property <length> action-width;

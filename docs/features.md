@@ -166,7 +166,7 @@ The Changer page appears with Happy Hare, AFC or a tool changer. Tabs appear whe
 
 ### Happy Hare
 
-Needs Happy Hare 4.1 or newer. The Filament page opens on **Gates**; a strip on the print page shows the same.
+Needs a current Happy Hare v4. The Filament page opens on **Gates**; a strip on the print page shows the same.
 
 - Gates and bypass: status, material, colour, the tools fed by each gate.
 - The filament path of the selected gate from gate to nozzle, with sensors, hub, encoder and buffer.

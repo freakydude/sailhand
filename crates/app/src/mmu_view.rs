@@ -20,7 +20,7 @@ use sailhand_core::domain::machine_tree::LaneId;
 use sailhand_core::domain::machine_tree::SpoolHolder;
 use sailhand_core::domain::spools::{self, FilamentColors, Lane};
 use sailhand_core::sources::PrinterStatus;
-use sailhand_core::sources::afc::{self, HubReturnBlock};
+use sailhand_core::sources::afc;
 use sailhand_core::sources::happy_hare::{self, LoadedFilament, MmuStatus, PathSensor};
 use sailhand_core::sources::klipper::Setup;
 use sailhand_core::sources::spoolman::Spool;
@@ -173,10 +173,10 @@ impl MmuView {
                 .hub_returns
                 .into_iter()
                 .map(|lane| AfcHubReturnItem {
-                    enabled: lane.blocked.is_none(),
-                    reason: match &lane.blocked {
-                        Some(HubReturnBlock::ToolLoaded(loaded)) => format!("Unload {loaded} first"),
-                        Some(HubReturnBlock::HubClear) => "Hub is clear".to_owned(),
+                    enabled: !lane.hub_clear,
+                    reason: match &lane.tool_loaded {
+                        _ if lane.hub_clear => "Hub is clear".to_owned(),
+                        Some(loaded) => format!("Unload {loaded} first"),
                         None => String::new(),
                     }
                     .into(),
