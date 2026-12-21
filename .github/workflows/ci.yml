@@ -129,7 +129,8 @@ jobs:
         run: |
           run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           packages=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --paginate |
-            jq -r --arg run "$run_url" '.artifacts[] | select((.name | startswith("packages-")) or .name == "android-apk")
+            jq -r --arg run "$run_url" '.artifacts[]
+              | select(.name | test("\\.(zip|deb|pkg\\.tar\\.zst|apk)$"))
               | "- [\(.name)](\($run)/artifacts/\(.id))"' | sort)
           failed=$(bash .github/scripts/failed-jobs.sh | sed 's/^/- /')
           marker='<!-- preview-packages -->'

@@ -17,9 +17,10 @@ Every change reaches `main` through a reviewed pull request with green checks (t
 targets), and a release was the pre-release before. Testing on real printers is limited to the printers listed in
 [Tested setups](hardware.md#tested-setups).
 
-Every open pull request is built as well. Its packages (`packages-<target>`) are listed under Artifacts on the page of
-its CI run; downloading them needs a GitHub login. Install such a zip [by hand](#installing-from-the-zip). Moonraker
-does not offer pull request builds as updates; the next pre-release (`beta`) or release (`stable`) replaces it.
+Every open pull request is built as well. Its packages, the same files as on a release, are linked in a comment on the
+pull request and listed under Artifacts on the page of its CI run; downloading them needs a GitHub login. Install such a
+zip [by hand](#installing-from-the-zip). Moonraker does not offer pull request builds as updates; the next pre-release
+(`beta`) or release (`stable`) replaces it.
 
 ## Installing on the printer host
 
