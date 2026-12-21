@@ -23,7 +23,7 @@ pub struct CertificateFingerprint([u8; FINGERPRINT_BYTES]);
 
 impl CertificateFingerprint {
     pub fn of(certificate_der: &[u8]) -> Self {
-        let digest = ring::digest::digest(&ring::digest::SHA256, certificate_der);
+        let digest = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, certificate_der);
         let mut bytes = [0; FINGERPRINT_BYTES];
         bytes.copy_from_slice(digest.as_ref());
         Self(bytes)
@@ -115,7 +115,7 @@ impl Tls {
         });
         let config = ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
-            .expect("ring supports the default TLS versions")
+            .expect("aws-lc-rs supports the default TLS versions")
             .dangerous()
             .with_custom_certificate_verifier(verifier.clone())
             .with_no_client_auth();
@@ -144,12 +144,12 @@ impl Tls {
     }
 }
 
-/// `ring`, also as the process default so that any other rustls user in the process finds a provider.
+/// aws-lc-rs with post-quantum key exchange first, also as the process default so that any other rustls user in the process finds a provider.
 fn crypto_provider() -> Arc<CryptoProvider> {
     static PROVIDER: OnceLock<Arc<CryptoProvider>> = OnceLock::new();
     PROVIDER
         .get_or_init(|| {
-            let provider = rustls::crypto::ring::default_provider();
+            let provider = rustls::crypto::aws_lc_rs::default_provider();
             // Fails only if another provider was installed first; that one then serves the others.
             let _ = provider.clone().install_default();
             Arc::new(provider)
@@ -162,7 +162,7 @@ pub fn public_http_client(user_agent: &str) -> Result<reqwest::Client, PublicTls
     let verifier = system_verifier().clone().ok_or(PublicTlsError::NoSystemRoots)?;
     let config = ClientConfig::builder_with_provider(crypto_provider())
         .with_safe_default_protocol_versions()
-        .expect("ring supports the default TLS versions")
+        .expect("aws-lc-rs supports the default TLS versions")
         .with_webpki_verifier(verifier)
         .with_no_client_auth();
     Ok(reqwest::Client::builder().user_agent(user_agent).tls_backend_preconfigured(config).build()?)

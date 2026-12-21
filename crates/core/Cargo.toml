@@ -13,13 +13,13 @@ publish = false
 dev-mode = []
 
 [dependencies]
+aws-lc-rs.workspace = true
 dirs = "7.0.0"
 futures-util.workspace = true
 image.workspace = true
 log.workspace = true
-mdns-sd = "0.22.0"
+mdns-sd = "0.23.1"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider"] }
-ring.workspace = true
 rustls = { workspace = true, features = ["logging"] }
 rustls-native-certs = "0.8.5"
 serde.workspace = true
@@ -29,7 +29,7 @@ tokio.workspace = true
 tokio-tungstenite.workspace = true
 # Network management via NetworkManager over D-Bus (pure Rust, no libdbus).
 [target.'cfg(target_os = "linux")'.dependencies]
-zbus = { version = "5.19.0", default-features = false, features = ["tokio"] }
+zbus = { version = "6.8.0", default-features = false, features = ["proxy", "tokio"] }
 
 [dev-dependencies]
 fake-moonraker.workspace = true

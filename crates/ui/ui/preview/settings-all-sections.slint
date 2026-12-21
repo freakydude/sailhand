@@ -1,0 +1,17 @@
+// Preview: the Settings page with every section, as on Android with a printer logged in: the list of sections is
+// longer than the page and scrolls. Open in the Slint preview or render with scripts/ui-preview.sh.
+
+import { AppWindow } from "../app.slint";
+import { Navigation, Page, Printer, SettingsSection, UiSettings } from "../state.slint";
+import { Sample } from "sample.slint";
+
+export component SettingsAllSectionsPreview inherits AppWindow {
+    init => {
+        Sample.ready-printer();
+        UiSettings.status-bar-choices-available = true;
+        UiSettings.log-export-available = true;
+        Printer.login-user = "frank";
+        Navigation.settings-section = SettingsSection.display;
+        Navigation.page = Page.settings;
+    }
+}

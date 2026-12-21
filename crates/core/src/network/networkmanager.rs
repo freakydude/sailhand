@@ -7,8 +7,8 @@ use super::{
 use std::collections::HashMap;
 use std::time::Duration;
 use zbus::proxy::CacheProperties;
-use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
 use zbus::{Connection, proxy};
+use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant, Variant};
 
 const DEVICE_TYPE_ETHERNET: u32 = 1;
 const DEVICE_TYPE_WIFI: u32 = 2;
@@ -41,7 +41,7 @@ trait Manager {
 
     fn add_and_activate_connection(
         &self,
-        connection: HashMap<&str, HashMap<&str, Value<'_>>>,
+        connection: HashMap<&str, HashMap<&str, Variant<'_>>>,
         device: &ObjectPath<'_>,
         specific_object: &ObjectPath<'_>,
     ) -> zbus::Result<(OwnedObjectPath, OwnedObjectPath)>;
@@ -87,7 +87,7 @@ trait Wired {
 trait Wireless {
     fn get_all_access_points(&self) -> zbus::Result<Vec<OwnedObjectPath>>;
 
-    fn request_scan(&self, options: HashMap<&str, Value<'_>>) -> zbus::Result<()>;
+    fn request_scan(&self, options: HashMap<&str, Variant<'_>>) -> zbus::Result<()>;
 
     #[zbus(property)]
     fn active_access_point(&self) -> zbus::Result<OwnedObjectPath>;
@@ -114,7 +114,7 @@ trait Ap {
 #[proxy(interface = "org.freedesktop.NetworkManager.IP4Config", default_service = "org.freedesktop.NetworkManager")]
 trait Ip4Config {
     #[zbus(property)]
-    fn address_data(&self) -> zbus::Result<Vec<HashMap<String, OwnedValue>>>;
+    fn address_data(&self) -> zbus::Result<Vec<HashMap<String, OwnedVariant>>>;
 
     /// Empty when there is none.
     #[zbus(property)]
@@ -135,7 +135,7 @@ trait Settings {
     default_service = "org.freedesktop.NetworkManager"
 )]
 trait SavedConnection {
-    fn get_settings(&self) -> zbus::Result<HashMap<String, HashMap<String, OwnedValue>>>;
+    fn get_settings(&self) -> zbus::Result<HashMap<String, HashMap<String, OwnedVariant>>>;
 
     fn delete(&self) -> zbus::Result<()>;
 }
@@ -152,7 +152,7 @@ trait ActiveConnection {
 /// Builds a proxy for an object path without property cache (values are read once per refresh).
 macro_rules! at {
     ($proxy:ident, $connection:expr, $path:expr) => {
-        $proxy::builder($connection).path($path.clone())?.cache_properties(CacheProperties::No).build().await?
+        $proxy::builder($connection).path($path.clone()).cache_properties(CacheProperties::No).build().await?
     };
 }
 
@@ -506,21 +506,21 @@ fn no_object() -> ObjectPath<'static> {
     ObjectPath::from_static_str_unchecked(NO_OBJECT)
 }
 
-fn connection_settings(profile: &super::WifiProfile) -> HashMap<&str, HashMap<&str, Value<'_>>> {
+fn connection_settings(profile: &super::WifiProfile) -> HashMap<&str, HashMap<&str, Variant<'_>>> {
     let mut wireless = HashMap::from([
-        ("ssid", Value::new(profile.ssid.as_bytes().to_vec())),
-        ("mode", Value::from("infrastructure")),
+        ("ssid", Variant::new(profile.ssid.as_bytes().to_vec())),
+        ("mode", Variant::from("infrastructure")),
     ]);
     if profile.hidden {
-        wireless.insert("hidden", Value::from(true));
+        wireless.insert("hidden", Variant::from(true));
     }
     let mut settings = HashMap::from([
         (
             "connection",
             HashMap::from([
-                ("id", Value::from(profile.ssid.as_str())),
-                ("type", Value::from(WIFI_TYPE)),
-                ("autoconnect", Value::from(true)),
+                ("id", Variant::from(profile.ssid.as_str())),
+                ("type", Variant::from(WIFI_TYPE)),
+                ("autoconnect", Variant::from(true)),
             ]),
         ),
         (WIFI_TYPE, wireless),
@@ -528,25 +528,25 @@ fn connection_settings(profile: &super::WifiProfile) -> HashMap<&str, HashMap<&s
     if let (Some(key_management), Some(passphrase)) = (profile.key_management, profile.passphrase.as_deref()) {
         settings.insert(
             "802-11-wireless-security",
-            HashMap::from([("key-mgmt", Value::from(key_management)), ("psk", Value::from(passphrase))]),
+            HashMap::from([("key-mgmt", Variant::from(key_management)), ("psk", Variant::from(passphrase))]),
         );
     }
     settings
 }
 
-fn text(value: &OwnedValue) -> Option<String> {
+fn text(value: &OwnedVariant) -> Option<String> {
     match &**value {
-        Value::Str(text) => Some(text.to_string()),
+        Variant::Str(text) => Some(text.to_string()),
         _ => None,
     }
 }
 
-fn bytes(value: &OwnedValue) -> Vec<u8> {
+fn bytes(value: &OwnedVariant) -> Vec<u8> {
     match &**value {
-        Value::Array(array) => array
+        Variant::Array(array) => array
             .iter()
             .filter_map(|item| match item {
-                Value::U8(byte) => Some(*byte),
+                Variant::U8(byte) => Some(*byte),
                 _ => None,
             })
             .collect(),

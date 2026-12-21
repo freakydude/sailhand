@@ -582,6 +582,9 @@ export component ScrollList inherits Rectangle {
     // The content does not fit, so the bar is shown and the rows are narrower.
     out property <bool> scrollable: root.content-height > root.height;
     property <length> bar-width: 36px;
+    property <length> bar-gap: 4px;
+    // What the bar takes from the rows when it shows; a list in a fixed-width column can widen it by this.
+    out property <length> bar-room: root.bar-width + root.bar-gap;
     // A row to show that waits for the list to know its size (a list just created has none yet).
     property <bool> reveal-pending;
     property <length> reveal-y;
@@ -611,7 +614,7 @@ export component ScrollList inherits Rectangle {
     list := Flickable {
         x: 0;
         y: 0;
-        width: root.scrollable ? root.width - root.bar-width - 4px : root.width;
+        width: root.scrollable ? root.width - root.bar-room : root.width;
         height: root.height;
         content-height: max(self.height, root.content-height);
         @children

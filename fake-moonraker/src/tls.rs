@@ -36,7 +36,7 @@ impl TlsIdentity {
 
     /// SHA-256 over the DER certificate as upper-case hex pairs with colons, like `openssl x509 -fingerprint -sha256`.
     pub fn fingerprint(&self) -> String {
-        let digest = ring::digest::digest(&ring::digest::SHA256, self.certificate.as_ref());
+        let digest = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, self.certificate.as_ref());
         let mut text = String::new();
         for (index, byte) in digest.as_ref().iter().enumerate() {
             if index > 0 {
@@ -49,7 +49,7 @@ impl TlsIdentity {
     }
 
     fn acceptor(&self) -> Result<TlsAcceptor, rustls::Error> {
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let config = rustls::ServerConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()?
             .with_no_client_auth()

@@ -6,6 +6,7 @@
 mod dispatch;
 mod flow_record;
 mod queries;
+mod retry;
 mod session;
 mod trail;
 
@@ -33,7 +34,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tokio::sync::{mpsc, watch};
 
-const RECONNECT_DELAY: Duration = Duration::from_secs(2);
 const KLIPPY_POLL_INTERVAL: Duration = Duration::from_secs(2);
 const QUERY_TIMEOUT: Duration = Duration::from_secs(15);
 /// File details (metadata and thumbnail) fetched at the same time; the file list asks for up to 40 at once.

@@ -340,6 +340,9 @@ An `https://` address connects with TLS, e.g. `https://printer.local:7130`. Moon
 by default) once `ssl_certificate_path` and `ssl_key_path` are set in its `[server]` section; a reverse proxy such as
 nginx works as well. With `http://` the connection, and the password of a login, is not encrypted.
 
+Sailhand offers the post-quantum key exchange X25519MLKEM768 first. The server uses it only if its TLS library knows
+it (OpenSSL 3.5 or later); otherwise the connection uses X25519 as before.
+
 A certificate the system trusts (e.g. Let's Encrypt) is accepted. For a self-signed one the screen shows the SHA-256
 fingerprint and asks. Compare it on the printer host first:
 
