@@ -390,11 +390,6 @@ impl Afc {
         self.layout == AfcLayout::Toolchanger
     }
 
-    /// The `T<n>` commands of the lanes; none before PREP.
-    pub fn maps(&self) -> &[String] {
-        &self.maps
-    }
-
     /// Lets simulated time pass: after `PREP_DELAY` the delayed G-code `afc_welcome` runs PREP.
     pub fn advance(&mut self, seconds: f64) {
         let Some(left) = self.prep_in else { return };

@@ -503,6 +503,14 @@ export component SettingsPage inherits Rectangle {
     property <bool> has-logs: UiSettings.log-export-available;
     property <bool> has-macros: Printer.macro-items.length > 0;
     property <bool> network-shown: Navigation.page == Page.network;
+    // Display, Colours, Network and About always, the rest only with content; counted for the list's height.
+    property <int> section-count: 4 + (UiSettings.status-bar-choices-available ? 1 : 0) + (root.has-access ? 1 : 0)
+        + (root.has-logs ? 1 : 0) + (root.has-macros ? 1 : 0);
+    property <length> sections-height: root.section-count * Theme.list-row-pitch - Theme.spacing-small;
+    // Whether the list of sections scrolls, from the page's height: the list's own `scrollable` would widen the column,
+    // whose height the layout derives from the widths again (a binding loop).
+    property <bool> sections-scroll: root.sections-height
+        > root.height - 4 * Theme.padding - Theme.spacing - tabs.height;
     // Settings and its Network section share this page: the tabs above are created only once for both.
     changed network-shown => { Navigation.last-system-page = Navigation.page; }
     // The chosen section, or the first one with content when it has none (e.g. after logging out).
@@ -525,64 +533,76 @@ export component SettingsPage inherits Rectangle {
     VerticalLayout {
         padding: Theme.padding;
         spacing: Theme.spacing;
-        SystemTabs { }
+        tabs := SystemTabs { }
 
         HorizontalLayout {
             vertical-stretch: 1;
             spacing: Theme.spacing;
 
+            // A short window (a wide phone with a printer logged in) leaves too little height for every section: the
+            // list then scrolls, and the column grows by the bar so the names keep their width.
             Card {
-                width: root.sections-width;
-                SectionRow {
-                    icon: Icons.system-brightness;
-                    text: @tr("Display");
-                    selected: !root.network-shown && root.shown == SettingsSection.display;
-                    clicked => { root.open(SettingsSection.display); }
+                width: root.sections-width + (root.sections-scroll ? sections.bar-room : 0);
+                sections := ScrollList {
+                    vertical-stretch: 1;
+                    content-height: root.sections-height;
+                    VerticalLayout {
+                        x: 0;
+                        y: 0;
+                        width: sections.row-width;
+                        height: sections.content-height;
+                        spacing: Theme.spacing-small;
+                        SectionRow {
+                            icon: Icons.system-brightness;
+                            text: @tr("Display");
+                            selected: !root.network-shown && root.shown == SettingsSection.display;
+                            clicked => { root.open(SettingsSection.display); }
+                        }
+                        SectionRow {
+                            icon: Icons.system-palette;
+                            text: @tr("Colours");
+                            selected: !root.network-shown && root.shown == SettingsSection.colours;
+                            clicked => { root.open(SettingsSection.colours); }
+                        }
+                        SectionRow {
+                            icon: Icons.system-network;
+                            text: @tr("Network");
+                            selected: root.network-shown;
+                            clicked => { Navigation.page = Page.network; }
+                        }
+                        if UiSettings.status-bar-choices-available: SectionRow {
+                            icon: Icons.thermal-chamber;
+                            text: @tr("Status bar");
+                            selected: !root.network-shown && root.shown == SettingsSection.status-bar;
+                            clicked => { root.open(SettingsSection.status-bar); }
+                        }
+                        if root.has-access: SectionRow {
+                            icon: Icons.ui-lock;
+                            text: @tr("Access");
+                            selected: !root.network-shown && root.shown == SettingsSection.access;
+                            clicked => { root.open(SettingsSection.access); }
+                        }
+                        if root.has-logs: SectionRow {
+                            icon: Icons.system-log;
+                            text: @tr("Logs");
+                            selected: !root.network-shown && root.shown == SettingsSection.logs;
+                            clicked => { root.open(SettingsSection.logs); }
+                        }
+                        if root.has-macros: SectionRow {
+                            icon: Icons.nav-macros;
+                            text: @tr("Macros");
+                            selected: !root.network-shown && root.shown == SettingsSection.macros;
+                            clicked => { root.open(SettingsSection.macros); }
+                        }
+                        SectionRow {
+                            icon: Icons.ui-info;
+                            text: @tr("About");
+                            attention: UiSettings.app-update-available;
+                            selected: !root.network-shown && root.shown == SettingsSection.about;
+                            clicked => { root.open(SettingsSection.about); }
+                        }
+                    }
                 }
-                SectionRow {
-                    icon: Icons.system-palette;
-                    text: @tr("Colours");
-                    selected: !root.network-shown && root.shown == SettingsSection.colours;
-                    clicked => { root.open(SettingsSection.colours); }
-                }
-                SectionRow {
-                    icon: Icons.system-network;
-                    text: @tr("Network");
-                    selected: root.network-shown;
-                    clicked => { Navigation.page = Page.network; }
-                }
-                if UiSettings.status-bar-choices-available: SectionRow {
-                    icon: Icons.thermal-chamber;
-                    text: @tr("Status bar");
-                    selected: !root.network-shown && root.shown == SettingsSection.status-bar;
-                    clicked => { root.open(SettingsSection.status-bar); }
-                }
-                if root.has-access: SectionRow {
-                    icon: Icons.ui-lock;
-                    text: @tr("Access");
-                    selected: !root.network-shown && root.shown == SettingsSection.access;
-                    clicked => { root.open(SettingsSection.access); }
-                }
-                if root.has-logs: SectionRow {
-                    icon: Icons.system-log;
-                    text: @tr("Logs");
-                    selected: !root.network-shown && root.shown == SettingsSection.logs;
-                    clicked => { root.open(SettingsSection.logs); }
-                }
-                if root.has-macros: SectionRow {
-                    icon: Icons.nav-macros;
-                    text: @tr("Macros");
-                    selected: !root.network-shown && root.shown == SettingsSection.macros;
-                    clicked => { root.open(SettingsSection.macros); }
-                }
-                SectionRow {
-                    icon: Icons.ui-info;
-                    text: @tr("About");
-                    attention: UiSettings.app-update-available;
-                    selected: !root.network-shown && root.shown == SettingsSection.about;
-                    clicked => { root.open(SettingsSection.about); }
-                }
-                Rectangle { vertical-stretch: 1; }
             }
 
             if root.network-shown: NetworkSection {

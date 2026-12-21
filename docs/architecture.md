@@ -131,7 +131,8 @@ history, and the job Klipper lost in a shutdown or restart, which the print page
    form), `console_view.rs` (console), `status_view.rs` (status bar and flyout, the layout of the list is
    `StatusLog::layout`), besides `calibration_view.rs`, `setup_view.rs` (Actions › Setup: helpers, steps, last results), `history_view.rs` and `objects_view.rs`. The presenter keeps the
    cache, routes events and writes the rest of the snapshot in small `show_*` steps.
-6. Connection loss: state `disconnected`, retry every 2 s; Klippy shutdown/restart via `notify_klippy_*` and
+6. Connection loss: state `disconnected`, retry after 2 s, the pause doubling up to 15 s (`service/retry.rs`) and
+   starting again at 2 s after a connection or with another printer; Klippy shutdown/restart via `notify_klippy_*` and
    `server.info` polling.
 7. Authorization (`moonraker/access.rs`, `credentials.rs`): everything runs over the WebSocket, Moonraker offers its
    `/access/*` endpoints as JSON-RPC methods too. `identify` carries the stored API key, or an access token from

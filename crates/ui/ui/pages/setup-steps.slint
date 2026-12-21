@@ -685,8 +685,6 @@ export component StepPanel inherits Rectangle {
                     clicked => { Actions.calibrate-bed-mesh(); }
                 }
                 for action in Printer.setup-actions: Rectangle {
-                    width: parent.width;
-                    height: parent.height;
                     if action.key == "measure_adaptive": IconButton {
                         width: parent.width;
                         height: parent.height;

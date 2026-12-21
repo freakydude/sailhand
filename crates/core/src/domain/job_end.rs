@@ -1,7 +1,7 @@
 //! The end of a job: when the job Klipper shows ended, and the job Klipper lost in a shutdown or restart. Klipper's
 //! `print_stats` joined with the newest job of Moonraker's history.
 
-use crate::domain::file_catalog::FileCatalog;
+use super::file_catalog::FileCatalog;
 use crate::sources::klipper::{PrintJob, PrintState};
 use crate::sources::moonraker_server::history::{FinishedJob, JobOutcome};
 use crate::sources::spoolman::Spool;

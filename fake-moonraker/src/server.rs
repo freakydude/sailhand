@@ -116,7 +116,7 @@ async fn run_session(mut socket: WebSocket, state: AppState, connection_id: u64)
                     }
                     outgoing
                 }
-                Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
+                Some(Ok(Message::Close(_)) | Err(_)) | None => break,
                 Some(Ok(_)) => Vec::new(),
             },
             Some(reply) = delayed.recv() => {

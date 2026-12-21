@@ -1,7 +1,8 @@
 name: Build
 
-# Reusable: tests, release builds and packages for all target platforms, as artifacts "packages-<target>" and
-# "android-apk". With a release id each package is attached to that (draft) release as soon as it is ready.
+# Reusable: tests, release builds and packages for all target platforms, each package file (.zip, .deb, .pkg.tar.zst,
+# .apk) as its own unzipped artifact named after the file. With a release id each package is attached to that (draft)
+# release as soon as it is ready.
 # The jobs take the token permissions of the calling job: read for pull requests, contents write to attach files, and
 # actions write as well to stop a release at the first failure. The workflow "CI" finds failed tests by the job names
 # "Format, Clippy, Tests (Linux)" and "Windows tests"; keep them. The ruleset of main requires the jobs here by name
@@ -65,7 +66,7 @@ jobs:
         run: bash .github/scripts/setup-android.sh
       - name: Rust target for Android
         run: rustup target add aarch64-linux-android
-      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-ndk@4.1,cargo-deny@0.21
       - name: Clippy for Android (arm64)
@@ -106,7 +107,7 @@ jobs:
         run: rustup toolchain install
       - *rust-cache
       - run: cargo build --release -p sailhand --no-default-features --bin sailhand
-      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-about@0.9
       - name: Collect
@@ -125,6 +126,8 @@ jobs:
     name: Android APK
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      apk-artifact-id: ${{ steps.upload-apk.outputs.artifact-id }}
     # Builds from main (pre-releases on push, releases by workflow_dispatch) are the app Sailhand (flavor prod) and
     # get the keystore from the environment, whose branch rule is main; every other build is Sailhand Dev (flavor dev,
     # debug key) and never sees a secret. The same condition twice: `environment` cannot read the job's env.
@@ -147,7 +150,7 @@ jobs:
         with:
           key: aarch64-linux-android
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-ndk@4.1
       - name: Build and sign APK
@@ -165,10 +168,12 @@ jobs:
           fi
           (cd android && ./gradlew "assemble${FLAVOR}Release" "-PappVersion=$SAILHAND_VERSION")
           rm -f "$ANDROID_KEYSTORE"
-      - uses: actions/upload-artifact@v7
+      - id: upload-apk
+        uses: actions/upload-artifact@v7
         with:
-          name: android-apk
           path: android/app/build/outputs/apk/*/release/*.apk
+          archive: false
+          if-no-files-found: error
       - *cancel-on-failure
 
   # One job per target, not one matrix: a job can only wait for all legs of a matrix, so each package waits for its
@@ -228,7 +233,7 @@ jobs:
           # Named after the container: build scripts in the cache are linked against its glibc.
           key: ${{ matrix.target }}-ubuntu-22.04
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-about@0.9
       - name: Build
@@ -308,14 +313,25 @@ jobs:
             dpkg-deb --contents ./*.deb
             tar --zstd -tf ./*.pkg.tar.zst
           fi
+      # One artifact per package file, not zipped and named after the file, as on a release. `archive: false` takes a
+      # single file only, hence one step per kind; Windows has a zip only.
       - uses: actions/upload-artifact@v7
         with:
-          name: packages-${{ matrix.target }}
+          path: artifacts/*.zip
+          archive: false
           if-no-files-found: error
-          path: |
-            artifacts/*.zip
-            artifacts/*.deb
-            artifacts/*.pkg.tar.zst
+      - if: contains(matrix.target, 'linux')
+        uses: actions/upload-artifact@v7
+        with:
+          path: artifacts/*.deb
+          archive: false
+          if-no-files-found: error
+      - if: contains(matrix.target, 'linux')
+        uses: actions/upload-artifact@v7
+        with:
+          path: artifacts/*.pkg.tar.zst
+          archive: false
+          if-no-files-found: error
       - name: Attach to the release draft
         if: inputs.release-id != ''
         env:
@@ -374,16 +390,17 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+      # By id: the unzipped artifact is named after the APK, whose name holds the version.
       - uses: actions/download-artifact@v8
         with:
-          name: android-apk
+          artifact-ids: ${{ needs.android.outputs.apk-artifact-id }}
           path: apk
       - name: Attach to the release draft
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_ID: ${{ inputs.release-id }}
-        # upload-artifact keeps the path below the first wildcard: the APK arrives as apk/<flavor>/release/*.apk.
-        # failglob stops with "no match" instead of passing the pattern on.
+        # globstar: whether the file lands in apk/ or in a folder below it. failglob stops with "no match" instead of
+        # passing the pattern on.
         run: |
           shopt -s globstar failglob
           bash .github/scripts/attach-to-release.sh "$RELEASE_ID" apk/**/*.apk

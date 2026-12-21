@@ -192,12 +192,14 @@ fn log_touch(
 }
 
 /// How long ago the kernel stamped the event (CLOCK_MONOTONIC, as libinput uses).
-// `time_t` and `c_long` have 32 bits on armv7, so the conversions are needed there.
-#[allow(clippy::useless_conversion)]
+#[allow(
+    clippy::useless_conversion,
+    reason = "`time_t` and `c_long` have 32 bits on armv7, so the conversions are needed there"
+)]
 fn lateness_ms(event_usec: u64) -> i64 {
     let mut now = libc::timespec { tv_sec: 0, tv_nsec: 0 };
     // SAFETY: `now` is a valid timespec for the call.
-    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut now) };
+    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &raw mut now) };
     let now_usec = i64::from(now.tv_sec) * 1_000_000 + i64::from(now.tv_nsec) / 1_000;
     (now_usec - event_usec as i64) / 1_000
 }

@@ -17,9 +17,10 @@ Every change reaches `main` through a reviewed pull request with green checks (t
 targets), and a release was the pre-release before. Testing on real printers is limited to the printers listed in
 [Tested setups](hardware.md#tested-setups).
 
-Every open pull request is built as well. Its packages (`packages-<target>`) are listed under Artifacts on the page of
-its CI run; downloading them needs a GitHub login. Install such a zip [by hand](#installing-from-the-zip). Moonraker
-does not offer pull request builds as updates; the next pre-release (`beta`) or release (`stable`) replaces it.
+Every open pull request is built as well. Its packages, the same files as on a release, are linked in a comment on the
+pull request and listed under Artifacts on the page of its CI run; downloading them needs a GitHub login. Install such a
+zip [by hand](#installing-from-the-zip). Moonraker does not offer pull request builds as updates; the next pre-release
+(`beta`) or release (`stable`) replaces it.
 
 ## Installing on the printer host
 
@@ -261,46 +262,6 @@ rules, groups), System → Updates says so. Then run the installer once; it keep
 ```
 
 The Debian package brings everything along with each version.
-
-## Coming from FreakyMate
-
-Sailhand was called FreakyMate until v0.6.x. Service, folder, settings file and update entry have new names, so
-FreakyMate does **not** update to Sailhand. Switch once by hand:
-
-1. Remove FreakyMate. The Sailhand installer refuses to run while parts of it are left.
-
-   ```bash
-   ~/freakymate/uninstall.sh          # installed with the installer
-   sudo apt remove freakymate         # installed as package
-   ```
-
-   If Update was pressed for FreakyMate after the rename, Moonraker has emptied `~/freakymate`, `uninstall.sh` is
-   gone and the screen stays dark. Remove it by hand (adjust `~/printer_data` if needed):
-
-   ```bash
-   sudo systemctl disable --now freakymate.service
-   sudo rm -f /etc/systemd/system/freakymate.service /etc/polkit-1/rules.d/50-freakymate.rules \
-     /etc/udev/rules.d/70-freakymate-backlight.rules
-   sudo rm -rf /etc/freakymate
-   sudo systemctl daemon-reload
-   sudo systemctl enable getty@tty1.service
-   sed -i '/^freakymate$/d' ~/printer_data/moonraker.asvc
-   rm -rf ~/freakymate
-   ```
-
-   Then delete the section `[update_manager freakymate]` from `moonraker.conf` and restart Moonraker.
-
-2. Copy the settings before the first start of Sailhand, which would create the file with defaults. The options are
-   the same:
-
-   ```bash
-   cp ~/printer_data/config/freakymate.conf ~/printer_data/config/sailhand.conf
-   ```
-
-   A `freakymate.json` (up to 0.3.8) is not read; take over changed values by hand.
-
-3. Install Sailhand as described in [Installing on the printer host](#installing-on-the-printer-host) or as
-   [package](#debian-package).
 
 ## Uninstall
 

@@ -89,6 +89,12 @@ pub fn height_span(low_millimetres: f64, high_millimetres: f64) -> String {
     format!("{}–{} mm", fixed(low_millimetres, 2), fixed(high_millimetres, 2))
 }
 
+/// A height or deviation the probe measured, to a tenth of a micrometre: probes repeat within a few hundredths of
+/// a millimetre, `0.0125 mm`.
+pub fn probe_height(millimetres: f64) -> String {
+    format!("{} mm", fixed(millimetres, 4))
+}
+
 /// Deviation of a bed mesh to the micrometre, e.g. `0.123 mm`.
 pub fn mesh_deviation(millimetres: f64) -> String {
     quantity(millimetres, LENGTH, Fit::width(4, 0.001))
@@ -151,7 +157,22 @@ pub fn finish_time(now: DateTime<Local>, remaining_seconds: f64) -> String {
 
 /// Time of day of a moment given in Unix seconds; with date if it is not today.
 pub fn unix_moment(now: DateTime<Local>, unix_seconds: f64) -> String {
-    Local.timestamp_opt(unix_seconds as i64, 0).single().map_or_else(String::new, |time| moment(now, time))
+    local_time(unix_seconds).map_or_else(String::new, |time| moment(now, time))
+}
+
+/// A moment in Unix seconds as the short time beside a result: `12:43` today, else its day `05.12.`.
+pub fn short_moment<Tz: TimeZone>(now: &DateTime<Tz>, unix_seconds: i64) -> String
+where
+    Tz::Offset: std::fmt::Display,
+{
+    let Some(time) = DateTime::from_timestamp(unix_seconds, 0).map(|time| time.with_timezone(&now.timezone())) else {
+        return String::new();
+    };
+    if time.date_naive() == now.date_naive() {
+        time.format("%H:%M").to_string()
+    } else {
+        time.format("%d.%m.").to_string()
+    }
 }
 
 fn moment(now: DateTime<Local>, time: DateTime<Local>) -> String {
@@ -159,17 +180,15 @@ fn moment(now: DateTime<Local>, time: DateTime<Local>) -> String {
 }
 
 pub fn unix_clock(unix_seconds: f64) -> String {
-    Local
-        .timestamp_opt(unix_seconds as i64, 0)
-        .single()
-        .map_or_else(String::new, |time| time.format("%H:%M:%S").to_string())
+    local_time(unix_seconds).map_or_else(String::new, |time| time.format("%H:%M:%S").to_string())
 }
 
 pub fn unix_date(unix_seconds: f64) -> String {
-    Local
-        .timestamp_opt(unix_seconds as i64, 0)
-        .single()
-        .map_or_else(String::new, |time| time.format("%d.%m.%Y %H:%M").to_string())
+    local_time(unix_seconds).map_or_else(String::new, |time| time.format("%d.%m.%Y %H:%M").to_string())
+}
+
+fn local_time(unix_seconds: f64) -> Option<DateTime<Local>> {
+    Local.timestamp_opt(unix_seconds as i64, 0).single()
 }
 
 /// Display name of a G-code file: without folder and extension.
@@ -233,6 +252,12 @@ mod tests {
     fn a_short_fingerprint_keeps_the_first_and_last_four_pairs() {
         assert_eq!(fingerprint_short(&sample_fingerprint()), "03:0A:11:18 … C7:CE:D5:DC");
         assert_eq!(fingerprint_short("AB:CD"), "AB:CD");
+    }
+
+    #[test]
+    fn a_probe_height_keeps_the_tenth_of_a_micrometre() {
+        assert_eq!(probe_height(0.0062), "0.0062 mm");
+        assert_eq!(probe_height(0.01177), "0.0118 mm");
     }
 
     #[test]

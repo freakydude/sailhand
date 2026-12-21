@@ -61,6 +61,7 @@ const PRINT_OBJECTS: [PrintObject; 4] = [
     },
 ];
 
+#[cfg(test)]
 pub fn count() -> usize {
     PRINT_OBJECTS.len()
 }

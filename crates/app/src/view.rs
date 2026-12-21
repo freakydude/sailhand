@@ -457,9 +457,7 @@ pub fn mmu_sensor_label(name: &str) -> String {
     if !known.is_empty() {
         return known.to_owned();
     }
-    let words = name.strip_prefix("mmu_").unwrap_or(name).replace('_', " ");
-    let mut characters = words.chars();
-    characters.next().map_or_else(String::new, |first| first.to_uppercase().chain(characters).collect())
+    format::service_name(&name.strip_prefix("mmu_").unwrap_or(name).replace('_', " "))
 }
 
 /// The tools of a gate as the tile shows them, e.g. `T0 T3`; empty without one.

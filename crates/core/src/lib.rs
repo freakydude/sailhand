@@ -8,6 +8,7 @@
 pub mod app_update;
 pub mod atomic_file;
 pub mod backlight;
+pub mod clock;
 pub mod color;
 pub mod commands;
 pub mod credentials;
@@ -60,6 +61,11 @@ pub fn is_test_build() -> bool {
 /// never changes the installed display.
 pub fn config_folder() -> &'static str {
     if is_test_build() { "sailhand-dev" } else { "sailhand" }
+}
+
+/// A file in [`config_folder`] of the user's configuration directory; `None` without such a directory.
+fn config_file(name: &str) -> Option<std::path::PathBuf> {
+    dirs::config_dir().map(|directory| directory.join(config_folder()).join(name))
 }
 
 fn is_test_version(version: &str) -> bool {

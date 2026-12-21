@@ -11,7 +11,6 @@ use crate::load_cell::{self, LoadCell, Reply};
 use crate::resonances::{self, ShaperRequest};
 use crate::rotation_distance::RotationDistances;
 use crate::{bed_tilt, bltouch, endstop_phase};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Klipper's answer to a command no module registered (`gcode.py`), as the calibration commands give it.
 fn unknown_command(name: &str) -> CommandError {
@@ -33,6 +32,8 @@ pub(super) struct SetupState {
     probe_last_query: bool,
     /// `probe.last_probe_position` (`probe.py` l.52, 73, 90-92): the bed position of the last `PROBE`.
     probe_last_position: [f64; 4],
+    /// `probe_accuracy.samples` (`probe_accuracy.py` l.12, l.62-63): empty until a `PROBE_ACCURACY` has run through.
+    probe_accuracy_samples: Vec<[f64; 4]>,
     /// Simulated seconds the answer of the script has to wait (a buzz, a resonance test, probing).
     wait_seconds: f64,
     /// Homings of the rails since the start (`endstop_phase.py`).
@@ -53,6 +54,7 @@ impl SetupState {
             endstops_queried: false,
             probe_last_query: false,
             probe_last_position: hardware_check::INITIAL_PROBE_POSITION,
+            probe_accuracy_samples: Vec::new(),
             wait_seconds: 0.0,
             endstop_phase: EndstopPhases::default(),
             load_cell: profile.load_cell.then(|| LoadCell::new(profile.load_cell_fresh)),
@@ -123,7 +125,7 @@ impl Printer {
                     max_smoothing: max_smoothing.as_deref(),
                     name: name.as_deref(),
                 };
-                let unix_seconds = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs());
+                let unix_seconds = crate::backend::unix_time() as u64;
                 let outcome = resonances::shaper_calibrate(
                     &request,
                     self.homed,
@@ -372,7 +374,9 @@ impl Printer {
         let mut console = Vec::new();
         let result = hardware_check::probe_accuracy(kind, samples, self.homed, self.position, &mut console);
         self.responses.extend(console);
-        self.setup.wait_seconds += result?;
+        let run = result?;
+        self.setup.wait_seconds += run.seconds;
+        self.setup.probe_accuracy_samples = run.samples;
         self.position[2] = hardware_check::probe_accuracy_end_z(samples, self.trigger_z_offset(kind));
         Ok(())
     }
@@ -388,6 +392,8 @@ impl Printer {
         if let Some(Value::Object(probe)) = objects.get_mut("probe") {
             probe.insert("last_query".to_owned(), json!(self.setup.probe_last_query));
             probe.insert("last_probe_position".to_owned(), json!(self.setup.probe_last_position));
+            // `probe_accuracy.get_status` (pa l.17-18), loaded by every probe (`probe.py` l.62).
+            objects.insert("probe_accuracy".to_owned(), json!({ "samples": self.setup.probe_accuracy_samples }));
         }
         if self.profile.endstop_phase {
             objects.insert("endstop_phase".to_owned(), self.setup.endstop_phase.status());

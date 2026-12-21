@@ -42,6 +42,19 @@ impl Endpoint {
         format!("{scheme}://{}/{}", self.authority, path.trim_start_matches('/'))
     }
 
+    /// The HTTP URL of a file path below the server, each segment percent-encoded, with a one-time token if given.
+    pub fn download_url(&self, path: &str, token: Option<&str>) -> Result<reqwest::Url, String> {
+        let mut url = reqwest::Url::parse(&self.http_url("")).map_err(|error| error.to_string())?;
+        url.path_segments_mut()
+            .expect("an http URL has path segments")
+            .pop_if_empty()
+            .extend(path.trim_start_matches('/').split('/'));
+        if let Some(token) = token {
+            url.query_pairs_mut().append_pair("token", token);
+        }
+        Ok(url)
+    }
+
     /// Canonical form for display and settings.
     pub fn display(&self) -> String {
         self.http_url("").trim_end_matches('/').to_owned()
@@ -95,6 +108,20 @@ mod tests {
             "http://printer.local:7125/server/files/gcodes/a.png"
         );
         assert_eq!(endpoint.display(), "http://printer.local:7125");
+    }
+
+    #[test]
+    fn download_url_encodes_the_path_and_the_token() {
+        let endpoint = Endpoint::parse("printer.local:7125").unwrap();
+
+        assert_eq!(
+            endpoint.download_url("server/files/gcodes/my parts/.thumbs/a#1.png", Some("A b+")).unwrap().as_str(),
+            "http://printer.local:7125/server/files/gcodes/my%20parts/.thumbs/a%231.png?token=A+b%2B"
+        );
+        assert_eq!(
+            endpoint.download_url("server/files/gcodes/a.png", None).unwrap().as_str(),
+            "http://printer.local:7125/server/files/gcodes/a.png"
+        );
     }
 
     #[test]

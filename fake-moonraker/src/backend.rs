@@ -35,6 +35,7 @@ pub struct Backend {
 }
 
 impl Backend {
+    #[cfg(test)]
     pub fn new(time_scale: f64) -> Self {
         Self::with_profile(time_scale, MachineProfile::default())
     }
@@ -174,6 +175,6 @@ impl Backend {
     }
 }
 
-fn unix_time() -> f64 {
+pub(crate) fn unix_time() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |elapsed| elapsed.as_secs_f64())
 }

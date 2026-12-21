@@ -9,7 +9,6 @@ import { SystemTabs } from "../components/system-tabs.slint";
 
 // One action of the machine tab; all share the width of their row, whatever their text.
 component SystemAction inherits IconButton {
-    horizontal-stretch: 1;
     min-width: 0px;
     preferred-width: 0px;
     enabled: Printer.is-connected && !Printer.host-actions-locked;

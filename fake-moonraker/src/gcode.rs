@@ -605,11 +605,15 @@ fn letter_value(args: &[&str], letter: char) -> Result<Option<f64>, CommandError
 }
 
 fn named_value(args: &[&str], name: &str) -> Result<Option<f64>, CommandError> {
+    named(args, name).map(parse_number).transpose()
+}
+
+/// The value of `NAME=value`; Klipper takes the parameter name in any case.
+fn named<'a>(args: &[&'a str], name: &str) -> Option<&'a str> {
     args.iter()
         .filter_map(|arg| arg.split_once('='))
         .find(|(key, _)| key.eq_ignore_ascii_case(name))
-        .map(|(_, value)| parse_number(value))
-        .transpose()
+        .map(|(_, value)| value)
 }
 
 fn required_text(args: &[&str], name: &str) -> Result<String, CommandError> {
@@ -617,10 +621,7 @@ fn required_text(args: &[&str], name: &str) -> Result<String, CommandError> {
 }
 
 fn named_text(args: &[&str], name: &str) -> Option<String> {
-    args.iter()
-        .filter_map(|arg| arg.split_once('='))
-        .find(|(key, _)| key.eq_ignore_ascii_case(name))
-        .map(|(_, value)| value.to_owned())
+    named(args, name).map(str::to_owned)
 }
 
 fn required_index(args: &[&str], name: &str) -> Result<usize, CommandError> {

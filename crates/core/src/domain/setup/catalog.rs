@@ -334,8 +334,9 @@ fn hardware_steps(setup: &Setup) -> Vec<(StepId, StepKind)> {
     .collect()
 }
 
-/// `PROBE_ACCURACY` comes with every probe, the Eddy probe's too (`probe.py` l.62-63, `probe_eddy_current.py`
-/// l.1055-1056); the offset steps only where Klipper's guide measures one with a mark.
+/// `PROBE_ACCURACY` comes with every probe, the Eddy probe's too (`probe.py` l.62 loads `probe_accuracy.py` for the
+/// command helper, `probe_eddy_current.py` l.1055-1056);
+/// the offset steps only where Klipper's guide measures one with a mark.
 fn probe_steps(setup: &Setup) -> Vec<(StepId, StepKind)> {
     let mut steps = vec![(StepId::Home, StepKind::Command)];
     if setup.probe_kind.is_some_and(|kind| kind.has_xy_offset()) {

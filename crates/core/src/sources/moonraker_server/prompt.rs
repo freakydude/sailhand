@@ -22,6 +22,7 @@
 //! `prompt_begin` drops the one before, `prompt_end` closes it (also when another client answered).
 
 use super::gcode_store::{ConsoleKind, ConsoleLine};
+use crate::color;
 
 /// What the client sends when the person closes the dialog: the same line Mainsail sends for its cross
 /// (`closePrompt` in `TheMacroPrompt.vue`), so that the macro and the other clients learn about it.
@@ -29,9 +30,10 @@ pub const CLOSE_GCODE: &str = r#"RESPOND type="command" msg="action:prompt_end""
 
 const PREFIX: &str = "action:prompt_";
 
-/// The colour name of a button. Mainsail takes the theme colours of its UI toolkit (Vuetify: primary, secondary,
-/// info, warning, error; Klipper's documentation names the same) and also any CSS colour for a `prompt_button`;
-/// anything but the five names is left to the default look here.
+/// How a button is meant: one of the theme colours of Mainsail's UI toolkit (Vuetify: primary, secondary, info,
+/// warning, error; Klipper's documentation names the same), or a colour of its own (Mainsail since v2.20.0, PR #2687,
+/// and Fluidd: any CSS colour, hex also without `#`), such as the filament colour of a tool; anything else is left to
+/// the default look here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PromptStyle {
     Primary,
@@ -39,6 +41,8 @@ pub enum PromptStyle {
     Info,
     Warning,
     Error,
+    /// Red, green, blue.
+    Color([u8; 3]),
 }
 
 impl PromptStyle {
@@ -49,7 +53,7 @@ impl PromptStyle {
             "info" => Some(Self::Info),
             "warning" => Some(Self::Warning),
             "error" => Some(Self::Error),
-            _ => None,
+            _ => color::parse_css(name).map(Self::Color),
         }
     }
 }
@@ -284,6 +288,9 @@ mod tests {
             "button e|E|error",
             "button f|F|#ff8800",
             "button g|G| Error ",
+            "button h|H|ff5722",
+            "button i|I|orange",
+            "button j|J|unknown",
             "show",
         ]);
         let styles: Vec<Option<PromptStyle>> = tracker
@@ -304,10 +311,19 @@ mod tests {
                 Some(PromptStyle::Info),
                 Some(PromptStyle::Warning),
                 Some(PromptStyle::Error),
-                None,
+                Some(PromptStyle::Color([0xff, 0x88, 0x00])),
                 Some(PromptStyle::Error),
+                Some(PromptStyle::Color([0xff, 0x57, 0x22])),
+                Some(PromptStyle::Color([0xff, 0xa5, 0x00])),
+                None,
             ]
         );
+    }
+
+    #[test]
+    fn footer_buttons_take_a_colour_too() {
+        let tracker = tracker_after(&["begin T", "footer_button Load|LOAD|e0e0e0", "show"]);
+        assert_eq!(tracker.current().unwrap().footer, [button("Load", "LOAD", Some(PromptStyle::Color([0xe0; 3])))]);
     }
 
     #[test]

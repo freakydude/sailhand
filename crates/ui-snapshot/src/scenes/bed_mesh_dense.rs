@@ -54,5 +54,5 @@ pub(super) fn bed_mesh_dense(session: &mut Session) -> Result<(), String> {
 /// The number of columns of the active mesh when it is the profile `name`.
 fn mesh_columns(snapshot: &Snapshot, name: &str) -> Option<usize> {
     let state = snapshot.status.calibration.bed_mesh.as_ref().filter(|state| state.active == name)?;
-    state.mesh.as_ref().map(|mesh| mesh.columns())
+    state.mesh.as_ref().map(sailhand_core::sources::klipper::BedMesh::columns)
 }

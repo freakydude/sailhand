@@ -34,10 +34,13 @@ image = { version = "0.25.10", default-features = false, features = [
 ] }
 log = "0.4.35"
 serde = { version = "1.0.229", features = ["derive"] }
-ring = "0.17.14"
-# Shared base; sailhand-core adds `logging`.
-rustls = { version = "0.23.46", default-features = false, features = [
-    "ring",
+# The certificate fingerprints; the same library rustls uses for TLS.
+aws-lc-rs = { version = "1.20.0", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
+# Shared base; sailhand-core adds `logging`. aws-lc-rs is the provider rustls recommends: ring has no post-quantum key
+# exchange (deprecated since rustls 0.23.48); `prefer-post-quantum` offers X25519MLKEM768 first.
+rustls = { version = "0.23.49", default-features = false, features = [
+    "aws_lc_rs",
+    "prefer-post-quantum",
     "std",
     "tls12",
 ] }

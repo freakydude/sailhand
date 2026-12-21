@@ -11,6 +11,7 @@ use crate::happy_hare::HappyHare;
 use crate::history::{Sample, TemperatureStore};
 use crate::layer_pause::LayerPause;
 use crate::machine::{FILAMENT_SENSORS, MachineProfile, RUNOUT_SENSOR};
+use crate::numbers::round;
 use crate::pid_tuning::{self, PidConfig, PidRun};
 use crate::print_objects::{self, Definitions};
 use serde_json::{Map, Value, json};
@@ -305,6 +306,7 @@ pub struct Printer {
 }
 
 impl Printer {
+    #[cfg(test)]
     pub fn new(time_scale: f64) -> Self {
         Self::with_profile(time_scale, MachineProfile::default())
     }
@@ -341,10 +343,6 @@ impl Printer {
         let mut commands = self.calibration.help_commands();
         commands.extend(self.setup_help_commands());
         commands
-    }
-
-    pub fn has_mmu(&self) -> bool {
-        self.mmu.is_some() || self.afc.is_some()
     }
 
     pub fn with_profile(time_scale: f64, profile: MachineProfile) -> Self {
@@ -494,7 +492,7 @@ impl Printer {
         };
         let mut samples =
             vec![("extruder".to_owned(), heater(&self.extruder)), ("heater_bed".to_owned(), heater(&self.bed))];
-        for (name, extruder) in self.toolchanger.iter().flat_map(|toolchanger| toolchanger.extra_extruders()) {
+        for (name, extruder) in self.toolchanger.iter().flat_map(toolchanger::Toolchanger::extra_extruders) {
             samples.push((name, heater(extruder)));
         }
         if let Some(chamber) = &self.chamber {
@@ -1060,9 +1058,4 @@ impl Printer {
 
 fn step_towards(current: f64, goal: f64, max_step: f64) -> f64 {
     if (goal - current).abs() <= max_step { goal } else { current + max_step * (goal - current).signum() }
-}
-
-fn round(value: f64, decimals: i32) -> f64 {
-    let factor = 10f64.powi(decimals);
-    (value * factor).round() / factor
 }

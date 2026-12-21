@@ -5,7 +5,7 @@
 //! The fake keeps the port given by `--port` and generates its certificate at start.
 
 use axum::serve::Listener;
-use rcgen::{CertificateParams, KeyPair};
+use rcgen::CertifiedKey;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use std::fmt::Write as _;
 use std::io;
@@ -28,15 +28,14 @@ pub struct TlsIdentity {
 impl TlsIdentity {
     /// A new self-signed certificate for `localhost` and `127.0.0.1`.
     pub fn generate() -> Result<Self, rcgen::Error> {
-        let key_pair = KeyPair::generate()?;
-        let params = CertificateParams::new(CERTIFICATE_NAMES.map(String::from))?;
-        let certificate = params.self_signed(&key_pair)?;
-        Ok(Self { certificate: certificate.der().clone(), key: key_pair.serialize_der() })
+        let CertifiedKey { cert, signing_key } =
+            rcgen::generate_simple_self_signed(CERTIFICATE_NAMES.map(String::from))?;
+        Ok(Self { certificate: cert.der().clone(), key: signing_key.serialize_der() })
     }
 
     /// SHA-256 over the DER certificate as upper-case hex pairs with colons, like `openssl x509 -fingerprint -sha256`.
     pub fn fingerprint(&self) -> String {
-        let digest = ring::digest::digest(&ring::digest::SHA256, self.certificate.as_ref());
+        let digest = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, self.certificate.as_ref());
         let mut text = String::new();
         for (index, byte) in digest.as_ref().iter().enumerate() {
             if index > 0 {
@@ -49,7 +48,7 @@ impl TlsIdentity {
     }
 
     fn acceptor(&self) -> Result<TlsAcceptor, rustls::Error> {
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let config = rustls::ServerConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()?
             .with_no_client_auth()

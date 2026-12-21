@@ -211,8 +211,13 @@ impl Session {
         limit: Duration,
         condition: impl Fn(&Snapshot) -> bool,
     ) -> Result<(), String> {
+        self.wait_for(what, limit, |session| condition(&session.presenter.snapshot()))
+    }
+
+    /// Pumps until `done` holds for the session (its window or snapshot), at most `limit`.
+    pub fn wait_for(&mut self, what: &str, limit: Duration, done: impl Fn(&Self) -> bool) -> Result<(), String> {
         let deadline = Instant::now() + limit;
-        while !condition(&self.presenter.snapshot()) {
+        while !done(self) {
             if Instant::now() > deadline {
                 return Err(format!("timed out waiting for {what}"));
             }

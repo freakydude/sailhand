@@ -3,7 +3,6 @@ use fake_moonraker::machine::{MachineProfile, SpoolmanMode};
 use fake_moonraker::server::{ServerConfig, serve};
 use fake_moonraker::tls::TlsIdentity;
 use std::process::ExitCode;
-use std::time::Duration;
 use tokio::net::TcpListener;
 
 const DEFAULT_PORT: u16 = 7125;
@@ -251,10 +250,10 @@ async fn run() -> Result<(), String> {
 
     let config = ServerConfig {
         time_scale: options.time_scale,
-        status_interval: Duration::from_millis(250),
         profile,
         access: options.access.clone(),
         tls,
+        ..ServerConfig::default()
     };
     serve(listener, config).await.map_err(|error| error.to_string())
 }

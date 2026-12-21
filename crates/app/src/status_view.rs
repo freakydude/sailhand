@@ -4,6 +4,7 @@
 use crate::items::replace_rows;
 use crate::status_log::layout;
 use crate::{AppWindow, MessageItem, Place, Printer, Severity, format, view};
+use sailhand_core::clock;
 use sailhand_core::domain::faults::{self, Fault, FaultLevel};
 use sailhand_core::domain::incidents::{Category, Incident, IncidentLog, Target};
 use sailhand_core::domain::routines::Routine;
@@ -81,7 +82,7 @@ impl StatusView {
 
     /// Brings the standing faults up to date; one that begins is shown over the whole status bar for a while.
     pub fn sync_faults(self: &Rc<Self>, standing: &[Fault]) {
-        let began = self.log.borrow_mut().sync_faults(standing, now_seconds());
+        let began = self.log.borrow_mut().sync_faults(standing, clock::unix_seconds());
         match began {
             Some(id) => self.show_event(id),
             None => self.refresh(),
@@ -91,7 +92,11 @@ impl StatusView {
     /// Feedback on an action of this display (not unread), or an error the app reports.
     pub fn notice(self: &Rc<Self>, text: &str, is_error: bool) {
         let mut log = self.log.borrow_mut();
-        let id = if is_error { log.add_error(text, now_seconds()) } else { log.add_feedback(text, now_seconds()) };
+        let id = if is_error {
+            log.add_error(text, clock::unix_seconds())
+        } else {
+            log.add_feedback(text, clock::unix_seconds())
+        };
         drop(log);
         self.show_event(id);
     }
@@ -100,7 +105,7 @@ impl StatusView {
     /// on the screen elsewhere (the run card of a macro), so it is not unread. `routine`: the command belonged to one.
     pub fn command_failed(self: &Rc<Self>, shown: &str, reason: &str, seen: bool, routine: Option<Routine>) {
         let mut log = self.log.borrow_mut();
-        let id = log.add_command_failure(shown, reason, now_seconds());
+        let id = log.add_command_failure(shown, reason, clock::unix_seconds());
         if seen {
             log.settle(id);
         }
@@ -131,9 +136,9 @@ impl StatusView {
         let mut log = self.log.borrow_mut();
         let shown = is_error || !list_only;
         let added = if shown {
-            log.add_response(&text, is_error, now_seconds())
+            log.add_response(&text, is_error, clock::unix_seconds())
         } else {
-            Some(log.add_response_quietly(&text, now_seconds()))
+            Some(log.add_response_quietly(&text, clock::unix_seconds()))
         };
         if let Some(id) = added {
             if seen {
@@ -256,8 +261,4 @@ fn place_of(place: &faults::Place) -> Place {
         faults::Place::ChangerService => Place::ChangerService,
         faults::Place::Spools => Place::Spools,
     }
-}
-
-fn now_seconds() -> f64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |elapsed| elapsed.as_secs_f64())
 }

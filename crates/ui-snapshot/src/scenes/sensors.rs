@@ -84,7 +84,7 @@ pub(super) fn mmu_sensors(session: &mut Session) -> Result<(), String> {
     session.window.global::<MmuDialogs>().set_gate_row(0);
     session.show_page(Page::Filament, "filament-mmu-gate-sensor-off")?;
     let entry = session.window.global::<Printer>().get_mmu_gates().row_data(0).map(|gate| gate.entry_sensor);
-    if entry.as_ref().map(|key| key.as_str()) != Some("off") {
+    if entry.as_ref().map(slint::SharedString::as_str) != Some("off") {
         return Err(format!("the gate dialog shows the entry sensor as {entry:?}, not off"));
     }
     session.window.global::<MmuDialogs>().set_gate_row(-1);

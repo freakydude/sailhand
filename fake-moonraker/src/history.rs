@@ -1,6 +1,7 @@
 //! Moonraker's temperature store (`server.temperature_store`): one value per simulated second for every heater and
 //! temperature sensor, the newest last.
 
+use crate::numbers::round;
 use serde_json::{Map, Value, json};
 use std::collections::VecDeque;
 
@@ -47,9 +48,8 @@ impl TemperatureStore {
     pub fn to_json(&self) -> Value {
         let mut objects = Map::new();
         for (name, samples) in &self.series {
-            let round = |value: f64| (value * 100.0).round() / 100.0;
-            let mut entry =
-                json!({ "temperatures": samples.iter().map(|sample| round(sample.temperature)).collect::<Vec<_>>() });
+            let hundredth = |value: f64| round(value, 2);
+            let mut entry = json!({ "temperatures": samples.iter().map(|sample| hundredth(sample.temperature)).collect::<Vec<_>>() });
             if samples.iter().any(|sample| sample.heater.is_some()) {
                 let heater = |pick: fn((f64, f64)) -> f64| -> Vec<f64> {
                     samples.iter().map(|sample| sample.heater.map_or(0.0, pick)).collect()

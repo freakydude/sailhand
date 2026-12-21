@@ -114,9 +114,10 @@ The development tools are separate programs and never shipped: `fake-moonraker` 
 - Every push to `main` and every pull request: format, clippy, tests, builds and packages for all targets
   (`.github/workflows/ci.yml`), with cargo caching; a branch without a pull request can be built with **Run workflow**.
   A newer commit cancels the running build of the same branch or pull request. Each build stands on its own
-  (`.github/workflows/build.yml`): a failed one does not stop the others, and every target is packed in its own job as
-  artifact `packages-<target>` (`android-apk` for Android). Pull requests get a comment listing the packages with
-  download links and the jobs that failed, so an open pull request can be tried before it is merged.
+  (`.github/workflows/build.yml`): a failed one does not stop the others, and every target is packed in its own job;
+  each package file (.zip, .deb, .pkg.tar.zst, .apk) is its own unzipped artifact named after the file, as on a
+  release. Pull requests get a comment listing the packages with download links and the jobs that failed, so an open
+  pull request can be tried before it is merged.
 - Every push to `main` becomes prerelease `vX.Y.Z`: the builds attach their packages to a draft release as they
   finish, and the last job publishes it, replacing the previous prerelease (`.github/scripts/publish-prerelease.sh`).
   A failed build leaves its packages out, and the release notes name it; failed tests or a cancelled run publish

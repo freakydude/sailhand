@@ -15,6 +15,14 @@ pub const PROBE_X_VALUE: &str = "probe_x";
 pub const PROBE_Y_VALUE: &str = "probe_y";
 pub const NOZZLE_X_VALUE: &str = "nozzle_x";
 pub const NOZZLE_Y_VALUE: &str = "nozzle_y";
+/// The statistics of the accuracy run, by the words of Klipper's results line (`probe_accuracy.py` l.65-68).
+pub const SAMPLES_VALUE: &str = "samples";
+pub const MAXIMUM_VALUE: &str = "maximum";
+pub const MINIMUM_VALUE: &str = "minimum";
+pub const RANGE_VALUE: &str = "range";
+pub const AVERAGE_VALUE: &str = "average";
+pub const MEDIAN_VALUE: &str = "median";
+pub const DEVIATION_VALUE: &str = "standard deviation";
 /// The options the offsets go into (`docs/Probe_Calibrate.md` l.40-44).
 pub const X_OFFSET_VALUE: &str = "x_offset";
 pub const Y_OFFSET_VALUE: &str = "y_offset";
@@ -25,7 +33,8 @@ const LIFT_MM: f64 = 10.0;
 /// The offsets as written into the configuration (assumed: the position is reported to 0.000001 mm, a thousandth
 /// is far below what the mark shows).
 const OFFSET_DECIMALS: usize = 3;
-/// The positions as kept, as `GET_POSITION` reports them (`gcode_move.py` l.283-291).
+/// The positions as kept, as `GET_POSITION` reports them (`gcode_move.py` l.283-291), and the statistics as Klipper
+/// prints them (`probe_accuracy.py` l.65-68).
 const POSITION_DECIMALS: usize = 6;
 
 pub(super) fn probe_detail(
@@ -109,6 +118,35 @@ pub(super) fn nozzle_result((x, y): (f64, f64), results: &SetupResults, now: i64
     (key, StepResult { at: now, section: None, values })
 }
 
+/// After `PROBE_ACCURACY`: what Klipper's results line says, worked out from the contact height of each sample
+/// (`probe_accuracy.py` l.51-60: the average is the mean, the median the middle one or the mean of the two middle ones,
+/// the deviation the population one). `heights` is not empty.
+pub(super) fn accuracy_result(heights: &[f64], now: i64) -> (ResultKey, StepResult) {
+    let count = heights.len() as f64;
+    let maximum = heights.iter().copied().fold(f64::MIN, f64::max);
+    let minimum = heights.iter().copied().fold(f64::MAX, f64::min);
+    let average = heights.iter().sum::<f64>() / count;
+    let mut sorted = heights.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    let middle = sorted.len() / 2;
+    let median = if sorted.len() % 2 == 1 { sorted[middle] } else { (sorted[middle - 1] + sorted[middle]) / 2.0 };
+    let deviation = (heights.iter().map(|height| (height - average).powi(2)).sum::<f64>() / count).sqrt();
+    let values = [
+        (SAMPLES_VALUE, heights.len().to_string()),
+        (MAXIMUM_VALUE, position(maximum)),
+        (MINIMUM_VALUE, position(minimum)),
+        (RANGE_VALUE, position(maximum - minimum)),
+        (AVERAGE_VALUE, position(average)),
+        (MEDIAN_VALUE, position(median)),
+        (DEVIATION_VALUE, position(deviation)),
+    ]
+    .into_iter()
+    .map(|(name, value)| (name.to_owned(), value))
+    .collect();
+    let key = ResultKey { helper: HelperId::Probe, step: StepId::ProbeAccuracy, target: None };
+    (key, StepResult { at: now, section: None, values })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -134,6 +172,25 @@ mod tests {
         let mut detail = StepDetail::default();
         probe_detail(setup, status, step, results, &mut detail);
         detail
+    }
+
+    #[test]
+    fn the_accuracy_is_worked_out_as_klipper_words_it() {
+        // The fake's heights; Klipper's line for them: maximum 0.015000, minimum 0.008800, range 0.006200,
+        // average 0.011770, median 0.011900, standard deviation 0.001780 (`fake-moonraker` test).
+        let heights = [0.0125, 0.0100, 0.0138, 0.0113, 0.0125, 0.0088, 0.0150, 0.0113, 0.0125, 0.0100];
+        let (key, result) = accuracy_result(&heights, 7);
+        assert_eq!(key.step, StepId::ProbeAccuracy);
+        let value = |name| result.value(name).unwrap();
+        assert_eq!(
+            (value(SAMPLES_VALUE), value(MAXIMUM_VALUE), value(MINIMUM_VALUE), value(RANGE_VALUE)),
+            ("10", "0.015000", "0.008800", "0.006200")
+        );
+        assert_eq!(
+            (value(AVERAGE_VALUE), value(MEDIAN_VALUE), value(DEVIATION_VALUE)),
+            ("0.011770", "0.011900", "0.001780")
+        );
+        assert_eq!(accuracy_result(&[2.0, 1.0, 4.0], 7).1.value(MEDIAN_VALUE), Some("2.000000"), "odd: the middle");
     }
 
     #[test]

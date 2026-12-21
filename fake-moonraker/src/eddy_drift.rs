@@ -5,6 +5,7 @@
 //! `manual_probe`, which `calibration.rs` owns.
 
 use crate::gcode::CommandError;
+use crate::numbers::round;
 use serde_json::{Map, Value, json};
 
 /// The object and section name: `temperature_probe <name of the Eddy probe>` (tp l.62, `config.get_name()`).
@@ -254,8 +255,8 @@ impl DriftProbe {
     pub fn status(&self) -> Value {
         json!({
             "temperature": self.temperature,
-            "measured_min_temp": round_2(self.measured_min),
-            "measured_max_temp": round_2(self.measured_max),
+            "measured_min_temp": round(self.measured_min, 2),
+            "measured_max_temp": round(self.measured_max, 2),
             "in_calibration": self.run.is_some(),
             "estimated_expansion": self.total_expansion,
             "compensation_enabled": self.compensation_enabled,
@@ -353,10 +354,6 @@ fn drift_options(min_temp: f64) -> Map<String, Value> {
 
 fn number(text: Option<&str>) -> f64 {
     text.and_then(|text| text.trim().parse().ok()).unwrap_or_default()
-}
-
-fn round_2(value: f64) -> f64 {
-    (value * 100.0).round() / 100.0
 }
 
 /// What `verify_no_manual_probe` answers while a paper test runs (mp l.162-168).

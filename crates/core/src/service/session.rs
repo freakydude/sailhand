@@ -4,11 +4,13 @@ use super::Snapshot;
 use super::dispatch::{RunAnswer, console_line};
 use super::flow_record::{FlowRecorder, FlowRecording, HeaderFacts};
 use super::queries::{SessionQueries, update_status_events};
+use super::retry::RetryDelay;
 use super::trail;
 use super::{
     ACCESS_CHECK_INTERVAL, Access, CLIENT_NAME, EmergencyLine, Event, KLIPPY_POLL_INTERVAL, Outputs,
-    PARALLEL_FILE_DETAILS, Query, RECONNECT_DELAY, Request, SPOOLMAN_POLL_INTERVAL, SessionEnd, WLED_POLL_INTERVAL,
+    PARALLEL_FILE_DETAILS, Query, Request, SPOOLMAN_POLL_INTERVAL, SessionEnd, WLED_POLL_INTERVAL,
 };
+use crate::clock;
 use crate::commands::CommandError;
 use crate::credentials::{Credential, CredentialStore};
 use crate::domain::machine_tree::MachineTree;
@@ -29,7 +31,7 @@ use crate::sources::{ObjectStore, PrinterStatus, Sources};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 use tokio::sync::{Semaphore, mpsc};
 
 pub(super) async fn run(
@@ -42,6 +44,7 @@ pub(super) async fn run(
 ) {
     // The last failure of connecting or of the handshake, logged once (`report_once`).
     let mut reported_failure: Option<String> = None;
+    let mut retry_delay = RetryDelay::default();
     let mut watches = PrintWatches::default();
     loop {
         publish_connection(&outputs, &endpoint, ConnectionState::Connecting);
@@ -60,7 +63,9 @@ pub(super) async fn run(
                     recording.clone(),
                 );
                 let queues = AnswerQueues { wled: wled_answers_rx, runs: run_answers_rx };
-                session.run(notifications, queues, &mut requests, &mut reported_failure, &emergency).await
+                session
+                    .run(notifications, queues, &mut requests, &mut reported_failure, &mut retry_delay, &emergency)
+                    .await
             }
             Err(OpenError::Untrusted(certificate)) => {
                 reported_failure = None;
@@ -79,7 +84,7 @@ pub(super) async fn run(
             SessionEnd::SwitchTo(next) => Retry::SwitchTo(next),
             SessionEnd::ConnectionLost => {
                 publish_connection(&outputs, &endpoint, ConnectionState::Disconnected);
-                wait_for_retry(&mut requests, &outputs, &endpoint, &credentials).await
+                wait_for_retry(retry_delay.take(), &mut requests, &outputs, &endpoint, &credentials).await
             }
             SessionEnd::Untrusted(certificate) => {
                 publish_untrusted(&outputs, &endpoint, certificate);
@@ -91,6 +96,7 @@ pub(super) async fn run(
             Retry::SwitchTo(next) => {
                 if next != endpoint {
                     watches = PrintWatches::default();
+                    retry_delay.reset();
                 }
                 endpoint = next;
             }
@@ -172,12 +178,13 @@ enum Retry {
 
 /// Waits before the next connection attempt; commands fail immediately during this time.
 async fn wait_for_retry(
+    delay: Duration,
     requests: &mut mpsc::UnboundedReceiver<Request>,
     outputs: &Outputs,
     endpoint: &Endpoint,
     credentials: &CredentialStore,
 ) -> Retry {
-    let delay = tokio::time::sleep(RECONNECT_DELAY);
+    let delay = tokio::time::sleep(delay);
     tokio::pin!(delay);
     loop {
         tokio::select! {
@@ -394,6 +401,7 @@ impl<'a> Session<'a> {
         mut answers: AnswerQueues,
         requests: &mut mpsc::UnboundedReceiver<Request>,
         reported_failure: &mut Option<String>,
+        retry_delay: &mut RetryDelay,
         emergency: &EmergencyLine,
     ) -> SessionEnd {
         let handshake_failed = |reported: &mut Option<String>, error: String| {
@@ -416,6 +424,7 @@ impl<'a> Session<'a> {
             return handshake_failed(reported_failure, error.to_string());
         }
         *reported_failure = None;
+        retry_delay.reset();
         log::info!("connected to {}", self.endpoint.websocket_url());
         self.publish();
         // The host's updates and power devices do not need Klipper; the System tabs show them, also on reconnects.
@@ -821,8 +830,7 @@ impl<'a> Session<'a> {
         self.fan_watch.apply(&mut status.fans, now);
         self.watches.height.apply(&mut status.job, status.motion.gcode_position[2], now);
         self.pending_moves.apply(&mut status.motion, now);
-        let unix_now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |elapsed| elapsed.as_secs_f64());
-        status.previous_job = self.watches.job.apply(&mut status.job, unix_now).map(Box::new);
+        status.previous_job = self.watches.job.apply(&mut status.job, clock::unix_seconds()).map(Box::new);
         status.leds.extend(self.wled.iter().map(WledStrip::led));
         status
     }
@@ -902,5 +910,5 @@ const HAPPY_HARE_UPDATE_NAME: &str = "happy_hare";
 
 /// Wall-clock time in milliseconds since 1970.
 fn unix_millis() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| u64::try_from(elapsed.as_millis()).unwrap_or(0))
+    u64::try_from(clock::since_epoch().as_millis()).unwrap_or(0)
 }

@@ -141,7 +141,6 @@ const FBIOGET_FSCREENINFO: u32 = 0x4602;
 
 #[repr(C)]
 #[derive(Default)]
-#[allow(dead_code)]
 struct FbBitfield {
     offset: u32,
     length: u32,
@@ -150,7 +149,6 @@ struct FbBitfield {
 
 #[repr(C)]
 #[derive(Default)]
-#[allow(dead_code)]
 struct FbVarScreeninfo {
     xres: u32,
     yres: u32,
@@ -177,7 +175,6 @@ struct FbVarScreeninfo {
 
 #[repr(C)]
 #[derive(Default)]
-#[allow(dead_code)]
 struct FbFixScreeninfo {
     id: [u8; 16],
     smem_start: libc::c_ulong,
@@ -202,8 +199,8 @@ fn screen_info(fd: i32) -> Result<(FbVarScreeninfo, FbFixScreeninfo), String> {
     // SAFETY: both requests fill exactly these kernel structs, which live until the calls return.
     let results = unsafe {
         [
-            libc::ioctl(fd, FBIOGET_VSCREENINFO as _, &mut var as *mut FbVarScreeninfo),
-            libc::ioctl(fd, FBIOGET_FSCREENINFO as _, &mut fix as *mut FbFixScreeninfo),
+            libc::ioctl(fd, FBIOGET_VSCREENINFO as _, &raw mut var),
+            libc::ioctl(fd, FBIOGET_FSCREENINFO as _, &raw mut fix),
         ]
     };
     if results.iter().any(|&result| result < 0) {

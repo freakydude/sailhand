@@ -9,7 +9,7 @@ mod accent;
 pub mod actions;
 #[cfg(target_os = "android")]
 pub mod android;
-pub mod app;
+mod app;
 mod axes_view;
 pub mod backlight_controller;
 mod bed_map;
@@ -26,9 +26,9 @@ mod framebuffer;
 mod history_view;
 mod items;
 #[cfg(not(target_os = "android"))]
-pub mod kiosk_pointer;
+mod kiosk_pointer;
 mod log_export;
-pub mod logging;
+mod logging;
 mod macro_view;
 mod mmu_view;
 pub mod network_controller;

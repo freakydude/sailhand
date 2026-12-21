@@ -65,7 +65,7 @@ impl EndstopPhases {
                 (cost, phase)
             })
             .collect();
-        costs.sort();
+        costs.sort_unstable();
         let best = costs[0].1;
         let found: Vec<usize> = (best - half..best + half).filter(|&j| doubled[j] > 0).collect();
         let best_phase = best % PHASES;

@@ -30,7 +30,6 @@ export component MeshMeasureDialogView inherits Scrim {
             HorizontalLayout {
                 spacing: Theme.spacing;
                 IconButton {
-                    horizontal-stretch: 1;
                     height: 2 * Theme.touch;
                     icon: Icons.calibration-bed-mesh;
                     text: @tr("Full");
@@ -44,8 +43,6 @@ export component MeshMeasureDialogView inherits Scrim {
                     horizontal-stretch: 1;
                     height: 2 * Theme.touch;
                     for action in Printer.setup-actions: Rectangle {
-                        width: parent.width;
-                        height: parent.height;
                         if action.key == "measure_adaptive": IconButton {
                             width: parent.width;
                             height: parent.height;

@@ -164,7 +164,7 @@ impl Log for Logger {
         android_logger::log(record);
         #[cfg(not(target_os = "android"))]
         {
-            let _line = self.stderr.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let _line = self.stderr.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             // Nowhere to report a failing stderr.
             let _ = io::stderr().write_all(text.as_bytes());
         }

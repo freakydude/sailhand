@@ -107,7 +107,7 @@ fn from_hue(lightness: f64, hue: f64) -> Rgb {
     } else {
         let (mut inside, mut outside) = (0.0, HUE_CHROMA);
         for _ in 0..30 {
-            let middle = (inside + outside) / 2.0;
+            let middle = f64::midpoint(inside, outside);
             if fits(middle) { inside = middle } else { outside = middle }
         }
         inside
@@ -128,15 +128,9 @@ fn oklch_to_linear(lightness: f64, chroma: f64, hue: f64) -> [f64; 3] {
     ]
 }
 
-/// The same source, linear sRGB to OKLab, as the hue angle in degrees.
-fn oklch_hue(color: Rgb) -> f64 {
-    let [r, g, b] = color.map(to_linear);
-    let l = (0.412_221_470_8 * r + 0.536_332_536_3 * g + 0.051_445_992_9 * b).cbrt();
-    let m = (0.211_903_498_2 * r + 0.680_699_545_1 * g + 0.107_396_956_6 * b).cbrt();
-    let s = (0.088_302_461_9 * r + 0.281_718_837_6 * g + 0.629_978_700_5 * b).cbrt();
-    let a = 1.977_998_495_1 * l - 2.428_592_205 * m + 0.450_593_709_9 * s;
-    let b = 0.025_904_037_1 * l + 0.782_771_766_2 * m - 0.808_675_766 * s;
-    b.atan2(a).to_degrees().rem_euclid(360.0)
+/// The hue angle in OKLCH, in degrees.
+fn oklch_hue([red, green, blue]: Rgb) -> f64 {
+    f64::from(slint::Color::from_rgb_u8(red, green, blue).to_oklch().hue)
 }
 
 fn hue_distance(left: f64, right: f64) -> f64 {
@@ -155,7 +149,7 @@ fn to_srgb(channel: f64) -> f64 {
 }
 
 /// WCAG 2.2 contrast ratio.
-fn contrast(left: Rgb, right: Rgb) -> f64 {
+pub(crate) fn contrast(left: Rgb, right: Rgb) -> f64 {
     let luminance = |[r, g, b]: Rgb| 0.2126 * to_linear(r) + 0.7152 * to_linear(g) + 0.0722 * to_linear(b);
     let (light, dark) = (luminance(left).max(luminance(right)), luminance(left).min(luminance(right)));
     (light + 0.05) / (dark + 0.05)
@@ -164,6 +158,7 @@ fn contrast(left: Rgb, right: Rgb) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sailhand_core::color;
 
     const SURFACE_RAISED: Rgb = [0x2a, 0x2f, 0x36];
     /// WCAG 1.4.3 for text: accent text stands on raised surfaces, dark text on accent fills.
@@ -175,9 +170,8 @@ mod tests {
             .lines()
             .find(|line| line.trim_start().contains(&format!("property <color> {name}:")))
             .unwrap_or_else(|| panic!("{name} not in theme.slint"));
-        let hex = line.split('#').nth(1).expect("hex value")[..6].to_owned();
-        let channel = |index: usize| u8::from_str_radix(&hex[index * 2..index * 2 + 2], 16).unwrap();
-        [channel(0), channel(1), channel(2)]
+        let hex = &line.split('#').nth(1).expect("hex value")[..6];
+        color::rgb(color::parse_hex(hex).expect("six hex digits"))
     }
 
     #[test]

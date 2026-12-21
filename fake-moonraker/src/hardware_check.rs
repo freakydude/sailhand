@@ -1,7 +1,8 @@
 //! The checks of the hardware check: `STEPPER_BUZZ`, `QUERY_ENDSTOPS`/`M119`, `QUERY_PROBE`, `PROBE` and
 //! `PROBE_ACCURACY`. Source: Klipper at f7e0207 (read 2026-12-07), cited as "fm l.<n>" for `klippy/extras/force_move.py`,
 //! "qe l.<n>" for `query_endstops.py`, "pr l.<n>" for `probe.py`, "pe l.<n>" for `probe_eddy_current.py`, "lp l.<n>" for `load_cell_probe.py`, "st l.<n>"
-//! for `klippy/stepper.py`, "mp l.<n>" for `manual_probe.py`. Measured values are made up ("assumed").
+//! for `klippy/stepper.py`, "mp l.<n>" for `manual_probe.py`; "pa l.<n>" for `probe_accuracy.py`, as moved there by
+//! Klipper `9ef7a5b0` (read 2026-12-21). Measured values are made up ("assumed").
 //! `query_endstops` has a `get_status` (qe l.22-23) and is listed; `force_move` has none.
 
 use crate::gcode::CommandError;
@@ -156,16 +157,24 @@ pub fn probe(kind: ProbeKind, homed: [bool; 3], position: [f64; 4]) -> Result<Pr
     Ok(ProbeOutcome { lines, position: [result.bed_x, result.bed_y, result.bed_z, 0.0] })
 }
 
-/// `PROBE_ACCURACY [SAMPLES=]` (pr l.124-169): the header comes first, then the checks of the first probing, then the
-/// statistics over all samples (`calc_probe_z_average`, pr l.17-31; the deviation is the population one, l.157-164).
-/// The header goes to `console` even when a check fails; returns the seconds the run takes.
+/// What a finished `PROBE_ACCURACY` leaves: the seconds it takes and `probe_accuracy.samples`, a coordinate padded to
+/// four values per sample (pa l.62-63, `gcode.py` Coord).
+#[derive(Debug)]
+pub struct AccuracyRun {
+    pub seconds: f64,
+    pub samples: Vec<[f64; 4]>,
+}
+
+/// `PROBE_ACCURACY [SAMPLES=]` (pa l.19-68): the header comes first, then the checks of the first probing, then the
+/// statistics over all samples (`calc_probe_z_average` in `probe.py`; the deviation is the population one, pa l.56-60).
+/// The header goes to `console` even when a check fails.
 pub fn probe_accuracy(
     kind: ProbeKind,
     samples: i64,
     homed: [bool; 3],
     position: [f64; 4],
     console: &mut Vec<String>,
-) -> Result<f64, CommandError> {
+) -> Result<AccuracyRun, CommandError> {
     console.push(format!(
         "// PROBE_ACCURACY at X:{:.3} Y:{:.3} Z:{:.3} (samples={samples} retract={SAMPLE_RETRACT_DISTANCE:.3} \
          speed={PROBE_SPEED:.1} lift_speed={PROBE_SPEED:.1})",
@@ -184,14 +193,15 @@ pub fn probe_accuracy(
     let mut sorted = heights.clone();
     sorted.sort_by(f64::total_cmp);
     let middle = sorted.len() / 2;
-    let median = if sorted.len() % 2 == 1 { sorted[middle] } else { (sorted[middle - 1] + sorted[middle]) / 2.0 };
+    let median = if sorted.len() % 2 == 1 { sorted[middle] } else { f64::midpoint(sorted[middle - 1], sorted[middle]) };
     let deviation = (heights.iter().map(|z| (z - average).powi(2)).sum::<f64>() / count).sqrt();
     console.push(format!(
         "// probe accuracy results: maximum {maximum:.6}, minimum {minimum:.6}, range {:.6}, average {average:.6}, \
          median {median:.6}, standard deviation {deviation:.6}",
         maximum - minimum
     ));
-    Ok(count * SAMPLE_SECONDS)
+    let samples = results.iter().map(|result| [result.bed_x, result.bed_y, result.bed_z, 0.0]).collect();
+    Ok(AccuracyRun { seconds: count * SAMPLE_SECONDS, samples })
 }
 
 #[cfg(test)]
@@ -259,8 +269,10 @@ mod tests {
         );
 
         let mut console = Vec::new();
-        let wait = probe_accuracy(EDDY, 10, HOMED, POSITION, &mut console).unwrap();
-        assert_eq!(wait, 20.0);
+        let run = probe_accuracy(EDDY, 10, HOMED, POSITION, &mut console).unwrap();
+        assert_eq!(run.seconds, 20.0);
+        assert_eq!(run.samples.len(), 10);
+        assert_eq!(run.samples[1], [129.0, 150.0, 0.01, 0.0]);
         assert_eq!(console.len(), 12, "header, one report per sample, results");
         assert_eq!(console[1], "// probe: at 129.000,150.000 bed will contact at z=0.012500");
         assert_eq!(console[2], "// probe: at 129.000,150.000 bed will contact at z=0.010000");
