@@ -262,46 +262,6 @@ rules, groups), System → Updates says so. Then run the installer once; it keep
 
 The Debian package brings everything along with each version.
 
-## Coming from FreakyMate
-
-Sailhand was called FreakyMate until v0.6.x. Service, folder, settings file and update entry have new names, so
-FreakyMate does **not** update to Sailhand. Switch once by hand:
-
-1. Remove FreakyMate. The Sailhand installer refuses to run while parts of it are left.
-
-   ```bash
-   ~/freakymate/uninstall.sh          # installed with the installer
-   sudo apt remove freakymate         # installed as package
-   ```
-
-   If Update was pressed for FreakyMate after the rename, Moonraker has emptied `~/freakymate`, `uninstall.sh` is
-   gone and the screen stays dark. Remove it by hand (adjust `~/printer_data` if needed):
-
-   ```bash
-   sudo systemctl disable --now freakymate.service
-   sudo rm -f /etc/systemd/system/freakymate.service /etc/polkit-1/rules.d/50-freakymate.rules \
-     /etc/udev/rules.d/70-freakymate-backlight.rules
-   sudo rm -rf /etc/freakymate
-   sudo systemctl daemon-reload
-   sudo systemctl enable getty@tty1.service
-   sed -i '/^freakymate$/d' ~/printer_data/moonraker.asvc
-   rm -rf ~/freakymate
-   ```
-
-   Then delete the section `[update_manager freakymate]` from `moonraker.conf` and restart Moonraker.
-
-2. Copy the settings before the first start of Sailhand, which would create the file with defaults. The options are
-   the same:
-
-   ```bash
-   cp ~/printer_data/config/freakymate.conf ~/printer_data/config/sailhand.conf
-   ```
-
-   A `freakymate.json` (up to 0.3.8) is not read; take over changed values by hand.
-
-3. Install Sailhand as described in [Installing on the printer host](#installing-on-the-printer-host) or as
-   [package](#debian-package).
-
 ## Uninstall
 
 Installed with the installer (add `-d <folder>` if `printer_data` is not `~/printer_data`):

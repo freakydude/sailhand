@@ -26,7 +26,6 @@ use sailhand_core::sources::moonraker_server::power::PowerDevice;
 use sailhand_core::sources::moonraker_server::update_manager::UpdateInfo;
 use sailhand_core::sources::spoolman::{Spool, SpoolmanState};
 use slint::{Model, ModelRc, SharedString, VecModel};
-use std::rc::Rc;
 
 pub(crate) fn connection_name(state: ConnectionState) -> &'static str {
     match state {
@@ -629,7 +628,7 @@ pub(crate) fn reuse_flags(old: Option<ModelRc<bool>>, flags: Option<Vec<bool>>) 
 
 /// A list of step sizes for a `StepSelector`.
 pub fn float_model(values: &[f64]) -> ModelRc<f32> {
-    ModelRc::from(Rc::new(VecModel::from(values.iter().map(|value| *value as f32).collect::<Vec<f32>>())))
+    ModelRc::new(VecModel::from(values.iter().map(|value| *value as f32).collect::<Vec<f32>>()))
 }
 
 #[cfg(test)]

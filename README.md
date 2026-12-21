@@ -9,9 +9,6 @@ similar), starts fullscreen at boot and talks to [Klipper](https://www.klipper3d
 [Moonraker](https://moonraker.readthedocs.io/). It is written in Rust with [Slint](https://slint.dev/) and needs no
 browser and no desktop.
 
-Formerly FreakyMate; an installed FreakyMate does not update to Sailhand, see
-[Coming from FreakyMate](docs/install.md#coming-from-freakymate).
-
 ![Print page with Happy Hare and Spoolman](docs/screenshots/print.png)
 
 ## Features

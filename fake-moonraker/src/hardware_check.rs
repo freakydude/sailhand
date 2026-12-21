@@ -193,7 +193,7 @@ pub fn probe_accuracy(
     let mut sorted = heights.clone();
     sorted.sort_by(f64::total_cmp);
     let middle = sorted.len() / 2;
-    let median = if sorted.len() % 2 == 1 { sorted[middle] } else { (sorted[middle - 1] + sorted[middle]) / 2.0 };
+    let median = if sorted.len() % 2 == 1 { sorted[middle] } else { f64::midpoint(sorted[middle - 1], sorted[middle]) };
     let deviation = (heights.iter().map(|z| (z - average).powi(2)).sum::<f64>() / count).sqrt();
     console.push(format!(
         "// probe accuracy results: maximum {maximum:.6}, minimum {minimum:.6}, range {:.6}, average {average:.6}, \

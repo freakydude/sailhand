@@ -41,7 +41,7 @@ impl CalibrationView {
 
         let mesh = calibration.bed_mesh.as_ref();
         printer.set_bed_mesh_active(mesh.map(|mesh| mesh.active.as_str()).unwrap_or_default().into());
-        let profiles = mesh.map(|mesh| mesh.profiles.iter().map(|profile| profile.into()).collect());
+        let profiles = mesh.map(|mesh| mesh.profiles.iter().map(std::convert::Into::into).collect());
         replace_rows(&self.profiles, profiles.unwrap_or_default());
         self.show_mesh(printer, mesh.and_then(|mesh| mesh.mesh.as_ref()));
         let pending: Vec<String> = calibration.pending.iter().map(pending_line).collect();

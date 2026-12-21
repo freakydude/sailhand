@@ -10,6 +10,7 @@ use crate::eddy_drift::{self, DriftProbe, Outcome};
 use crate::eddy_probe::{self, EddyProbe, TapStep};
 use crate::gcode::CommandError;
 use crate::hardware_check::ProbeKind;
+use crate::numbers::round;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
@@ -191,11 +192,11 @@ impl ManualProbe {
             TestZ::By(distance) => z + distance,
             TestZ::Up { half } => {
                 let above = self.above(z).unwrap_or(f64::MAX);
-                (if half { (above + z) / 2.0 } else { above }).min(z + BISECT_MAX)
+                (if half { f64::midpoint(above, z) } else { above }).min(z + BISECT_MAX)
             }
             TestZ::Down { half } => {
                 let below = self.below(z).unwrap_or(f64::MIN);
-                (if half { (below + z) / 2.0 } else { below }).max(z - BISECT_MAX)
+                (if half { f64::midpoint(below, z) } else { below }).max(z - BISECT_MAX)
             }
         };
     }
@@ -801,7 +802,7 @@ impl Calibration {
             "manual_probe".to_owned(),
             json!({
                 "is_active": probe.is_some(),
-                "z_position": probe.map(|probe| round(probe.z)),
+                "z_position": probe.map(|probe| round(probe.z, 3)),
                 "z_position_lower": tried(ManualProbe::below),
                 "z_position_upper": tried(ManualProbe::above),
             }),
@@ -967,10 +968,6 @@ fn command_name(command: &CalibrationCommand) -> &'static str {
         | CalibrationCommand::BedMeshRemove { .. } => "BED_MESH_PROFILE",
         CalibrationCommand::BedMeshClear => "BED_MESH_CLEAR",
     }
-}
-
-fn round(value: f64) -> f64 {
-    (value * 1000.0).round() / 1000.0
 }
 
 #[cfg(test)]

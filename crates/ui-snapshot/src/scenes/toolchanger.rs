@@ -104,7 +104,7 @@ fn start_state(session: &mut Session) -> Result<(), String> {
         .status
         .toolchanger
         .as_ref()
-        .is_some_and(|changer| changer.initializes_on_first_use());
+        .is_some_and(sailhand_core::sources::toolchanger::ToolchangerStatus::initializes_on_first_use);
     // With `initialize_on: home` the homing of the session has initialized it already; the hook sets the state back.
     session.service.send(Command::RunMacro { name: "FAKE_TOOLCHANGER_STATE STATE=uninitialized".into() });
     session.wait_until("uninitialized", |snapshot| {
@@ -119,7 +119,11 @@ fn start_state(session: &mut Session) -> Result<(), String> {
     }
     session.service.send(Command::InitializeToolchanger { recover: false });
     session.wait_until("initialized", |snapshot| {
-        snapshot.status.toolchanger.as_ref().is_some_and(|changer| changer.is_ready())
+        snapshot
+            .status
+            .toolchanger
+            .as_ref()
+            .is_some_and(sailhand_core::sources::toolchanger::ToolchangerStatus::is_ready)
     })
 }
 
@@ -197,7 +201,11 @@ fn head_level(session: &mut Session) -> Result<(), String> {
         session.service.send(Command::InitializeToolchanger { recover: false });
     }
     session.wait_until("ready again", |snapshot| {
-        snapshot.status.toolchanger.as_ref().is_some_and(|changer| changer.is_ready())
+        snapshot
+            .status
+            .toolchanger
+            .as_ref()
+            .is_some_and(sailhand_core::sources::toolchanger::ToolchangerStatus::is_ready)
     })?;
     session.capture("toolchanger-ready-again")?;
     no_head_mounted(session)
@@ -264,7 +272,11 @@ fn no_head_mounted(session: &mut Session) -> Result<(), String> {
     session.window.global::<Navigation>().set_changer_tab(ChangerTab::Tools);
     session.service.send(Command::InitializeToolchanger { recover: false });
     session.wait_until("ready without head", |snapshot| {
-        snapshot.status.toolchanger.as_ref().is_some_and(|changer| changer.is_ready())
+        snapshot
+            .status
+            .toolchanger
+            .as_ref()
+            .is_some_and(sailhand_core::sources::toolchanger::ToolchangerStatus::is_ready)
     })?;
     session.service.send(Command::RunMacro { name: "T2".into() });
     session.wait_until("T2 selected again", |snapshot| {
@@ -282,6 +294,10 @@ fn error_with_unit(session: &mut Session) -> Result<(), String> {
     session.capture("toolchanger-error-unit")?;
     session.service.send(Command::InitializeToolchanger { recover: false });
     session.wait_until("ready again", |snapshot| {
-        snapshot.status.toolchanger.as_ref().is_some_and(|changer| changer.is_ready())
+        snapshot
+            .status
+            .toolchanger
+            .as_ref()
+            .is_some_and(sailhand_core::sources::toolchanger::ToolchangerStatus::is_ready)
     })
 }

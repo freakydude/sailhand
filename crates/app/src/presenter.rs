@@ -27,6 +27,7 @@ use crate::{
 };
 use crate::{axes_view, bed_map, format, thumbnail, view};
 use chrono::Local;
+use sailhand_core::clock;
 use sailhand_core::domain::active_spool::active_spool_mismatch;
 use sailhand_core::domain::faults;
 use sailhand_core::domain::filament::{self, FilamentHandling};
@@ -1442,7 +1443,7 @@ impl Presenter {
 
 /// Seconds since 1970, the time of a setup result.
 fn unix_now() -> i64 {
-    chrono::Utc::now().timestamp()
+    i64::try_from(clock::since_epoch().as_secs()).unwrap_or(i64::MAX)
 }
 
 /// The snapshot comes from another printer than the shown one; the empty address is the display before its first

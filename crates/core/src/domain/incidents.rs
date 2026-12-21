@@ -11,8 +11,8 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
-use crate::domain::faults::{Fault, FaultKind, Place};
-use crate::domain::routines::Routine;
+use super::faults::{Fault, FaultKind, Place};
+use super::routines::Routine;
 
 const LIMIT: usize = 50;
 /// Klipper reports a rejected command twice: as RPC error and as `!!` response. A response this close to the

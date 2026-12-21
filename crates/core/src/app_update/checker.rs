@@ -5,6 +5,7 @@
 use super::UpdateChannel;
 use super::release::{AvailableUpdate, Release, ReleaseVersion, newest_update};
 use crate::atomic_file::write_atomically;
+use crate::clock;
 use serde::{Deserialize, Serialize};
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -12,7 +13,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::{mpsc, watch};
 
 /// Automatic checks are at least this far apart, also after one that failed.
-pub const CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
+pub const CHECK_INTERVAL: Duration = Duration::from_hours(24);
 /// The window and the printer connection go first.
 const START_DELAY: Duration = Duration::from_secs(20);
 /// A network that hangs ends the check as failed instead of keeping it running.
@@ -195,7 +196,7 @@ fn checked(
     config: &CheckConfig,
     releases: Result<Vec<Release>, String>,
 ) -> CheckRecord {
-    let checked_at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+    let checked_at = clock::since_epoch().as_secs();
     match releases {
         Ok(releases) => {
             let update = newest_update(&releases, channel, config.current);
@@ -246,7 +247,7 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    const HOUR: Duration = Duration::from_secs(60 * 60);
+    const HOUR: Duration = Duration::from_hours(1);
 
     fn release(tag: &str, prerelease: bool) -> Release {
         serde_json::from_value(serde_json::json!({

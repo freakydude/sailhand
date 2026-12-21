@@ -60,7 +60,8 @@ impl FromStr for CertificateFingerprint {
     fn from_str(text: &str) -> Result<Self, Self::Err> {
         let invalid = || InvalidFingerprint(text.to_owned());
         let digits: Vec<u8> = text.bytes().filter(|byte| !matches!(byte, b':' | b' ')).collect();
-        if digits.len() != FINGERPRINT_BYTES * 2 {
+        // `from_str_radix` alone would also take a sign (`+f`).
+        if digits.len() != FINGERPRINT_BYTES * 2 || !digits.iter().all(u8::is_ascii_hexdigit) {
             return Err(invalid());
         }
         let mut bytes = [0; FINGERPRINT_BYTES];
@@ -316,6 +317,8 @@ mod tests {
     fn a_wrong_fingerprint_is_refused() {
         assert!("01:23".parse::<CertificateFingerprint>().is_err());
         assert!(EXAMPLE.replace("EF", "EG").parse::<CertificateFingerprint>().is_err());
+        // `u8::from_str_radix` alone would accept a sign.
+        assert!(EXAMPLE.replace("EF", "+F").parse::<CertificateFingerprint>().is_err());
     }
 
     #[test]

@@ -65,8 +65,8 @@ pub enum AppError {
 /// Running application; keeps runtime and bridges alive as long as the window exists.
 pub struct Application {
     pub window: AppWindow,
-    pub presenter: std::rc::Rc<Presenter>,
-    pub service: PrinterService,
+    _presenter: std::rc::Rc<Presenter>,
+    _service: PrinterService,
     _settings: std::rc::Rc<SettingsController>,
     _network: std::rc::Rc<NetworkController>,
     _printers: std::rc::Rc<PrintersController>,
@@ -197,8 +197,8 @@ impl Application {
         }
         Ok(Self {
             window,
-            presenter,
-            service,
+            _presenter: presenter,
+            _service: service,
             _settings: settings,
             _network: network,
             _printers: printers,

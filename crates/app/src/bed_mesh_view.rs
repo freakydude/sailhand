@@ -3,7 +3,7 @@
 //! GPU. Blue is lower, red higher, on a scale symmetric around 0. Points Klipper only copied (corners of a round
 //! bed) stay empty, faulty regions are framed.
 
-use crate::{BedMeshMap, MeshCellItem, MeshFrameItem, format};
+use crate::{BedMeshMap, MeshCellItem, MeshFrameItem, accent, format};
 use sailhand_core::sources::klipper::commands::MeshNameProblem;
 use sailhand_core::sources::klipper::{BedMesh, MeshPoint, MeshSpan};
 use slint::{Color, Image, Rgba8Pixel, SharedPixelBuffer};
@@ -121,17 +121,7 @@ fn cell_colour(height: f64, limit: f64) -> [u8; 3] {
 
 /// Dark text where it contrasts more with the cell than light text (WCAG contrast ratio).
 fn wants_dark_text(cell: [u8; 3]) -> bool {
-    let cell = luminance(cell);
-    let contrast = |text: f64| (cell.max(text) + 0.05) / (cell.min(text) + 0.05);
-    contrast(luminance(DARK_TEXT)) > contrast(luminance(LIGHT_TEXT))
-}
-
-fn luminance(colour: [u8; 3]) -> f64 {
-    let linear = |channel: u8| {
-        let value = f64::from(channel) / 255.0;
-        if value <= 0.040_45 { value / 12.92 } else { ((value + 0.055) / 1.055).powf(2.4) }
-    };
-    0.2126 * linear(colour[0]) + 0.7152 * linear(colour[1]) + 0.0722 * linear(colour[2])
+    accent::contrast(cell, DARK_TEXT) > accent::contrast(cell, LIGHT_TEXT)
 }
 
 /// `+0.05`, `−0.12` with a real minus sign, `0.00`.

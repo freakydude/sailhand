@@ -52,7 +52,7 @@ pub struct BacklightSettings {
 
 impl BacklightSettings {
     pub fn timeouts(&self) -> StandbyTimeouts {
-        let minutes = |value: Option<u32>| value.map(|minutes| Duration::from_secs(u64::from(minutes) * 60));
+        let minutes = |value: Option<u32>| value.map(|minutes| Duration::from_mins(u64::from(minutes)));
         StandbyTimeouts { idle: minutes(self.off_when_idle_minutes), printing: minutes(self.off_when_printing_minutes) }
     }
 }

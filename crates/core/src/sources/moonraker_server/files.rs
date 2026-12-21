@@ -105,7 +105,7 @@ impl FileMetadata {
         })
     }
 
-    /// HTTP path of the best thumbnail relative to the Moonraker server.
+    /// HTTP path of the best thumbnail relative to the Moonraker server, not yet encoded (`Endpoint::download_url`).
     pub fn thumbnail_path(&self) -> Option<String> {
         let thumbnail = self.best_thumbnail()?;
         let directory = self.filename.rsplit_once('/').map_or("", |(directory, _)| directory);
@@ -114,7 +114,7 @@ impl FileMetadata {
         } else {
             format!("{directory}/{}", thumbnail.relative_path)
         };
-        Some(format!("server/files/gcodes/{}", encode_path(&relative)))
+        Some(format!("server/files/gcodes/{relative}"))
     }
 }
 
@@ -169,21 +169,6 @@ pub fn parse_file_list(result: &Value) -> Vec<FileEntry> {
 
 pub fn parse_metadata(result: &Value) -> Option<FileMetadata> {
     serde_json::from_value(result.clone()).ok()
-}
-
-/// Encodes each path segment for the URL; slashes are kept.
-fn encode_path(path: &str) -> String {
-    path.split('/').map(encode_segment).collect::<Vec<_>>().join("/")
-}
-
-fn encode_segment(segment: &str) -> String {
-    segment
-        .bytes()
-        .map(|byte| match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (byte as char).to_string(),
-            other => format!("%{other:02X}"),
-        })
-        .collect()
 }
 
 #[cfg(test)]
@@ -242,10 +227,7 @@ mod tests {
 
         assert_eq!(metadata.estimated_time, Some(1500.0));
         assert_eq!(metadata.best_thumbnail().unwrap().width, 300);
-        assert_eq!(
-            metadata.thumbnail_path().as_deref(),
-            Some("server/files/gcodes/my%20parts/.thumbs/cube-300x300.png")
-        );
+        assert_eq!(metadata.thumbnail_path().as_deref(), Some("server/files/gcodes/my parts/.thumbs/cube-300x300.png"));
     }
 
     #[test]

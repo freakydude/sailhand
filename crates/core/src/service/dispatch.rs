@@ -3,6 +3,7 @@
 use super::session::Session;
 use super::trail;
 use super::{Event, LONG_COMMAND, NEXT_COMMAND_ID};
+use crate::clock;
 use crate::commands::{Command, CommandError};
 use crate::moonraker::{Call, CallError, PendingCall};
 use crate::sources::PrinterStatus;
@@ -11,7 +12,7 @@ use crate::sources::moonraker_server::gcode_store::{ConsoleKind, ConsoleLine};
 use crate::sources::moonraker_server::wled;
 use serde_json::Value;
 use std::sync::atomic::Ordering;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::Instant;
 use tokio::sync::mpsc;
 
 impl Session<'_> {
@@ -133,7 +134,7 @@ impl Session<'_> {
         let id = NEXT_COMMAND_ID.fetch_add(1, Ordering::Relaxed);
         let script = gcode_script(call).unwrap_or_default().to_owned();
         let status_query = command_status::query_after(&script);
-        self.outputs.event(Event::MacroRunStarted { id, script, time: unix_now() });
+        self.outputs.event(Event::MacroRunStarted { id, script, time: clock::unix_seconds() });
         MacroRunAnswer { id, status_query, answers: self.run_answers.clone() }
     }
 
@@ -193,11 +194,7 @@ fn gcode_script(call: &Call) -> Option<&str> {
 }
 
 pub(super) fn console_line(kind: ConsoleKind, message: &str) -> ConsoleLine {
-    ConsoleLine { kind, message: message.to_owned(), time: unix_now() }
-}
-
-fn unix_now() -> f64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |elapsed| elapsed.as_secs_f64())
+    ConsoleLine { kind, message: message.to_owned(), time: clock::unix_seconds() }
 }
 
 /// Where the answer of a macro run goes: back to the session loop, which ends the run after the responses before it.
@@ -217,7 +214,7 @@ impl MacroRunAnswer {
             CallError::TimedOut => error.to_string(),
         });
         let status_query = if error.is_none() { self.status_query } else { None };
-        let answer = RunAnswer { id: self.id, error, time: unix_now(), status_query, status: None };
+        let answer = RunAnswer { id: self.id, error, time: clock::unix_seconds(), status_query, status: None };
         let unsent = if closed { Some(answer) } else { self.answers.send(answer).err().map(|unsent| unsent.0) };
         if let Some(answer) = unsent {
             let _ = events.send(answer.into_event());

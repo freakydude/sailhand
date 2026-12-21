@@ -1,9 +1,9 @@
 //! Faults: states of the printer that report a problem and end by themselves when the state ends, such as Klipper in
 //! shutdown or a paused print. Each fault names the place where it is dealt with; the app jumps there.
 
-use crate::domain::changer;
-use crate::domain::heads::{self, ChangerNote};
-use crate::domain::pause::{self, Interruption};
+use super::changer;
+use super::heads::{self, ChangerNote};
+use super::pause::{self, Interruption};
 use crate::sources::klipper::KlippyState;
 use crate::{ConnectionState, Snapshot};
 

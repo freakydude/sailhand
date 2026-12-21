@@ -318,19 +318,8 @@ where
             _ if mesh_profile_not_loaded(status) => "Profile not loaded".to_owned(),
             _ => "No mesh loaded".to_owned(),
         },
-        other => results.latest_of(other).map(|result| time_text(result.at, now)).unwrap_or_default(),
+        other => results.latest_of(other).map(|result| format::short_moment(now, result.at)).unwrap_or_default(),
     }
-}
-
-/// `12:43` for a time today, else `Dec 7`.
-fn time_text<Tz: TimeZone>(at: i64, now: &DateTime<Tz>) -> String
-where
-    Tz::Offset: Display,
-{
-    let Some(at) = DateTime::from_timestamp(at, 0).map(|at| at.with_timezone(&now.timezone())) else {
-        return String::new();
-    };
-    if at.date_naive() == now.date_naive() { at.format("%H:%M").to_string() } else { at.format("%b %-d").to_string() }
 }
 
 fn step_title(step: StepId, setup: &Setup) -> &'static str {
@@ -399,7 +388,7 @@ where
                 .into(),
                 time: stored
                     .filter(|_| !differs(&live, stored))
-                    .map(|result| time_text(result.at, context.now))
+                    .map(|result| format::short_moment(context.now, result.at))
                     .unwrap_or_default()
                     .into(),
                 available: step.availability == Availability::Ready,
@@ -509,8 +498,7 @@ fn result_text(step: StepId, result: &StepResult) -> String {
         StepId::Calibrate => "Calibrated".to_owned(),
         StepId::BedTilt => "Tilt measured".to_owned(),
         StepId::DeltaCalibrate => number(value(DELTA_RADIUS))
-            .map(|radius| format!("delta_radius {}", format::axis_position(radius)))
-            .unwrap_or_else(|| "Measured".to_owned()),
+            .map_or_else(|| "Measured".to_owned(), |radius| format!("delta_radius {}", format::axis_position(radius))),
         StepId::PhaseCalibrate => result
             .values
             .iter()
@@ -554,7 +542,7 @@ fn number(text: Option<&str>) -> Option<f64> {
 
 /// A rotation distance with as many decimals as the core works them out.
 fn rotation(text: &str) -> String {
-    number(Some(text)).map(|value| format!("{value:.ROTATION_DECIMALS$}")).unwrap_or_else(|| text.to_owned())
+    number(Some(text)).map_or_else(|| text.to_owned(), |value| format!("{value:.ROTATION_DECIMALS$}"))
 }
 
 /// The lowest and highest height of an Eddy table as the core keeps them, `0.500-4.000`.
@@ -696,8 +684,11 @@ where
     let key = ResultKey { helper: HelperId::Leveling, step: StepId::MeasureScrews, target: None };
     let Some(result) = context.results.get(&key) else { return (Vec::new(), String::new()) };
     let screws = stored_screws(result);
-    let measured =
-        if screws.is_empty() { String::new() } else { format!("Measured {}", time_text(result.at, context.now)) };
+    let measured = if screws.is_empty() {
+        String::new()
+    } else {
+        format!("Measured {}", format::short_moment(context.now, result.at))
+    };
     (screws, measured)
 }
 
@@ -850,8 +841,7 @@ fn phase_row(name: &str, value: &str, report: &StepResult) -> Option<(String, St
         .values
         .iter()
         .find(|(key, _)| key.strip_suffix(RANGE_SUFFIX) == Some(name))
-        .map(|(_, range)| format!("{value} ({range})"))
-        .unwrap_or_else(|| value.to_owned());
+        .map_or_else(|| value.to_owned(), |(_, range)| format!("{value} ({range})"));
     Some((klipper_label(name), range, String::new()))
 }
 
@@ -872,7 +862,7 @@ where
     let pending = tuning.and_then(|tuning| tuning.pending);
     let row = |name: &str, key: &str, found: Option<f64>, config: Option<f64>| SetupValueItem {
         name: name.into(),
-        result: found.map(|value| format!("{value:.3}")).unwrap_or_else(|| kept(key)).into(),
+        result: found.map_or_else(|| kept(key), |value| format!("{value:.3}")).into(),
         active: SharedString::new(),
         config: config.map(|value| format!("{value:.3}")).unwrap_or_default().into(),
     };
@@ -1003,7 +993,7 @@ mod tests {
         results.0.insert(key, result(at(12, 5), &[("z_offset", "0.550")]));
         let context = Context { setup: &setup, status: &status, results: &results, now: &now() };
         let steps = step_items(&helper, "", &context);
-        assert_eq!(steps.iter().find(|step| step.key == "paper_test").unwrap().time.as_str(), "Dec 5");
+        assert_eq!(steps.iter().find(|step| step.key == "paper_test").unwrap().time.as_str(), "05.12.");
         assert_eq!(steps[0].time.as_str(), "", "a step without a result shows no time");
     }
 

@@ -273,7 +273,7 @@ fn run_script(backend: &Backend, params: &Value) -> Result<(Value, Duration), Rp
     let outcome = gcode::parse_script(script)
         .inspect_err(|_| {
             // A script that does not parse is a rejected command as well (`gcode:command_error`).
-            backend.with_printer(|printer| printer.note_command_error());
+            backend.with_printer(super::printer::Printer::note_command_error);
         })
         .and_then(|commands| {
             let help = commands.contains(&gcode::Command::Help);
@@ -288,17 +288,18 @@ fn run_script(backend: &Backend, params: &Value) -> Result<(Value, Duration), Rp
             let applied =
                 backend.with_printer(|printer| commands.into_iter().try_for_each(|command| printer.apply(command)));
             // What the setup commands wait for is taken even after an error, so it does not reach the next script.
-            let setup = backend.with_printer(|printer| printer.take_setup_wait());
+            let setup = backend.with_printer(super::printer::Printer::take_setup_wait);
             applied?;
             if help {
                 backend.respond(HELP_TEXT);
             }
             // A tuning answers when it ends (Klipper blocks until then).
-            let tuning = if pid_run { backend.with_printer(|printer| printer.pid_run_wait()) } else { Duration::ZERO };
+            let tuning =
+                if pid_run { backend.with_printer(super::printer::Printer::pid_run_wait) } else { Duration::ZERO };
             Ok(dwell + tuning + setup)
         });
     // The plugins' log lines come before the error that ended the script.
-    for line in backend.with_printer(|printer| printer.take_console()) {
+    for line in backend.with_printer(super::printer::Printer::take_console) {
         backend.respond(&line);
     }
     if let Err(error) = &outcome {
@@ -314,7 +315,7 @@ fn run_script(backend: &Backend, params: &Value) -> Result<(Value, Duration), Rp
 /// happened (Moonraker's `server.spoolman.post_spool_id` and `notify_active_spool_set`). Without the component they
 /// are dropped.
 fn report_active_spool_events(backend: &Backend) {
-    let events = backend.with_printer(|printer| printer.take_active_spool_events());
+    let events = backend.with_printer(super::printer::Printer::take_active_spool_events);
     if !backend.spoolman_enabled() {
         return;
     }
@@ -414,8 +415,8 @@ fn gcode_help(backend: &Backend) -> Value {
     for command in ["G1", "G28", "M104", "M140", "SET_HEATER_TEMPERATURE", "ACTIVATE_EXTRUDER"] {
         help.insert(command.to_owned(), json!("Klipper command"));
     }
-    let macros = status.as_object().into_iter().flat_map(|objects| objects.keys());
-    for name in macros.filter_map(|key| key.strip_prefix("gcode_macro ")) {
+    let object_names = || status.as_object().into_iter().flat_map(|objects| objects.keys());
+    for name in object_names().filter_map(|key| key.strip_prefix("gcode_macro ")) {
         help.insert(name.to_ascii_uppercase(), json!("G-Code macro"));
     }
     // Klipper lists the renamed original with this text (`gcode_macro.py` `handle_connect`, l.169).
@@ -448,8 +449,7 @@ fn gcode_help(backend: &Backend) -> Value {
             help.insert(map.to_owned(), json!("Change to tool"));
         }
     }
-    let objects = status.as_object().into_iter().flat_map(|objects| objects.keys());
-    if objects.into_iter().any(|key| key.starts_with(AFC_TOOLCHANGER_PREFIX)) {
+    if object_names().any(|key| key.starts_with(AFC_TOOLCHANGER_PREFIX)) {
         for command in AFC_TOOLCHANGER_COMMANDS {
             help.insert(command.to_owned(), json!("G-Code macro"));
         }

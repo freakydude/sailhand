@@ -3,6 +3,7 @@
 //! `ProbeManager.generate_points` (the points and their distance), `BedMeshCalibrate.probe_finalize` (the matrix) and
 //! `ZMesh` (the parameters the status reports).
 
+use crate::numbers::round;
 use serde_json::{Map, Value, json};
 
 pub type MeshPoints = Vec<Vec<f64>>;
@@ -149,7 +150,7 @@ impl MeshGrid {
     /// (`probe_finalize` stores the extent of the base points as `min_x` .. `max_y`).
     pub fn extent(&self) -> ([f64; 2], [f64; 2]) {
         let (last_column, last_row) = (self.x_count - 1, self.y_count - 1);
-        let hundredth = |[x, y]: [f64; 2]| [(x * 100.0).round() / 100.0, (y * 100.0).round() / 100.0];
+        let hundredth = |point: [f64; 2]| point.map(|value| round(value, 2));
         (hundredth(self.position(0, 0)), hundredth(self.position(last_column, last_row)))
     }
 
@@ -158,7 +159,7 @@ impl MeshGrid {
     /// circle (`probe_finalize`: "extrapolate probed values to create a square mesh").
     pub fn heights(&self, tilt: f64) -> MeshPoints {
         let dense = self.x_count * self.y_count > DENSE_POINTS;
-        let middle = (MESH_MAX + MESH_MIN) / 2.0;
+        let middle = f64::midpoint(MESH_MAX, MESH_MIN);
         let half = middle - MESH_MIN;
         (0..self.y_count)
             .map(|row| {
@@ -171,7 +172,7 @@ impl MeshGrid {
                             if dense {
                                 height += ripple(x, y) + noise(column, row);
                             }
-                            (height * 1e6).round() / 1e6
+                            round(height, 6)
                         })
                     })
                     .collect();

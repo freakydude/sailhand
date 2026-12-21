@@ -90,9 +90,7 @@ fn prompt_rows(prompt: &Prompt) -> Vec<PromptRowItem> {
         .items
         .iter()
         .map(|item| match item {
-            PromptItem::Text(text) => {
-                PromptRowItem { text: text.as_str().into(), buttons: ModelRc::new(VecModel::default()) }
-            }
+            PromptItem::Text(text) => PromptRowItem { text: text.as_str().into(), buttons: ModelRc::default() },
             PromptItem::Buttons(buttons) => {
                 PromptRowItem { text: Default::default(), buttons: ModelRc::new(VecModel::from(button_items(buttons))) }
             }

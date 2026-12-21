@@ -149,11 +149,12 @@ struct Downloads {
 
 impl Downloads {
     async fn get(&self, connection: &Connection, path: &str) -> Result<Vec<u8>, String> {
-        let mut url = self.endpoint.http_url(path);
-        if self.authorized {
-            let token = access::oneshot_token(connection).await.map_err(|error| error.to_string())?;
-            url = format!("{url}?token={token}");
-        }
+        let token = if self.authorized {
+            Some(access::oneshot_token(connection).await.map_err(|error| error.to_string())?)
+        } else {
+            None
+        };
+        let url = self.endpoint.download_url(path, token.as_deref())?;
         let response = self.http.get(url).send().await.map_err(|error| error.to_string())?;
         let response = response.error_for_status().map_err(|error| error.to_string())?;
         Ok(response.bytes().await.map_err(|error| error.to_string())?.to_vec())

@@ -9,7 +9,6 @@ use sailhand_core::sources::moonraker_server::temperature_store::TemperatureSeri
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::rc::Rc;
 
 /// Moonraker does not report changes of its store; an open chart asks for it again after this many seconds.
 const REFRESH_SECONDS: u32 = 5;
@@ -193,7 +192,7 @@ impl HistoryView {
 fn labels(labels: Vec<(String, f32)>) -> ModelRc<ChartLabel> {
     let labels: Vec<ChartLabel> =
         labels.into_iter().map(|(text, position)| ChartLabel { text: SharedString::from(text), position }).collect();
-    ModelRc::from(Rc::new(VecModel::from(labels)))
+    ModelRc::new(VecModel::from(labels))
 }
 
 pub(crate) fn label(status: &PrinterStatus, object: &str) -> String {

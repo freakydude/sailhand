@@ -10,6 +10,7 @@ use super::{
     ACCESS_CHECK_INTERVAL, Access, CLIENT_NAME, EmergencyLine, Event, KLIPPY_POLL_INTERVAL, Outputs,
     PARALLEL_FILE_DETAILS, Query, Request, SPOOLMAN_POLL_INTERVAL, SessionEnd, WLED_POLL_INTERVAL,
 };
+use crate::clock;
 use crate::commands::CommandError;
 use crate::credentials::{Credential, CredentialStore};
 use crate::domain::machine_tree::MachineTree;
@@ -30,7 +31,7 @@ use crate::sources::{ObjectStore, PrinterStatus, Sources};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 use tokio::sync::{Semaphore, mpsc};
 
 pub(super) async fn run(
@@ -829,8 +830,7 @@ impl<'a> Session<'a> {
         self.fan_watch.apply(&mut status.fans, now);
         self.watches.height.apply(&mut status.job, status.motion.gcode_position[2], now);
         self.pending_moves.apply(&mut status.motion, now);
-        let unix_now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |elapsed| elapsed.as_secs_f64());
-        status.previous_job = self.watches.job.apply(&mut status.job, unix_now).map(Box::new);
+        status.previous_job = self.watches.job.apply(&mut status.job, clock::unix_seconds()).map(Box::new);
         status.leds.extend(self.wled.iter().map(WledStrip::led));
         status
     }
@@ -910,5 +910,5 @@ const HAPPY_HARE_UPDATE_NAME: &str = "happy_hare";
 
 /// Wall-clock time in milliseconds since 1970.
 fn unix_millis() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| u64::try_from(elapsed.as_millis()).unwrap_or(0))
+    u64::try_from(clock::since_epoch().as_millis()).unwrap_or(0)
 }

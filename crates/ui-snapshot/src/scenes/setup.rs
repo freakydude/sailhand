@@ -6,7 +6,7 @@ use sailhand::{Actions, MacroRunState, Printer};
 use sailhand_core::Command;
 use sailhand_core::sources::klipper::{Axis, ProbeKind, Setup};
 use slint::{ComponentHandle, Model};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// A nozzle temperature the fake's extruder takes (assumed, above Klipper's default `min_extrude_temp` of 170 °C).
 const EXTRUDE_TEMPERATURE_C: f64 = 220.0;
@@ -214,14 +214,7 @@ fn wait_for_action(session: &mut Session, key: &str) -> Result<(), String> {
 }
 
 fn wait_for(session: &mut Session, what: &str, done: impl Fn(&Session) -> bool) -> Result<(), String> {
-    let deadline = Instant::now() + RESULT_LIMIT;
-    while !done(session) {
-        if Instant::now() > deadline {
-            return Err(format!("timed out waiting for {what}"));
-        }
-        session.pump(Duration::from_millis(100));
-    }
-    Ok(())
+    session.wait_for(what, RESULT_LIMIT, done)
 }
 
 fn input(session: &mut Session, key: &str, value: f64) {
@@ -236,15 +229,12 @@ fn action(session: &mut Session, key: &str) {
 
 /// Pumps until the step `key` of the open helper shows a result in the list.
 fn wait_for_result(session: &mut Session, key: &str) -> Result<(), String> {
-    let deadline = Instant::now() + RESULT_LIMIT;
-    loop {
-        let steps = session.window.global::<Printer>().get_setup_steps();
-        if steps.iter().any(|step| step.key == key && !step.result.is_empty()) {
-            return Ok(());
-        }
-        if Instant::now() > deadline {
-            return Err(format!("timed out waiting for the result of {key}"));
-        }
-        session.pump(Duration::from_millis(100));
-    }
+    wait_for(session, &format!("the result of {key}"), |session| {
+        session
+            .window
+            .global::<Printer>()
+            .get_setup_steps()
+            .iter()
+            .any(|step| step.key == key && !step.result.is_empty())
+    })
 }

@@ -39,8 +39,7 @@ impl SettingsStore {
 
     /// Default location: `<config dir>/sailhand/settings.conf`.
     pub fn default_location() -> Result<Self, SettingsError> {
-        let directory = dirs::config_dir().ok_or(SettingsError::NoConfigDirectory)?;
-        Ok(Self::new(directory.join(crate::config_folder()).join(FILE_NAME)))
+        Ok(Self::new(crate::config_file(FILE_NAME).ok_or(SettingsError::NoConfigDirectory)?))
     }
 
     pub fn path(&self) -> &Path {

@@ -5,7 +5,7 @@ use sailhand::{Backlight, HeatTab, Navigation, Page, Printer, RoutinesTab};
 use sailhand_core::sources::moonraker_server::wled::{self, StripAction};
 use sailhand_core::{Command, Snapshot};
 use slint::ComponentHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The exhaust fan measures at 50 %, then its tachometer goes silent: red after a while; afterwards off again. The
 /// core only learns a reading some seconds after a change of speed (kick start), so this scene waits that long.
@@ -82,13 +82,9 @@ fn pid_tuning(session: &mut Session) -> Result<(), String> {
     session.pump(Duration::from_secs(1));
     session.capture("setup-heaters-start")?;
     session.service.send(Command::PidCalibrate { heater: "extruder".into(), target: TARGET });
-    let deadline = Instant::now() + NAMED_WITHIN;
-    while session.window.global::<Printer>().get_running_command() != RUNNING_LABEL {
-        if Instant::now() > deadline {
-            return Err("timed out waiting for the status bar to name the tuning".into());
-        }
-        session.pump(Duration::from_millis(50));
-    }
+    session.wait_for("the status bar to name the tuning", NAMED_WITHIN, |session| {
+        session.window.global::<Printer>().get_running_command() == RUNNING_LABEL
+    })?;
     session.capture("setup-heaters-running")?;
     session.wait_until("Klipper to keep the found values", |snapshot| {
         snapshot.status.calibration.pending.iter().any(|section| section.section == "extruder")

@@ -114,7 +114,7 @@ pub(super) fn mmu_bypass(session: &mut Session) -> Result<(), String> {
     session.window.global::<MmuDialogs>().set_bypass_open(false);
     session.window.global::<Actions>().invoke_mmu_select_bypass();
     session.wait_until("bypass selected", |snapshot| {
-        snapshot.status.mmu.as_ref().is_some_and(|mmu| mmu.bypass_selected())
+        snapshot.status.mmu.as_ref().is_some_and(sailhand_core::sources::happy_hare::MmuStatus::bypass_selected)
     })?;
     if !session.window.global::<Printer>().get_mmu_bypass() {
         return Err("the Gates tab does not show the bypass as selected".into());

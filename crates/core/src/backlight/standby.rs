@@ -117,7 +117,7 @@ impl Standby {
 mod tests {
     use super::*;
 
-    const MINUTE: Duration = Duration::from_secs(60);
+    const MINUTE: Duration = Duration::from_mins(1);
 
     fn timeouts(idle: Option<u32>, printing: Option<u32>) -> StandbyTimeouts {
         StandbyTimeouts { idle: idle.map(|m| m * MINUTE), printing: printing.map(|m| m * MINUTE) }

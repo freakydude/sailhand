@@ -31,10 +31,8 @@ const CURSOR_NAMES: &[&str] = &[
 /// Writes the transparent theme and points this process to it. Call it before the window and any thread exist,
 /// because it changes the environment. A failure only leaves the pointer as it was.
 pub fn hide() {
-    let directory = std::env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
-        .join("sailhand-cursors");
+    let directory =
+        std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from).join("sailhand-cursors");
     match write_theme(&directory) {
         Ok(()) => {
             // SAFETY: the caller runs this before any thread or window exists (see the function docs), so

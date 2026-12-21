@@ -11,7 +11,6 @@ use crate::load_cell::{self, LoadCell, Reply};
 use crate::resonances::{self, ShaperRequest};
 use crate::rotation_distance::RotationDistances;
 use crate::{bed_tilt, bltouch, endstop_phase};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Klipper's answer to a command no module registered (`gcode.py`), as the calibration commands give it.
 fn unknown_command(name: &str) -> CommandError {
@@ -126,7 +125,7 @@ impl Printer {
                     max_smoothing: max_smoothing.as_deref(),
                     name: name.as_deref(),
                 };
-                let unix_seconds = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs());
+                let unix_seconds = crate::backend::unix_time() as u64;
                 let outcome = resonances::shaper_calibrate(
                     &request,
                     self.homed,

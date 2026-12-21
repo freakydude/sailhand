@@ -1,11 +1,11 @@
 //! Spools in the printer: the lanes they sit in (see [`super::machine_tree`]). How a print compares with them is
 //! [`super::filament_match`].
 
+use super::lane_filament;
+use super::machine_tree::MachineTree;
 pub use super::machine_tree::{Lane, SpoolHolder};
 use crate::color::Rgba;
 use crate::commands::Command;
-use crate::domain::lane_filament;
-use crate::domain::machine_tree::MachineTree;
 use crate::sources::PrinterStatus;
 use crate::sources::klipper::BED_HEATER;
 use crate::sources::spoolman::{Spool, SpoolmanState};

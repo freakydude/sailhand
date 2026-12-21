@@ -61,7 +61,7 @@ impl CredentialStore {
     /// Default location: `<config dir>/<`[`crate::config_folder`]`>/credentials.json`; none if the system has no such
     /// directory.
     pub fn default_location() -> Self {
-        Self { path: dirs::config_dir().map(|directory| directory.join(crate::config_folder()).join(FILE_NAME)) }
+        Self { path: crate::config_file(FILE_NAME) }
     }
 
     /// A store that keeps nothing.
