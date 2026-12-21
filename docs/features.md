@@ -72,7 +72,8 @@ that move the machine or interrupt the print are locked. While Klipper is not re
 **Macros:** the printer's macros with **Run** and the card of the last run from this display (since when, how long,
 failed and why, Klipper's answers during the run). Macros with parameters open a form with Klipper's defaults as
 placeholders. Hide macros on System → Settings → Macros. A running macro cannot be stopped except by the emergency
-stop.
+stop. A macro's prompt (`action:prompt_*`, as in Mainsail and Fluidd) opens as a dialog; a button colour of its own
+(such as a filament colour) shows as the button's left edge.
 
 **Setup:** one helper per topic the printer has the hardware or config for. A helper lists its steps; each can be run
 on its own, in any order. Sailhand only starts Klipper's commands.

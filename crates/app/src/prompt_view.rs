@@ -103,19 +103,26 @@ fn prompt_rows(prompt: &Prompt) -> Vec<PromptRowItem> {
 fn button_items(buttons: &[PromptButton]) -> Vec<PromptButtonItem> {
     buttons
         .iter()
-        .map(|button| PromptButtonItem {
-            label: button.label.as_str().into(),
-            gcode: button.gcode.as_str().into(),
-            style: match button.style {
-                None => PromptStyle::Plain,
-                Some(prompt::PromptStyle::Primary) => PromptStyle::Primary,
-                Some(prompt::PromptStyle::Secondary) => PromptStyle::Secondary,
-                Some(prompt::PromptStyle::Info) => PromptStyle::Info,
-                Some(prompt::PromptStyle::Warning) => PromptStyle::Warning,
-                Some(prompt::PromptStyle::Error) => PromptStyle::Error,
-            },
+        .map(|button| {
+            let (style, color) = style_and_color(button.style);
+            PromptButtonItem { label: button.label.as_str().into(), gcode: button.gcode.as_str().into(), style, color }
         })
         .collect()
+}
+
+fn style_and_color(style: Option<prompt::PromptStyle>) -> (PromptStyle, slint::Color) {
+    let style = match style {
+        None => PromptStyle::Plain,
+        Some(prompt::PromptStyle::Primary) => PromptStyle::Primary,
+        Some(prompt::PromptStyle::Secondary) => PromptStyle::Secondary,
+        Some(prompt::PromptStyle::Info) => PromptStyle::Info,
+        Some(prompt::PromptStyle::Warning) => PromptStyle::Warning,
+        Some(prompt::PromptStyle::Error) => PromptStyle::Error,
+        Some(prompt::PromptStyle::Color([red, green, blue])) => {
+            return (PromptStyle::Colored, slint::Color::from_rgb_u8(red, green, blue));
+        }
+    };
+    (style, slint::Color::default())
 }
 
 #[cfg(test)]
@@ -151,12 +158,20 @@ mod tests {
     #[test]
     fn every_style_maps_to_its_own() {
         use prompt::PromptStyle as Core;
-        let styles = [Core::Primary, Core::Secondary, Core::Info, Core::Warning, Core::Error];
+        let styles = [Core::Primary, Core::Secondary, Core::Info, Core::Warning, Core::Error, Core::Color([1, 2, 3])];
         let buttons: Vec<PromptButton> = styles.into_iter().map(|style| button("X", Some(style))).collect();
         let items = button_items(&buttons);
         assert_eq!(
             items.iter().map(|item| item.style).collect::<Vec<_>>(),
-            [PromptStyle::Primary, PromptStyle::Secondary, PromptStyle::Info, PromptStyle::Warning, PromptStyle::Error]
+            [
+                PromptStyle::Primary,
+                PromptStyle::Secondary,
+                PromptStyle::Info,
+                PromptStyle::Warning,
+                PromptStyle::Error,
+                PromptStyle::Colored
+            ]
         );
+        assert_eq!(items[5].color, slint::Color::from_rgb_u8(1, 2, 3));
     }
 }

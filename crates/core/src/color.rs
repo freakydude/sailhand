@@ -1,4 +1,5 @@
-//! Filament colours as every source gives them: red, green, blue and an alpha channel (`ff` opaque, `00` clear).
+//! Colours as the sources give them: filament colours with red, green, blue and an alpha channel (`ff` opaque, `00`
+//! clear), and the CSS colours of macro prompt buttons.
 
 /// Red, green, blue, alpha.
 pub type Rgba = [u8; 4];
@@ -12,6 +13,14 @@ pub fn parse_hex(text: &str) -> Option<Rgba> {
     let channel = |index: usize| u8::from_str_radix(&hex[index * 2..index * 2 + 2], 16).ok();
     let alpha = if hex.len() == 8 { channel(3)? } else { 0xff };
     Some([channel(0)?, channel(1)?, channel(2)?, alpha])
+}
+
+/// Any CSS colour (`#ff5722`, `ff5722`, `f52`, `orange`, `rgb(255 87 34)`, …), opaque: the colour of a macro prompt
+/// button as Mainsail (`MacroPromptButton.vue`) and Fluidd (`parsePromptButtonColor` in `src/store/console/actions.ts`)
+/// read it with TinyColor; both take the hex without `#` as Klipper cuts a line at `#`, and both drop the alpha.
+pub fn parse_css(text: &str) -> Option<[u8; 3]> {
+    let [red, green, blue, _] = csscolorparser::parse(text.trim()).ok()?.to_rgba8();
+    Some([red, green, blue])
 }
 
 /// The colour without its alpha channel.
@@ -36,5 +45,17 @@ mod tests {
         assert_eq!(parse_hex("12"), None);
         assert_eq!(parse_hex("zzzzzz"), None);
         assert_eq!(parse_hex("26a69a8"), None);
+    }
+
+    #[test]
+    fn css_colours_with_or_without_hash_and_by_name() {
+        assert_eq!(parse_css("ff5722"), Some([0xff, 0x57, 0x22]));
+        assert_eq!(parse_css(" #E0E0E0 "), Some([0xe0, 0xe0, 0xe0]));
+        assert_eq!(parse_css("f52"), Some([0xff, 0x55, 0x22]));
+        assert_eq!(parse_css("Orange"), Some([0xff, 0xa5, 0x00]));
+        assert_eq!(parse_css("rgb(255, 87, 34)"), Some([0xff, 0x57, 0x22]));
+        assert_eq!(parse_css("ff572280"), Some([0xff, 0x57, 0x22]));
+        assert_eq!(parse_css("primary"), None);
+        assert_eq!(parse_css(""), None);
     }
 }

@@ -8,11 +8,16 @@ import { PromptButtonItem, PromptRowItem, PromptStyle, Severity } from "../struc
 import { Actions, PromptDialog } from "../state.slint";
 import { ScrollList } from "controls.slint";
 import { DialogHeader, DialogPanel, Scrim } from "dialog.slint";
+import { FilamentEdge } from "filament-swatch.slint";
 
 // A button of the prompt. `primary` is an accent fill and `error` a danger fill; the other styles stay neutral and
-// show their role by a symbol in its colour, never as a coloured area.
+// show their role by a symbol in its colour, never as a coloured area. A colour of the macro's own (mostly a
+// filament colour) is the left edge of the button, as a filament shows everywhere (feedback_color_swatch_size).
 component PromptButton inherits Rectangle {
     in property <PromptButtonItem> item;
+    property <bool> colored: root.item.style == PromptStyle.colored;
+    // Both sides, so that the label stays centred.
+    property <length> side-padding: root.colored ? Theme.padding + Theme.edge-narrow : Theme.padding;
     property <bool> filled: root.item.style == PromptStyle.primary || root.item.style == PromptStyle.error;
     property <image> symbol: root.item.style == PromptStyle.warning ? Icons.ui-warning : root.item.style == PromptStyle.info ? Icons.ui-info : @image-url("");
     property <color> symbol-color: root.item.style == PromptStyle.warning ? StateIcons.severity-color(Severity.attention) : StateIcons.severity-color(Severity.info);
@@ -34,9 +39,18 @@ component PromptButton inherits Rectangle {
         clicked => { Actions.run-gcode(root.item.gcode); }
     }
 
+    if root.colored: FilamentEdge {
+        x: 0;
+        y: 0;
+        height: root.height;
+        edge: Theme.edge-narrow;
+        colors: { first: root.item.color, count: 1 };
+        gap-color: root.background;
+    }
+
     HorizontalLayout {
-        padding-left: Theme.padding;
-        padding-right: Theme.padding;
+        padding-left: root.side-padding;
+        padding-right: root.side-padding;
         spacing: Theme.spacing;
         alignment: center;
         if root.symbol.width > 0: Image {

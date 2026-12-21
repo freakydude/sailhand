@@ -717,14 +717,16 @@ export struct HostInterfaceItem {
 }
 
 // How a button of a macro prompt is meant (`prompt_button <label>|<gcode>|<style>`); `plain` without or with an
-// unknown style.
-export enum PromptStyle { plain, primary, secondary, info, warning, error }
+// unknown style, `colored` with a colour of its own (`color`).
+export enum PromptStyle { plain, primary, secondary, info, warning, error, colored }
 
 export struct PromptButtonItem {
     label: string,
     // What the button sends to Klipper.
     gcode: string,
     style: PromptStyle,
+    // The macro's own colour, for `colored`.
+    color: color,
 }
 
 // A line of a macro prompt: a text, or (without text) buttons that share a row.

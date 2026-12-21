@@ -1,4 +1,4 @@
-// Preview: a macro prompt with text, a group of buttons, single buttons of every style and footer buttons. Open in the Slint preview or render with scripts/ui-preview.sh.
+// Preview: a macro prompt with text, a group of buttons, single buttons of every style, colours of the macro's own and footer buttons. Open in the Slint preview or render with scripts/ui-preview.sh.
 
 import { AppWindow } from "../app.slint";
 import { Navigation, Page, PromptDialog } from "../state.slint";
@@ -20,7 +20,11 @@ export component PromptDialogButtonsPreview inherits AppWindow {
             ] },
             { text: "", buttons: [{ label: "Retry", gcode: "RETRY", style: PromptStyle.primary }] },
             { text: "", buttons: [{ label: "Abort print", gcode: "ABORT", style: PromptStyle.error }] },
-            { text: "", buttons: [{ label: "Plain, no style", gcode: "PLAIN", style: PromptStyle.plain }] },
+            { text: "", buttons: [
+                { label: "Plain", gcode: "PLAIN", style: PromptStyle.plain },
+                { label: "Orange", gcode: "ORANGE", style: PromptStyle.colored, color: #ff5722 },
+                { label: "Grey", gcode: "GREY", style: PromptStyle.colored, color: #e0e0e0 },
+            ] },
         ];
         PromptDialog.footer = [
             { label: "Later", gcode: "LATER", style: PromptStyle.secondary },

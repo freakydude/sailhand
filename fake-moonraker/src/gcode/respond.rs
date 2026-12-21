@@ -39,8 +39,9 @@ const BED_CLEAR_PROMPT: [&str; 5] = [
     "show",
 ];
 
-/// Text, buttons in a row of their own, a button group and footer buttons, one of each style.
-const BUTTONS_PROMPT: [&str; 14] = [
+/// Text, buttons in a row of their own, a button group and footer buttons, one of each style. The two colours of their
+/// own are the test of mainsail-crew/mainsail PR #2687 (hex without `#`, a dark and a light one).
+const BUTTONS_PROMPT: [&str; 18] = [
     "begin Filament runout",
     "text The filament ran out in tool T1.",
     "text Load new filament and choose how to go on.",
@@ -51,7 +52,11 @@ const BUTTONS_PROMPT: [&str; 14] = [
     "button_group_end",
     "button Retry|DEMO_PROMPT_ANSWER|primary",
     "button Abort print|DEMO_PROMPT_ANSWER|error",
-    "button Plain, no style",
+    "button_group_start",
+    "button Plain",
+    "button Orange|DEMO_PROMPT_ANSWER|ff5722",
+    "button Grey|DEMO_PROMPT_ANSWER|e0e0e0",
+    "button_group_end",
     "footer_button Later|DEMO_PROMPT_ANSWER|secondary",
     "footer_button Resume|DEMO_PROMPT_ANSWER|primary",
     "show",
