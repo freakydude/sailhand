@@ -24,8 +24,7 @@ pub fn entry(key: &ResultKey, result: &StepResult) -> (String, String) {
 }
 
 /// Steps whose answer the step shows as Klipper wrote it, without a result; earlier versions kept one.
-const NOT_KEPT: [(HelperId, StepId); 4] = [
-    (HelperId::Probe, StepId::ProbeAccuracy),
+const NOT_KEPT: [(HelperId, StepId); 3] = [
     (HelperId::Resonances, StepId::Accelerometer),
     (HelperId::LoadCell, StepId::Diagnose),
     (HelperId::LoadCell, StepId::TestTap),
@@ -106,8 +105,8 @@ mod tests {
         assert!(parse_result("z_height.paper_test", "nonsense").is_err());
         assert!(parse_result("z_height.paper_test", "z_offset=0.5").is_err(), "no time");
         assert!(parse_result("future.step", "at=1").is_err());
-        let (accuracy, _) = parse_result("probe.probe_accuracy", "at=1; range=0.01").unwrap();
-        assert!(!is_kept(&accuracy) && is_kept(&tune_key()));
+        let (accelerometer, _) = parse_result("resonances.accelerometer", "at=1; noise=0.01").unwrap();
+        assert!(!is_kept(&accelerometer) && is_kept(&tune_key()));
         assert!(parse_result("heaters.tune.extruder", "at=1").is_err(), "target only in the key");
     }
 }

@@ -22,7 +22,8 @@ use sailhand_core::domain::setup::extruder::{
 };
 use sailhand_core::domain::setup::hardware::PROBE_VALUE;
 use sailhand_core::domain::setup::probe::{
-    NOZZLE_X_VALUE, NOZZLE_Y_VALUE, PROBE_X_VALUE, PROBE_Y_VALUE, X_OFFSET_VALUE, Y_OFFSET_VALUE, xy_offset,
+    AVERAGE_VALUE, DEVIATION_VALUE, MAXIMUM_VALUE, MEDIAN_VALUE, MINIMUM_VALUE, NOZZLE_X_VALUE, NOZZLE_Y_VALUE,
+    PROBE_X_VALUE, PROBE_Y_VALUE, RANGE_VALUE, SAMPLES_VALUE, X_OFFSET_VALUE, Y_OFFSET_VALUE, xy_offset,
 };
 use sailhand_core::domain::setup::resonance::{MAX_ACCEL_VALUE, SHAPER_FREQ_VALUE, SHAPER_TYPE_VALUE};
 use sailhand_core::domain::setup::stored_screws;
@@ -499,6 +500,8 @@ fn result_text(step: StepId, result: &StepResult) -> String {
             None if value(PROBE_X_VALUE).is_some() => "Probe read".to_owned(),
             None => String::new(),
         },
+        // The span of the samples alone: the table has the rest.
+        StepId::ProbeAccuracy => number(value(RANGE_VALUE)).map(format::probe_height).unwrap_or_default(),
         StepId::PhaseReport => match result.values.iter().filter(|(name, _)| !name.ends_with(RANGE_SUFFIX)).count() {
             0 => "No phases yet".to_owned(),
             steppers => counted(steppers as f64, "stepper"),
@@ -734,7 +737,10 @@ where
     if step.id == StepId::Tune {
         return tune_items(helper, &choice.target, context);
     }
-    if matches!(step.id, StepId::Endstops | StepId::ProbeCheck | StepId::ProbeOffset | StepId::PhaseReport) {
+    if matches!(
+        step.id,
+        StepId::Endstops | StepId::ProbeCheck | StepId::ProbeOffset | StepId::ProbeAccuracy | StepId::PhaseReport
+    ) {
         return result_rows(step.id, helper, choice, context);
     }
     if !matches!(
@@ -794,6 +800,7 @@ where
                 StepId::ProbeOffset => {
                     (position_name(name)?, measured(parsed.map(format::axis_position)), String::new())
                 }
+                StepId::ProbeAccuracy => (accuracy_name(name)?, accuracy_value(name, value), String::new()),
                 StepId::PhaseReport => phase_row(name, value, stored)?,
                 _ => return None,
             };
@@ -809,6 +816,28 @@ fn position_name(name: &str) -> Option<String> {
         NOZZLE_X_VALUE => Some("Nozzle X".to_owned()),
         NOZZLE_Y_VALUE => Some("Nozzle Y".to_owned()),
         _ => None,
+    }
+}
+
+fn accuracy_name(name: &str) -> Option<String> {
+    let label = match name {
+        SAMPLES_VALUE => "Samples",
+        MAXIMUM_VALUE => "Maximum",
+        MINIMUM_VALUE => "Minimum",
+        RANGE_VALUE => "Range",
+        AVERAGE_VALUE => "Average",
+        MEDIAN_VALUE => "Median",
+        DEVIATION_VALUE => "Standard deviation",
+        _ => return None,
+    };
+    Some(label.to_owned())
+}
+
+/// The sample count as it is; every other statistic is a height in mm.
+fn accuracy_value(name: &str, value: &str) -> String {
+    match (name, number(Some(value))) {
+        (SAMPLES_VALUE, _) | (_, None) => value.to_owned(),
+        (_, Some(height)) => format::probe_height(height),
     }
 }
 

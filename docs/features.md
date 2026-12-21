@@ -78,11 +78,12 @@ stop.
 on its own, in any order. Sailhand only starts Klipper's commands.
 
 - Results: each step keeps its last result per printer (the time beside it) until it runs again. Results come from
-  Klipper's status (endstops, probe, toolhead position, values waiting for `SAVE_CONFIG`); only the rotation distance,
-  the suggested `max_accel` and the endstop phase report are read from Klipper's text answer. Other answers (e.g. of
-  `PROBE_ACCURACY` or `MEASURE_AXES_NOISE`) show as Klipper wrote them. The step shows whether its last run is going,
-  done or failed, with Klipper's reason, and leads to the run in the console. Values still waiting for `SAVE_CONFIG`
-  show as pending, also when the console or Mainsail started the run.
+  Klipper's status (endstops, probe, probe accuracy, toolhead position, values waiting for `SAVE_CONFIG`); only the
+  rotation distance, the suggested `max_accel` and the endstop phase report are read from Klipper's text answer. Other
+  answers (e.g. of `MEASURE_AXES_NOISE`, or `PROBE_ACCURACY` on Klipper before its `probe_accuracy` status) show as
+  Klipper wrote them. The step shows whether its last run is going, done or failed, with Klipper's reason, and leads
+  to the run in the console. Values still waiting for `SAVE_CONFIG` show as pending, also when the console or Mainsail
+  started the run.
 - Hardware check (helper "Check" in the group Hardware; only looks): endstops (`QUERY_ENDSTOPS`), each stepper buzzed on its own (`STEPPER_BUZZ`, one button
   per stepper), the probe's pin (`QUERY_PROBE`; with a BLTouch also pin down, pin up and touch mode), each
   accelerometer (`ACCELEROMETER_QUERY`).
@@ -98,8 +99,8 @@ on its own, in any order. Sailhand only starts Klipper's commands.
 - Load cell (`[load_cell]`, `[load_cell_probe]`): diagnose (`LOAD_CELL_DIAGNOSTIC`, with saturated samples and wiring
   hints), calibrate with a known weight (`LOAD_CELL_CALIBRATE`, then tare, `CALIBRATE GRAMS=`, accept or abort), a test
   tap for a load cell probe, save config.
-- Probe (`[probe]`, `[bltouch]`, `[smart_effector]`, `[load_cell_probe]`): accuracy (`PROBE_ACCURACY`; a range above
-  0.025 mm is pointed out). X/Y offset for `[probe]` and `[bltouch]`: put the probe over a mark, lift Z, move the
+- Probe (`[probe]`, `[bltouch]`, `[smart_effector]`, `[load_cell_probe]`): accuracy (`PROBE_ACCURACY`: samples, range,
+  average, median and deviation). X/Y offset for `[probe]` and `[bltouch]`: put the probe over a mark, lift Z, move the
   nozzle onto the mark; Sailhand computes `x_offset` and `y_offset` to copy into the config.
 - Z height: home, the paper test of the probe or the Z endstop, the first layer (babysteps while it prints), apply
   offset (also during a print; with an Eddy probe to its table or, with tap set up, to `tap_z_offset`), save config.

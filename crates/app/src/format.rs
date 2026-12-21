@@ -89,6 +89,12 @@ pub fn height_span(low_millimetres: f64, high_millimetres: f64) -> String {
     format!("{}–{} mm", fixed(low_millimetres, 2), fixed(high_millimetres, 2))
 }
 
+/// A height or deviation the probe measured, to a tenth of a micrometre: probes repeat within a few hundredths of
+/// a millimetre, `0.0125 mm`.
+pub fn probe_height(millimetres: f64) -> String {
+    format!("{} mm", fixed(millimetres, 4))
+}
+
 /// Deviation of a bed mesh to the micrometre, e.g. `0.123 mm`.
 pub fn mesh_deviation(millimetres: f64) -> String {
     quantity(millimetres, LENGTH, Fit::width(4, 0.001))
@@ -233,6 +239,12 @@ mod tests {
     fn a_short_fingerprint_keeps_the_first_and_last_four_pairs() {
         assert_eq!(fingerprint_short(&sample_fingerprint()), "03:0A:11:18 … C7:CE:D5:DC");
         assert_eq!(fingerprint_short("AB:CD"), "AB:CD");
+    }
+
+    #[test]
+    fn a_probe_height_keeps_the_tenth_of_a_micrometre() {
+        assert_eq!(probe_height(0.0062), "0.0062 mm");
+        assert_eq!(probe_height(0.01177), "0.0118 mm");
     }
 
     #[test]

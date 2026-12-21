@@ -85,7 +85,8 @@ fn probe(session: &mut Session, klipper: &Setup) -> Result<(), String> {
     home(session)?;
     session.open_setup("probe/probe_accuracy/");
     action(session, "probe_accuracy");
-    wait_for_answer(session)?;
+    // The fake's Klipper has the `probe_accuracy` status, so the step takes its result from it.
+    wait_for_value(session, "Range")?;
     session.capture("setup-probe-accuracy")?;
 
     if klipper.probe_kind.is_some_and(ProbeKind::has_xy_offset) {

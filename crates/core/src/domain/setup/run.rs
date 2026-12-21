@@ -8,13 +8,14 @@ use super::INPUT_SHAPER_SECTION;
 use super::endstop_phase::phase_result;
 use super::extruder::rotation_result;
 use super::hardware::{endstops_result, probe_query_result};
-use super::probe::{nozzle_result, probe_point_result};
+use super::probe::{accuracy_result, nozzle_result, probe_point_result};
 use super::resonance::shaper_result;
 use super::results::{ResultKey, SetupResults, StepResult};
 use crate::domain::macro_runs::{MacroRun, RunOutcome};
 use crate::sources::klipper::command_status;
 use crate::sources::klipper::commands::{
-    ENDSTOP_PHASE_CALIBRATE, GET_POSITION, PROBE, QUERY_ENDSTOPS, QUERY_PROBE, ROTATION_DISTANCE, SHAPER_CALIBRATE,
+    ENDSTOP_PHASE_CALIBRATE, GET_POSITION, PROBE, PROBE_ACCURACY, QUERY_ENDSTOPS, QUERY_PROBE, ROTATION_DISTANCE,
+    SHAPER_CALIBRATE,
 };
 
 /// Klipper marks an error with `!! ` (`klippy/gcode.py` l.255-260); the run's outcome carries it already.
@@ -33,6 +34,7 @@ pub fn run_result(run: &MacroRun, results: &SetupResults, now: i64) -> Option<(R
         QUERY_PROBE => Some(probe_query_result(command_status::probe_triggered(status?)?, now)),
         PROBE => Some(probe_point_result(command_status::toolhead_xy(status?)?, now)),
         GET_POSITION => Some(nozzle_result(command_status::toolhead_xy(status?)?, results, now)),
+        PROBE_ACCURACY => Some(accuracy_result(&command_status::probe_sample_heights(status?)?, now)),
         SHAPER_CALIBRATE => {
             let pending = command_status::pending_options(status?, INPUT_SHAPER_SECTION)?;
             shaper_result(&pending, &lines, results, now)
@@ -146,6 +148,21 @@ mod tests {
         let without_status = finished("QUERY_ENDSTOPS", "x:open z:TRIGGERED", None, None);
         assert!(run_result(&without_status, &SetupResults::default(), 4).is_none());
         assert_eq!(step_run(&without_status).answer, ["x:open z:TRIGGERED"], "then Klipper's answer stands");
+    }
+
+    #[test]
+    fn the_accuracy_comes_from_the_samples_in_the_status_and_else_stays_klippers_answer() {
+        let message = "// probe accuracy results: maximum 0.015000, minimum 0.010000, range 0.005000";
+        let samples = json!({ "probe_accuracy": { "samples": [[1.0, 2.0, 0.01, 0.0], [1.0, 2.0, 0.015, 0.0]] } });
+        let run = finished("PROBE_ACCURACY SAMPLES=2", message, None, Some(samples));
+        let (key, result) = run_result(&run, &SetupResults::default(), 4).unwrap();
+        assert_eq!(key.step, super::super::StepId::ProbeAccuracy);
+        assert_eq!((result.value("samples"), result.value("range")), (Some("2"), Some("0.005000")));
+        assert!(step_run(&run).answer.is_empty());
+        // Klipper before `9ef7a5b0`: no object, the answer stands.
+        let older = finished("PROBE_ACCURACY SAMPLES=2", message, None, Some(json!({})));
+        assert!(run_result(&older, &SetupResults::default(), 4).is_none());
+        assert_eq!(step_run(&older).answer, [message.trim_start_matches("// ")]);
     }
 
     #[test]

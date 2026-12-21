@@ -5,15 +5,18 @@
 //! ([`query_after`]) and reads them from that answer, not from the subscription.
 
 use super::calibration::read_pending;
-use super::commands::{GET_POSITION, PROBE, QUERY_ENDSTOPS, QUERY_PROBE, SHAPER_CALIBRATE};
+use super::commands::{GET_POSITION, PROBE, PROBE_ACCURACY, QUERY_ENDSTOPS, QUERY_PROBE, SHAPER_CALIBRATE};
 use serde_json::{Map, Value, json};
 
 const QUERY_ENDSTOPS_OBJECT: &str = "query_endstops";
 const PROBE_OBJECT: &str = "probe";
+const PROBE_ACCURACY_OBJECT: &str = "probe_accuracy";
 const TOOLHEAD_OBJECT: &str = "toolhead";
 const CONFIGFILE_OBJECT: &str = "configfile";
 const LAST_QUERY: &str = "last_query";
 const POSITION: &str = "position";
+const SAMPLES: &str = "samples";
+const Z_INDEX: usize = 2;
 const PENDING_ITEMS: &str = "save_config_pending_items";
 
 /// Parameters of `printer.objects.query` for the fields `script` changes, if a setup step reads its result there.
@@ -25,6 +28,8 @@ pub fn query_after(script: &str) -> Option<Value> {
         QUERY_ENDSTOPS => (QUERY_ENDSTOPS_OBJECT, LAST_QUERY),
         // `probe.py` l.70-73, l.82.
         QUERY_PROBE => (PROBE_OBJECT, LAST_QUERY),
+        // The coordinates of the last successful run (`probe_accuracy.py` l.17-18, l.62-63).
+        PROBE_ACCURACY => (PROBE_ACCURACY_OBJECT, SAMPLES),
         // Where the toolhead stands, the same as the `toolhead:` line of `GET_POSITION` (`gcode_move.py` l.283-291,
         // `toolhead.py` l.381-382, l.512).
         PROBE | GET_POSITION => (TOOLHEAD_OBJECT, POSITION),
@@ -46,6 +51,15 @@ pub fn endstops(status: &Value) -> Option<Vec<(String, bool)>> {
 /// `probe.last_query`: whether the probe triggered at its last `QUERY_PROBE`.
 pub fn probe_triggered(status: &Value) -> Option<bool> {
     status.get(PROBE_OBJECT)?.get(LAST_QUERY).map(triggered)
+}
+
+/// The Z of each coordinate in `probe_accuracy.samples`, the contact heights of the last `PROBE_ACCURACY`. Klipper
+/// before `9ef7a5b0` has no such object, and the list is empty until the command has run.
+pub fn probe_sample_heights(status: &Value) -> Option<Vec<f64>> {
+    let samples = status.get(PROBE_ACCURACY_OBJECT)?.get(SAMPLES)?.as_array()?;
+    let heights: Option<Vec<f64>> =
+        samples.iter().map(|coordinate| coordinate.as_array()?.get(Z_INDEX)?.as_f64()).collect();
+    heights.filter(|heights| !heights.is_empty())
 }
 
 /// X and Y of `toolhead.position`.
@@ -87,7 +101,7 @@ mod tests {
         assert_eq!(objects("PROBE\nGET_POSITION"), Some(json!({ "toolhead": ["position"] })));
         assert_eq!(objects("GET_POSITION"), Some(json!({ "toolhead": ["position"] })));
         assert_eq!(objects("SHAPER_CALIBRATE AXIS=X"), Some(json!({ "configfile": ["save_config_pending_items"] })));
-        assert_eq!(objects("PROBE_ACCURACY"), None);
+        assert_eq!(objects("PROBE_ACCURACY SAMPLES=5"), Some(json!({ "probe_accuracy": ["samples"] })));
         assert_eq!(objects("STEPPER_BUZZ STEPPER=stepper_x"), None);
     }
 
@@ -105,6 +119,14 @@ mod tests {
         assert_eq!(probe_triggered(&status), Some(true));
         assert_eq!(toolhead_xy(&status), Some((10.5, 20.25)));
         assert_eq!(toolhead_xy(&json!({})), None);
+    }
+
+    #[test]
+    fn the_probe_samples_are_read_as_heights() {
+        let status = json!({ "probe_accuracy": { "samples": [[10.0, 20.0, 0.0125, 0.0], [10.0, 20.0, 0.01, 0.0]] } });
+        assert_eq!(probe_sample_heights(&status), Some(vec![0.0125, 0.01]));
+        assert_eq!(probe_sample_heights(&json!({ "probe_accuracy": { "samples": [] } })), None, "not run yet");
+        assert_eq!(probe_sample_heights(&json!({})), None, "Klipper before the module");
     }
 
     #[test]
