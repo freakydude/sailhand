@@ -89,7 +89,7 @@ of every source reaches Klipper through `klipper::commands::run_gcode`.
 
 Domain, the main modules: `machine_tree.rs` (carriage, head, nozzle and lane as one tree, see
 [multi-tool.md](multi-tool.md)), `heads.rs` and `changer.rs` (what the Filament and Changer pages show of it), `setup/`
-(the setup helpers: steps, locks while printing, results), `filament.rs` (what Load and Unload run, which filament sensors belong to the printer), `pause.rs` (what is
+(the setup helpers: steps, locks while printing, results; `pending.rs` alone maps what waits for `SAVE_CONFIG` to its step), `filament.rs` (what Load and Unload run, which filament sensors belong to the printer), `pause.rs` (what is
 known about a pause, planning a pause at a layer), `spools.rs` (lanes, hints before a print), `estimates.rs` (print
 time, weight, layers, flow; measured before estimated, see `sourced.rs`), `file_catalog.rs` (the file list joined
 with metadata, last completed print and its spool), `filament_match.rs` (what the tools of a file ask for against the

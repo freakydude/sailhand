@@ -55,6 +55,8 @@ pub struct Incident {
     routine: Option<Routine>,
     /// What Klipper's console shows of it: the response itself, or the reason a rejected command repeats there.
     console_text: Option<String>,
+    /// About this display, not about the printer it shows (its network, its settings, an app update).
+    of_display: bool,
 }
 
 /// Where a tap on an incident leads; every incident leads somewhere (Frank 2026-11-28).
@@ -151,6 +153,7 @@ impl IncidentLog {
             settled,
             routine: None,
             console_text: None,
+            of_display: false,
         });
         if self.incidents.len() > LIMIT
             && let Some(oldest) = self.incidents.iter().position(|incident| !incident.is_standing())
@@ -235,6 +238,13 @@ impl IncidentLog {
     pub fn set_routine(&mut self, id: u64, routine: Routine) {
         if let Some(incident) = self.find_mut(id) {
             incident.routine = Some(routine);
+        }
+    }
+
+    /// It is about this display itself, so it stays when another printer is chosen.
+    pub fn set_of_display(&mut self, id: u64) {
+        if let Some(incident) = self.find_mut(id) {
+            incident.of_display = true;
         }
     }
 
@@ -393,6 +403,19 @@ impl IncidentLog {
             self.event = None;
         }
         self.boundary = self.next_id;
+    }
+
+    /// Another printer was chosen: everything about the previous one goes, its standing faults too. What is about this
+    /// display stays as it is, read or unread.
+    pub fn forget_printer(&mut self) {
+        self.incidents.retain(|incident| incident.of_display);
+        self.standing.clear();
+        self.last_failure = None;
+        self.last_error_response = None;
+        self.state = None;
+        if self.event().is_none() {
+            self.event = None;
+        }
     }
 }
 
@@ -675,6 +698,39 @@ mod tests {
         assert_eq!(log.incidents().count(), 1);
         assert_eq!(log.standing().count(), 1);
         assert_eq!(log.unread().total(), 0);
+    }
+
+    #[test]
+    fn another_printer_drops_the_old_ones_messages_and_standing_faults_but_not_the_displays() {
+        let mut log = IncidentLog::default();
+        log.sync_faults(&[Fault::AfcError], 1.0);
+        let network = log.add_error("Wrong Wi-Fi password", 2.0);
+        log.set_of_display(network);
+        log.add_error("Must home axis first", 3.0);
+
+        log.forget_printer();
+
+        assert_eq!(texts(&log), ["Wrong Wi-Fi password"]);
+        assert_eq!(log.standing().count(), 0);
+        assert_eq!(log.unread(), Unread { errors: 1, infos: 0 }, "nobody has read it yet");
+        assert_eq!(log.event(), None, "the event was the old printer's");
+        let began = log.sync_faults(&[Fault::AfcError], 4.0);
+        assert!(began.is_some(), "the same fault of the new printer is its own");
+    }
+
+    #[test]
+    fn what_the_new_printer_reports_is_no_repetition_of_the_old_ones() {
+        let mut log = IncidentLog::default();
+        log.note_state("connected ready standby");
+        log.add_command_failure("G1 X10: Must home axis first", "Must home axis first", 10.0);
+
+        log.forget_printer();
+
+        assert!(log.add_response("Must home axis first", true, 10.5).is_some());
+        let connecting = log.add_feedback("Connecting to Sidewinder", 11.0);
+        log.set_of_display(connecting);
+        assert!(!log.note_state("connecting"), "the new printer's first state is no change");
+        assert_eq!(event_text(&log), Some("Connecting to Sidewinder"));
     }
 
     #[test]

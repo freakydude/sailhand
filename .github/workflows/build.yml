@@ -47,7 +47,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: System libraries for Slint
-        run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev libinput-dev libudev-dev
+        # Again after a pause when a mirror does not answer; Error-Mode=any: otherwise a failed update counts as success.
+        run: |
+          for attempt in 1 2 3; do
+            if sudo apt-get -o APT::Update::Error-Mode=any update &&
+              sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev libinput-dev libudev-dev; then
+              exit 0
+            fi
+            echo "apt-get failed (attempt $attempt of 3)"
+            sleep 30
+          done
+          exit 1
       - name: Rust toolchain from rust-toolchain.toml
         run: rustup toolchain install
       - &rust-cache
@@ -201,13 +211,20 @@ jobs:
           DEBIAN_FRONTEND: noninteractive
         run: |
           set -o pipefail
+          # Again after a pause when a mirror does not answer. Error-Mode=any: otherwise an update without the package
+          # lists counts as success and only the install fails, with "Unable to locate package".
           apt_get() {
-            if ! apt-get -o Acquire::Check-Valid-Until=false "$@" > apt.log 2>&1; then
+            for attempt in 1 2 3; do
+              if apt-get -o Acquire::Check-Valid-Until=false -o APT::Update::Error-Mode=any "$@" > apt.log 2>&1; then
+                return 0
+              fi
               tail -n 15 apt.log
-              # Last lines as an annotation, so the error is visible without log access.
-              echo "::error title=apt-get $1 failed::$(grep -E '^(E|W):' apt.log | tail -n 5 | tr '\n' ' ')"
-              exit 1
-            fi
+              echo "apt-get $1 failed (attempt $attempt of 3)"
+              sleep 30
+            done
+            # Last lines as an annotation, so the error is visible without log access.
+            echo "::error title=apt-get $1 failed::$(grep -E '^(E|W):' apt.log | tail -n 5 | tr '\n' ' ')"
+            exit 1
           }
           # Ubuntu serves foreign architectures from ports.ubuntu.com; the default sources carry amd64 only.
           if [ "${{ matrix.arch }}" != amd64 ]; then

@@ -1,0 +1,23 @@
+// Preview: Actions › Setup, a run that goes on: Klipper's answer instead of the older values.
+
+import { AppWindow } from "../app.slint";
+import { MacroRunState, Printer } from "../state.slint";
+import { Sample } from "sample.slint";
+
+export component SetupRunOutputPreview inherits AppWindow {
+    init => {
+        Sample.calibration();
+        Sample.z-height-steps();
+        Printer.setup-actions = [
+            { key: "bed_tilt", label: "Measure", icon: "probe", enabled: true },
+        ];
+        Printer.setup-notes = ["After a tilt change measure the Z offset and any bed mesh again."];
+        Printer.setup-values = [
+            { name: "x_adjust", result: "0.000250" },
+            { name: "y_adjust", result: "-0.000120" },
+            { name: "z_adjust", result: "0.120000" },
+        ];
+        Printer.setup-run = { state: MacroRunState.running, script: "BED_TILT_CALIBRATE", started: "14:02:11", duration: "", error: "" };
+        Printer.setup-answer = ["probe at 30.000,30.000 is z=1.512300", "probe at 200.000,30.000 is z=1.510100", "probe at 200.000,200.000 is z=1.511800", "probe at 30.000,200.000 is z=1.509700"];
+    }
+}

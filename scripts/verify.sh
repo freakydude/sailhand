@@ -100,7 +100,8 @@ fi
 
 echo
 if [ "${#failed[@]}" -eq 0 ]; then
-    echo "All checks passed. Logs: $log_dir"
+    rm -rf "$log_dir"
+    echo "All checks passed."
     exit 0
 fi
 echo "Failed: ${failed[*]}. Logs: $log_dir"

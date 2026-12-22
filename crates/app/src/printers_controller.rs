@@ -101,7 +101,7 @@ impl PrintersController {
         let Some(entry) = entry else { return };
         match Endpoint::parse(&entry.address) {
             Ok(endpoint) => self.switch(endpoint, &entry.name, entry.uuid.as_deref()),
-            Err(error) => self.presenter.show_notice(&error.to_string(), true),
+            Err(error) => self.presenter.show_display_notice(&error.to_string(), true),
         }
     }
 

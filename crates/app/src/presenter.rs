@@ -325,7 +325,7 @@ impl Presenter {
     }
 
     /// Another printer was chosen: what came from the previous one outside the snapshot (files, spools, updates, power
-    /// devices, the host's network, console, charts, waiting commands) is dropped; the new printer's arrives anew.
+    /// devices, the host's network, console, messages, charts, waiting commands) is dropped; the new printer's arrives anew.
     fn forget_printer(&self, printer: &Printer) {
         *self.cache.borrow_mut() = Cache::default();
         *self.heater_watch.borrow_mut() = HeaterWatch::default();
@@ -338,6 +338,7 @@ impl Presenter {
         self.show_running_command();
         self.history.close();
         self.console.clear();
+        self.status.forget_printer();
         self.macros.forget_runs(printer);
         replace_rows(&self.power_devices, Vec::new());
         replace_rows(&self.updates, Vec::new());
@@ -1155,8 +1156,14 @@ impl Presenter {
         self.console.clear();
     }
 
+    /// A notice about the printer; it goes when another printer is chosen.
     pub fn show_notice(&self, text: &str, is_error: bool) {
         self.status.notice(text, is_error);
+    }
+
+    /// A notice about this display itself: its network, its settings, an app update.
+    pub fn show_display_notice(&self, text: &str, is_error: bool) {
+        self.status.display_notice(text, is_error);
     }
 
     fn is_printing(&self) -> bool {

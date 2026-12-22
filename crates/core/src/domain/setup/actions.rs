@@ -84,54 +84,15 @@ pub enum ActionId {
 }
 
 impl ActionId {
-    const ALL: [Self; 47] = [
-        Self::TwistX,
-        Self::TwistY,
-        Self::MeasureAdaptive,
-        Self::DriveCurrent,
-        Self::CentreNozzle,
-        Self::CentreSensor,
-        Self::HomeXy,
-        Self::SetZ,
-        Self::PaperTest,
-        Self::TapZHeights,
-        Self::TapGuess,
-        Self::TapRefine,
-        Self::TapVerify,
-        Self::DriftStart,
-        Self::DriftNext,
-        Self::DriftComplete,
-        Self::DriftAbort,
-        Self::Heat,
-        Self::HeatOff,
-        Self::Extrude,
-        Self::SetRotation,
-        Self::SetRotationAgain,
-        Self::QueryAccelerometer,
-        Self::AxesNoise,
-        Self::ShaperX,
-        Self::ShaperY,
-        Self::QueryEndstops,
-        Self::Buzz,
-        Self::QueryProbe,
-        Self::PinDown,
-        Self::PinUp,
-        Self::TouchMode,
-        Self::ProbeAccuracy,
-        Self::ProbePoint,
-        Self::LiftZ,
-        Self::NozzleHere,
-        Self::LoadCellDiagnose,
-        Self::LoadCellCalibrate,
-        Self::LoadCellTare,
-        Self::LoadCellGrams,
-        Self::LoadCellAccept,
-        Self::LoadCellAbort,
-        Self::TestTap,
-        Self::BedTilt,
-        Self::DeltaCalibrate,
-        Self::PhaseReport,
-        Self::PhaseCalibrate,
+    const ALL: [Self; 47] = all_variants![
+        ActionId:
+            TwistX, TwistY, MeasureAdaptive, DriveCurrent, CentreNozzle, CentreSensor, HomeXy, SetZ,
+            PaperTest, TapZHeights, TapGuess, TapRefine, TapVerify, DriftStart, DriftNext, DriftComplete,
+            DriftAbort, Heat, HeatOff, Extrude, SetRotation, SetRotationAgain, QueryAccelerometer,
+            AxesNoise, ShaperX, ShaperY, QueryEndstops, Buzz, QueryProbe, PinDown, PinUp, TouchMode,
+            ProbeAccuracy, ProbePoint, LiftZ, NozzleHere, LoadCellDiagnose, LoadCellCalibrate,
+            LoadCellTare, LoadCellGrams, LoadCellAccept, LoadCellAbort, TestTap, BedTilt, DeltaCalibrate,
+            PhaseReport, PhaseCalibrate,
     ];
 
     pub fn key(self) -> &'static str {
@@ -230,7 +191,7 @@ pub enum InputId {
 
 impl InputId {
     const ALL: [Self; 5] =
-        [Self::DriftTarget, Self::ExtrudeTemperature, Self::ExtrudeLength, Self::RestToMark, Self::LoadGrams];
+        all_variants!(InputId: DriftTarget, ExtrudeTemperature, ExtrudeLength, RestToMark, LoadGrams);
 
     pub fn key(self) -> &'static str {
         match self {

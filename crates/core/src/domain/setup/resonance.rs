@@ -3,7 +3,8 @@
 //! suggested `max_accel` exists only in its answer.
 
 use super::actions::{ActionId, StepDetail, StepNote, action};
-use super::catalog::{HelperId, INPUT_SHAPER_SECTION, StepId};
+use super::catalog::{HelperId, StepId};
+use super::pending::{INPUT_SHAPER_SECTION, is_unnoticed, pending_steps, waiting_values};
 use super::results::{ResultKey, SetupResults, StepResult};
 use crate::commands::SetupEffect;
 use crate::sources::PrinterStatus;
@@ -28,7 +29,6 @@ pub(super) fn resonance_detail(
     if !setup.resonance_tester {
         return;
     }
-    let result = |step| results.get(&ResultKey { helper: HelperId::Resonances, step, target: None });
     match step {
         StepId::Accelerometer => {
             // Neither moves anything, but both hold the toolhead: the query dwells 1 s (`adxl345.py` l.169-171), the
@@ -51,7 +51,12 @@ pub(super) fn resonance_detail(
             if !(homed.x && homed.y) {
                 detail.notes.push(StepNote::HomeFirst);
             }
-            if let Some(result) = result(StepId::Shaper) {
+            let key = ResultKey { helper: HelperId::Resonances, step, target: None };
+            let stored = results.get(&key);
+            let waiting = waiting_values(&pending_steps(setup, status), results, &key);
+            // Measured while Sailhand did not watch: what waits counts, not the older result.
+            let unnoticed = is_unnoticed(&waiting, stored).then(|| shaper_result(&waiting, &[], results, 0)).flatten();
+            if let Some(result) = unnoticed.as_ref().map(|(_, result)| result).or(stored) {
                 shaper_values(result, detail);
             }
         }
@@ -116,7 +121,7 @@ pub(super) fn shaper_result(
 mod tests {
     use super::*;
     use crate::commands::Command;
-    use crate::sources::klipper::HomedAxes;
+    use crate::sources::klipper::{HomedAxes, PendingSection};
 
     const X_RUN: [&str; 6] = [
         "Testing axis x",
@@ -171,6 +176,18 @@ mod tests {
         assert_eq!(unread.value("shaper_type_x"), Some("mzv"), "the shaper comes from the status");
         assert_eq!(unread.value("max_accel_x"), None);
         assert!(shaper_result(&[], &X_RUN, &SetupResults::default(), 1).is_none());
+    }
+
+    #[test]
+    fn a_shaper_measured_elsewhere_shows_instead_of_the_older_result() {
+        let old = pending(&[("shaper_type_x", "mzv"), ("shaper_freq_x", "53.8")]);
+        let (key, result) = shaper_result(&old, &X_RUN, &SetupResults::default(), 5).unwrap();
+        let results = SetupResults([(key, result)].into());
+        let options = pending(&[("shaper_type_x", "ei"), ("shaper_freq_x", "60.1")]);
+        let mut status = PrinterStatus::default();
+        status.calibration.pending =
+            vec![PendingSection { section: INPUT_SHAPER_SECTION.into(), options: Some(options.clone()) }];
+        assert_eq!(detail(&status, StepId::Shaper, &results).computed, options, "without the old shaper's max_accel");
     }
 
     #[test]

@@ -15,7 +15,6 @@ use chrono::{DateTime, Local, TimeZone};
 use sailhand_core::Command;
 use sailhand_core::domain::macro_runs::MacroRun;
 use sailhand_core::domain::pid_tuning::PidTuning;
-use sailhand_core::domain::setup::catalog::DELTA_RADIUS;
 use sailhand_core::domain::setup::endstop_phase::RANGE_SUFFIX;
 use sailhand_core::domain::setup::extruder::{
     EXTRUDED_VALUE, LENGTH_VALUE, MARK_VALUE, ROTATION_DECIMALS, ROTATION_DISTANCE_VALUE,
@@ -28,11 +27,11 @@ use sailhand_core::domain::setup::probe::{
 use sailhand_core::domain::setup::resonance::{MAX_ACCEL_VALUE, SHAPER_FREQ_VALUE, SHAPER_TYPE_VALUE};
 use sailhand_core::domain::setup::stored_screws;
 use sailhand_core::domain::setup::{
-    Availability, Group, Helper, HelperId, InputId, InputKey, ResultKey, SetupResults, Step, StepDetail, StepId,
-    StepInputs, StepResult, TABLE_SHIFT, TAP_Z_OFFSET, Z_OFFSET_SECTIONS, catalog, eddy_step_values, find_action,
-    is_eddy_section, mesh_profile_not_loaded, offers_tap_offset, step_detail, step_run,
+    Availability, Group, Helper, HelperId, InputId, InputKey, PendingStep, ResultKey, SetupResults, Step, StepDetail,
+    StepId, StepInputs, StepResult, TAP_Z_OFFSET, catalog, find_action, is_unnoticed, mesh_profile_not_loaded,
+    offers_tap_offset, pending_steps, step_detail, step_run, waiting_values,
 };
-use sailhand_core::domain::setup::{DRIFT_MIN_TEMP, DRIVE_CURRENT, TABLE_RANGE, TAP_THRESHOLD};
+use sailhand_core::domain::setup::{DELTA_RADIUS, DRIFT_MIN_TEMP, DRIVE_CURRENT, TABLE_RANGE, TAP_THRESHOLD};
 use sailhand_core::sources::PrinterStatus;
 use sailhand_core::sources::klipper::label as klipper_label;
 use sailhand_core::sources::klipper::tuning::TuningKey;
@@ -45,8 +44,6 @@ use std::rc::Rc;
 const LOCKED_TEXT: &str = "Locked during a print";
 const PENDING_TEXT: &str = "pending";
 const NAME_SEPARATOR: char = '/';
-/// The Eddy probe's table option (`probe_eddy_current.py` `_save_calibration`).
-const EDDY_TABLE: &str = "calibrate";
 /// Name of the babystep in a step line (the value of `SET_GCODE_OFFSET Z`).
 const BABYSTEP: &str = "babystep";
 const TRIGGERED: &str = "TRIGGERED";
@@ -105,7 +102,7 @@ impl SetupView {
         let now = Local::now();
         replace_rows(&self.helpers, helper_items(&helpers, status, results, &now));
         let open = helpers.iter().find(|helper| helper.id.key() == choice.helper);
-        let context = Context { setup, status, results, now: &now };
+        let context = Context { setup, status, pending: pending_steps(setup, status), results, now: &now };
         let (steps, values, targets) = match open {
             Some(helper) => (
                 step_items(helper, &choice.target, &context),
@@ -236,6 +233,8 @@ impl SetupView {
 struct Context<'a, Tz: TimeZone> {
     setup: &'a Setup,
     status: &'a PrinterStatus,
+    /// What waits for `SAVE_CONFIG`, by step.
+    pending: Vec<PendingStep>,
     results: &'a SetupResults,
     now: &'a DateTime<Tz>,
 }
@@ -384,20 +383,21 @@ where
             if step.id == StepId::FirstLayer {
                 return live_babystep_item(index, step, context);
             }
-            let stored = context.results.get(&result_key(helper, step.id, target));
-            let live = own_live_values(helper, step, target, context);
+            let key = result_key(helper, step.id, target);
+            let stored = context.results.get(&key);
+            let unnoticed = is_unnoticed(&waiting_values(&context.pending, context.results, &key), stored);
             SetupStepItem {
                 key: step.id.key().into(),
                 number: i32::try_from(index + 1).unwrap_or(i32::MAX),
                 title: step_title(step.id, context.setup).into(),
                 result: match stored {
-                    _ if differs(&live, stored) => PENDING_TEXT.to_owned(),
+                    _ if unnoticed => PENDING_TEXT.to_owned(),
                     Some(result) => result_text(step.id, result),
                     None => String::new(),
                 }
                 .into(),
                 time: stored
-                    .filter(|_| !differs(&live, stored))
+                    .filter(|_| !unnoticed)
                     .map(|result| format::short_moment(context.now, result.at))
                     .unwrap_or_default()
                     .into(),
@@ -407,15 +407,6 @@ where
             }
         })
         .collect()
-}
-
-/// The other step of Z height whose result lands in the same option.
-fn z_value_sibling(step: StepId) -> Option<StepId> {
-    match step {
-        StepId::PaperTest => Some(StepId::ApplyOffset),
-        StepId::ApplyOffset => Some(StepId::PaperTest),
-        _ => None,
-    }
 }
 
 /// The first layer keeps no result: its line shows the babystep while there is one.
@@ -600,88 +591,6 @@ fn twist_text(compensations: Option<&str>, axis: &str) -> Option<String> {
     compensations.map(|list| format!("{axis} · {} points", list.split(',').count()))
 }
 
-/// [`live_values`] without what the other Z height step found: the paper test and applying write the same option.
-fn own_live_values<Tz: TimeZone>(
-    helper: &Helper,
-    step: &Step,
-    target: &str,
-    context: &Context<Tz>,
-) -> Vec<(String, String)> {
-    let live = live_values(helper, step, target, context);
-    let sibling = z_value_sibling(step.id).and_then(|other| context.results.get(&result_key(helper, other, target)));
-    if sibling.is_some() && !differs(&live, sibling) { Vec::new() } else { live }
-}
-
-/// What the printer holds for `SAVE_CONFIG` now for this step, as (name, value); the values the step shows first.
-fn live_values<Tz: TimeZone>(
-    helper: &Helper,
-    step: &Step,
-    target: &str,
-    context: &Context<Tz>,
-) -> Vec<(String, String)> {
-    let pending = &context.status.calibration.pending;
-    let section_options = |matches: &dyn Fn(&str) -> bool| {
-        pending
-            .iter()
-            .find(|pending| matches(&pending.section))
-            .and_then(|pending| pending.options.clone())
-            .unwrap_or_default()
-    };
-    match step.id {
-        StepId::PaperTest => section_options(&|section| Z_OFFSET_SECTIONS.contains(&section)),
-        StepId::ApplyOffset => {
-            let mut values = section_options(&|section| Z_OFFSET_SECTIONS.contains(&section));
-            values.extend(applied_eddy_values(context.status));
-            values
-        }
-        StepId::DriveCurrent | StepId::ZHeights | StepId::TapThreshold => {
-            // An applied babystep waits in the same section but belongs to Z height.
-            let shifted = applied_eddy_values(context.status).iter().any(|(name, _)| name == TABLE_SHIFT);
-            let mut values = section_options(&|section| is_eddy_section(context.setup, section));
-            values.retain(|(option, _)| !(shifted && option == EDDY_TABLE));
-            eddy_step_values(step.id, &values)
-        }
-        StepId::Tune if helper.targets.iter().any(|candidate| candidate == target) => {
-            match PidTuning::of(context.status, target).and_then(|tuning| tuning.pending) {
-                Some(values) => vec![
-                    ("Kp".to_owned(), format!("{:.3}", values.kp)),
-                    ("Ki".to_owned(), format!("{:.3}", values.ki)),
-                    ("Kd".to_owned(), format!("{:.3}", values.kd)),
-                ],
-                None => Vec::new(),
-            }
-        }
-        _ => Vec::new(),
-    }
-}
-
-/// What an applied babystep left in the Eddy probe's section: the shift of its table, a new `tap_z_offset`.
-fn applied_eddy_values(status: &PrinterStatus) -> Vec<(String, String)> {
-    let Some(eddy) = status.calibration.eddy.as_ref() else { return Vec::new() };
-    let section = eddy.section();
-    let shift = eddy.table_shift.map(|shift| (TABLE_SHIFT.to_owned(), format!("{shift:.3}")));
-    let tap = status
-        .calibration
-        .pending
-        .iter()
-        .filter(|pending| pending.section.eq_ignore_ascii_case(&section))
-        .flat_map(|pending| pending.options.iter().flatten())
-        .find(|(option, _)| option == TAP_Z_OFFSET)
-        .cloned();
-    shift.into_iter().chain(tap).collect()
-}
-
-/// Whether the values waiting now are others than the result kept (or there is none): they came while Sailhand did
-/// not watch.
-fn differs(live: &[(String, String)], stored: Option<&StepResult>) -> bool {
-    let plain = |name: &str| name.to_ascii_lowercase().trim_start_matches("pid_").to_owned();
-    live.iter().any(|(name, value)| {
-        !stored.is_some_and(|result| {
-            result.values.iter().any(|(kept, old)| plain(kept) == plain(name) && old.trim() == value.trim())
-        })
-    })
-}
-
 /// The screws to list: Klipper's while it has them, else the stored ones with the time they were measured.
 fn screw_rows<Tz: TimeZone>(context: &Context<Tz>) -> (Vec<ScrewAdjustment>, String)
 where
@@ -751,13 +660,23 @@ where
             | StepId::DriveCurrent
             | StepId::ZHeights
             | StepId::TapThreshold
+            | StepId::Drift
             | StepId::MeasureMesh
+            | StepId::AxisTwist
+            | StepId::BedTilt
+            | StepId::DeltaCalibrate
+            | StepId::Calibrate
+            | StepId::PhaseCalibrate
     ) {
         return Vec::new();
     }
-    let mut values = own_live_values(helper, step, &choice.target, context);
+    if still_calibrating(step.id, context.status) {
+        return Vec::new();
+    }
+    let key = result_key(helper, step.id, &choice.target);
+    let mut values = waiting_values(&context.pending, context.results, &key);
     if values.is_empty() {
-        let stored = context.results.get(&result_key(helper, step.id, &choice.target));
+        let stored = context.results.get(&key);
         values = stored.map(|result| result.values.clone()).unwrap_or_default();
     }
     if values.is_empty() && matches!(step.id, StepId::PaperTest | StepId::ApplyOffset) {
@@ -768,7 +687,17 @@ where
         }
     }
     let config = |name: &str| config_value(context.setup, context.status, name);
-    values.iter().map(|(name, value)| item(name, value, &config(name))).collect()
+    let shown_name = |name: &str| if step.id == StepId::PhaseCalibrate { klipper_label(name) } else { name.to_owned() };
+    values.iter().map(|(name, value)| item(&shown_name(name), value, &config(name))).collect()
+}
+
+/// Whether Klipper waits in this step's calibration: values shown now would be those of the one before.
+fn still_calibrating(step: StepId, status: &PrinterStatus) -> bool {
+    match step {
+        StepId::Calibrate => status.calibration.load_cell_calibrating,
+        StepId::Drift => status.calibration.drift_running,
+        _ => false,
+    }
 }
 
 /// The rows of the steps of the hardware check, probe, load cell and endstop phase: what the last run found, by
@@ -888,7 +817,7 @@ mod tests {
     use super::*;
     use chrono::{FixedOffset, Utc};
     use sailhand_core::sources::klipper::{
-        CalibrationSetup, ExtruderConfig, Heater, PendingSection, PidValues, ProbeKind,
+        CalibrationSetup, ExtruderConfig, Heater, PendingSection, PidValues, ProbeKind, TwistAxis,
     };
 
     fn now() -> DateTime<FixedOffset> {
@@ -974,7 +903,13 @@ mod tests {
         let key = |helper, step| ResultKey { helper, step, target: None };
         let phases = [("stepper_z", "7/64"), ("stepper_z range", "6-8")];
         results.0.insert(key(HelperId::EndstopPhase, StepId::PhaseReport), result(at(12, 7), &phases));
-        let context = Context { setup: &setup, status: &status, results: &results, now: &now() };
+        let context = Context {
+            setup: &setup,
+            status: &status,
+            pending: pending_steps(&setup, &status),
+            results: &results,
+            now: &now(),
+        };
         let rows = |helper_id, step: &str| {
             let helper = the_helper(&setup, &status, helper_id);
             let choice = Choice { helper: helper_id.key().into(), step: step.into(), target: String::new() };
@@ -994,14 +929,26 @@ mod tests {
         let key = ResultKey { helper: HelperId::ZHeight, step: StepId::PaperTest, target: None };
         results.0.insert(key.clone(), result(at(12, 7), &[("z_offset", "0.550")]));
         let helper = the_helper(&setup, &status, HelperId::ZHeight);
-        let context = Context { setup: &setup, status: &status, results: &results, now: &now() };
+        let context = Context {
+            setup: &setup,
+            status: &status,
+            pending: pending_steps(&setup, &status),
+            results: &results,
+            now: &now(),
+        };
 
         let steps = step_items(&helper, "", &context);
 
         let paper = steps.iter().find(|step| step.key == "paper_test").unwrap();
         assert_eq!((paper.time.as_str(), paper.result.as_str()), ("12:43", "z_offset 0.550"));
         results.0.insert(key, result(at(12, 5), &[("z_offset", "0.550")]));
-        let context = Context { setup: &setup, status: &status, results: &results, now: &now() };
+        let context = Context {
+            setup: &setup,
+            status: &status,
+            pending: pending_steps(&setup, &status),
+            results: &results,
+            now: &now(),
+        };
         let steps = step_items(&helper, "", &context);
         assert_eq!(steps.iter().find(|step| step.key == "paper_test").unwrap().time.as_str(), "05.12.");
         assert_eq!(steps[0].time.as_str(), "", "a step without a result shows no time");
@@ -1012,7 +959,13 @@ mod tests {
         let status = heater_status(vec![pending_pid("23.104")]);
         let setup = Setup::default();
         let results = SetupResults::default();
-        let context = Context { setup: &setup, status: &status, results: &results, now: &now() };
+        let context = Context {
+            setup: &setup,
+            status: &status,
+            pending: pending_steps(&setup, &status),
+            results: &results,
+            now: &now(),
+        };
         let helper = the_helper(&setup, &status, HelperId::Heaters);
         let choice = Choice { helper: "heaters".into(), step: "tune".into(), target: "extruder".into() };
 
@@ -1034,11 +987,23 @@ mod tests {
         let key = ResultKey { helper: HelperId::Heaters, step: StepId::Tune, target: Some("extruder".into()) };
         results.0.insert(key.clone(), result(at(12, 5), &[("pid_Kp", "22.000")]));
         let helper = the_helper(&setup, &status, HelperId::Heaters);
-        let context = Context { setup: &setup, status: &status, results: &results, now: &now() };
+        let context = Context {
+            setup: &setup,
+            status: &status,
+            pending: pending_steps(&setup, &status),
+            results: &results,
+            now: &now(),
+        };
         assert_eq!(step_items(&helper, "extruder", &context)[0].result.as_str(), PENDING_TEXT);
         let same = [("pid_Kp", "23.104"), ("pid_Ki", "1.152"), ("pid_Kd", "115.840")];
         results.0.insert(key, result(at(12, 5), &same));
-        let context = Context { setup: &setup, status: &status, results: &results, now: &now() };
+        let context = Context {
+            setup: &setup,
+            status: &status,
+            pending: pending_steps(&setup, &status),
+            results: &results,
+            now: &now(),
+        };
         assert_eq!(step_items(&helper, "extruder", &context)[0].result.as_str(), "Kp 23.104");
     }
 
@@ -1050,7 +1015,13 @@ mod tests {
         let helper = the_helper(&setup, &status, HelperId::ZHeight);
         let choice = Choice { helper: "z_height".into(), step: "paper_test".into(), target: String::new() };
         let row = |status: &PrinterStatus| {
-            let context = Context { setup: &setup, status, results: &results, now: &now() };
+            let context = Context {
+                setup: &setup,
+                status,
+                pending: pending_steps(&setup, status),
+                results: &results,
+                now: &now(),
+            };
             let values = value_items(&helper, &choice, &context);
             (values[0].result.to_string(), values[0].config.to_string())
         };
@@ -1072,7 +1043,13 @@ mod tests {
         let helper = the_helper(&setup, &status, HelperId::ZHeight);
         let choice = Choice { helper: "z_height".into(), step: "apply_offset".into(), target: String::new() };
         let rows = |status: &PrinterStatus| {
-            let context = Context { setup: &setup, status, results: &results, now: &now() };
+            let context = Context {
+                setup: &setup,
+                status,
+                pending: pending_steps(&setup, status),
+                results: &results,
+                now: &now(),
+            };
             let values = value_items(&helper, &choice, &context);
             values.iter().map(|value| format!("{} {} {}", value.name, value.result, value.config)).collect::<Vec<_>>()
         };
@@ -1093,10 +1070,147 @@ mod tests {
         let paper = ResultKey { helper: HelperId::ZHeight, step: StepId::PaperTest, target: None };
         results.0.insert(paper, result(at(12, 7), &[("z_offset", "1.800")]));
         let helper = the_helper(&setup, &status, HelperId::ZHeight);
-        let context = Context { setup: &setup, status: &status, results: &results, now: &now() };
+        let context = Context {
+            setup: &setup,
+            status: &status,
+            pending: pending_steps(&setup, &status),
+            results: &results,
+            now: &now(),
+        };
         let steps = step_items(&helper, "", &context);
         let line = |key: &str| steps.iter().find(|step| step.key == key).unwrap().result.to_string();
         assert_eq!((line("paper_test").as_str(), line("apply_offset").as_str()), ("z_offset 1.800", ""));
+    }
+
+    fn waiting(section: &str, options: &[(&str, &str)]) -> PendingSection {
+        let options = options.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect();
+        PendingSection { section: section.into(), options: Some(options) }
+    }
+
+    /// The line of a step and the names of its values, with `pending` waiting and nothing noticed by Sailhand.
+    fn unwatched(setup: &Setup, pending: PendingSection, id: HelperId, step: StepId) -> (String, Vec<String>) {
+        let mut status = PrinterStatus::default();
+        status.calibration.pending = vec![pending];
+        let results = SetupResults::default();
+        let context =
+            Context { setup, status: &status, pending: pending_steps(setup, &status), results: &results, now: &now() };
+        let helper = the_helper(setup, &status, id);
+        assert!(helper.pending, "{id:?} has something to save");
+        let target = helper.targets.first().cloned().unwrap_or_default();
+        let line = step_items(&helper, &target, &context).into_iter().find(|item| item.key == step.key()).unwrap();
+        let choice = Choice { helper: id.key().into(), step: step.key().into(), target };
+        let names = value_items(&helper, &choice, &context).iter().map(|value| value.name.to_string()).collect();
+        (line.result.to_string(), names)
+    }
+
+    #[test]
+    fn a_calibration_made_elsewhere_shows_at_its_step() {
+        let calibration = CalibrationSetup {
+            bed_mesh: true,
+            bed_tilt: true,
+            delta_calibrate: true,
+            endstop_phase: true,
+            axis_twist: vec![TwistAxis::X],
+            ..CalibrationSetup::default()
+        };
+        let setup = Setup {
+            probe: true,
+            eddy_probe: Some("btt".into()),
+            eddy_drift: true,
+            known_commands: ["TEMPERATURE_PROBE_CALIBRATE".to_owned()].into(),
+            load_cells: vec!["load_cell".into()],
+            resonance_tester: true,
+            calibration,
+            ..Setup::default()
+        };
+        let cell = [("counts_per_gram", "73.0"), ("reference_tare_counts", "-598")];
+        let shaper = [("shaper_type_x", "mzv"), ("shaper_freq_x", "53.8")];
+        let drift = [("drift_calibration", "1, 2, 3"), ("drift_calibration_min_temp", "31.5")];
+        let cases: [(PendingSection, HelperId, StepId, &[&str]); 7] = [
+            (
+                waiting("load_cell", &cell),
+                HelperId::LoadCell,
+                StepId::Calibrate,
+                &["counts_per_gram", "reference_tare_counts"],
+            ),
+            (
+                waiting("axis_twist_compensation", &[("z_compensations", "0.01, 0")]),
+                HelperId::BedMesh,
+                StepId::AxisTwist,
+                &["z_compensations"],
+            ),
+            (
+                waiting("temperature_probe btt", &drift),
+                HelperId::EddyProbe,
+                StepId::Drift,
+                &["drift_calibration_min_temp"],
+            ),
+            (waiting("bed_tilt", &[("x_adjust", "0.1")]), HelperId::Leveling, StepId::BedTilt, &["x_adjust"]),
+            (
+                waiting("printer", &[("delta_radius", "174.25")]),
+                HelperId::Leveling,
+                StepId::DeltaCalibrate,
+                &["delta_radius"],
+            ),
+            (
+                waiting("endstop_phase stepper_z", &[("trigger_phase", "7/64")]),
+                HelperId::EndstopPhase,
+                StepId::PhaseCalibrate,
+                &["Stepper Z"],
+            ),
+            // Its values come with the step's detail, which the core works out.
+            (waiting("input_shaper", &shaper), HelperId::Resonances, StepId::Shaper, &[]),
+        ];
+        for (pending, helper, step, names) in cases {
+            let (line, shown) = unwatched(&setup, pending, helper, step);
+            assert_eq!((line.as_str(), shown), (PENDING_TEXT, names.iter().map(|name| (*name).to_owned()).collect()));
+        }
+    }
+
+    #[test]
+    fn a_load_cells_calibration_is_no_value_of_the_paper_test() {
+        let setup = Setup {
+            probe: true,
+            probe_kind: Some(ProbeKind::LoadCell),
+            load_cells: vec!["load_cell_probe".into()],
+            ..Setup::default()
+        };
+        let mut status = PrinterStatus::default();
+        let options = [("counts_per_gram", "73.0"), ("reference_tare_counts", "-598")];
+        status.calibration.pending = vec![waiting("load_cell_probe", &options)];
+        let results = SetupResults::default();
+        let context = Context {
+            setup: &setup,
+            status: &status,
+            pending: pending_steps(&setup, &status),
+            results: &results,
+            now: &now(),
+        };
+        let helper = the_helper(&setup, &status, HelperId::ZHeight);
+        for (index, step) in step_items(&helper, "", &context).iter().enumerate() {
+            assert_eq!(step.result.as_str(), "", "step {index} {}", step.key);
+        }
+        let choice = Choice { helper: "z_height".into(), step: "paper_test".into(), target: String::new() };
+        assert_eq!(value_items(&helper, &choice, &context).len(), 0);
+    }
+
+    #[test]
+    fn a_calibration_that_still_waits_shows_no_values_of_the_one_before() {
+        let setup = Setup { load_cells: vec!["load_cell".into()], ..Setup::default() };
+        let mut results = SetupResults::default();
+        let key = ResultKey { helper: HelperId::LoadCell, step: StepId::Calibrate, target: Some("load_cell".into()) };
+        results.0.insert(key, result(at(12, 7), &[("counts_per_gram", "73.0")]));
+        let mut status = PrinterStatus::default();
+        let rows = |status: &PrinterStatus| {
+            let pending = pending_steps(&setup, status);
+            let context = Context { setup: &setup, status, pending, results: &results, now: &now() };
+            let helper = the_helper(&setup, status, HelperId::LoadCell);
+            let choice = Choice { helper: "load_cell".into(), step: "calibrate".into(), target: "load_cell".into() };
+            value_items(&helper, &choice, &context).len()
+        };
+        assert_eq!(rows(&status), 1);
+        status.calibration.load_cell_calibrating = true;
+        assert_eq!(rows(&status), 0);
     }
 
     #[test]
@@ -1106,7 +1220,13 @@ mod tests {
         let results = SetupResults::default();
         let helper = the_helper(&setup, &status, HelperId::ZHeight);
         let line = |status: &PrinterStatus| {
-            let context = Context { setup: &setup, status, results: &results, now: &now() };
+            let context = Context {
+                setup: &setup,
+                status,
+                pending: pending_steps(&setup, status),
+                results: &results,
+                now: &now(),
+            };
             step_items(&helper, "", &context).into_iter().find(|step| step.key == "first_layer").unwrap().result
         };
         assert_eq!(line(&status).as_str(), "");
@@ -1123,7 +1243,13 @@ mod tests {
             ResultKey { helper: HelperId::Leveling, step: StepId::MeasureScrews, target: None },
             result(at(12, 7), &[("back left", "base"), ("front left", "CW 00:18")]),
         );
-        let context = Context { setup: &setup, status: &status, results: &results, now: &now() };
+        let context = Context {
+            setup: &setup,
+            status: &status,
+            pending: pending_steps(&setup, &status),
+            results: &results,
+            now: &now(),
+        };
 
         let (screws, measured) = screw_rows(&context);
 

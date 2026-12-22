@@ -288,11 +288,12 @@ component StepRunBar inherits Rectangle {
     }
 }
 
-// The run bar and, while there is one, Klipper's answer under it; a step that took a result shows the bar only.
+// The run bar and, where the step asks for it, Klipper's answer under it.
 component StepRun inherits VerticalLayout {
+    in property <bool> with-answer;
     spacing: Theme.spacing;
     StepRunBar { }
-    if Printer.setup-answer.length > 0: StepAnswer { }
+    if root.with-answer: StepAnswer { }
 }
 
 // A button the core adds to a step; where the core asks first, the question comes before the action.
@@ -365,6 +366,17 @@ export component StepPanel inherits Rectangle {
     // run shows there only when it failed.
     property <bool> table-replaces-output: root.step.key == "probe_offset" && Printer.setup-values.length > 0
         && Printer.setup-run.state != MacroRunState.failed;
+    // A step without entry fields shows its last run or its values, never both: the answer box would shrink to two
+    // lines. While it runs Klipper's answer, then the values, or the answer where there are none; after a failure the
+    // error alone, as older values below it would look like its result.
+    property <bool> run-shown: root.step.key != "tune" && Printer.setup-inputs.length == 0
+        && Printer.setup-run.state != MacroRunState.none && !root.table-replaces-output;
+    property <bool> values-shown: Printer.setup-values.length > 0 && root.step.key != "tune"
+        // Nothing to compare at the first layer; the babystep column needs the height.
+        && root.step.key != "first_layer"
+        && (!root.run-shown || root.step.key == "probe_offset" || Printer.setup-run.state == MacroRunState.done);
+    property <bool> answer-shown: root.run-shown && !root.values-shown && Printer.setup-answer.length > 0
+        && Printer.setup-run.state != MacroRunState.failed;
     // All buttons of a step stand in one grid: the core's (the adaptive mesh is no cell, it lives in the Measure button of
     // its step, the only one where the core offers it), then the step's own.
     property <int> core-count: root.step.key == "measure_mesh" ? 0 : Printer.setup-actions.length;
@@ -417,7 +429,10 @@ export component StepPanel inherits Rectangle {
                 }
                 if Printer.setup-inputs.length > 1 || Printer.setup-answer.length == 0: Rectangle { horizontal-stretch: 1; }
             }
-            if root.step.key != "tune" && Printer.setup-inputs.length == 0 && Printer.setup-run.state != MacroRunState.none && !root.table-replaces-output: StepRun { }
+            if root.run-shown: StepRun {
+                with-answer: root.answer-shown;
+                vertical-stretch: root.answer-shown ? 1 : 0;
+            }
             if root.step.key == "measure_screws": ScrewResults { vertical-stretch: 1; }
             if root.step.key == "measure_mesh" && Printer.bed-mesh-map.shown: MeshMapTile { }
             if root.step.key == "mesh_profiles": MeshProfilesTile { }
@@ -514,11 +529,10 @@ export component StepPanel inherits Rectangle {
                     font-weight: 600;
                 }
             }
-            if root.step.key != "tune" && root.step.key != "measure_screws": Rectangle { vertical-stretch: 1; }
+            if root.step.key != "tune" && root.step.key != "measure_screws" && !root.answer-shown: Rectangle { vertical-stretch: 1; }
         }
 
-        // Nothing to compare at the first layer; the babystep column needs the height.
-        if Printer.setup-values.length > 0 && root.step.key != "tune" && root.step.key != "first_layer": ScrollValueTable {
+        if root.values-shown: ScrollValueTable {
             min-rows: root.table-replaces-output ? 2 : 1;
         }
         // Our own PID_CALIBRATE has not been answered: Klipper is busy.

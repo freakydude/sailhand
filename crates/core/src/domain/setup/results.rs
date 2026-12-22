@@ -1,12 +1,9 @@
 //! The last result of each setup step, noticed from changes in the printer status.
 
-use super::catalog::{
-    AXIS_TWIST_SECTION, BED_TILT_SECTION, DELTA_RADIUS, DELTA_STEPPERS, ENDSTOP_PHASE_PREFIX, HelperId,
-    LOAD_CELL_OPTIONS, PRINTER_SECTION, StepId, TAP_Z_OFFSET, Z_OFFSET_SECTIONS, is_drift_section, is_eddy_section,
-};
-use crate::domain::pid_tuning::pending_values;
+use super::catalog::{HelperId, StepId};
+use super::pending::{PendingStep, mesh_values, pending_steps};
 use crate::sources::PrinterStatus;
-use crate::sources::klipper::{CalibrationMode, PendingSection, ScrewAdjustment, Setup, table_span};
+use crate::sources::klipper::{CalibrationMode, ScrewAdjustment, Setup};
 use std::collections::BTreeMap;
 
 /// Which step of which helper a result belongs to; `target` is the heater (or later extruder, tool) it was found for.
@@ -51,39 +48,13 @@ impl SetupResults {
     }
 }
 
-/// The sections a paper test leaves its value in: `z_offset` of a probe, else `position_endstop` of the Z stepper.
-/// The options `PID_CALIBRATE` sets, spelled as Klipper reports them (`pid_calibrate.py` l.51-56).
-const PID_OPTIONS: [&str; 3] = ["pid_Kp", "pid_Ki", "pid_Kd"];
 /// Value of the screw the others are measured against; the key stays the screw's name, so no name gets lost.
 const BASE_SCREW: &str = "base";
 /// How Klipper reports the direction of a screw; stored in front of its turns.
 const CLOCKWISE: &str = "CW";
 const COUNTER_CLOCKWISE: &str = "CCW";
-/// A measurement saves its mesh for `SAVE_CONFIG` in `[bed_mesh <profile>]` (klippy `bed_mesh.py` `probe_finalize`,
-/// `save_profile`); loading a profile saves nothing.
-const MESH_SECTION: &str = "bed_mesh";
 /// Name of a mesh Klipper does not save, an adaptive one (`bed_mesh.py` `ZMesh`).
 const UNSAVED_MESH_PREFIX: &str = "adaptive-";
-const MESH_PROFILE: &str = "profile";
-/// Highest minus lowest point of the mesh in mm.
-const MESH_RANGE: &str = "range";
-const MESH_RANGE_DECIMALS: usize = 3;
-/// The option `ENDSTOP_PHASE_CALIBRATE STEPPER=` leaves for `SAVE_CONFIG` (`endstop_phase.py` l.183-187).
-const TRIGGER_PHASE: &str = "trigger_phase";
-/// The value of an applied babystep that shifted the Eddy probe's table: the babystep, as no single option shows it.
-pub const TABLE_SHIFT: &str = "babystep";
-/// The option of the Eddy probe's table (`probe_eddy_current.py` `_save_calibration`).
-const EDDY_TABLE: &str = "calibrate";
-/// The Eddy options of the other steps (`ldc1612.py` l.68-73, `probe_eddy_current.py` l.433-437).
-pub const DRIVE_CURRENT: &str = "reg_drive_current";
-pub const TAP_THRESHOLD: &str = "tap_threshold";
-/// What a Z heights result keeps of the table.
-pub const TABLE_POINTS: &str = "points";
-pub const TABLE_RANGE: &str = "range";
-/// The options of a drift calibration (`temperature_probe.py` l.649-650).
-const DRIFT_TABLE: &str = "drift_calibration";
-pub const DRIFT_MIN_TEMP: &str = "drift_calibration_min_temp";
-const TABLE_SHIFT_DECIMALS: usize = 3;
 const LEVEL_APPLIED: &str = "applied";
 const YES: &str = "yes";
 
@@ -97,9 +68,9 @@ pub struct ResultWatcher {
 impl ResultWatcher {
     /// The results that differ from the previous status; `now` is the time they get, in Unix seconds.
     pub fn observe(&mut self, setup: &Setup, status: &PrinterStatus, now: i64) -> Vec<(ResultKey, StepResult)> {
-        let current = Observed::of(status);
+        let current = Observed::of(setup, status);
         let results = match &self.baseline {
-            Some(previous) => new_results(previous, &current, setup, status, now),
+            Some(previous) => new_results(previous, &current, now),
             None => Vec::new(),
         };
         self.baseline = Some(current);
@@ -114,52 +85,40 @@ impl ResultWatcher {
 
 /// The part of a status that results come from.
 struct Observed {
-    pending: Vec<PendingSection>,
+    pending: Vec<PendingStep>,
     screws: Vec<ScrewAdjustment>,
     mesh: Option<MeshSummary>,
     leveling_applied: Option<bool>,
     /// Klipper waits in `manual_probe`: a Z value that appears now or right after comes from that paper test.
     manual_probe: bool,
-    /// See [`crate::sources::klipper::EddyProbe::table_shift`].
-    table_shift: Option<f64>,
 }
 
 #[derive(PartialEq)]
 struct MeshSummary {
     profile: String,
-    range: f64,
+    values: Vec<(String, String)>,
 }
 
 impl Observed {
-    fn of(status: &PrinterStatus) -> Self {
+    fn of(setup: &Setup, status: &PrinterStatus) -> Self {
         let calibration = &status.calibration;
-        let mesh = calibration.bed_mesh.as_ref().and_then(|state| {
-            let range = state.mesh.as_ref()?.range()?;
-            Some(MeshSummary { profile: state.active.clone(), range })
-        });
         Self {
-            pending: calibration.pending.clone(),
+            pending: pending_steps(setup, status),
             screws: calibration.screws.clone(),
-            mesh,
+            mesh: mesh_values(status).map(|(profile, values)| MeshSummary { profile: profile.to_owned(), values }),
             leveling_applied: status.leveling_applied,
             manual_probe: matches!(calibration.mode, Some(CalibrationMode::ManualProbe { .. })),
-            table_shift: calibration.eddy.as_ref().and_then(|eddy| eddy.table_shift),
         }
     }
 
-    fn options_of(&self, section: &str) -> Option<&Vec<(String, String)>> {
-        self.pending.iter().find(|pending| pending.section == section)?.options.as_ref()
+    /// What waits for `SAVE_CONFIG` now and did not in `previous`.
+    fn new_pending<'a>(&'a self, previous: &'a Self) -> impl Iterator<Item = &'a PendingStep> {
+        self.pending.iter().filter(|step| step.is_new_since(&previous.pending))
     }
 }
 
-fn new_results(
-    previous: &Observed,
-    current: &Observed,
-    setup: &Setup,
-    status: &PrinterStatus,
-    now: i64,
-) -> Vec<(ResultKey, StepResult)> {
-    let mut results = pending_results(previous, current, setup, status, now);
+fn new_results(previous: &Observed, current: &Observed, now: i64) -> Vec<(ResultKey, StepResult)> {
+    let mut results = pending_results(previous, current, now);
     results.extend(screws_result(previous, current, now));
     results.extend(mesh_result(previous, current, now));
     results.extend(level_result(previous, current, now));
@@ -177,187 +136,22 @@ fn result(
     (ResultKey { helper, step, target }, StepResult { at, section, values })
 }
 
-/// New or changed pending sections of a paper test, an applied babystep, an Eddy calibration, a PID tuning, a load
-/// cell's calibration, the bed tilt, the delta values or an endstop phase; other sections are none.
-fn pending_results(
-    previous: &Observed,
-    current: &Observed,
-    setup: &Setup,
-    status: &PrinterStatus,
-    now: i64,
-) -> Vec<(ResultKey, StepResult)> {
-    let mut results = Vec::new();
-    for pending in &current.pending {
-        let Some(options) = pending.options.as_ref() else { continue };
-        let section = pending.section.as_str();
-        let previous_options = previous.options_of(section);
-        if previous_options == Some(options) {
-            continue;
-        }
-        let owned = Some(section.to_owned());
-        let rest;
-        let options: &[(String, String)] = if setup.load_cells.iter().any(|cell| cell == section) {
-            // The load cell probe's section holds the paper test's `z_offset` beside the load cell's calibration.
-            let (cell, others) = split_load_cell(options);
-            let (previous_cell, previous_others) = split_load_cell(previous_options.map_or(&[], Vec::as_slice));
-            if !cell.is_empty() && cell != previous_cell {
-                let target = Some(section.to_owned());
-                results.push(result(HelperId::LoadCell, StepId::Calibrate, target, now, owned.clone(), cell));
-            }
-            if others.is_empty() || others == previous_others {
-                continue;
-            }
-            rest = others;
-            &rest
-        } else {
-            options
-        };
-        if Z_OFFSET_SECTIONS.contains(&section) {
-            // Klipper's `Z_OFFSET_APPLY_*` writes the same option as the paper test; only the mode tells them apart.
-            let step =
-                if previous.manual_probe || current.manual_probe { StepId::PaperTest } else { StepId::ApplyOffset };
-            results.push(result(HelperId::ZHeight, step, None, now, owned, options.to_vec()));
-        } else if is_drift_section(setup, section) {
-            results.extend(drift_result(options, section, now));
-        } else if section == AXIS_TWIST_SECTION {
-            results.push(result(HelperId::BedMesh, StepId::AxisTwist, None, now, owned, options.to_vec()));
-        } else if is_eddy_section(setup, section) {
-            results.extend(eddy_results(previous_options, options, current.table_shift, now, section));
-        } else if section == BED_TILT_SECTION {
-            results.push(result(HelperId::Leveling, StepId::BedTilt, None, now, owned, options.to_vec()));
-        } else if section == PRINTER_SECTION && options.iter().any(|(option, _)| option == DELTA_RADIUS) {
-            let values = delta_values(options, current);
-            results.push(result(HelperId::Leveling, StepId::DeltaCalibrate, None, now, owned, values));
-        } else if section.starts_with(ENDSTOP_PHASE_PREFIX) {
-            let kept = kept_phases(current);
-            results.push(result(HelperId::EndstopPhase, StepId::PhaseCalibrate, None, now, owned, kept));
-        } else if pending_values(status, section).is_some() {
-            let target = Some(section.to_owned());
-            results.push(result(HelperId::Heaters, StepId::Tune, target, now, owned, pid_options(options)));
-        }
-    }
-    results
-}
-
-type Options = Vec<(String, String)>;
-
-/// A load cell's section split into what its calibration left and the rest.
-fn split_load_cell(options: &[(String, String)]) -> (Options, Options) {
-    options.iter().cloned().partition(|(option, _)| LOAD_CELL_OPTIONS.contains(&option.as_str()))
-}
-
-/// Each stepper whose phase waits for `SAVE_CONFIG`, with that phase: one step keeps any number of them, each in its
-/// own `[endstop_phase <stepper>]` (`endstop_phase.py` l.183-187).
-fn kept_phases(current: &Observed) -> Vec<(String, String)> {
-    let phase_of = |options: &Vec<(String, String)>| {
-        options.iter().find(|(option, _)| option == TRIGGER_PHASE).map(|(_, phase)| phase.clone())
-    };
+/// What newly waits for `SAVE_CONFIG`, as the result of the step that found it.
+fn pending_results(previous: &Observed, current: &Observed, now: i64) -> Vec<(ResultKey, StepResult)> {
+    let paper_test = previous.manual_probe || current.manual_probe;
+    let z_step = if paper_test { StepId::PaperTest } else { StepId::ApplyOffset };
     current
-        .pending
-        .iter()
-        .filter_map(|pending| {
-            let stepper = pending.section.strip_prefix(ENDSTOP_PHASE_PREFIX)?;
-            Some((stepper.to_owned(), phase_of(pending.options.as_ref()?)?))
+        .new_pending(previous)
+        .filter(|found| match found.key.step {
+            // Noticed elsewhere: with the active mesh (`mesh_result`), and after the run with the `max_accel` that only
+            // Klipper's answer holds (`resonance::shaper_result`).
+            StepId::MeasureMesh | StepId::Shaper => false,
+            step => !found.is_shared_z_value() || step == z_step,
         })
-        .collect()
-}
-
-/// `delta_radius` and each tower's values as `stepper_a.angle`; the towers wait beside `[printer]`
-/// (`kinematics/delta.py` l.220-228).
-fn delta_values(printer: &[(String, String)], current: &Observed) -> Vec<(String, String)> {
-    let mut values: Vec<(String, String)> =
-        printer.iter().filter(|(option, _)| option == DELTA_RADIUS).cloned().collect();
-    for stepper in DELTA_STEPPERS {
-        let options = current.options_of(stepper).into_iter().flatten();
-        values.extend(options.map(|(option, value)| (format!("{stepper}.{option}"), value.clone())));
-    }
-    values
-}
-
-/// The Eddy probe's section changed: an applied babystep (shifted table, new `tap_z_offset`) belongs to Z height,
-/// the rest to the Eddy probe's own calibration.
-fn eddy_results(
-    previous: Option<&Vec<(String, String)>>,
-    options: &[(String, String)],
-    table_shift: Option<f64>,
-    now: i64,
-    section: &str,
-) -> Vec<(ResultKey, StepResult)> {
-    let changed = |name: &str| {
-        let value = |options: &[(String, String)]| options.iter().find(|(option, _)| option == name).cloned();
-        value(options).is_some() && value(options) != previous.and_then(|previous| value(previous))
-    };
-    // A result holds everything a babystep left waiting, so the next one does not drop the earlier.
-    let mut applied: Vec<(String, String)> = table_shift
-        .map(|shift| (TABLE_SHIFT.to_owned(), format!("{shift:.TABLE_SHIFT_DECIMALS$}")))
-        .into_iter()
-        .collect();
-    applied.extend(options.iter().filter(|(option, _)| option == TAP_Z_OFFSET).cloned());
-    let applied_changed = (table_shift.is_some() && changed(EDDY_TABLE)) || changed(TAP_Z_OFFSET);
-    let own: Vec<(String, String)> = options
-        .iter()
-        .filter(|(option, _)| option != TAP_Z_OFFSET && !(option == EDDY_TABLE && table_shift.is_some()))
-        .cloned()
-        .collect();
-    let owned = Some(section.to_owned());
-    let mut results = Vec::new();
-    if applied_changed {
-        results.push(result(HelperId::ZHeight, StepId::ApplyOffset, None, now, owned.clone(), applied));
-    }
-    for step in [StepId::DriveCurrent, StepId::ZHeights, StepId::TapThreshold] {
-        let mine: Vec<&(String, String)> = own.iter().filter(|(option, _)| eddy_step_of(option) == step).collect();
-        if mine.iter().any(|(option, _)| changed(option)) {
-            let values = mine.into_iter().flat_map(|(option, value)| eddy_values(option, value)).collect();
-            results.push(result(HelperId::EddyProbe, step, None, now, owned.clone(), values));
-        }
-    }
-    results
-}
-
-/// The step of the Eddy probe that writes `option` (`ldc1612.py` l.68-73, `probe_eddy_current.py` l.132, l.433-437).
-fn eddy_step_of(option: &str) -> StepId {
-    match option {
-        DRIVE_CURRENT => StepId::DriveCurrent,
-        TAP_THRESHOLD => StepId::TapThreshold,
-        _ => StepId::ZHeights,
-    }
-}
-
-/// What a result keeps of an option: the Z heights table only as its count and span, never the whole table.
-fn eddy_values(option: &str, value: &str) -> Vec<(String, String)> {
-    if option != EDDY_TABLE {
-        return vec![(option.to_owned(), value.to_owned())];
-    }
-    table_span(value).map_or_else(Vec::new, |(points, lowest, highest)| {
-        vec![
-            (TABLE_POINTS.to_owned(), points.to_string()),
-            (TABLE_RANGE.to_owned(), format!("{lowest:.TABLE_SHIFT_DECIMALS$}-{highest:.TABLE_SHIFT_DECIMALS$}")),
-        ]
-    })
-}
-
-/// What `step` of the Eddy probe shows of the probe's options: its own, the table only as count and span.
-pub fn eddy_step_values(step: StepId, options: &[(String, String)]) -> Vec<(String, String)> {
-    options
-        .iter()
-        .filter(|(option, _)| option != TAP_Z_OFFSET && eddy_step_of(option) == step)
-        .flat_map(|(option, value)| eddy_values(option, value))
-        .collect()
-}
-
-/// A finished drift calibration of the Eddy probe (`temperature_probe.py` l.649-650): the lowest temperature it covers.
-fn drift_result(options: &[(String, String)], section: &str, now: i64) -> Option<(ResultKey, StepResult)> {
-    options.iter().any(|(option, _)| option == DRIFT_TABLE).then(|| {
-        let values = options.iter().filter(|(option, _)| option == DRIFT_MIN_TEMP).cloned().collect();
-        result(HelperId::EddyProbe, StepId::Drift, None, now, Some(section.to_owned()), values)
-    })
-}
-
-/// Kp, Ki and Kd in this order, with the names and values as Klipper reports them.
-fn pid_options(options: &[(String, String)]) -> Vec<(String, String)> {
-    PID_OPTIONS
-        .iter()
-        .filter_map(|wanted| options.iter().find(|(name, _)| name.eq_ignore_ascii_case(wanted)).cloned())
+        .map(|found| {
+            let section = Some(found.section.clone());
+            (found.key.clone(), StepResult { at: now, section, values: found.values.clone() })
+        })
         .collect()
 }
 
@@ -379,18 +173,11 @@ fn screws_result(previous: &Observed, current: &Observed, now: i64) -> Option<(R
 
 fn mesh_result(previous: &Observed, current: &Observed, now: i64) -> Option<(ResultKey, StepResult)> {
     let mesh = current.mesh.as_ref()?;
-    let section = format!("{MESH_SECTION} {}", mesh.profile);
-    let saved = current.options_of(&section);
-    let probed = saved.is_some() && saved != previous.options_of(&section);
+    // Only the waiting section of the active mesh has values.
+    let probed =
+        current.new_pending(previous).any(|found| found.key.step == StepId::MeasureMesh && !found.values.is_empty());
     let unsaved = mesh.profile.starts_with(UNSAVED_MESH_PREFIX) && previous.mesh.as_ref() != Some(mesh);
-    if !probed && !unsaved {
-        return None;
-    }
-    let values = vec![
-        (MESH_PROFILE.to_owned(), mesh.profile.clone()),
-        (MESH_RANGE.to_owned(), format!("{:.MESH_RANGE_DECIMALS$}", mesh.range)),
-    ];
-    Some(result(HelperId::BedMesh, StepId::MeasureMesh, None, now, None, values))
+    (probed || unsaved).then(|| result(HelperId::BedMesh, StepId::MeasureMesh, None, now, None, mesh.values.clone()))
 }
 
 fn level_result(previous: &Observed, current: &Observed, now: i64) -> Option<(ResultKey, StepResult)> {
@@ -420,7 +207,7 @@ pub fn stored_screws(result: &StepResult) -> Vec<ScrewAdjustment> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sources::klipper::{BedMesh, BedMeshState, CalibrationMode, MeshPoint};
+    use crate::sources::klipper::{BedMesh, BedMeshState, CalibrationMode, MeshPoint, PendingSection};
 
     fn pending(section: &str, options: &[(&str, &str)]) -> PendingSection {
         let options = options.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect();
@@ -627,7 +414,7 @@ mod tests {
     fn a_pending_twist_compensation_is_an_axis_twist_result() {
         let setup = Setup::default();
         let mut watcher = watching(&setup, &with_pending(Vec::new()));
-        let twist = with_pending(vec![pending(AXIS_TWIST_SECTION, &[("z_compensations", "0.01, 0, -0.01")])]);
+        let twist = with_pending(vec![pending("axis_twist_compensation", &[("z_compensations", "0.01, 0, -0.01")])]);
         let found = watcher.observe(&setup, &twist, 5);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].0, key(HelperId::BedMesh, StepId::AxisTwist, None));
