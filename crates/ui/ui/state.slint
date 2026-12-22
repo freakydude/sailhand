@@ -1042,6 +1042,9 @@ export global Dialogs {
     out property <int> mode-dismissals;
     // The dialog that switches Klipper's own filament sensors (Extruder tab).
     in-out property <bool> filament-sensors-open;
+    // The parameter form of a macro and the choice of target of a setup helper (Actions page, over its tabs).
+    in-out property <bool> macro-form-open;
+    in-out property <bool> setup-targets-open;
 
     // A tap on the status bar or the navigation: every dialog closes like a cancel, the message list too, and a
     // calibration mode's dialog leaves the mode (Frank, 2026-10-28).
@@ -1059,6 +1062,8 @@ export global Dialogs {
         SpoolPicker.open = false;
         UpdateDialog.open = false;
         self.filament-sensors-open = false;
+        self.macro-form-open = false;
+        self.setup-targets-open = false;
         MmuDialogs.gate-row = -1;
         MmuDialogs.bypass-open = false;
         MmuDialogs.endless-spool-open = false;

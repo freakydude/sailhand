@@ -71,6 +71,10 @@ pub(super) fn heat_tabs(session: &mut Session) -> Result<(), String> {
     Ok(())
 }
 
+/// Fixed taps in the 800x480 layout: the target button of the Heaters helper (top right) and the ✕ of its dialog.
+const TARGET_BUTTON: (f32, f32) = (672.0, 144.0);
+const TARGETS_CLOSE: (f32, f32) = (618.0, 194.0);
+
 /// The Heaters helper with the nozzle: the start, `PID_CALIBRATE` running (the status bar names it, the helper shows its own
 /// note), and the result Klipper keeps for `SAVE_CONFIG`. The tuning is short at 60 °C in the fake.
 fn pid_tuning(session: &mut Session) -> Result<(), String> {
@@ -81,6 +85,9 @@ fn pid_tuning(session: &mut Session) -> Result<(), String> {
     session.open_setup("heaters/tune/extruder");
     session.pump(Duration::from_secs(1));
     session.capture("setup-heaters-start")?;
+    if session.has_reference_layout() {
+        session.capture_dialog_by_taps(TARGET_BUTTON, "setup-targets", TARGETS_CLOSE)?;
+    }
     session.service.send(Command::PidCalibrate { heater: "extruder".into(), target: TARGET });
     session.wait_for("the status bar to name the tuning", NAMED_WITHIN, |session| {
         session.window.global::<Printer>().get_running_command() == RUNNING_LABEL

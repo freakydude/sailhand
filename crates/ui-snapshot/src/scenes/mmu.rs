@@ -47,11 +47,20 @@ pub(super) fn mmu_service(session: &mut Session) -> Result<(), String> {
     Ok(())
 }
 
-/// Where taps land in the 800x480 layout: the row of T3 on the Tools tab (without a file only its gate side), and gate 1
-/// in the choice of gate (the middle of its row, y 255..305 with four gates on `happy-hare`, `ercf` and `toolchanger-mmu`; the
-/// dialog sits in the middle of the content area).
+/// Where taps land in the 800x480 layout: the row of T3 on the Tools tab (without a file only its gate side).
 const TOOL_3_GATE_SIDE: (f32, f32) = (600.0, 406.0);
-const GATE_DIALOG_GATE_1: (f32, f32) = (600.0, 280.0);
+
+/// The middle of the row of gate 1 in the choice of gate. The dialog is as high as its list and centred, so the row
+/// moves with the number of gates: y 255..305 with four (`happy-hare`, `ercf`, `toolchanger-mmu`); y 212..262 once the
+/// list fills the dialog (`happy-hare-units`). Other counts are not measured.
+fn gate_dialog_gate_1(gates: usize) -> Result<(f32, f32), String> {
+    const FILLED_FROM_GATES: usize = 6;
+    match gates {
+        4 => Ok((600.0, 280.0)),
+        gates if gates >= FILLED_FROM_GATES => Ok((600.0, 237.0)),
+        gates => Err(format!("the row of gate 1 in the choice of gate is not measured for {gates} gates")),
+    }
+}
 
 /// Tools and EndlessSpool groups through the app to the fake, both set on the Tools tab only: T3 moves to gate 1 and
 /// gate 1 into the group of gate 0, with EndlessSpool on. In the 800x480 layout the move of T3 goes through taps:
@@ -74,7 +83,8 @@ pub(super) fn mmu_tools_and_groups(session: &mut Session) -> Result<(), String> 
             return Err("a tap on the gate side of the row of T3 does not open the choice of gate, or it maps".into());
         }
         session.show_page(Page::Changer, "changer-mmu-tool-gate-dialog")?;
-        let (x, y) = GATE_DIALOG_GATE_1;
+        let gates = session.presenter.snapshot().status.mmu.map_or(0, |mmu| mmu.num_gates);
+        let (x, y) = gate_dialog_gate_1(gates)?;
         session.tap(x, y);
     } else {
         session.window.global::<Actions>().invoke_mmu_map_tool(3, 1);

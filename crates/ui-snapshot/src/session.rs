@@ -23,6 +23,10 @@ use std::time::{Duration, Instant};
 
 const WAIT_LIMIT: Duration = Duration::from_secs(20);
 /// Time for Slint and the services to settle before a picture is taken.
+/// A dialog with its dim layer changes more than this share of the picture; live values (status bar, chart) far less
+/// (measured 2026-12-22: 1.3 % in the Heaters helper).
+const DIALOG_CHANGED_SHARE: f32 = 0.2;
+const LIVE_CHANGED_SHARE: f32 = 0.05;
 const SETTLE_TIME: Duration = Duration::from_millis(200);
 /// The time of day every picture shows.
 const FROZEN_CLOCK: &str = "12:00";
@@ -245,6 +249,32 @@ impl Session {
             .map_err(|error| format!("cannot write {}: {error}", path.display()))?;
         println!("{}", path.display());
         Ok(())
+    }
+
+    /// Opens a dialog with a tap, captures it as `name` and closes it with a tap on its ✕. Fixed positions of the
+    /// reference layout. A dialog dims the page, so it changes much of the picture; after the close only live values
+    /// (temperatures, chart) may differ from the picture before.
+    pub fn capture_dialog_by_taps(&mut self, open: (f32, f32), name: &str, close: (f32, f32)) -> Result<(), String> {
+        let before = self.render();
+        self.tap(open.0, open.1);
+        self.pump(SETTLE_TIME);
+        let opened = self.share_changed(&before);
+        if opened < DIALOG_CHANGED_SHARE {
+            return Err(format!("a tap at {open:?} does not open the dialog of {name}"));
+        }
+        self.capture(name)?;
+        self.tap(close.0, close.1);
+        self.pump(SETTLE_TIME);
+        if self.share_changed(&before) > LIVE_CHANGED_SHARE {
+            return Err(format!("a tap at {close:?} does not close the dialog of {name}"));
+        }
+        Ok(())
+    }
+
+    /// The share of pixels of the current picture that differ from `before`.
+    fn share_changed(&mut self, before: &[Rgb8Pixel]) -> f32 {
+        let now = self.render();
+        now.iter().zip(before).filter(|(a, b)| a != b).count() as f32 / before.len() as f32
     }
 
     /// Draws a frame as the event loop would. Only then does Slint create the elements a change brought (a page that

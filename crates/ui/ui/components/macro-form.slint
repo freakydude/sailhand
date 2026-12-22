@@ -10,15 +10,8 @@ import { Dialog, DialogHeader } from "dialog.slint";
 // Parameters of a macro: one field per parameter, Klipper defaults as placeholders. Running asks for confirmation. As
 // high as its fields need, the rest scrolls. A `Rectangle` around the dialog, because the entries must lie over all of it.
 export component MacroFormDialog inherits Rectangle {
-    in-out property <bool> open;
     property <int> edit-index: -1;
-    // A tap on the status bar or the navigation cancels the form.
-    property <int> dismissals: Dialogs.dismissals;
-    visible: root.open;
-
-    changed dismissals => {
-        root.open = false;
-    }
+    visible: Dialogs.macro-form-open;
 
     Dialog {
         VerticalLayout {
@@ -26,7 +19,7 @@ export component MacroFormDialog inherits Rectangle {
             spacing: Theme.spacing;
             DialogHeader {
                 title: Printer.macro-form-name;
-                close => { root.open = false; }
+                close => { Dialogs.macro-form-open = false; }
             }
 
             // Each parameter is an input field: its name on the left, the value (or the Klipper default in grey) on the
@@ -100,7 +93,7 @@ export component MacroFormDialog inherits Rectangle {
                 // Running is the confirmation: the user has just seen every parameter.
                 clicked => {
                     Actions.run-macro(Actions.macro-form-script());
-                    root.open = false;
+                    Dialogs.macro-form-open = false;
                 }
             }
         }
