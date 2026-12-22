@@ -277,6 +277,8 @@ export global Printer {
     in property <string> mmu-match-verdict;
     // EndlessSpool: on a runout Happy Hare continues with the next gate of the same group.
     in property <bool> mmu-endless-spool;
+    // Happy Hare forms the groups itself from material and colour (`endless_spool_auto_groups`); no editing.
+    in property <bool> mmu-endless-spool-auto-groups;
     in property <bool> mmu-paused;
     in property <bool> mmu-locked;
     in property <bool> mmu-homed;

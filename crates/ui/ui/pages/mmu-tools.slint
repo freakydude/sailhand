@@ -264,7 +264,7 @@ component GroupRow inherits Rectangle {
         }
     }
     touch := TouchArea {
-        enabled: root.gate.group >= 0;
+        enabled: root.gate.group >= 0 && !Printer.mmu-endless-spool-auto-groups;
         clicked => { Actions.mmu-set-endless-spool-group(root.gate.index, mod(root.gate.group + 1, Printer.mmu-gates.length)); }
     }
 }

@@ -203,9 +203,10 @@ pub(super) fn read_flow_rate(mmu: &Value, sensors: &[MmuSensor]) -> Option<Sourc
     prefer_measured(measured, estimated)
 }
 
-/// `sync_feedback_flow_rate_calibrated` (Happy Hare `development` 7fc8ad71, PR #1559) rates the flow against the
-/// calibrated gear rd, so slip the autotune learned at the start still shows, and is not capped at 100. Older
-/// versions lack it and versions without a proportional sensor report `null`; then the autotuned estimate stands in.
+/// `sync_feedback_flow_rate_calibrated` (Happy Hare 4.3.0, `unit/mmu_sync_feedback.py` L748-757, PR #1559) rates the
+/// flow against the calibrated gear rd, so slip the autotune learned at the start still shows, and is not capped at
+/// 100. Older versions lack it and versions without a proportional sensor report `null`; then the autotuned estimate
+/// stands in.
 fn read_estimated_flow_rate(mmu: &Value) -> Option<Sourced<f64>> {
     let field = |name: &str, origin| mmu.get(name).and_then(Value::as_f64).map(|rate| Sourced::estimated(rate, origin));
     field("sync_feedback_flow_rate_calibrated", ORIGIN_SYNC_FEEDBACK_CALIBRATED)

@@ -8,7 +8,7 @@ use crate::machine::{BufferKind, MmuUnitSpec, SpoolmanMode};
 use crate::spoolman;
 use serde_json::{Map, Value, json};
 
-const VERSION: &str = "4.1.0";
+const VERSION: &str = "4.3.0";
 /// The reason and hint the fake states for every pause.
 const PAUSE_REASON: &str = "Runout on gate 1";
 const PAUSE_HINT: &str = "Load a new spool into gate 1, then RESUME";
@@ -243,14 +243,16 @@ impl GateFilament {
         }
     }
 
-    /// What Happy Hare takes of a spool (`mmu_server.py` `_get_filament_attr`): name, material, vendor, the colour only
-    /// from `color_hex` and the temperature `settings_extruder_temp` at least `default_extruder_temp`. `None` for a
-    /// spool Spoolman does not know.
+    /// What Happy Hare takes of a spool (`mmu_server.py` v4.3.0 `_get_filament_attr` L1250-1260): name, material,
+    /// vendor, the colour from `color_hex` or else the first of `multi_color_hexes`, and the temperature
+    /// `settings_extruder_temp` at least `default_extruder_temp`. `None` for a spool Spoolman does not know.
     fn from_spoolman(id: u32) -> Option<Self> {
         let spool = spoolman::initial_spool(id)?;
         let filament = &spool["filament"];
         let text = |field: &str| filament[field].as_str().unwrap_or_default().to_owned();
-        let color = text("color_hex").trim_start_matches('#').to_ascii_lowercase();
+        let first_of_many = || text("multi_color_hexes").split(',').next().unwrap_or_default().to_owned();
+        let color = Some(text("color_hex")).filter(|hex| !hex.is_empty()).unwrap_or_else(first_of_many);
+        let color = color.trim_start_matches('#').to_ascii_lowercase();
         let temperature = filament["settings_extruder_temp"].as_i64().unwrap_or_default() as i32;
         Some(Self {
             name: text("name"),
@@ -1754,9 +1756,9 @@ mod tests {
 
         let status = mmu(&hare);
         assert_eq!(status["gate_material"][1], "PLA");
-        // A spool with several colours has no `color_hex`, so the gate has no colour.
-        assert_eq!(status["gate_color"][1], "");
-        assert_eq!(status["gate_color_rgb"][1], json!([0.0, 0.0, 0.0]));
+        // A spool with several colours has no `color_hex`; since 4.3 the gate takes the first of them.
+        assert_eq!(status["gate_color"][1], "e31f2b");
+        assert_eq!(status["gate_color_rgb"][1], json!([227.0 / 255.0, 31.0 / 255.0, 43.0 / 255.0]));
         assert_eq!(status["gate_temperature"][1], 215);
         assert!(hare.take_console().is_empty());
     }

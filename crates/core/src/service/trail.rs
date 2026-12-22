@@ -36,6 +36,10 @@ const WATCHED: &[(&str, Fields)] = &[
         "mmu",
         Fields::AllBut(&[
             "filament_position",
+            "filament_position_live",
+            "idle_timeout_time",
+            "hotend_off_time",
+            "sync_feedback_rd_correction",
             "bowden_progress",
             "encoder",
             "flowguard",

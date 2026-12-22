@@ -700,7 +700,12 @@ impl<'a> Session<'a> {
 
     /// Workaround for gate map changes Happy Hare makes in place and Klipper never sends; see `stale_gate_map`.
     async fn requery_stale_gate_map(&mut self, changes: &Value) {
-        let Some(parameters) = stale_gate_map::query_after(changes) else { return };
+        let version = self.store.object("mmu_machine").and_then(|machine| machine.get("happy_hare_version"));
+        let Some(parameters) =
+            stale_gate_map::query_after(changes, version.and_then(Value::as_str).unwrap_or_default())
+        else {
+            return;
+        };
         match self.connection.call("printer.objects.query", Some(parameters)).await {
             Ok(result) => self.store.merge(result.get("status").unwrap_or(&Value::Null)),
             Err(error) => log::warn!("gate map query failed: {error}"),
@@ -905,8 +910,8 @@ async fn fetch_wled_strips(connection: &Connection) -> Vec<WledStrip> {
     }
 }
 
-/// The section `[update_manager happy_hare]` of the installation script.
-const HAPPY_HARE_UPDATE_NAME: &str = "happy_hare";
+/// The section `[update_manager happy-hare]` of the installer (`installer/moonraker_update.txt`, v4.2.0 and v4.3.0).
+const HAPPY_HARE_UPDATE_NAME: &str = "happy-hare";
 
 /// Wall-clock time in milliseconds since 1970.
 fn unix_millis() -> u64 {

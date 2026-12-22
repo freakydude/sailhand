@@ -35,6 +35,8 @@ pub enum CommandError {
     NoLaneSpool,
     #[error("Happy Hare reports no EndlessSpool groups")]
     NoEndlessSpoolGroups,
+    #[error("Happy Hare forms the EndlessSpool groups itself (endless_spool_auto_groups)")]
+    EndlessSpoolGroupsAutomatic,
     #[error("this printer has no {0}")]
     NoTuningValue(String),
     #[error("{0} is not in the configuration")]

@@ -125,6 +125,7 @@ impl MmuView {
         self.show_tools(printer, mmu, status, lanes, heads, file);
         printer.set_mmu_bypass(mmu.bypass_selected());
         printer.set_mmu_endless_spool(mmu.endless_spool);
+        printer.set_mmu_endless_spool_auto_groups(mmu.endless_spool_auto_groups);
         // The pause shows the selected gate (or the bypass), whatever tile was tapped.
         let colors = usize::try_from(mmu.gate)
             .ok()

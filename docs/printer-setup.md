@@ -211,8 +211,8 @@ spoolman_support: push
 
 - `push`: Happy Hare keeps the assignment and writes it to Spoolman.
 - `pull`: Spoolman leads.
-- `readonly`: the current Happy Hare v4 does not fetch values after Moonraker has started
-  ([#1571](https://github.com/moggieuk/Happy-Hare/issues/1571)); see
+- `readonly`: Happy Hare 4.2 and older does not fetch values after Moonraker has started
+  ([#1571](https://github.com/moggieuk/Happy-Hare/issues/1571), fixed in 4.3); see
   [Troubleshooting](troubleshooting.md#colours-or-materials-from-spoolman-are-missing-at-the-gates).
 
 **Take from Spoolman** sends `MMU_SPOOLMAN REFRESH=1`: every gate gets the values of its spool. Do not use it during a

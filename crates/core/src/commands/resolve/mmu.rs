@@ -83,6 +83,9 @@ pub(super) fn set_endless_spool_group(
     if gate >= state.gates.len() {
         return Err(CommandError::UnknownGate(gate));
     }
+    if state.endless_spool_auto_groups {
+        return Err(CommandError::EndlessSpoolGroupsAutomatic);
+    }
     let groups = state.endless_spool_groups_with(gate, group).ok_or(CommandError::NoEndlessSpoolGroups)?;
     Ok(vec![Command::RunGcode { script: mmu::endless_spool_groups(&groups) }])
 }

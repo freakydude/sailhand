@@ -18,7 +18,7 @@ pub use sync_feedback::{
     ORIGIN_ENCODER, ORIGIN_SYNC_FEEDBACK, ORIGIN_SYNC_FEEDBACK_CALIBRATED, SyncFeedback, SyncFeedbackState,
 };
 
-use super::fields::{count, flag, integer, number_or, section, text};
+use super::fields::{count, flag, integer, section, text};
 use super::klipper::NOZZLE_HEATER;
 use super::objects::ObjectStore;
 use super::subscription::Subscription;
@@ -32,6 +32,10 @@ use sync_feedback::{
 
 /// Oldest Happy Hare the project supports; older versions report different fields.
 const MIN_VERSION: (u32, u32) = (4, 1);
+/// First Happy Hare that gives a gate the first colour of a multi-colour spool.
+const MULTI_COLOUR_FIRST_SINCE: (u32, u32) = (4, 3);
+/// First Happy Hare that puts a bypass no unit owns on unit 0.
+const STANDALONE_BYPASS_ON_FIRST_UNIT_SINCE: (u32, u32) = (4, 3);
 /// The toolhead a unit names when its section has no `toolhead` (`mmu_unit.py` L462-463 at 7df830f).
 const DEFAULT_TOOLHEAD: &str = "default";
 
@@ -99,6 +103,8 @@ pub struct MmuStatus {
     pub tool_to_gate: Vec<usize>,
     /// EndlessSpool is on (`endless_spool_enabled`); the groups are in [`MmuGate::endless_spool_group`].
     pub endless_spool: bool,
+    /// Happy Hare forms the EndlessSpool groups itself from material and colour; they cannot be set by hand.
+    pub endless_spool_auto_groups: bool,
     /// How Happy Hare works with Spoolman (`spoolman_support`).
     pub spoolman: SpoolmanMode,
     /// Nozzle temperature in °C for a gate without one of its own (`default_extruder_temp` in `[mmu_parameters]`).
@@ -135,9 +141,14 @@ pub struct MmuUnit {
 }
 
 impl MmuStatus {
-    /// Position in `units` of the unit that has the bypass; `None` if the units do not say (Happy Hare before 4).
+    /// Position in `units` of the unit that has the bypass; `None` if the units do not say (Happy Hare before 4, or a
+    /// bypass without an owner before 4.3). Since 4.3 such a standalone bypass uses unit 0 for its drive, toolhead and
+    /// sensors (`mmu_machine.py` v4.3.0 L179-186, PR #1714).
     pub fn bypass_unit(&self) -> Option<usize> {
-        self.units.iter().position(|unit| unit.has_bypass)
+        let owner = self.units.iter().position(|unit| unit.has_bypass);
+        owner.or_else(|| {
+            (self.is_at_least(STANDALONE_BYPASS_ON_FIRST_UNIT_SINCE) && !self.units.is_empty()).then_some(0)
+        })
     }
 
     /// Happy Hare unloads loaded filament before it checks another gate (and loads it again afterwards outside a
@@ -204,7 +215,18 @@ impl MmuStatus {
 
     /// Happy Hare 4.1 or newer; the rest of this model relies on its field names.
     pub fn is_supported(&self) -> bool {
-        parse_version(&self.version).is_some_and(|version| version >= MIN_VERSION)
+        self.is_at_least(MIN_VERSION)
+    }
+
+    /// Happy Hare `major.minor` or newer.
+    fn is_at_least(&self, major_minor: (u32, u32)) -> bool {
+        parse_version(&self.version).is_some_and(|version| version >= major_minor)
+    }
+
+    /// A gate holding a multi-colour spool gets its first colour (`mmu_server.py` v4.3.0 L1255-1257, PR #1635);
+    /// before 4.3 it took only `color_hex`, which Spoolman leaves empty for such a spool, and the gate stayed without.
+    pub fn gate_takes_first_of_multi_colour(&self) -> bool {
+        self.is_at_least(MULTI_COLOUR_FIRST_SINCE)
     }
 
     /// Happy Hare has the say (loading, the reason of a pause, the lanes, its own sensors) only while it is enabled
@@ -298,7 +320,8 @@ pub(super) fn read_mmu(store: &ObjectStore) -> Option<MmuStatus> {
         tool_to_gate,
         endless_spool: flag(mmu, "endless_spool_enabled"),
         spoolman: SpoolmanMode::parse(text(mmu, "spoolman_support")),
-        default_extruder_temp: read_default_extruder_temp(settings),
+        default_extruder_temp: read_default_extruder_temp(mmu, settings),
+        endless_spool_auto_groups: read_endless_spool_auto_groups(mmu, settings),
         flow_rate: read_flow_rate(mmu, &sensors),
         flowguard,
         encoder_headroom: read_encoder_headroom(mmu),
@@ -306,13 +329,30 @@ pub(super) fn read_mmu(store: &ObjectStore) -> Option<MmuStatus> {
         sync_feedback,
     })
 }
-/// Happy Hare's own default when `[mmu_parameters]` does not set it (`mmu_machine_parameters.py` L51).
+/// Happy Hare's own default when `[mmu_parameters]` does not set it (`mmu_machine_parameters.py` v4.3.0 L55).
 const DEFAULT_EXTRUDER_TEMP_C: f64 = 200.0;
+/// The config section of Happy Hare's machine parameters, lower case as Klipper keys `configfile.settings`.
+const PARAMETERS_SECTION: &str = "mmu_parameters";
 
-fn read_default_extruder_temp(settings: &Value) -> f64 {
-    settings
-        .get("mmu_parameters")
-        .map_or(DEFAULT_EXTRUDER_TEMP_C, |section| number_or(section, "default_extruder_temp", DEFAULT_EXTRUDER_TEMP_C))
+fn read_default_extruder_temp(mmu: &Value, settings: &Value) -> f64 {
+    effective_parameter(mmu, settings, "default_extruder_temp")
+        .and_then(Value::as_f64)
+        .unwrap_or(DEFAULT_EXTRUDER_TEMP_C)
+}
+
+/// `endless_spool_auto_groups` (Happy Hare 4.3, default 0): the groups follow material and colour of the gates and
+/// `MMU_ENDLESS_SPOOL GROUPS=` is refused (`commands/mmu_endless_spool.py` v4.3.0 L84-88).
+fn read_endless_spool_auto_groups(mmu: &Value, settings: &Value) -> bool {
+    effective_parameter(mmu, settings, "endless_spool_auto_groups")
+        .and_then(Value::as_i64)
+        .is_some_and(|value| value != 0)
+}
+
+/// A `[mmu_parameters]` value as it applies now: a change at runtime (`mmu.config_changes`, since 4.3,
+/// `mmu_base_parameters.py` v4.3.0 L475-495) wins over the configfile.
+fn effective_parameter<'a>(mmu: &'a Value, settings: &'a Value, name: &str) -> Option<&'a Value> {
+    let changed = mmu.get("config_changes").and_then(|changes| changes.get(PARAMETERS_SECTION)?.get(name));
+    changed.or_else(|| settings.get(PARAMETERS_SECTION)?.get(name))
 }
 
 /// `major.minor` of a version such as `4.1.0` or `v4.10`.
@@ -385,6 +425,22 @@ mod tests {
 
         assert_eq!(status.bypass_unit(), Some(1));
         assert_eq!(MmuStatus::default().bypass_unit(), None);
+    }
+
+    #[test]
+    fn since_4_3_a_bypass_no_unit_owns_sits_on_unit_0() {
+        let machine = json!({
+            "num_units": 2,
+            "unit_0": { "name": "ercf", "first_gate": 0, "num_gates": 4, "has_bypass": false },
+            "unit_1": { "name": "tradrack", "first_gate": 4, "num_gates": 4, "has_bypass": false },
+        });
+        let units = read_units(&machine, 2, &Value::Null);
+        let status =
+            |version: &str| MmuStatus { version: version.into(), units: units.clone(), ..MmuStatus::default() };
+
+        assert_eq!(status("4.3.0").bypass_unit(), Some(0));
+        assert_eq!(status("4.2.0").bypass_unit(), None);
+        assert_eq!(MmuStatus { version: "4.3.0".into(), ..MmuStatus::default() }.bypass_unit(), None);
     }
 
     /// `mmu` and `mmu_machine` of a real single-gate machine with a proportional buffer and no encoder (Happy Hare 4.1.0).
@@ -687,6 +743,21 @@ mod tests {
         assert_eq!(read(json!({ "mmu_parameters": { "default_extruder_temp": 215.0 } })), 215.0);
         assert_eq!(read(json!({ "mmu_parameters": {} })), 200.0);
         assert_eq!(read(Value::Null), 200.0);
+    }
+
+    /// Happy Hare 4.3 lists runtime changes that differ from the configfile in `config_changes`; they apply now.
+    #[test]
+    fn a_runtime_change_of_a_parameter_wins_over_the_configfile() {
+        let settings = json!({ "mmu_parameters": { "default_extruder_temp": 215.0, "endless_spool_auto_groups": 0 } });
+        let read =
+            |mmu: Value| read_mmu(&store(json!({ "mmu": mmu, "configfile": { "settings": settings } }))).unwrap();
+
+        let from_file = read(json!({}));
+        assert_eq!((from_file.default_extruder_temp, from_file.endless_spool_auto_groups), (215.0, false));
+        let changed = read(json!({ "config_changes": {
+            "mmu_parameters": { "default_extruder_temp": 230, "endless_spool_auto_groups": 1 }
+        }}));
+        assert_eq!((changed.default_extruder_temp, changed.endless_spool_auto_groups), (230.0, true));
     }
 
     #[test]
