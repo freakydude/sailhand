@@ -57,15 +57,6 @@ case ":$PATH:" in
     *) echo "hint    add ~/.local/bin to PATH (e.g. in ~/.bashrc)" ;;
 esac
 
-# Optional build cache, configured per user in ~/.cargo/config.toml (see docs/development.md, "Faster builds").
-if ! command -v sccache > /dev/null; then
-    echo "hint    optional sccache not installed  ->  sudo pacman -S --needed sccache"
-elif ! grep -qs sccache "$HOME/.cargo/config.toml"; then
-    echo "hint    sccache installed but not used in ~/.cargo/config.toml"
-else
-    echo "ok      sccache (~/.cargo/config.toml)"
-fi
-
 if grep -qsi microsoft /proc/version && [[ $root == /mnt/* ]]; then
     echo "hint    repo is on the Windows file system ($root); builds are much faster under ~ in WSL2"
 fi

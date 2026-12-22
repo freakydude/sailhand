@@ -85,25 +85,6 @@ How to bring a change into Sailhand, step by step: [CONTRIBUTING.md](../CONTRIBU
 
 To use your own `slint-viewer`, put it on `PATH`; it should have the same version as the `slint` crate.
 
-## Faster builds (optional, Linux)
-
-[`sccache`](https://github.com/mozilla/sccache) caches compiled crates across `cargo clean`, branches and checkouts
-on Arch Linux. It skips incremental builds, so it mainly saves rebuilding the dependencies (Slint
-above all). It is configured per user, not in the repo, so CI and machines without it are unaffected;
-`scripts/setup-linux.sh` reports whether it is set up.
-
-```bash
-sudo pacman -S --needed sccache
-```
-
-`~/.cargo/config.toml`:
-
-```toml
-[build]
-rustc-wrapper = "sccache"
-```
-
-`sccache --show-stats` shows the cache hits.
 ## Development builds and releases
 
 Local builds of `sailhand` include the cargo feature `dev-mode` (default): the options `--simulate-network`
