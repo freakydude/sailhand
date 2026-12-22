@@ -2,6 +2,7 @@
 
 use super::sensors::{MmuSensor, has_proportional_sensor};
 use crate::sourced::{Sourced, prefer_measured};
+use crate::sources::compat::happy_hare as compat;
 use crate::sources::fields::{flag, section, text};
 use serde_json::Value;
 
@@ -199,18 +200,8 @@ pub(super) fn read_flow_rate(mmu: &Value, sensors: &[MmuSensor]) -> Option<Sourc
         .and_then(|encoder| encoder.get("flow_rate"))
         .and_then(Value::as_f64)
         .map(|rate| Sourced::measured(rate, ORIGIN_ENCODER));
-    let estimated = read_estimated_flow_rate(mmu).filter(|_| has_proportional_sensor(sensors));
+    let estimated = compat::read_estimated_flow_rate(mmu).filter(|_| has_proportional_sensor(sensors));
     prefer_measured(measured, estimated)
-}
-
-/// `sync_feedback_flow_rate_calibrated` (Happy Hare 4.3.0, `unit/mmu_sync_feedback.py` L748-757, PR #1559) rates the
-/// flow against the calibrated gear rd, so slip the autotune learned at the start still shows, and is not capped at
-/// 100. Older versions lack it and versions without a proportional sensor report `null`; then the autotuned estimate
-/// stands in.
-fn read_estimated_flow_rate(mmu: &Value) -> Option<Sourced<f64>> {
-    let field = |name: &str, origin| mmu.get(name).and_then(Value::as_f64).map(|rate| Sourced::estimated(rate, origin));
-    field("sync_feedback_flow_rate_calibrated", ORIGIN_SYNC_FEEDBACK_CALIBRATED)
-        .or_else(|| field("sync_feedback_flow_rate", ORIGIN_SYNC_FEEDBACK))
 }
 
 /// Only while the encoder is armed (`enabled`, which Happy Hare sets while printing, and a detection mode other than

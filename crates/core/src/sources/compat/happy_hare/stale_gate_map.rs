@@ -11,9 +11,9 @@
 //! So when `gate_status` or `gate_color_rgb` changes, the fields Happy Hare clears in place are queried once more.
 //! Fixed upstream in v4.3.0 (https://github.com/moggieuk/Happy-Hare/issues/1495, `fe1f008`: `renew_gate_map` copies
 //! every list first, `mmu_gate_maps.py` L296 and L436-437), so the query runs only for older versions. Remove this
-//! module and its one call in `service/session.rs` (`requery_stale_gate_map`) once `MIN_VERSION` reaches 4.3.
+//! module and its call in `compat::extra_queries_after` once `MIN_VERSION` reaches 4.3.
 
-use super::parse_version;
+use super::is_at_least;
 use serde_json::{Value, json};
 
 /// First Happy Hare release that publishes the cleared gate map fields itself.
@@ -40,7 +40,7 @@ const CLEARED_IN_PLACE: [&str; 10] = [
 /// that Happy Hare `version` (`mmu_machine.happy_hare_version`) changed in place; `None` otherwise. An unreadable
 /// version counts as an old one: one query too many costs less than a stale gate.
 pub fn query_after(changes: &Value, version: &str) -> Option<Value> {
-    if parse_version(version).is_some_and(|version| version >= FIXED_IN) {
+    if is_at_least(version, FIXED_IN) {
         return None;
     }
     let mmu = changes.get("mmu")?;

@@ -20,7 +20,7 @@ use sailhand_core::domain::machine_tree::LaneId;
 use sailhand_core::domain::machine_tree::SpoolHolder;
 use sailhand_core::domain::spools::{self, FilamentColors, Lane};
 use sailhand_core::sources::PrinterStatus;
-use sailhand_core::sources::afc;
+use sailhand_core::sources::compat::afc as afc_compat;
 use sailhand_core::sources::happy_hare::{self, LoadedFilament, MmuStatus, PathSensor};
 use sailhand_core::sources::klipper::Setup;
 use sailhand_core::sources::spoolman::Spool;
@@ -162,7 +162,7 @@ impl MmuView {
     fn show_afc(&self, printer: &Printer, status: &PrinterStatus, lanes: &[Lane], heads: &[HeadRow], klipper: &Setup) {
         let service = changer::afc_service(status);
         printer.set_has_afc(service.is_some());
-        printer.set_afc_can_reset_tool_map(afc::reset_tool_map_command(klipper).is_some());
+        printer.set_afc_can_reset_tool_map(afc_compat::reset_tool_map_command(klipper).is_some());
         printer.set_afc_error(service.as_ref().is_some_and(|service| service.error));
         printer.set_afc_quiet_mode(service.as_ref().is_some_and(|service| service.quiet_mode));
         let virtual_bypass = service.as_ref().and_then(|service| service.virtual_bypass);

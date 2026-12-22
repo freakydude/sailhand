@@ -18,7 +18,7 @@ use crate::moonraker::access::{self, AccessError};
 use crate::moonraker::{
     CallError, CertificateFingerprint, Connection, ConnectionState, Endpoint, Notification, Tls, UntrustedCertificate,
 };
-use crate::sources::happy_hare::stale_gate_map;
+use crate::sources::compat;
 use crate::sources::klipper::command_status;
 use crate::sources::klipper::{FanWatch, HeightWatch, JobWatch, KlippyState, PendingMoves, PendingTargets, PrintState};
 use crate::sources::moonraker_server::files;
@@ -698,17 +698,13 @@ impl<'a> Session<'a> {
         self.publish();
     }
 
-    /// Workaround for gate map changes Happy Hare makes in place and Klipper never sends; see `stale_gate_map`.
-    async fn requery_stale_gate_map(&mut self, changes: &Value) {
-        let version = self.store.object("mmu_machine").and_then(|machine| machine.get("happy_hare_version"));
-        let Some(parameters) =
-            stale_gate_map::query_after(changes, version.and_then(Value::as_str).unwrap_or_default())
-        else {
-            return;
-        };
-        match self.connection.call("printer.objects.query", Some(parameters)).await {
-            Ok(result) => self.store.merge(result.get("status").unwrap_or(&Value::Null)),
-            Err(error) => log::warn!("gate map query failed: {error}"),
+    /// Asks for what the status update of an older project version leaves stale; see [`compat::extra_queries_after`].
+    async fn query_what_the_update_left_stale(&mut self, changes: &Value) {
+        for parameters in compat::extra_queries_after(&self.store, changes) {
+            match self.connection.call("printer.objects.query", Some(parameters)).await {
+                Ok(result) => self.store.merge(result.get("status").unwrap_or(&Value::Null)),
+                Err(error) => log::warn!("compat query failed: {error}"),
+            }
         }
     }
 
@@ -780,7 +776,7 @@ impl<'a> Session<'a> {
                         log::debug!("status update older than the subscription ignored");
                         return;
                     }
-                    self.requery_stale_gate_map(changes).await;
+                    self.query_what_the_update_left_stale(changes).await;
                     self.publish();
                     self.record_flow(changes).await;
                 }

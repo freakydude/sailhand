@@ -122,7 +122,7 @@ pub(super) fn reset_tool_map(setup: &Setup, status: &PrinterStatus) -> Result<Ve
         return Ok(vec![Command::MmuResetToolMap]);
     }
     status.afc.as_ref().ok_or(CommandError::NoAfc)?;
-    let command = afc::reset_tool_map_command(setup).ok_or(CommandError::NoAfcResetMapping)?;
+    let command = crate::sources::compat::afc::reset_tool_map_command(setup).ok_or(CommandError::NoAfcResetMapping)?;
     Ok(vec![gcode(afc::reset_tool_map(command))])
 }
 

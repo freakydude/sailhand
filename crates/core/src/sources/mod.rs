@@ -6,6 +6,7 @@
 //! [`PrinterStatus::happy_hare`]), Spoolman from Moonraker's components.
 
 pub mod afc;
+pub mod compat;
 mod fields;
 pub mod happy_hare;
 pub mod klipper;

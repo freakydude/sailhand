@@ -7,7 +7,6 @@ pub mod commands;
 mod gates;
 mod sensors;
 mod spoolman_mode;
-pub mod stale_gate_map;
 mod sync_feedback;
 
 pub use gates::{BYPASS, GateAvailability, LoadedFilament, MmuGate};
@@ -18,6 +17,7 @@ pub use sync_feedback::{
     ORIGIN_ENCODER, ORIGIN_SYNC_FEEDBACK, ORIGIN_SYNC_FEEDBACK_CALIBRATED, SyncFeedback, SyncFeedbackState,
 };
 
+use super::compat::happy_hare as compat;
 use super::fields::{count, flag, integer, section, text};
 use super::klipper::NOZZLE_HEATER;
 use super::objects::ObjectStore;
@@ -30,12 +30,6 @@ use sync_feedback::{
     read_encoder_headroom, read_extreme_threshold, read_flow_rate, read_flowguard, read_sync_feedback,
 };
 
-/// Oldest Happy Hare the project supports; older versions report different fields.
-const MIN_VERSION: (u32, u32) = (4, 1);
-/// First Happy Hare that gives a gate the first colour of a multi-colour spool.
-const MULTI_COLOUR_FIRST_SINCE: (u32, u32) = (4, 3);
-/// First Happy Hare that puts a bypass no unit owns on unit 0.
-const STANDALONE_BYPASS_ON_FIRST_UNIT_SINCE: (u32, u32) = (4, 3);
 /// The toolhead a unit names when its section has no `toolhead` (`mmu_unit.py` L462-463 at 7df830f).
 const DEFAULT_TOOLHEAD: &str = "default";
 
@@ -147,7 +141,7 @@ impl MmuStatus {
     pub fn bypass_unit(&self) -> Option<usize> {
         let owner = self.units.iter().position(|unit| unit.has_bypass);
         owner.or_else(|| {
-            (self.is_at_least(STANDALONE_BYPASS_ON_FIRST_UNIT_SINCE) && !self.units.is_empty()).then_some(0)
+            (compat::standalone_bypass_uses_first_unit(&self.version) && !self.units.is_empty()).then_some(0)
         })
     }
 
@@ -215,18 +209,12 @@ impl MmuStatus {
 
     /// Happy Hare 4.1 or newer; the rest of this model relies on its field names.
     pub fn is_supported(&self) -> bool {
-        self.is_at_least(MIN_VERSION)
+        compat::is_supported(&self.version)
     }
 
-    /// Happy Hare `major.minor` or newer.
-    fn is_at_least(&self, major_minor: (u32, u32)) -> bool {
-        parse_version(&self.version).is_some_and(|version| version >= major_minor)
-    }
-
-    /// A gate holding a multi-colour spool gets its first colour (`mmu_server.py` v4.3.0 L1255-1257, PR #1635);
-    /// before 4.3 it took only `color_hex`, which Spoolman leaves empty for such a spool, and the gate stayed without.
+    /// A gate holding a multi-colour spool gets its first colour; see [`compat::gate_takes_first_of_multi_colour`].
     pub fn gate_takes_first_of_multi_colour(&self) -> bool {
-        self.is_at_least(MULTI_COLOUR_FIRST_SINCE)
+        compat::gate_takes_first_of_multi_colour(&self.version)
     }
 
     /// Happy Hare has the say (loading, the reason of a pause, the lanes, its own sensors) only while it is enabled
@@ -353,12 +341,6 @@ fn read_endless_spool_auto_groups(mmu: &Value, settings: &Value) -> bool {
 fn effective_parameter<'a>(mmu: &'a Value, settings: &'a Value, name: &str) -> Option<&'a Value> {
     let changed = mmu.get("config_changes").and_then(|changes| changes.get(PARAMETERS_SECTION)?.get(name));
     changed.or_else(|| settings.get(PARAMETERS_SECTION)?.get(name))
-}
-
-/// `major.minor` of a version such as `4.1.0` or `v4.10`.
-fn parse_version(text: &str) -> Option<(u32, u32)> {
-    let mut parts = text.trim().trim_start_matches('v').split('.');
-    Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
 }
 
 #[cfg(test)]
