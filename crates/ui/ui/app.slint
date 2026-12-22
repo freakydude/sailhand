@@ -5,13 +5,14 @@
 import "../../../assets/fonts/NotoSans-Regular.ttf";
 import "../../../assets/fonts/NotoSans-Bold.ttf";
 import { Theme } from "theme.slint";
-import { Actions, Backlight, Confirm, Dialogs, MeshDialogs, MeshMeasureDialog, MmuDialogs, Navigation, Network, Page, Printer, PrinterChoice, SetupNav, SpoolPicker, UiSettings } from "state.slint";
+import { Actions, Backlight, Confirm, Dialogs, MeshDialogs, MeshMeasureDialog, MmuDialogs, Navigation, Network, Page, Printer, PrinterChoice, SetupNav, SpoolPicker, UiSettings, UpdateDialog } from "state.slint";
 import { NavRail, StatusBar } from "components/chrome.slint";
 import { CalibrationDialog } from "components/calibration-dialog.slint";
 import { ConfirmDialog } from "components/confirm-dialog.slint";
 import { MacroPrompt } from "components/prompt-dialog.slint";
 import { MessagesFlyout } from "components/messages-flyout.slint";
 import { SpoolDialog } from "components/spool-dialog.slint";
+import { UpdateDetailsDialog } from "components/update-dialog.slint";
 import { HistoryDialog } from "components/history.slint";
 import { BedMeshDialog, BedMeshProfilesDialog } from "components/bed-mesh.slint";
 import { MeshMeasureDialogView } from "components/mesh-measure-dialog.slint";
@@ -29,10 +30,10 @@ import { SettingsPage } from "pages/settings.slint";
 import { PrintersPage } from "pages/printers.slint";
 import { ConnectionPage } from "pages/connection.slint";
 
-export { Actions, Backlight, Confirm, Dialogs, MeshDialogs, MeshMeasureDialog, MmuDialogs, Navigation, Network, Page, Printer, PrinterChoice, SetupNav, SpoolPicker, Theme, UiSettings }
+export { Actions, Backlight, Confirm, Dialogs, MeshDialogs, MeshMeasureDialog, MmuDialogs, Navigation, Network, Page, Printer, PrinterChoice, SetupNav, SpoolPicker, Theme, UiSettings, UpdateDialog }
 export { PromptDialog, AccentClash, AccentPreset } from "state.slint";
 export { LaneWord, PromptButtonItem, PromptRowItem, PromptStyle } from "structs.slint";
-export { AxesAreaItem, AxisEntryItem, ChartLabel, SetupHelperItem, SetupStepItem, SetupValueItem, SetupActionItem, SetupInputItem, FilamentPathItem, PathPartItem, PathPartKind, FileItem, HeaterItem, HeadItem, SensorItem, FanItem, LedItem, LedEffectItem, TuningItem, FilamentSensorItem, PathSensorRow, MmuGateItem, MmuGatePage, MmuPageRange, MmuSensorItem, AfcHubReturnItem, AfcToolItem, SpoolItem, PrintObjectItem, BedMapItem, BedMeshMap, MeshCellItem, MeshFrameItem, ConsoleItem, MessageItem, MacroItem, MacroRun, MacroRunState, MacroParamItem, PowerItem, UpdateItem, PresetItem, ChoiceItem, PrinterItem, ScrewItem, WifiItem, AdapterStatus, AdapterItem, HostInterfaceItem } from "state.slint";
+export { AxesAreaItem, AxisEntryItem, ChartLabel, SetupHelperItem, SetupStepItem, SetupValueItem, SetupActionItem, SetupInputItem, FilamentPathItem, PathPartItem, PathPartKind, FileItem, HeaterItem, HeadItem, SensorItem, FanItem, LedItem, LedEffectItem, TuningItem, FilamentSensorItem, PathSensorRow, MmuGateItem, MmuGatePage, MmuPageRange, MmuSensorItem, AfcHubReturnItem, AfcToolItem, SpoolItem, PrintObjectItem, BedMapItem, BedMeshMap, MeshCellItem, MeshFrameItem, ConsoleItem, MessageItem, MacroItem, MacroRun, MacroRunState, MacroParamItem, PowerItem, UpdateItem, UpdateChangeItem, UpdateNoteItem, PresetItem, ChoiceItem, PrinterItem, ScrewItem, WifiItem, AdapterStatus, AdapterItem, HostInterfaceItem } from "state.slint";
 
 export component AppWindow inherits Window {
     title: "Sailhand";
@@ -123,6 +124,7 @@ export component AppWindow inherits Window {
                 // there cancels the dialog (`Dialogs.dismiss`).
                 HistoryDialog { }
                 if SpoolPicker.open: SpoolDialog { }
+                if UpdateDialog.open: UpdateDetailsDialog { }
                 CalibrationDialog { }
                 BedMeshDialog { }
                 BedMeshProfilesDialog { }

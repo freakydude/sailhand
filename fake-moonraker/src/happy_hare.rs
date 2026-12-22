@@ -1,14 +1,16 @@
 //! Simplified Happy Hare simulation (objects `mmu` and `mmu_machine`).
 //!
 //! Field names follow the Happy Hare v4 reference "Printer Variables". Operations run without
-//! elapsed time: `action` is always `Idle`, loading and unloading complete immediately.
+//! elapsed time: loading and unloading complete immediately, so `action` is `Idle` except while
+//! `FAKE_MMU_FILAMENT` holds a move midway.
 
-use crate::gcode::{CommandError, MmuCommand, ServoPosition};
+use crate::gcode::{BypassFilamentChange, CommandError, MmuCommand, ServoPosition};
 use crate::machine::{BufferKind, MmuUnitSpec, SpoolmanMode};
+use crate::numbers::round;
 use crate::spoolman;
 use serde_json::{Map, Value, json};
 
-const VERSION: &str = "4.1.0";
+const VERSION: &str = "4.3.0";
 /// The reason and hint the fake states for every pause.
 const PAUSE_REASON: &str = "Runout on gate 1";
 const PAUSE_HINT: &str = "Load a new spool into gate 1, then RESUME";
@@ -30,6 +32,15 @@ const FILAMENT_POSITION_EXTRUDER_SENSOR: i32 = 5;
 const FILAMENT_POSITION_TOOLHEAD_SENSOR: i32 = 8;
 /// Millimetres from the gate to the nozzle, for `filament_position`.
 const PATH_LENGTH: f64 = 1712.4;
+/// `disable_heater` and `timeout_pause` of `[mmu_parameters]`, Happy Hare's defaults in seconds
+/// (`mmu_machine_parameters.py` v4.3.0 L54, L52): an MMU pause switches the paused extruder off after the first and sets
+/// Klipper's idle timeout to the second (`mmu_controller.py` v4.3.0 L2884-2885).
+pub(crate) const DISABLE_HEATER_SECONDS: f64 = 600.0;
+pub(crate) const TIMEOUT_PAUSE_SECONDS: f64 = 72_000.0;
+/// `action` while a move loads or unloads (`_get_action_string`, `mmu_controller.py` v4.3.0 L1541-1547).
+const ACTION_IDLE: &str = "Idle";
+const ACTION_LOADING: &str = "Loading";
+const ACTION_UNLOADING: &str = "Unloading";
 const UNIT_NAME: &str = "unit0";
 /// `mmu.selector.servo` (`mmu_linear_servo_selector.py`).
 const SERVO_UP: &str = "Up";
@@ -146,6 +157,25 @@ pub struct HappyHare {
     /// `mmu.unit`: the unit of the selected gate, which stays when no gate is selected (`mmu_controller.py` L325-327,
     /// L3865-3866). Only shown for `units`.
     unit_selected: usize,
+    /// `bypass_filament`, which `active_filament` reports while the bypass is selected; `None` for `{}`.
+    bypass_filament: Option<BypassFilament>,
+    /// The MMU pause began, so its timers were set; they end with it.
+    pause_timers_set: bool,
+    /// `hotend_off_time` in reactor seconds; `None` while the heater timer does not run.
+    hotend_off_time: Option<f64>,
+    /// `idle_timeout_time` in reactor seconds, as the printer works it out from Klipper's idle timeout.
+    idle_timeout_time: Option<f64>,
+}
+
+/// What `MMU_GATE_MAP BYPASS=1` stores (`commands/mmu_gate_map.py` v4.3.0 L156-186).
+#[derive(Debug, Clone, PartialEq)]
+struct BypassFilament {
+    name: String,
+    material: String,
+    vendor: String,
+    color: String,
+    spool_id: i64,
+    temperature: i32,
 }
 
 /// What a vendor's unit looks like by default (`MmuUnitProfile` in `mmu_unit.py` L96-125 at 7df830f): the ERCF has a
@@ -243,14 +273,16 @@ impl GateFilament {
         }
     }
 
-    /// What Happy Hare takes of a spool (`mmu_server.py` `_get_filament_attr`): name, material, vendor, the colour only
-    /// from `color_hex` and the temperature `settings_extruder_temp` at least `default_extruder_temp`. `None` for a
-    /// spool Spoolman does not know.
+    /// What Happy Hare takes of a spool (`mmu_server.py` v4.3.0 `_get_filament_attr` L1250-1260): name, material,
+    /// vendor, the colour from `color_hex` or else the first of `multi_color_hexes`, and the temperature
+    /// `settings_extruder_temp` at least `default_extruder_temp`. `None` for a spool Spoolman does not know.
     fn from_spoolman(id: u32) -> Option<Self> {
         let spool = spoolman::initial_spool(id)?;
         let filament = &spool["filament"];
         let text = |field: &str| filament[field].as_str().unwrap_or_default().to_owned();
-        let color = text("color_hex").trim_start_matches('#').to_ascii_lowercase();
+        let first_of_many = || text("multi_color_hexes").split(',').next().unwrap_or_default().to_owned();
+        let color = Some(text("color_hex")).filter(|hex| !hex.is_empty()).unwrap_or_else(first_of_many);
+        let color = color.trim_start_matches('#').to_ascii_lowercase();
         let temperature = filament["settings_extruder_temp"].as_i64().unwrap_or_default() as i32;
         Some(Self {
             name: text("name"),
@@ -281,6 +313,16 @@ fn hex_rgb(color: &str) -> Option<[f64; 3]> {
     let channel =
         |index: usize| u8::from_str_radix(color.get(index..index + 2)?, 16).ok().map(|part| f64::from(part) / 255.0);
     Some([channel(0)?, channel(2)?, channel(4)?])
+}
+
+/// A few of the W3C names `MmuColorUtils.W3C_COLORS` accepts (`mmu_utils.py` v4.3.0 L817-819; the fake knows only
+/// these).
+const COLOR_NAMES: [&str; 8] = ["red", "green", "blue", "black", "white", "orange", "yellow", "purple"];
+
+/// `MmuColorUtils.validate_color` (`mmu_utils.py` v4.3.0 L809-827): `rrggbb`, `rrggbbaa` or a W3C name, lower case.
+fn is_valid_color(color: &str) -> bool {
+    let hex = (color.len() == 6 || color.len() == 8) && color.bytes().all(|byte| byte.is_ascii_hexdigit());
+    hex || COLOR_NAMES.contains(&color)
 }
 
 impl HappyHare {
@@ -341,6 +383,10 @@ impl HappyHare {
             encoder: false,
             units,
             unit_selected: 0,
+            bypass_filament: None,
+            pause_timers_set: false,
+            hotend_off_time: None,
+            idle_timeout_time: None,
         }
     }
 
@@ -441,6 +487,10 @@ impl HappyHare {
                 self.spoolman_command(gate, spool_id, refresh || sync)
             }
             MmuCommand::SelectBypass => self.select_bypass(),
+            MmuCommand::BypassFilament(change) => {
+                self.set_bypass_filament(change);
+                Ok(())
+            }
             MmuCommand::MapTool { tool, gate } => self.map_tool(tool, gate),
             MmuCommand::ResetToolMap => {
                 self.tool_to_gate = (0..self.gates).collect();
@@ -565,6 +615,26 @@ impl HappyHare {
             self.unit_selected = unit;
         }
         Ok(())
+    }
+
+    /// Like `MMU_GATE_MAP BYPASS=1` (`commands/mmu_gate_map.py` v4.3.0 L156-186): only while the bypass is selected
+    /// (otherwise Happy Hare ignores it with a debug line), material in upper case, a colour that is neither hex nor a
+    /// W3C name dropped, no spool -1, the temperature at least `default_extruder_temp`.
+    fn set_bypass_filament(&mut self, change: BypassFilamentChange) {
+        if self.gate != BYPASS {
+            return;
+        }
+        let color = change.color.unwrap_or_default().to_ascii_lowercase();
+        let color = color.trim_start_matches('#');
+        self.bypass_filament = Some(BypassFilament {
+            name: change.name.unwrap_or_default(),
+            material: change.material.unwrap_or_default().to_ascii_uppercase(),
+            vendor: change.vendor.unwrap_or_default(),
+            color: if is_valid_color(color) { color.to_owned() } else { String::new() },
+            spool_id: change.spool_id.unwrap_or(-1),
+            temperature: change.temperature.unwrap_or(DEFAULT_EXTRUDER_TEMP).max(DEFAULT_EXTRUDER_TEMP),
+        });
+        self.console.push(format!("{INFO_PREFIX}Bypass filament attributes updated"));
     }
 
     /// Like `MMU_TTG_MAP TOOL= GATE=` (`mmu_ttg_map.py`): an empty gate becomes unknown, as it was probably just filled.
@@ -704,6 +774,10 @@ impl HappyHare {
             return Err(CommandError::new("Filament is not loaded"));
         }
         self.set_loaded(false);
+        // The bypass filament has gone with the unload (`mmu_filament_movement.py` v4.3.0 L3161-3163).
+        if self.gate == BYPASS {
+            self.bypass_filament = None;
+        }
         Ok(())
     }
 
@@ -730,8 +804,42 @@ impl HappyHare {
         }
     }
 
+    /// Follows the MMU pause (every pause of the fake is one, see `mmu_json`): its start sets the heater timer to
+    /// `disable_heater` from `now` (`set_hotend_off_timer`, `mmu_controller.py` v4.3.0 L2301-2306, rounded to 0.1 s),
+    /// its end clears it (L2951). Times are reactor seconds; the fake simulates `time_scale` seconds in each.
+    pub fn follow_pause(&mut self, paused: bool, now: f64, time_scale: f64) {
+        if paused == self.pause_timers_set {
+            return;
+        }
+        self.pause_timers_set = paused;
+        self.hotend_off_time = paused.then(|| round(now + DISABLE_HEATER_SECONDS / time_scale, 1));
+    }
+
+    /// The heater timer fired by `now`: Happy Hare forgets its moment and the printer switches the paused extruder off
+    /// (`_hotend_off_handler`, `mmu_controller.py` v4.3.0 L2309-2313).
+    pub fn take_heater_off(&mut self, now: f64) -> bool {
+        let due = self.hotend_off_time.is_some_and(|at| at <= now);
+        if due {
+            self.hotend_off_time = None;
+        }
+        due
+    }
+
+    /// `idle_timeout_time` as the printer works it out from Klipper's idle timeout (`_idle_timeout_time`,
+    /// `mmu_controller.py` v4.3.0 L2274-2294); reported only while the MMU is paused.
+    pub fn set_idle_timeout_time(&mut self, time: Option<f64>) {
+        self.idle_timeout_time = time;
+    }
+
+    /// The MMU holds a pause, so Klipper's idle timeout is `timeout_pause` (`mmu_controller.py` v4.3.0 L2885).
+    pub fn holds_pause(&self) -> bool {
+        self.pause_timers_set
+    }
+
+    /// A gate in use means the bypass filament is gone (`mmu_controller.py` v4.3.0 L4252-4254).
     fn select(&mut self, gate: usize) {
         self.gate = gate as i32;
+        self.bypass_filament = None;
         if self.has_units() {
             self.unit_selected = self.unit_of_gate(gate);
         }
@@ -958,7 +1066,48 @@ impl HappyHare {
                     "td": null,
                 })
             }
-            Err(_) => json!({}),
+            // The bypass reports `bypass_filament` (`mmu_controller.py` v4.3.0 L2161-2162).
+            Err(_) => match (&self.bypass_filament, self.gate) {
+                (Some(filament), BYPASS) => json!({
+                    "filament_name": filament.name,
+                    "material": filament.material,
+                    "vendor": filament.vendor,
+                    "color": filament.color,
+                    "td": null,
+                    "spool_id": filament.spool_id,
+                    "temperature": filament.temperature,
+                }),
+                _ => json!({}),
+            },
+        }
+    }
+
+    /// A move is under way while `FAKE_MMU_FILAMENT` holds the filament midway in a direction.
+    fn moving(&self) -> bool {
+        self.held_position.is_some() && self.direction != 0
+    }
+
+    /// `filament_position` in mm for a point of the way, negative while unloading (the fake's convention).
+    fn distance_at(&self, position: i32) -> f64 {
+        let sign = if self.direction < 0 { -1.0 } else { 1.0 };
+        PATH_LENGTH * f64::from(position.max(0)) / f64::from(FILAMENT_POSITION_LOADED) * sign
+    }
+
+    /// `filament_position` is the commanded position, so a running move already reports its end (`mmu_drive.py`
+    /// v4.3.0 L176-178; Happy Hare's simulator likewise since PR #1612).
+    fn commanded_distance(&self) -> f64 {
+        if !self.moving() {
+            return self.distance_at(self.filament_position());
+        }
+        let end = if self.direction > 0 { FILAMENT_POSITION_LOADED } else { FILAMENT_POSITION_UNLOADED };
+        self.distance_at(end)
+    }
+
+    fn action(&self) -> &'static str {
+        match (self.moving(), self.direction > 0) {
+            (false, _) => ACTION_IDLE,
+            (true, true) => ACTION_LOADING,
+            (true, false) => ACTION_UNLOADING,
         }
     }
 
@@ -980,9 +1129,8 @@ impl HappyHare {
             "filament_pos": self.filament_position(),
             "filament_direction": self.direction,
             "bowden_progress": self.bowden_progress(),
-            "filament_position": PATH_LENGTH * f64::from(self.filament_position().max(0)) / f64::from(FILAMENT_POSITION_LOADED)
-                * f64::from(if self.direction < 0 { -1 } else { 1 }),
-            "action": "Idle",
+            "filament_position": round(self.commanded_distance(), 2),
+            "action": self.action(),
             // The fake states a reason for every pause; `pause_hint` is Happy Hare 4.2 and newer.
             "reason_for_pause": if paused { PAUSE_REASON } else { "" },
             "pause_hint": if paused { PAUSE_HINT } else { "" },
@@ -1010,6 +1158,9 @@ impl HappyHare {
             unreachable!("both are JSON objects")
         };
         fields.extend(buffer);
+        if let Value::Object(moves_and_timers) = self.moves_and_timers_json(paused) {
+            fields.extend(moves_and_timers);
+        }
         if let Some(unit) = self.units.get(self.unit_selected) {
             // `mmu_controller.py` L830-860 merges the extruder wrapper of the active unit into `mmu`.
             if let Value::Object(wrapper) = extruder_wrapper_json(unit.extruder) {
@@ -1017,6 +1168,16 @@ impl HappyHare {
             }
         }
         mmu
+    }
+
+    /// Fields of Happy Hare 4.3: where a move has got to (between moves where the last one ended) and the reactor
+    /// times of an MMU pause, `null` outside (`mmu_controller.py` v4.3.0 L951, L966-967).
+    fn moves_and_timers_json(&self, paused: bool) -> Value {
+        json!({
+            "filament_position_live": round(self.distance_at(self.filament_position()), 2),
+            "hotend_off_time": self.hotend_off_time,
+            "idle_timeout_time": if paused { self.idle_timeout_time } else { None },
+        })
     }
 
     /// `mmu.unit`; the older profiles show 0 and, before any gate, -1.
@@ -1754,9 +1915,9 @@ mod tests {
 
         let status = mmu(&hare);
         assert_eq!(status["gate_material"][1], "PLA");
-        // A spool with several colours has no `color_hex`, so the gate has no colour.
-        assert_eq!(status["gate_color"][1], "");
-        assert_eq!(status["gate_color_rgb"][1], json!([0.0, 0.0, 0.0]));
+        // A spool with several colours has no `color_hex`; since 4.3 the gate takes the first of them.
+        assert_eq!(status["gate_color"][1], "e31f2b");
+        assert_eq!(status["gate_color_rgb"][1], json!([227.0 / 255.0, 31.0 / 255.0, 43.0 / 255.0]));
         assert_eq!(status["gate_temperature"][1], 215);
         assert!(hare.take_console().is_empty());
     }
@@ -2096,5 +2257,79 @@ mod tests {
             (mmu(&hare)["filament_pos"].clone(), mmu(&hare)["filament_direction"].clone()),
             (json!(0), json!(-1))
         );
+    }
+
+    #[test]
+    fn a_held_move_reports_its_end_as_commanded_and_its_progress_as_live() {
+        let mut hare = homed(4);
+        hare.apply(MmuCommand::Select { gate: 0 }, IDLE).unwrap();
+        let at_rest = mmu(&hare);
+        assert_eq!((at_rest["action"].clone(), at_rest["filament_position_live"].clone()), (json!("Idle"), json!(0.0)));
+
+        hare.apply(MmuCommand::FakeFilament { position: 3, direction: 1 }, IDLE).unwrap();
+        let loading = mmu(&hare);
+        assert_eq!(loading["action"], "Loading");
+        assert_eq!(
+            (loading["filament_position"].clone(), loading["filament_position_live"].clone()),
+            (json!(1712.4), json!(513.72))
+        );
+
+        hare.apply(MmuCommand::FakeFilament { position: 3, direction: 0 }, IDLE).unwrap();
+        let held = mmu(&hare);
+        assert_eq!((held["action"].clone(), held["filament_position"].clone()), (json!("Idle"), json!(513.72)));
+    }
+
+    fn bypass_filament(material: &str, color: &str, temperature: Option<i32>) -> MmuCommand {
+        MmuCommand::BypassFilament(BypassFilamentChange {
+            name: Some("Orange".into()),
+            material: Some(material.into()),
+            color: Some(color.into()),
+            temperature,
+            ..BypassFilamentChange::default()
+        })
+    }
+
+    #[test]
+    fn the_bypass_takes_a_filament_while_selected_until_a_gate_or_an_unload() {
+        let mut hare = homed(4);
+        hare.apply(bypass_filament("petg", "FF8000", Some(240)), IDLE).unwrap();
+        assert_eq!(mmu(&hare)["active_filament"], json!({}), "ignored without the bypass selected");
+
+        hare.apply(MmuCommand::SelectBypass, IDLE).unwrap();
+        hare.apply(bypass_filament("petg", "FF8000", Some(240)), IDLE).unwrap();
+        assert_eq!(
+            mmu(&hare)["active_filament"],
+            json!({ "filament_name": "Orange", "material": "PETG", "vendor": "", "color": "ff8000", "td": null,
+                    "spool_id": -1, "temperature": 240 })
+        );
+        hare.apply(bypass_filament("PLA", "not-a-colour", Some(180)), IDLE).unwrap();
+        let replaced = mmu(&hare)["active_filament"].clone();
+        assert_eq!((replaced["color"].clone(), replaced["temperature"].clone()), (json!(""), json!(200)));
+
+        hare.apply(MmuCommand::Load, IDLE).unwrap();
+        hare.apply(MmuCommand::Unload, IDLE).unwrap();
+        assert_eq!(mmu(&hare)["active_filament"], json!({}), "gone with the unload");
+
+        hare.apply(bypass_filament("PLA", "red", None), IDLE).unwrap();
+        hare.apply(MmuCommand::Select { gate: 1 }, IDLE).unwrap();
+        hare.apply(MmuCommand::SelectBypass, IDLE).unwrap();
+        assert_eq!(mmu(&hare)["active_filament"], json!({}), "gone with a gate selected");
+    }
+
+    #[test]
+    fn the_heater_timer_runs_from_the_pause_until_it_fires_or_the_pause_ends() {
+        let mut hare = homed(4);
+        hare.follow_pause(true, 100.0, 10.0);
+        assert_eq!(hare.status("paused")["mmu"]["hotend_off_time"], json!(160.0));
+        hare.follow_pause(true, 130.0, 10.0);
+        assert_eq!(hare.status("paused")["mmu"]["hotend_off_time"], json!(160.0), "set once per pause");
+        assert!(!hare.take_heater_off(159.9));
+        assert!(hare.take_heater_off(160.0));
+        assert_eq!(hare.status("paused")["mmu"]["hotend_off_time"], Value::Null);
+
+        hare.follow_pause(false, 170.0, 10.0);
+        hare.follow_pause(true, 200.0, 10.0);
+        hare.follow_pause(false, 210.0, 10.0);
+        assert_eq!(hare.status("standby")["mmu"]["hotend_off_time"], Value::Null);
     }
 }

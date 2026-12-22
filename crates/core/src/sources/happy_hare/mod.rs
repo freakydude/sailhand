@@ -5,12 +5,13 @@
 
 pub mod commands;
 mod gates;
+mod pause_timers;
 mod sensors;
 mod spoolman_mode;
-pub mod stale_gate_map;
 mod sync_feedback;
 
-pub use gates::{BYPASS, GateAvailability, LoadedFilament, MmuGate};
+pub use gates::{BYPASS, BypassFilament, GateAvailability, LoadedFilament, MmuGate};
+pub use pause_timers::PauseTimers;
 pub use sensors::{MmuSensor, PathSensor, is_shown_by_mmu};
 pub use spoolman_mode::SpoolmanMode;
 pub use sync_feedback::{
@@ -18,20 +19,19 @@ pub use sync_feedback::{
     ORIGIN_ENCODER, ORIGIN_SYNC_FEEDBACK, ORIGIN_SYNC_FEEDBACK_CALIBRATED, SyncFeedback, SyncFeedbackState,
 };
 
-use super::fields::{count, flag, integer, number_or, section, text};
+use super::compat::happy_hare as compat;
+use super::fields::{count, flag, integer, section, text};
 use super::klipper::NOZZLE_HEATER;
 use super::objects::ObjectStore;
 use super::subscription::Subscription;
 use crate::sourced::Sourced;
-use gates::{read_gates, read_tool_to_gate};
+use gates::{read_bypass_filament, read_gates, read_tool_to_gate};
 use sensors::{listed_sensors, read_sensors};
 use serde_json::Value;
 use sync_feedback::{
     read_encoder_headroom, read_extreme_threshold, read_flow_rate, read_flowguard, read_sync_feedback,
 };
 
-/// Oldest Happy Hare the project supports; older versions report different fields.
-const MIN_VERSION: (u32, u32) = (4, 1);
 /// The toolhead a unit names when its section has no `toolhead` (`mmu_unit.py` L462-463 at 7df830f).
 const DEFAULT_TOOLHEAD: &str = "default";
 
@@ -82,16 +82,24 @@ pub struct MmuStatus {
     pub filament_pos: i32,
     /// 1 loading, -1 unloading, 0 unknown.
     pub filament_direction: i32,
-    /// Distance the filament has moved in mm, as Happy Hare counts it.
+    /// Distance the filament has moved in mm, as Happy Hare counts it: the commanded position, which is already the end
+    /// of a move while it runs and also follows the extruder while the gear is synced (`mmu_drive.py` v4.3.0 L176-178).
     pub filament_position: f64,
+    /// Where the move under way has got to in mm; between MMU commands it holds where the last one ended
+    /// (`mmu_controller.py` v4.3.0 L951, `mmu_drive.py` L181-204).
+    pub filament_position_live: f64,
     /// 0 to 1 of the bowden while Happy Hare moves through it; `None` (Happy Hare: -1) otherwise.
     pub bowden_progress: Option<f64>,
     pub homed: bool,
     pub paused: bool,
     pub locked: bool,
+    /// What runs out while the MMU holds the print.
+    pub pause_timers: PauseTimers,
     /// Only selectors with a servo report it; `None` for the others.
     pub servo: Option<ServoPosition>,
     pub gates: Vec<MmuGate>,
+    /// The filament Happy Hare keeps for the bypass while it is selected; `None` otherwise.
+    pub bypass_filament: Option<BypassFilament>,
     /// The units of a multi-unit machine (`mmu_machine.unit_<n>`), in order; empty when Happy Hare does not report
     /// them (before version 4), in which case all gates form one unit.
     pub units: Vec<MmuUnit>,
@@ -99,6 +107,8 @@ pub struct MmuStatus {
     pub tool_to_gate: Vec<usize>,
     /// EndlessSpool is on (`endless_spool_enabled`); the groups are in [`MmuGate::endless_spool_group`].
     pub endless_spool: bool,
+    /// Happy Hare forms the EndlessSpool groups itself from material and colour; they cannot be set by hand.
+    pub endless_spool_auto_groups: bool,
     /// How Happy Hare works with Spoolman (`spoolman_support`).
     pub spoolman: SpoolmanMode,
     /// Nozzle temperature in °C for a gate without one of its own (`default_extruder_temp` in `[mmu_parameters]`).
@@ -135,9 +145,14 @@ pub struct MmuUnit {
 }
 
 impl MmuStatus {
-    /// Position in `units` of the unit that has the bypass; `None` if the units do not say (Happy Hare before 4).
+    /// Position in `units` of the unit that has the bypass; `None` if the units do not say (Happy Hare before 4, or a
+    /// bypass without an owner before 4.3). Since 4.3 such a standalone bypass uses unit 0 for its drive, toolhead and
+    /// sensors (`mmu_machine.py` v4.3.0 L179-186, PR #1714).
     pub fn bypass_unit(&self) -> Option<usize> {
-        self.units.iter().position(|unit| unit.has_bypass)
+        let owner = self.units.iter().position(|unit| unit.has_bypass);
+        owner.or_else(|| {
+            (compat::standalone_bypass_uses_first_unit(&self.version) && !self.units.is_empty()).then_some(0)
+        })
     }
 
     /// Happy Hare unloads loaded filament before it checks another gate (and loads it again afterwards outside a
@@ -204,7 +219,12 @@ impl MmuStatus {
 
     /// Happy Hare 4.1 or newer; the rest of this model relies on its field names.
     pub fn is_supported(&self) -> bool {
-        parse_version(&self.version).is_some_and(|version| version >= MIN_VERSION)
+        compat::is_supported(&self.version)
+    }
+
+    /// A gate holding a multi-colour spool gets its first colour; see [`compat::gate_takes_first_of_multi_colour`].
+    pub fn gate_takes_first_of_multi_colour(&self) -> bool {
+        compat::gate_takes_first_of_multi_colour(&self.version)
     }
 
     /// Happy Hare has the say (loading, the reason of a pause, the lanes, its own sensors) only while it is enabled
@@ -280,6 +300,7 @@ pub(super) fn read_mmu(store: &ObjectStore) -> Option<MmuStatus> {
         filament_pos: integer(mmu, "filament_pos", FILAMENT_POS_UNKNOWN),
         filament_direction: integer(mmu, "filament_direction", 0),
         filament_position: mmu.get("filament_position").and_then(Value::as_f64).unwrap_or_default(),
+        filament_position_live: compat::read_live_filament_position(mmu),
         bowden_progress: mmu
             .get("bowden_progress")
             .and_then(Value::as_f64)
@@ -288,17 +309,20 @@ pub(super) fn read_mmu(store: &ObjectStore) -> Option<MmuStatus> {
         homed: flag(mmu, "is_homed"),
         paused: flag(mmu, "is_paused"),
         locked: flag(mmu, "is_locked"),
+        pause_timers: PauseTimers::read(mmu, store.reactor_clock()),
         servo: mmu
             .get("selector")
             .and_then(|selector| selector.get("servo"))
             .and_then(Value::as_str)
             .map(ServoPosition::parse),
         gates: read_gates(mmu, num_gates, &tool_to_gate),
+        bypass_filament: read_bypass_filament(mmu, gate),
         units,
         tool_to_gate,
         endless_spool: flag(mmu, "endless_spool_enabled"),
         spoolman: SpoolmanMode::parse(text(mmu, "spoolman_support")),
-        default_extruder_temp: read_default_extruder_temp(settings),
+        default_extruder_temp: read_default_extruder_temp(mmu, settings),
+        endless_spool_auto_groups: read_endless_spool_auto_groups(mmu, settings),
         flow_rate: read_flow_rate(mmu, &sensors),
         flowguard,
         encoder_headroom: read_encoder_headroom(mmu),
@@ -306,19 +330,30 @@ pub(super) fn read_mmu(store: &ObjectStore) -> Option<MmuStatus> {
         sync_feedback,
     })
 }
-/// Happy Hare's own default when `[mmu_parameters]` does not set it (`mmu_machine_parameters.py` L51).
+/// Happy Hare's own default when `[mmu_parameters]` does not set it (`mmu_machine_parameters.py` v4.3.0 L55).
 const DEFAULT_EXTRUDER_TEMP_C: f64 = 200.0;
+/// The config section of Happy Hare's machine parameters, lower case as Klipper keys `configfile.settings`.
+const PARAMETERS_SECTION: &str = "mmu_parameters";
 
-fn read_default_extruder_temp(settings: &Value) -> f64 {
-    settings
-        .get("mmu_parameters")
-        .map_or(DEFAULT_EXTRUDER_TEMP_C, |section| number_or(section, "default_extruder_temp", DEFAULT_EXTRUDER_TEMP_C))
+fn read_default_extruder_temp(mmu: &Value, settings: &Value) -> f64 {
+    effective_parameter(mmu, settings, "default_extruder_temp")
+        .and_then(Value::as_f64)
+        .unwrap_or(DEFAULT_EXTRUDER_TEMP_C)
 }
 
-/// `major.minor` of a version such as `4.1.0` or `v4.10`.
-fn parse_version(text: &str) -> Option<(u32, u32)> {
-    let mut parts = text.trim().trim_start_matches('v').split('.');
-    Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
+/// `endless_spool_auto_groups` (Happy Hare 4.3, default 0): the groups follow material and colour of the gates and
+/// `MMU_ENDLESS_SPOOL GROUPS=` is refused (`commands/mmu_endless_spool.py` v4.3.0 L84-88).
+fn read_endless_spool_auto_groups(mmu: &Value, settings: &Value) -> bool {
+    effective_parameter(mmu, settings, "endless_spool_auto_groups")
+        .and_then(Value::as_i64)
+        .is_some_and(|value| value != 0)
+}
+
+/// A `[mmu_parameters]` value as it applies now: a change at runtime (`mmu.config_changes`, since 4.3,
+/// `mmu_base_parameters.py` v4.3.0 L475-495) wins over the configfile.
+fn effective_parameter<'a>(mmu: &'a Value, settings: &'a Value, name: &str) -> Option<&'a Value> {
+    let changed = mmu.get("config_changes").and_then(|changes| changes.get(PARAMETERS_SECTION)?.get(name));
+    changed.or_else(|| settings.get(PARAMETERS_SECTION)?.get(name))
 }
 
 #[cfg(test)]
@@ -385,6 +420,22 @@ mod tests {
 
         assert_eq!(status.bypass_unit(), Some(1));
         assert_eq!(MmuStatus::default().bypass_unit(), None);
+    }
+
+    #[test]
+    fn since_4_3_a_bypass_no_unit_owns_sits_on_unit_0() {
+        let machine = json!({
+            "num_units": 2,
+            "unit_0": { "name": "ercf", "first_gate": 0, "num_gates": 4, "has_bypass": false },
+            "unit_1": { "name": "tradrack", "first_gate": 4, "num_gates": 4, "has_bypass": false },
+        });
+        let units = read_units(&machine, 2, &Value::Null);
+        let status =
+            |version: &str| MmuStatus { version: version.into(), units: units.clone(), ..MmuStatus::default() };
+
+        assert_eq!(status("4.3.0").bypass_unit(), Some(0));
+        assert_eq!(status("4.2.0").bypass_unit(), None);
+        assert_eq!(MmuStatus { version: "4.3.0".into(), ..MmuStatus::default() }.bypass_unit(), None);
     }
 
     /// `mmu` and `mmu_machine` of a real single-gate machine with a proportional buffer and no encoder (Happy Hare 4.1.0).
@@ -689,6 +740,21 @@ mod tests {
         assert_eq!(read(Value::Null), 200.0);
     }
 
+    /// Happy Hare 4.3 lists runtime changes that differ from the configfile in `config_changes`; they apply now.
+    #[test]
+    fn a_runtime_change_of_a_parameter_wins_over_the_configfile() {
+        let settings = json!({ "mmu_parameters": { "default_extruder_temp": 215.0, "endless_spool_auto_groups": 0 } });
+        let read =
+            |mmu: Value| read_mmu(&store(json!({ "mmu": mmu, "configfile": { "settings": settings } }))).unwrap();
+
+        let from_file = read(json!({}));
+        assert_eq!((from_file.default_extruder_temp, from_file.endless_spool_auto_groups), (215.0, false));
+        let changed = read(json!({ "config_changes": {
+            "mmu_parameters": { "default_extruder_temp": 230, "endless_spool_auto_groups": 1 }
+        }}));
+        assert_eq!((changed.default_extruder_temp, changed.endless_spool_auto_groups), (230.0, true));
+    }
+
     #[test]
     fn a_machine_without_unit_sections_uses_its_only_buffer_section() {
         let read = |settings: Value| {
@@ -849,6 +915,51 @@ mod tests {
         assert_eq!(mmu.sensors.iter().find(|sensor| sensor.name == "extruder").unwrap().triggered, None);
         let unknown = read_mmu(&store(json!({ "mmu": { "bowden_progress": -1 } }))).unwrap();
         assert_eq!((unknown.filament_pos, unknown.bowden_progress), (-1, None));
+    }
+
+    #[test]
+    fn reads_the_live_position_beside_the_commanded_one() {
+        let mmu = read_mmu(&store(json!({ "mmu": { "filament_position": 1712.4, "filament_position_live": 412.65 } })))
+            .unwrap();
+
+        assert_eq!((mmu.filament_position, mmu.filament_position_live), (1712.4, 412.65));
+    }
+
+    /// `MMU_GATE_MAP BYPASS=1 NAME=Orange MATERIAL=petg COLOR=ff8000 TEMP=240` as `active_filament` reports it.
+    #[test]
+    fn reads_the_bypass_filament_only_while_the_bypass_is_selected() {
+        let bypass_filament = json!({
+            "filament_name": "Orange", "material": "PETG", "vendor": "Fake", "color": "ff8000", "td": null,
+            "spool_id": -1, "temperature": 240
+        });
+        let read = |gate: i32, filament: &Value| {
+            read_mmu(&store(json!({ "mmu": { "gate": gate, "active_filament": filament } }))).unwrap().bypass_filament
+        };
+
+        let filament = read(BYPASS, &bypass_filament).expect("the bypass carries a filament");
+        assert_eq!((filament.name.as_str(), filament.material.as_str()), ("Orange", "PETG"));
+        assert_eq!(
+            (filament.color, filament.spool_id, filament.temperature),
+            (Some([0xff, 0x80, 0, 0xff]), None, Some(240.0))
+        );
+        assert_eq!(read(1, &bypass_filament), None);
+        assert_eq!(read(BYPASS, &json!({})), None);
+        let named = read(BYPASS, &json!({ "color": "orange", "spool_id": 7 })).expect("colour and spool are known");
+        assert_eq!((named.color, named.spool_id), (Some([0xff, 0xa5, 0, 0xff]), Some(7)));
+        let without_field = read_mmu(&store(json!({ "mmu": { "gate": BYPASS } }))).unwrap();
+        assert_eq!(without_field.bypass_filament, None);
+    }
+
+    #[test]
+    fn the_pause_timers_need_the_eventtime_of_a_subscription() {
+        let mmu = json!({ "hotend_off_time": 5600.0, "idle_timeout_time": null });
+        let mut subscribed = ObjectStore::default();
+        subscribed.replace_subscribed(&json!({ "eventtime": 5000.0, "status": { "mmu": mmu.clone() } }));
+
+        let timers = read_mmu(&subscribed).unwrap().pause_timers;
+        assert_eq!(timers.heater_off.map(|deadline| deadline.reactor_time), Some(5600.0));
+        assert_eq!(timers.idle_timeout, None);
+        assert_eq!(read_mmu(&store(json!({ "mmu": mmu }))).unwrap().pause_timers, PauseTimers::default());
     }
 
     /// The load path draws entry, exit, shared exit and the sensors at the extruder; the list shows the rest.

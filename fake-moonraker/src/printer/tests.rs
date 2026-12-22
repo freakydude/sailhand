@@ -312,6 +312,34 @@ fn happy_hare_profile_registers_mmu_objects_and_config() {
     assert!(status["configfile"]["settings"].get("mmu_machine").is_some());
 }
 
+/// Happy Hare 4.3 during an MMU pause, at ten simulated seconds per reactor second: the heater goes off after
+/// `disable_heater` (600 s), the idle timeout is `timeout_pause` (72000 s) and counts once `idle_timeout` is `Ready`.
+#[test]
+fn an_mmu_pause_runs_the_heater_timer_and_the_long_idle_timeout_in_reactor_time() {
+    let mut printer = Printer::with_profile(10.0, MachineProfile::happy_hare(4));
+    printer.start_print(&Catalog::demo().find("benchy.gcode").unwrap().clone()).unwrap();
+    printer.advance(Duration::from_secs(10));
+    printer.pause_print().unwrap();
+
+    let mmu = &printer.status()["mmu"];
+    assert_eq!((mmu["hotend_off_time"].clone(), mmu["idle_timeout_time"].clone()), (json!(70.0), Value::Null));
+    printer.advance(Duration::from_secs(1));
+    assert_eq!(printer.status()["mmu"]["idle_timeout_time"], json!(7210.0));
+    assert_eq!(printer.eventtime(), 11.0);
+
+    printer.advance(Duration::from_secs(60));
+    let status = printer.status();
+    assert_eq!(
+        (status["mmu"]["hotend_off_time"].clone(), status["extruder"]["target"].clone()),
+        (Value::Null, json!(0.0))
+    );
+    assert_eq!(status["idle_timeout"]["state"], "Ready", "the long timeout of the pause still runs");
+
+    printer.resume_print().unwrap();
+    let mmu = &printer.status()["mmu"];
+    assert_eq!((mmu["hotend_off_time"].clone(), mmu["idle_timeout_time"].clone()), (Value::Null, Value::Null));
+}
+
 #[test]
 fn raw_config_holds_the_same_sections_as_strings() {
     let status = printer().status();

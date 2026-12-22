@@ -3,6 +3,7 @@
 //! Only sources that state something are used; the reason of a pause is never guessed. A pause started on this
 //! display, in Mainsail, by a macro or by the file all read the same.
 
+use crate::sources::happy_hare::PauseTimers;
 use crate::sources::klipper::PrintState;
 use crate::sources::mainsail_config::PlannedLayerPause;
 use crate::sources::{PrinterStatus, Sources};
@@ -78,6 +79,15 @@ pub fn interruption_with_notice(status: &PrinterStatus, notice: &[String]) -> Op
         facts.extend(cold_nozzle(status));
     }
     Some(Interruption { failed, facts })
+}
+
+/// What runs out while Happy Hare holds the paused print: the heater of the paused extruder and the idle timeout.
+/// None of them outside a pause or without Happy Hare in charge.
+pub fn pause_timers(status: &PrinterStatus) -> PauseTimers {
+    match status.happy_hare() {
+        Some(mmu) if status.job.state == PrintState::Paused => mmu.pause_timers,
+        _ => PauseTimers::default(),
+    }
 }
 
 /// The active nozzle is too cold to extrude; `None` while it is warm enough or its minimum is not known.
@@ -219,6 +229,23 @@ mod tests {
             reason_for_pause: "Runout at gate 1".into(),
             ..MmuStatus::default()
         }
+    }
+
+    #[test]
+    fn the_pause_timers_count_only_while_happy_hare_holds_a_paused_print() {
+        use crate::sources::reactor_time::{Deadline, ReactorClock};
+        let clock = Some(ReactorClock::new(5000.0, std::time::Instant::now()));
+        let timers = PauseTimers { heater_off: Deadline::convert(5600.0, clock), idle_timeout: None };
+        let with_timers = |state: PrintState, enabled: bool| {
+            let mut status = status(state);
+            status.mmu = Some(MmuStatus { pause_timers: timers, ..happy_hare(enabled) });
+            pause_timers(&status)
+        };
+
+        assert_eq!(with_timers(PrintState::Paused, true), timers);
+        assert_eq!(with_timers(PrintState::Printing, true), PauseTimers::default());
+        assert_eq!(with_timers(PrintState::Paused, false), PauseTimers::default());
+        assert_eq!(pause_timers(&status(PrintState::Paused)), PauseTimers::default());
     }
 
     #[test]

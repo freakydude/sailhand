@@ -7,7 +7,8 @@ import { Theme } from "../theme.slint";
 import { Navigation, Page, Printer, RoutinesTab, SetupNav } from "../state.slint";
 import { CommandsTabs } from "../components/commands-tabs.slint";
 import { MacrosTab } from "macros.slint";
-import { SetupTab } from "setup.slint";
+import { SetupTab, SetupTargetsDialog } from "setup.slint";
+import { MacroFormDialog } from "../components/macro-form.slint";
 
 export component RoutinesPage inherits Rectangle {
     property <bool> has-macros: Printer.macro-items.length > 0;
@@ -43,4 +44,8 @@ export component RoutinesPage inherits Rectangle {
             overflow: elide;
         }
     }
+
+    // Over the tabs too: a dialog covers the whole content area.
+    if !root.empty && root.tab == RoutinesTab.macros: MacroFormDialog { }
+    if !root.empty && root.tab == RoutinesTab.setup: SetupTargetsDialog { }
 }

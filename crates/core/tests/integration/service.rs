@@ -998,6 +998,17 @@ async fn logs_in_keeps_the_login_and_logs_out() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_file_without_metadata_is_reported_as_such() {
+    let (service, mut channels) = start_service(start_fake().await, CredentialStore::in_memory());
+    wait_for(&mut channels, ready).await;
+
+    service.query(Query::FileDetails { filename: "unread.gcode".into() });
+
+    let event = next_event(&mut channels, |event| matches!(event, Event::FileWithoutMetadata { .. })).await;
+    assert_eq!(event, Event::FileWithoutMetadata { filename: "unread.gcode".into() });
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_api_key_opens_the_connection_and_the_thumbnails() {
     let endpoint = start_guarded_fake().await;
     let (_dir, credentials) = temporary_credentials();

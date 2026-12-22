@@ -356,7 +356,7 @@ off_when_idle_minutes: 5
         let (_dir, store) = store_with(&with_setup(SETUP_VORON));
         let loaded = store.load().unwrap();
         let mut settings = loaded.clone();
-        settings.forget_printer("http://192.168.40.6:7125");
+        settings.forget_printer("http://192.168.40.6:7125", None);
 
         store.save_changes(&loaded, &settings).unwrap();
 
@@ -400,7 +400,7 @@ off_when_idle_minutes: 5
         let loaded = store.load().unwrap();
         let mut settings = loaded.clone();
         settings.backlight.brightness = Some(40);
-        settings.forget_printer("http://ratrig.local:7125");
+        settings.forget_printer("http://ratrig.local:7125", None);
         settings.printer_mut("http://192.168.40.6:7125").unwrap().hidden_macros.clear();
 
         store.save_changes(&loaded, &settings).unwrap();
@@ -442,7 +442,7 @@ off_when_idle_minutes: 5
         let (_dir, store) = temporary_store();
         let mut settings = Settings::default();
         settings.choose_printer(&Endpoint::parse("voron.local:7125").unwrap(), "voron", None);
-        settings.forget_printer("http://voron.local:7125");
+        settings.forget_printer("http://voron.local:7125", None);
 
         store.save_changes(&Settings::default(), &settings).unwrap();
 
@@ -701,7 +701,7 @@ off_when_idle_minutes: 5
             text.replace("[preset PLA]", "[printer garage]\nmoonraker: http://garage.local:7125\n\n[preset PLA]")
         };
         let (_dir, mut file, mut settings) = running_on_three_printers(extra);
-        settings.forget_printer("http://ratrig.local:7125");
+        settings.forget_printer("http://ratrig.local:7125", None);
 
         file.save(&settings).unwrap();
 

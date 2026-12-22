@@ -3,6 +3,8 @@ set -e
 
 if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
   rm -rf /etc/sailhand
+  # Written by the start script of the service.
+  rm -f /etc/udev/rules.d/71-sailhand-touch-rotation.rules
 fi
 
 if [ -d /run/systemd/system ]; then

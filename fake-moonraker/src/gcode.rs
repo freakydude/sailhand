@@ -448,6 +448,9 @@ pub enum MmuCommand {
         refresh: bool,
         sync: bool,
     },
+    /// `MMU_GATE_MAP BYPASS=1 NAME= MATERIAL= VENDOR= COLOR= SPOOLID= TEMP=`: the filament of the selected bypass
+    /// (`commands/mmu_gate_map.py` v4.3.0 L90, L156-186); a missing parameter empties the value.
+    BypassFilament(BypassFilamentChange),
     /// Not a Happy Hare command: lets a test or the snapshot tool raise the tension that makes tangle prevention
     /// boost the gear current (`FAKE_MMU_TANGLE BOOST=0|1`).
     FakeTangle {
@@ -459,6 +462,17 @@ pub enum MmuCommand {
         position: i32,
         direction: i32,
     },
+}
+
+/// The parameters of `MMU_GATE_MAP BYPASS=1`, as given.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct BypassFilamentChange {
+    pub name: Option<String>,
+    pub material: Option<String>,
+    pub vendor: Option<String>,
+    pub color: Option<String>,
+    pub spool_id: Option<i64>,
+    pub temperature: Option<i32>,
 }
 
 /// Positions of `MMU_SERVO POS=` (`mmu_linear_servo_selector.py`); `off` only cuts the power of the servo.
@@ -495,7 +509,7 @@ impl MmuCommand {
             MmuCommand::CheckGate { .. } => "MMU_CHECK_GATE",
             MmuCommand::Preload { .. } => "MMU_PRELOAD",
             MmuCommand::Servo { .. } => "MMU_SERVO",
-            MmuCommand::GateMap { .. } => "MMU_GATE_MAP",
+            MmuCommand::GateMap { .. } | MmuCommand::BypassFilament(_) => "MMU_GATE_MAP",
             MmuCommand::Spoolman { .. } => "MMU_SPOOLMAN",
             MmuCommand::SelectBypass => "MMU_SELECT_BYPASS",
             MmuCommand::MapTool { .. } | MmuCommand::ResetToolMap => "MMU_TTG_MAP",
@@ -791,6 +805,24 @@ mod tests {
         let commands = parse_script("SET_GCODE_OFFSET Z_ADJUST=-0.05 MOVE=1").unwrap();
 
         assert_eq!(commands, vec![Command::SetGcodeOffset { z: None, z_adjust: Some(-0.05) }]);
+    }
+
+    #[test]
+    fn a_gate_map_for_the_bypass_needs_no_gate() {
+        let commands =
+            parse_script("MMU_GATE_MAP BYPASS=1 NAME=Orange MATERIAL=petg COLOR=ff8000 SPOOLID=7 TEMP=240").unwrap();
+
+        assert_eq!(
+            commands,
+            vec![Command::Mmu(MmuCommand::BypassFilament(BypassFilamentChange {
+                name: Some("Orange".into()),
+                material: Some("petg".into()),
+                vendor: None,
+                color: Some("ff8000".into()),
+                spool_id: Some(7),
+                temperature: Some(240),
+            }))]
+        );
     }
 
     #[test]

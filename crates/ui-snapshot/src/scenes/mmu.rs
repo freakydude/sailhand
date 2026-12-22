@@ -11,7 +11,10 @@ use std::time::Duration;
 /// dialog.
 const GATE_2_TILE: (f32, f32) = (450.0, 190.0);
 
-const GATE_DIALOG_SELECT: (f32, f32) = (172.0, 230.0);
+/// The gate dialog sits in the middle of the content area and is as high as its content, so the button row lies lower
+/// with Spoolman (spool row, no material and colour rows) than without it.
+const GATE_DIALOG_SELECT: (f32, f32) = (172.0, 343.0);
+const GATE_DIALOG_SELECT_WITHOUT_SPOOLMAN: (f32, f32) = (172.0, 267.0);
 
 /// Changer > Service of the MMU, first as it opens, then after the buttons for the servo and the motors went through
 /// the app to the fake: the servo is down and Home stands out again. Homes the MMU, lifts the servo and returns to the
@@ -44,10 +47,20 @@ pub(super) fn mmu_service(session: &mut Session) -> Result<(), String> {
     Ok(())
 }
 
-/// Where taps land in the 800x480 layout: the row of T3 on the Tools tab (without a file only its gate side), and gate 1
-/// in the choice of gate (the middle of its row, y 210..261 with four gates on `happy-hare` and `toolchanger-mmu`).
+/// Where taps land in the 800x480 layout: the row of T3 on the Tools tab (without a file only its gate side).
 const TOOL_3_GATE_SIDE: (f32, f32) = (600.0, 406.0);
-const GATE_DIALOG_GATE_1: (f32, f32) = (600.0, 236.0);
+
+/// The middle of the row of gate 1 in the choice of gate. The dialog is as high as its list and centred, so the row
+/// moves with the number of gates: y 255..305 with four (`happy-hare`, `ercf`, `toolchanger-mmu`); y 212..262 once the
+/// list fills the dialog (`happy-hare-units`). Other counts are not measured.
+fn gate_dialog_gate_1(gates: usize) -> Result<(f32, f32), String> {
+    const FILLED_FROM_GATES: usize = 6;
+    match gates {
+        4 => Ok((600.0, 280.0)),
+        gates if gates >= FILLED_FROM_GATES => Ok((600.0, 237.0)),
+        gates => Err(format!("the row of gate 1 in the choice of gate is not measured for {gates} gates")),
+    }
+}
 
 /// Tools and EndlessSpool groups through the app to the fake, both set on the Tools tab only: T3 moves to gate 1 and
 /// gate 1 into the group of gate 0, with EndlessSpool on. In the 800x480 layout the move of T3 goes through taps:
@@ -70,7 +83,8 @@ pub(super) fn mmu_tools_and_groups(session: &mut Session) -> Result<(), String> 
             return Err("a tap on the gate side of the row of T3 does not open the choice of gate, or it maps".into());
         }
         session.show_page(Page::Changer, "changer-mmu-tool-gate-dialog")?;
-        let (x, y) = GATE_DIALOG_GATE_1;
+        let gates = session.presenter.snapshot().status.mmu.map_or(0, |mmu| mmu.num_gates);
+        let (x, y) = gate_dialog_gate_1(gates)?;
         session.tap(x, y);
     } else {
         session.window.global::<Actions>().invoke_mmu_map_tool(3, 1);
@@ -121,10 +135,31 @@ pub(super) fn mmu_bypass(session: &mut Session) -> Result<(), String> {
     }
     session.window.global::<Navigation>().set_mmu_page(1);
     session.show_page(Page::Filament, "filament-mmu-bypass-selected")?;
+    bypass_filament(session)?;
     session.window.global::<Navigation>().set_mmu_page(0);
     session.service.send(Command::MmuSelectGate { gate: 2 });
     session
         .wait_until("gate 2 selected again", |snapshot| snapshot.status.mmu.as_ref().is_some_and(|mmu| mmu.gate == 2))
+}
+
+/// The filament Happy Hare keeps for the selected bypass (`MMU_GATE_MAP BYPASS=1`), on its tile
+/// (`filament-mmu-bypass-filament`) and in its dialog (`filament-mmu-bypass-filament-dialog`); selecting a gate
+/// afterwards empties it again.
+fn bypass_filament(session: &mut Session) -> Result<(), String> {
+    session.service.send(Command::RunGcode {
+        script: "MMU_GATE_MAP BYPASS=1 NAME=Orange MATERIAL=PETG VENDOR=Fake COLOR=ff8000 TEMP=240".into(),
+    });
+    session.wait_until("bypass filament set", |snapshot| {
+        snapshot.status.mmu.as_ref().is_some_and(|mmu| mmu.bypass_filament.is_some())
+    })?;
+    if !session.window.global::<Printer>().get_mmu_has_bypass_filament() {
+        return Err("the Gates tab does not show the bypass filament".into());
+    }
+    session.show_page(Page::Filament, "filament-mmu-bypass-filament")?;
+    session.window.global::<MmuDialogs>().set_bypass_open(true);
+    session.show_page(Page::Filament, "filament-mmu-bypass-filament-dialog")?;
+    session.window.global::<MmuDialogs>().set_bypass_open(false);
+    Ok(())
 }
 
 /// Dialog of a gate. In the 800x480 layout a tap on the tile of gate 2 opens it without moving the selector, and its
@@ -141,7 +176,11 @@ pub(super) fn mmu_gate(session: &mut Session) -> Result<(), String> {
             return Err("a tap on the tile of gate 2 does not open its dialog, or it moves the selector".into());
         }
         session.show_page(Page::Filament, "filament-mmu-gate")?;
-        let (x, y) = GATE_DIALOG_SELECT;
+        let (x, y) = if session.window.global::<Printer>().get_has_spoolman() {
+            GATE_DIALOG_SELECT
+        } else {
+            GATE_DIALOG_SELECT_WITHOUT_SPOOLMAN
+        };
         session.tap(x, y);
         session.wait_until("gate 2 selected in its dialog", |snapshot| {
             snapshot.status.mmu.as_ref().is_some_and(|mmu| mmu.gate == 2)

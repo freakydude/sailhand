@@ -446,6 +446,10 @@ fn an_endless_spool_group_is_sent_with_the_groups_of_all_other_gates() {
     );
     assert!(move_gate(3).resolve(&printer(&[]), &with_groups(&groups)).is_err());
     assert!(move_gate(0).resolve(&printer(&[]), &with_groups(&[None, None])).is_err());
+
+    let mut automatic = with_groups(&groups);
+    automatic.mmu.as_mut().unwrap().endless_spool_auto_groups = true;
+    assert_eq!(move_gate(2).resolve(&printer(&[]), &automatic), Err(CommandError::EndlessSpoolGroupsAutomatic));
 }
 
 #[test]

@@ -299,10 +299,11 @@ impl SettingsController {
         self.presenter.show_notice(&format!("Connecting to {name}"), false);
     }
 
-    /// Removes the saved printer; the display keeps using it if it is the active one. Returns whether it was saved.
-    pub fn forget_printer(&self, address: &str) -> bool {
-        let mut forgotten = false;
-        self.update(|settings| forgotten = settings.forget_printer(address));
+    /// Removes the saved printer; the display keeps using it if it is the active one. Returns the saved addresses
+    /// removed, none if it was not saved.
+    pub fn forget_printer(&self, address: &str, uuid: Option<&str>) -> Vec<String> {
+        let mut forgotten = Vec::new();
+        self.update(|settings| forgotten = settings.forget_printer(address, uuid));
         forgotten
     }
 

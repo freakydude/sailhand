@@ -5,12 +5,11 @@
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { StateIcons } from "../state-icons.slint";
-import { Actions, Confirm, MacroRunState, Navigation, Place, Printer, Severity } from "../state.slint";
+import { Actions, Confirm, Dialogs, MacroRunState, Navigation, Place, Printer, Severity } from "../state.slint";
 import { ButtonKind, IconButton, ScrollList } from "../components/controls.slint";
 import { BusyWheel } from "../components/busy-wheel.slint";
 import { ConsoleRow, ConsoleRows } from "../components/console-row.slint";
 import { Highlight, JumpHint } from "../components/jump.slint";
-import { MacroFormDialog } from "../components/macro-form.slint";
 import { RunHeader } from "../components/run-header.slint";
 
 // One macro of the list; the chosen one has the accent border like the entries of the section list.
@@ -141,7 +140,7 @@ export component MacrosTab inherits Rectangle {
     function run-macro(macro: string) {
         if (Actions.macro-has-params(macro)) {
             Actions.open-macro-form(macro);
-            form.open = true;
+            Dialogs.macro-form-open = true;
         } else if (Printer.print-state == "printing") {
             Confirm.ask(@tr("Run macro"), macro, "run-macro", macro, false);
         } else {
@@ -196,5 +195,4 @@ export component MacrosTab inherits Rectangle {
         }
     }
 
-    form := MacroFormDialog { }
 }

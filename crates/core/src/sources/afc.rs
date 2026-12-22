@@ -8,8 +8,9 @@
 //! `AFC_extruder.py` L222); a lane names its `AFC_extruder`, not the Klipper extruder.
 
 use super::ObjectStore;
+use super::compat::afc as compat;
 use super::fields::{count, flag, section, text};
-use super::klipper::{DEFAULT_MIN_EXTRUDE_TEMP, Setup};
+use super::klipper::DEFAULT_MIN_EXTRUDE_TEMP;
 use super::subscription::Subscription;
 use crate::color::{self, Rgba};
 use serde_json::Value;
@@ -99,7 +100,7 @@ pub struct AfcLane {
     pub hub: Option<String>,
     /// The buffer on the lane's way (the lane's own, else its unit's; `AFC_lane.py` L628-641).
     pub buffer: Option<String>,
-    /// The `T<n>` mapped to the lane, in the order of `map` (see [`read_tools`]); empty without one.
+    /// The `T<n>` mapped to the lane, in the order of `map` (see [`compat::read_tools`]); empty without one.
     pub tools: Vec<usize>,
     pub spool_id: Option<u32>,
     pub color: Option<Rgba>,
@@ -270,7 +271,7 @@ fn read_lane(store: &ObjectStore, settings: &Value, material_temps: &[MaterialTe
         extruder,
         hub: Some(text(lane, "hub")).filter(|hub| !hub.is_empty() && !DIRECT_HUBS.contains(hub)).map(str::to_owned),
         buffer: Some(text(lane, "buffer")).filter(|buffer| !buffer.is_empty()).map(str::to_owned),
-        tools: read_tools(lane),
+        tools: compat::read_tools(lane),
         spool_id: count(lane, "spool_id"),
         color: color::parse_hex(text(lane, "color")),
         material: material.to_owned(),
@@ -284,18 +285,6 @@ fn read_lane(store: &ObjectStore, settings: &Value, material_temps: &[MaterialTe
     })
 }
 
-/// The tools of a lane's `map`. AFC since 2026-08-15 reports a list, several with multiple mapping and `[]` before
-/// `PREP` assigns one (`AFC_lane.py` L169-172, L2637 at main dd4adc8; `AFC_functions.py` L393-440); older AFC a single
-/// text such as `T4`. Entries other than `T<n>` (AFC's placeholder `NONE`, `AFC_spool.py` L849-851) are skipped.
-fn read_tools(lane: &Value) -> Vec<usize> {
-    let tool = |entry: &str| entry.strip_prefix('T').and_then(|number| number.parse().ok());
-    match lane.get("map") {
-        Some(Value::Array(entries)) => entries.iter().filter_map(Value::as_str).filter_map(tool).collect(),
-        Some(Value::String(entry)) => tool(entry).into_iter().collect(),
-        _ => Vec::new(),
-    }
-}
-
 /// One entry of AFC's `default_material_temps` (`PLA:210`, `default: 235`), the key lowercased.
 #[derive(Debug, Clone, PartialEq)]
 struct MaterialTemp {
@@ -303,16 +292,13 @@ struct MaterialTemp {
     temperature: f64,
 }
 
-/// `default_material_temps` of `[AFC]`; Klipper lists the default (`AFC.py` L161-162) when the option is not set. It
-/// comes as the list `getlists` returns, or as one text where an older Klipper keeps the raw value.
+/// `default_material_temps` of `[AFC]`; Klipper lists the default (`AFC.py` L161-162) when the option is not set.
 fn read_material_temps(settings: &Value) -> Vec<MaterialTemp> {
-    let entries: Vec<&str> = match settings.get("afc").and_then(|afc| afc.get("default_material_temps")) {
-        Some(Value::Array(entries)) => entries.iter().filter_map(Value::as_str).collect(),
-        Some(Value::String(text)) => text.split(',').collect(),
-        _ => Vec::new(),
-    };
+    let entries = settings.get("afc").and_then(|afc| afc.get("default_material_temps")).and_then(Value::as_array);
     entries
         .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
         .filter_map(|entry| {
             let (key, temperature) = entry.split_once(':')?;
             Some(MaterialTemp { key: key.trim().to_lowercase(), temperature: temperature.trim().parse().ok()? })
@@ -545,23 +531,8 @@ pub fn map_tool(lane: &str, tool: usize) -> String {
     format!("SET_MAP LANE={lane} MAP=T{tool}")
 }
 
-/// The command that resets the tool map since AFC 2026-08-15 (`AFC_RESET_MAPPING`, `AFC_spool.py` L138, L1893-1910 at
-/// main dd4adc8; CHANGELOG.md L335-336 renamed it).
-pub const RESET_MAPPING: &str = "AFC_RESET_MAPPING";
-/// Its name before (`AFC_spool.py` L527-566 at 5ea84ea).
-const OLD_RESET_MAPPING: &str = "RESET_AFC_MAPPING";
-
-/// The command that goes back to the tool map of the configuration, under the name Klipper lists: [`RESET_MAPPING`],
-/// else the older name; without Klipper's command list the current name; `None` where the list has neither.
-pub fn reset_tool_map_command(klipper: &Setup) -> Option<&'static str> {
-    if !klipper.has_command_list() || klipper.knows_command(RESET_MAPPING) {
-        Some(RESET_MAPPING)
-    } else {
-        klipper.knows_command(OLD_RESET_MAPPING).then_some(OLD_RESET_MAPPING)
-    }
-}
-
-/// Back to the tool map of the configuration and keeps the runout lanes (`command` from [`reset_tool_map_command`]).
+/// Back to the tool map of the configuration and keeps the runout lanes (`command` from
+/// [`compat::reset_tool_map_command`]).
 pub fn reset_tool_map(command: &str) -> String {
     format!("{command} RUNOUT=no")
 }
@@ -820,8 +791,8 @@ mod tests {
 
     #[test]
     fn the_tool_map_resets_under_the_name_klipper_lists() {
-        assert_eq!(reset_tool_map(RESET_MAPPING), "AFC_RESET_MAPPING RUNOUT=no");
-        assert_eq!(reset_tool_map(OLD_RESET_MAPPING), "RESET_AFC_MAPPING RUNOUT=no");
+        assert_eq!(reset_tool_map(compat::RESET_MAPPING), "AFC_RESET_MAPPING RUNOUT=no");
+        assert_eq!(reset_tool_map(compat::OLD_RESET_MAPPING), "RESET_AFC_MAPPING RUNOUT=no");
     }
 
     #[test]
@@ -855,8 +826,6 @@ mod tests {
         let table = json!(["default: 235", "PLA:210", "PETG:240"]);
 
         assert_eq!(read(json!({ "afc": { "default_material_temps": table } })), [255.0, 210.0, 240.0, 235.0, 235.0]);
-        let text = json!("default: 230, PLA:205");
-        assert_eq!(read(json!({ "afc": { "default_material_temps": text } })), [255.0, 205.0, 230.0, 230.0, 230.0]);
         let without_default = json!({ "afc": { "default_material_temps": ["PLA:210"] },
                                       "extruder": { "min_extrude_temp": 180.0 } });
         assert_eq!(read(without_default), [255.0, 210.0, 185.0, 185.0, 185.0]);

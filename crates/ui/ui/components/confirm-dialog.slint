@@ -1,4 +1,5 @@
-// Confirmation dialog of dangerous or irreversible actions.
+// Confirmation dialog of dangerous or irreversible actions: as high as its message, items or tools need, the rows
+// scroll once they are more than fit.
 
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
@@ -6,126 +7,121 @@ import { Confirm } from "../state.slint";
 import { ButtonKind, IconButton, ScrollList, WrapText } from "controls.slint";
 import { FilamentCompareRow } from "filament-compare.slint";
 import { Printer } from "../state.slint";
-import { DialogHeader, DialogPanel, Scrim } from "dialog.slint";
+import { Dialog, DialogHeader } from "dialog.slint";
 
-export component ConfirmDialog inherits Scrim {
-    // Room left beside the panel (both sides together) and above/below it.
+export component ConfirmDialog inherits Dialog {
+    // Room left beside the panel (both sides together).
     property <length> tools-side-margin: 40px;
     property <length> message-side-margin: 80px;
-    property <length> vertical-margin: 2 * Theme.spacing-large;
     // Width of the tool number column of FilamentCompareRow; the column titles start behind it.
     property <length> tool-column-width: 40px;
 
     visible: Confirm.open;
+    danger: Confirm.danger;
+    // Rows of items take more room than a message.
+    panel-width: Confirm.tools.length > 0 ? min(root.width - root.tools-side-margin, 640px) : min(root.width - root.message-side-margin, 480px);
 
-    DialogPanel {
-        width: Confirm.tools.length > 0 ? min(parent.width - root.tools-side-margin, 640px) : min(parent.width - root.message-side-margin, 480px);
-        // Rows of items take more room than a message, about three rows of tools more still.
-        // With tools it grows with their rows (three at most, more scroll), so one tool leaves no empty space.
-        height: min(parent.height - root.vertical-margin, Confirm.tools.length > 0 ? 250px + min(3, Confirm.tools.length) * tools.row-step : Confirm.items.length > 0 ? 340px : 270px);
-        danger: Confirm.danger;
+    VerticalLayout {
+        padding: Theme.dialog-padding;
+        spacing: Theme.spacing;
+        DialogHeader {
+            title: Confirm.title;
+            close => { Confirm.open = false; }
+        }
 
-        VerticalLayout {
-            padding: Theme.dialog-padding;
-            spacing: Theme.spacing;
-            DialogHeader {
-                title: Confirm.title;
-                close => { Confirm.open = false; }
-            }
-
-            if Confirm.message != "": Text {
-                text: Confirm.message;
-                color: Theme.muted;
-                font-size: Theme.font-normal;
-                wrap: word-wrap;
-                overflow: elide;
-                vertical-stretch: Confirm.items.length == 0 && Confirm.tools.length == 0 ? 1 : 0;
-            }
-            // One row per item, so each stands apart; more than fit scroll. Always there and empty without items: a
-            // conditional list here caps the height of the whole window.
-            items := ScrollList {
-                property <length> row-height: 44px;
-                property <length> row-step: self.row-height + Theme.spacing-medium;
-                visible: Confirm.items.length > 0;
-                vertical-stretch: Confirm.items.length > 0 ? 1 : 0;
-                content-height: Confirm.items.length * self.row-step - Theme.spacing-medium;
-                for item[index] in Confirm.items: Rectangle {
-                    y: index * items.row-step;
-                    width: items.row-width;
-                    height: items.row-height;
-                    background: Theme.surface-raised;
-                    border-radius: Theme.radius;
-                    HorizontalLayout {
-                        padding-left: Theme.padding;
-                        padding-right: Theme.padding;
-                        spacing: Theme.spacing;
-                        Image {
-                            cross-axis-self-alignment: center;
-                            source: Icons.file-gcode;
-                            colorize: Theme.muted;
-                            width: Theme.icon-small;
-                            height: Theme.icon-small;
-                        }
-                        // Two lines at most, so a long file name mostly keeps its end; longer ones end in "…".
-                        WrapText {
-                            max-lines: 2;
-                            horizontal-stretch: 1;
-                            text: item;
-                            color: Theme.foreground;
-                            font-size: Theme.font-normal;
-                        }
+        if Confirm.message != "": Text {
+            text: Confirm.message;
+            color: Theme.muted;
+            font-size: Theme.font-normal;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+        // One row per item, so each stands apart; more than fit scroll. Always there and empty without items: a
+        // conditional list here caps the height of the whole window.
+        items := ScrollList {
+            property <length> row-height: 44px;
+            property <length> row-step: self.row-height + Theme.spacing-medium;
+            visible: Confirm.items.length > 0;
+            vertical-stretch: Confirm.items.length > 0 ? 1 : 0;
+            preferred-height: max(0px, self.content-height);
+            content-height: Confirm.items.length * self.row-step - Theme.spacing-medium;
+            for item[index] in Confirm.items: Rectangle {
+                y: index * items.row-step;
+                width: items.row-width;
+                height: items.row-height;
+                background: Theme.surface-raised;
+                border-radius: Theme.radius;
+                HorizontalLayout {
+                    padding-left: Theme.padding;
+                    padding-right: Theme.padding;
+                    spacing: Theme.spacing;
+                    Image {
+                        cross-axis-self-alignment: center;
+                        source: Icons.file-gcode;
+                        colorize: Theme.muted;
+                        width: Theme.icon-small;
+                        height: Theme.icon-small;
+                    }
+                    // Two lines at most, so a long file name mostly keeps its end; longer ones end in "…".
+                    WrapText {
+                        max-lines: 2;
+                        horizontal-stretch: 1;
+                        text: item;
+                        color: Theme.foreground;
+                        font-size: Theme.font-normal;
                     }
                 }
             }
+        }
 
-            // Column titles over the rows of the tools, aligned to FilamentCompareRow (padding, tool number, gaps).
-            if Confirm.tools.length > 0: HorizontalLayout {
-                // The rows sit in the same layout as this one, so only their own padding counts, not the dialog's.
-                padding-left: Theme.padding + root.tool-column-width + Theme.spacing;
-                padding-right: Theme.padding;
-                spacing: Theme.spacing;
-                Text {
-                    overflow: elide;
-                    horizontal-stretch: 1;
-                    // Half each like the two sides of the rows, whatever the titles need.
-                    min-width: 0px;
-                    preferred-width: 0px;
-                    text: @tr("File");
-                    color: Theme.muted;
-                    font-size: Theme.font-small;
-                }
-                Text {
-                    overflow: elide;
-                    horizontal-stretch: 1;
-                    min-width: 0px;
-                    preferred-width: 0px;
-                    text: Printer.has-mmu ? @tr("Gate") : @tr("Spool");
-                    color: Theme.muted;
-                    font-size: Theme.font-small;
-                }
+        // Column titles over the rows of the tools, aligned to FilamentCompareRow (padding, tool number, gaps).
+        if Confirm.tools.length > 0: HorizontalLayout {
+            // The rows sit in the same layout as this one, so only their own padding counts, not the dialog's.
+            padding-left: Theme.padding + root.tool-column-width + Theme.spacing;
+            padding-right: Theme.padding;
+            spacing: Theme.spacing;
+            Text {
+                overflow: elide;
+                horizontal-stretch: 1;
+                // Half each like the two sides of the rows, whatever the titles need.
+                min-width: 0px;
+                preferred-width: 0px;
+                text: @tr("File");
+                color: Theme.muted;
+                font-size: Theme.font-small;
             }
-            // The tools of the file that do not fit, one row each. Always there like the items list above.
-            tools := ScrollList {
-                property <length> row-step: Theme.touch + Theme.spacing-medium;
-                visible: Confirm.tools.length > 0;
-                vertical-stretch: Confirm.tools.length > 0 ? 1 : 0;
-                content-height: Confirm.tools.length * self.row-step - Theme.spacing-medium;
-                for tool[index] in Confirm.tools: FilamentCompareRow {
-                    y: index * tools.row-step;
-                    width: tools.row-width;
-                    mapping: tool;
-                    with-gates: Printer.has-mmu;
-                }
+            Text {
+                overflow: elide;
+                horizontal-stretch: 1;
+                min-width: 0px;
+                preferred-width: 0px;
+                text: Printer.has-mmu ? @tr("Gate") : @tr("Spool");
+                color: Theme.muted;
+                font-size: Theme.font-small;
             }
+        }
+        // The tools of the file that do not fit, one row each. Always there like the items list above.
+        tools := ScrollList {
+            property <length> row-step: Theme.touch + Theme.spacing-medium;
+            visible: Confirm.tools.length > 0;
+            vertical-stretch: Confirm.tools.length > 0 ? 1 : 0;
+            preferred-height: max(0px, self.content-height);
+            content-height: Confirm.tools.length * self.row-step - Theme.spacing-medium;
+            for tool[index] in Confirm.tools: FilamentCompareRow {
+                y: index * tools.row-step;
+                width: tools.row-width;
+                mapping: tool;
+                with-gates: Printer.has-mmu;
+            }
+        }
 
-            IconButton {
-                height: Theme.touch;
-                icon: Confirm.danger ? Icons.ui-warning : Icons.ui-check;
-                text: Confirm.confirm-text != "" ? Confirm.confirm-text : @tr("Confirm");
-                kind: Confirm.danger ? ButtonKind.danger : ButtonKind.accent;
-                horizontal: true;
-                clicked => { Confirm.execute(); }
-            }
+        IconButton {
+            height: Theme.touch;
+            icon: Confirm.danger ? Icons.ui-warning : Icons.ui-check;
+            text: Confirm.confirm-text != "" ? Confirm.confirm-text : @tr("Confirm");
+            kind: Confirm.danger ? ButtonKind.danger : ButtonKind.accent;
+            horizontal: true;
+            clicked => { Confirm.execute(); }
         }
     }
 }

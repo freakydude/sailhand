@@ -7,7 +7,7 @@ import { StateIcons } from "../state-icons.slint";
 import { PromptButtonItem, PromptRowItem, PromptStyle, Severity } from "../structs.slint";
 import { Actions, PromptDialog } from "../state.slint";
 import { ScrollList } from "controls.slint";
-import { DialogHeader, DialogPanel, Scrim } from "dialog.slint";
+import { Dialog, DialogHeader } from "dialog.slint";
 import { FilamentEdge } from "filament-swatch.slint";
 
 // A button of the prompt. `primary` is an accent fill and `error` a danger fill; the other styles stay neutral and
@@ -92,57 +92,50 @@ component PromptRow inherits VerticalLayout {
     }
 }
 
-export component MacroPrompt inherits Scrim {
-    // Room left beside the panel (both sides together) and above/below it.
+export component MacroPrompt inherits Dialog {
+    // Room left beside the panel (both sides together).
     property <length> side-margin: 40px;
-    property <length> vertical-margin: 2 * Theme.spacing-large;
     property <length> panel-max-width: 560px;
     // The body starts at the top of its list and is as wide as the list less its scroll bar (36 px and a gap).
     property <length> bar-reserve: 40px;
     property <length> footer-button-width: 140px;
     property <bool> has-footer: PromptDialog.footer.length > 0;
-    property <length> panel-width: min(root.width - root.side-margin, root.panel-max-width);
-    // The panel is as high as its content, up to the content area; a longer body scrolls.
-    property <length> wanted-height: 2 * Theme.dialog-padding + Theme.touch + Theme.spacing + body.content-height
-        + (root.has-footer ? Theme.spacing + Theme.touch-wide : 0px);
 
     visible: PromptDialog.open;
+    // As high as its content, up to the content area; a longer body scrolls.
+    panel-width: min(root.width - root.side-margin, root.panel-max-width);
 
-    DialogPanel {
-        width: root.panel-width;
-        height: min(parent.height - root.vertical-margin, root.wanted-height);
+    VerticalLayout {
+        padding: Theme.dialog-padding;
+        spacing: Theme.spacing;
+        DialogHeader {
+            title: PromptDialog.title;
+            close => { Actions.close-prompt(); }
+        }
 
-        VerticalLayout {
-            padding: Theme.dialog-padding;
-            spacing: Theme.spacing;
-            DialogHeader {
-                title: PromptDialog.title;
-                close => { Actions.close-prompt(); }
-            }
-
-            body := ScrollList {
-                vertical-stretch: 1;
-                content-height: content.preferred-height;
-                content := VerticalLayout {
-                    x: 0;
-                    y: 0;
-                    width: root.panel-width - 2 * Theme.dialog-padding - root.bar-reserve;
-                    spacing: Theme.spacing;
-                    for line in PromptDialog.rows: PromptRow {
-                        line: line;
-                    }
-                }
-            }
-
-            if root.has-footer: HorizontalLayout {
-                height: Theme.touch-wide;
+        body := ScrollList {
+            vertical-stretch: 1;
+            preferred-height: content.preferred-height;
+            content-height: content.preferred-height;
+            content := VerticalLayout {
+                x: 0;
+                y: 0;
+                width: root.panel-width - 2 * Theme.dialog-padding - root.bar-reserve;
                 spacing: Theme.spacing;
-                alignment: end;
-                for button in PromptDialog.footer: PromptButton {
-                    item: button;
-                    horizontal-stretch: 0;
-                    min-width: root.footer-button-width;
+                for line in PromptDialog.rows: PromptRow {
+                    line: line;
                 }
+            }
+        }
+
+        if root.has-footer: HorizontalLayout {
+            height: Theme.touch-wide;
+            spacing: Theme.spacing;
+            alignment: end;
+            for button in PromptDialog.footer: PromptButton {
+                item: button;
+                horizontal-stretch: 0;
+                min-width: root.footer-button-width;
             }
         }
     }

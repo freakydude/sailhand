@@ -1,6 +1,6 @@
-// The look every dialog shares. Where a dialog sits and how large it is, each dialog decides itself; its content is
-// a layout with `padding: Theme.dialog-padding` and `spacing: Theme.spacing`. Dialogs and flyouts close with the
-// cross in their header; the buttons at the bottom are only for actions (Frank, 2026-10-27).
+// The look every dialog shares, and with `Dialog` where it sits and how high it is. Its content is a layout with
+// `padding: Theme.dialog-padding` and `spacing: Theme.spacing`. Dialogs and flyouts close with the cross in their
+// header; the buttons at the bottom are only for actions (Frank, 2026-10-27).
 
 import { Theme } from "../theme.slint";
 import { StateIcons } from "../state-icons.slint";
@@ -24,6 +24,27 @@ export component DialogPanel inherits Rectangle {
     border-radius: Theme.radius;
     border-width: 1px;
     border-color: root.danger ? StateIcons.severity-color(Severity.error) : Theme.border;
+}
+
+// A dialog in the middle of the free space it covers (below the status bar, beside the navigation): as high as its
+// content, at most that space; a `ScrollList` with `vertical-stretch: 1` in the content takes the rest and scrolls
+// (Frank, 2026-12-22). The children are the content layout.
+export component Dialog inherits Scrim {
+    in property <bool> danger;
+    in property <length> panel-width: self.width - 2 * Theme.dialog-inset;
+    // For dialogs whose content fills whatever room there is (a map, a keypad).
+    in property <bool> full-height;
+    property <length> room-height: self.height - 2 * Theme.dialog-inset;
+
+    panel := DialogPanel {
+        danger: root.danger;
+        width: root.panel-width;
+        height: root.full-height ? root.room-height : min(root.room-height, self.preferred-height);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+
+        @children
+    }
 }
 
 export component DialogTitle inherits Text {

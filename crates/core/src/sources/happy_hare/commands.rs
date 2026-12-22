@@ -1,5 +1,5 @@
-//! Happy Hare's G-code, run through Klipper. Parameters follow Happy Hare 4.1; `MMU_LOAD` and `MMU_UNLOAD` act on
-//! the selected gate and have no gate parameter.
+//! Happy Hare's G-code, run through Klipper. Parameters follow Happy Hare 4.1 and are unchanged up to 4.3;
+//! `MMU_LOAD` and `MMU_UNLOAD` act on the selected gate and have no gate parameter.
 
 pub const LOAD: &str = "MMU_LOAD";
 pub const UNLOAD: &str = "MMU_UNLOAD";

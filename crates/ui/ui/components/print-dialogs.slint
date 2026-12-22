@@ -5,12 +5,13 @@ import { Icons } from "../icons.slint";
 import { Actions, Dialogs, PrintObjectItem, Printer } from "../state.slint";
 import { ButtonKind, IconButton, ScrollList, WrapText } from "controls.slint";
 import { BedMap, BedMapLegend } from "bed-map.slint";
-import { DialogHeader, DialogPanel, Scrim } from "dialog.slint";
+import { Dialog, DialogHeader } from "dialog.slint";
 
 // Objects of the running print: on a map of the bed if the slicer told where they lie, and always as a list (the way
 // to objects that overlap or have no place). Tapping only selects; "Exclude" then skips the object for the rest of
-// the print, which replaces a confirmation. Names are shown as Klipper reports them and may wrap.
-export component ExcludeObjectsDialog inherits Scrim {
+// the print, which replaces a confirmation. Names are shown as Klipper reports them and may wrap. Full height: the
+// map takes whatever room there is.
+export component ExcludeObjectsDialog inherits Dialog {
     in-out property <bool> open;
     in-out property <int> selected: -1;
     property <bool> has-selection: root.selected >= 0 && root.selected < Printer.print-objects.length;
@@ -21,6 +22,7 @@ export component ExcludeObjectsDialog inherits Scrim {
     // A tap on the status bar or the navigation closes the dialog without excluding anything.
     property <int> dismissals: Dialogs.dismissals;
     visible: root.open;
+    full-height: true;
     changed open => {
         root.selected = -1;
     }
@@ -28,92 +30,87 @@ export component ExcludeObjectsDialog inherits Scrim {
         root.open = false;
     }
 
-    DialogPanel {
-        x: Theme.dialog-inset;
-        y: Theme.dialog-inset;
-        width: parent.width - 2 * Theme.dialog-inset;
-        height: parent.height - 2 * Theme.dialog-inset;
-
-        VerticalLayout {
-            padding: Theme.dialog-padding;
+    VerticalLayout {
+        padding: Theme.dialog-padding;
+        spacing: Theme.spacing;
+        DialogHeader {
+            title: @tr("Exclude objects");
+            close => { root.open = false; }
+        }
+        HorizontalLayout {
+            vertical-stretch: 1;
             spacing: Theme.spacing;
-            DialogHeader {
-                title: @tr("Exclude objects");
-                close => { root.open = false; }
+            // Wrapper: the map keeps the bed's shape at the top of the column.
+            if Printer.bed-map.shown: Rectangle {
+                width: root.map-width;
+                BedMap {
+                    y: 0;
+                    width: parent.width;
+                    height: parent.width * Printer.bed-map.depth / Printer.bed-map.width;
+                    selected <=> root.selected;
+                }
             }
-            HorizontalLayout {
+            objects-list := ScrollList {
                 vertical-stretch: 1;
-                spacing: Theme.spacing;
-                // Wrapper: the map keeps the bed's shape at the top of the column.
-                if Printer.bed-map.shown: Rectangle {
-                    width: root.map-width;
-                    BedMap {
-                        y: 0;
-                        width: parent.width;
-                        height: parent.width * Printer.bed-map.depth / Printer.bed-map.width;
-                        selected <=> root.selected;
-                    }
-                }
-                objects-list := ScrollList {
-                    vertical-stretch: 1;
-                    content-height: Printer.print-objects.length * (Theme.touch + Theme.spacing);
-                    for item[index] in Printer.print-objects: Rectangle {
-                        x: Theme.padding;
-                        y: index * (Theme.touch + Theme.spacing);
-                        width: objects-list.row-width - 2 * Theme.padding;
-                        height: Theme.touch;
-                        background: item.excluded ? Theme.background : Theme.surface-raised;
-                        border-radius: Theme.radius;
-                        border-width: index == root.selected ? 2px : 0px;
-                        border-color: Theme.foreground;
-                        HorizontalLayout {
-                            padding-left: Theme.spacing-large;
-                            padding-right: Theme.spacing-large;
-                            spacing: Theme.spacing-large;
-                            // Long names wrap onto a second line instead of being cut short.
-                            WrapText {
-                                horizontal-stretch: 1;
-                                text: item.name;
-                                color: item.excluded ? Theme.disabled-foreground : Theme.foreground;
-                                font-size: Theme.font-normal;
-                                wrap: char-wrap;
-                            }
-                            Text {
-                                overflow: elide;
-                                text: item.excluded ? @tr("Excluded") : item.printing ? @tr("Printing") : "";
-                                color: item.printing && !item.excluded ? Theme.accent : Theme.muted;
-                                font-size: Theme.font-small;
-                                vertical-alignment: center;
-                            }
+                preferred-height: self.content-height;
+                content-height: Printer.print-objects.length * (Theme.touch + Theme.spacing);
+                for item[index] in Printer.print-objects: Rectangle {
+                    x: Theme.padding;
+                    y: index * (Theme.touch + Theme.spacing);
+                    width: objects-list.row-width - 2 * Theme.padding;
+                    height: Theme.touch;
+                    background: item.excluded ? Theme.background : Theme.surface-raised;
+                    border-radius: Theme.radius;
+                    border-width: index == root.selected ? 2px : 0px;
+                    border-color: Theme.foreground;
+                    HorizontalLayout {
+                        padding-left: Theme.spacing-large;
+                        padding-right: Theme.spacing-large;
+                        spacing: Theme.spacing-large;
+                        // Long names wrap onto a second line instead of being cut short.
+                        WrapText {
+                            horizontal-stretch: 1;
+                            text: item.name;
+                            color: item.excluded ? Theme.disabled-foreground : Theme.foreground;
+                            font-size: Theme.font-normal;
+                            wrap: char-wrap;
                         }
-                        TouchArea {
-                            clicked => { root.selected = index; }
+                        Text {
+                            overflow: elide;
+                            text: item.excluded ? @tr("Excluded") : item.printing ? @tr("Printing") : "";
+                            color: item.printing && !item.excluded ? Theme.accent : Theme.muted;
+                            font-size: Theme.font-small;
+                            vertical-alignment: center;
                         }
                     }
-                }
-            }
-            HorizontalLayout {
-                spacing: Theme.spacing;
-                height: Theme.touch;
-                if Printer.bed-map.shown: BedMapLegend {
-                    width: root.map-width;
-                }
-                IconButton {
-                    text: @tr("Exclude");
-                    icon: Icons.print-exclude-object;
-                    horizontal: true;
-                    kind: ButtonKind.danger;
-                    enabled: Printer.is-printing && root.has-selection && !root.chosen.excluded;
-                    clicked => { Actions.exclude-object(root.chosen.name); }
+                    TouchArea {
+                        clicked => { root.selected = index; }
+                    }
                 }
             }
         }
+        HorizontalLayout {
+            spacing: Theme.spacing;
+            height: Theme.touch;
+            if Printer.bed-map.shown: BedMapLegend {
+                width: root.map-width;
+            }
+            IconButton {
+                text: @tr("Exclude");
+                icon: Icons.print-exclude-object;
+                horizontal: true;
+                kind: ButtonKind.danger;
+                enabled: Printer.is-printing && root.has-selection && !root.chosen.excluded;
+                clicked => { Actions.exclude-object(root.chosen.name); }
+            }
+        }
     }
+
 }
 
 // Plans a pause at a layer with Mainsail's macros: one counter from the next layer on, the core picks the macro.
 // What is planned shows if the macros' variables tell it; otherwise "Clear" is always offered.
-export component LayerPauseDialog inherits Scrim {
+export component LayerPauseDialog inherits Dialog {
     property <bool> shown;
     property <int> layer;
     property <int> first-layer: Printer.current-layer + 1;
@@ -126,6 +123,7 @@ export component LayerPauseDialog inherits Scrim {
     // A tap on the status bar or the navigation closes the dialog without planning a pause.
     property <int> dismissals: Dialogs.dismissals;
     visible: root.shown && (Printer.layer-pause-next || Printer.layer-pause-at);
+    panel-width: min(root.width - 2 * Theme.dialog-inset, 520px);
 
     changed dismissals => {
         root.shown = false;
@@ -140,93 +138,87 @@ export component LayerPauseDialog inherits Scrim {
         root.layer = max(root.first-layer, min(root.last-layer, root.target + delta));
     }
 
-    DialogPanel {
-        width: min(parent.width - 2 * Theme.dialog-inset, 520px);
-        height: content.preferred-height;
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-
-        content := VerticalLayout {
-            padding: Theme.dialog-padding;
+    VerticalLayout {
+        padding: Theme.dialog-padding;
+        spacing: Theme.spacing;
+        DialogHeader {
+            title: @tr("Pause at a layer");
+            close => { root.shown = false; }
+        }
+        Text {
+            overflow: elide;
+            text: (Printer.total-layers > 0 ? @tr("Now at layer {} of {}", Printer.current-layer, Printer.total-layers) : @tr("Now at layer {}", Printer.current-layer)) + (Printer.print-heights != "" ? " · " + Printer.print-heights : "");
+            color: Theme.muted;
+            font-size: Theme.font-small;
+        }
+        if Printer.layer-pause-planned != "": Text {
+            overflow: elide;
+            text: Printer.layer-pause-planned == "next" ? @tr("Planned: pause at the next layer") : @tr("Planned: pause at layer {}", Printer.layer-pause-planned);
+            color: Theme.accent;
+            font-size: Theme.font-small;
+        }
+        if Printer.layer-pause-at: HorizontalLayout {
             spacing: Theme.spacing;
-            DialogHeader {
-                title: @tr("Pause at a layer");
-                close => { root.shown = false; }
+            IconButton {
+                text: "−10";
+                clicked => { root.step(-10); }
             }
-            Text {
-                overflow: elide;
-                text: (Printer.total-layers > 0 ? @tr("Now at layer {} of {}", Printer.current-layer, Printer.total-layers) : @tr("Now at layer {}", Printer.current-layer)) + (Printer.print-heights != "" ? " · " + Printer.print-heights : "");
-                color: Theme.muted;
-                font-size: Theme.font-small;
+            IconButton {
+                icon: Icons.ui-minus;
+                clicked => { root.step(-1); }
             }
-            if Printer.layer-pause-planned != "": Text {
-                overflow: elide;
-                text: Printer.layer-pause-planned == "next" ? @tr("Planned: pause at the next layer") : @tr("Planned: pause at layer {}", Printer.layer-pause-planned);
-                color: Theme.accent;
-                font-size: Theme.font-small;
-            }
-            if Printer.layer-pause-at: HorizontalLayout {
-                spacing: Theme.spacing;
-                IconButton {
-                    text: "−10";
-                    clicked => { root.step(-10); }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Text {
+                    overflow: elide;
+                    text: root.target;
+                    color: Theme.foreground;
+                    font-size: Theme.font-large;
+                    font-weight: 600;
+                    horizontal-alignment: center;
                 }
-                IconButton {
-                    icon: Icons.ui-minus;
-                    clicked => { root.step(-1); }
-                }
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    alignment: center;
-                    Text {
-                        overflow: elide;
-                        text: root.target;
-                        color: Theme.foreground;
-                        font-size: Theme.font-large;
-                        font-weight: 600;
-                        horizontal-alignment: center;
-                    }
-                    // A layer ahead has a predicted height; the next layer also says so.
-                    Text {
-                        overflow: elide;
-                        text: root.next-layer ? (root.target-height != "" ? @tr("next layer · {}", root.target-height) : @tr("next layer")) : root.target-height;
-                        color: Theme.muted;
-                        font-size: Theme.font-small;
-                        horizontal-alignment: center;
-                    }
-                }
-                IconButton {
-                    icon: Icons.ui-plus;
-                    clicked => { root.step(1); }
-                }
-                IconButton {
-                    text: "+10";
-                    clicked => { root.step(10); }
+                // A layer ahead has a predicted height; the next layer also says so.
+                Text {
+                    overflow: elide;
+                    text: root.next-layer ? (root.target-height != "" ? @tr("next layer · {}", root.target-height) : @tr("next layer")) : root.target-height;
+                    color: Theme.muted;
+                    font-size: Theme.font-small;
+                    horizontal-alignment: center;
                 }
             }
-            HorizontalLayout {
-                spacing: Theme.spacing;
-                height: Theme.touch;
-                if !Printer.layer-pause-plan-known || Printer.layer-pause-planned != "": IconButton {
-                    icon: Icons.ui-delete;
-                    text: @tr("Clear planned pause");
-                    horizontal: true;
-                    clicked => {
-                        Actions.clear-layer-pause();
-                        root.shown = false;
-                    }
+            IconButton {
+                icon: Icons.ui-plus;
+                clicked => { root.step(1); }
+            }
+            IconButton {
+                text: "+10";
+                clicked => { root.step(10); }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.spacing;
+            height: Theme.touch;
+            if !Printer.layer-pause-plan-known || Printer.layer-pause-planned != "": IconButton {
+                icon: Icons.ui-delete;
+                text: @tr("Clear planned pause");
+                horizontal: true;
+                clicked => {
+                    Actions.clear-layer-pause();
+                    root.shown = false;
                 }
-                IconButton {
-                    icon: Icons.print-pause;
-                    text: root.next-layer ? @tr("Pause at the next layer") : @tr("Pause at layer {}", root.target);
-                    horizontal: true;
-                    kind: ButtonKind.accent;
-                    clicked => {
-                        Actions.pause-at-layer(root.target);
-                        root.shown = false;
-                    }
+            }
+            IconButton {
+                icon: Icons.print-pause;
+                text: root.next-layer ? @tr("Pause at the next layer") : @tr("Pause at layer {}", root.target);
+                horizontal: true;
+                kind: ButtonKind.accent;
+                clicked => {
+                    Actions.pause-at-layer(root.target);
+                    root.shown = false;
                 }
             }
         }
     }
+
 }

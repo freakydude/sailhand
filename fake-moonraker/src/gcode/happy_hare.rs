@@ -33,6 +33,16 @@ pub(super) fn parse(name: &str, args: &[&str]) -> Result<Option<Command>, Comman
         "MMU_CHANGE_TOOL" => Ok(Command::Mmu(MmuCommand::ChangeTool { tool: required_index(args, "TOOL")? })),
         "MMU_LOAD" => Ok(Command::Mmu(MmuCommand::Load)),
         "MMU_UNLOAD" => Ok(Command::Mmu(MmuCommand::Unload)),
+        "MMU_GATE_MAP" if named_index(args, "BYPASS")?.is_some_and(|value| value != 0) => {
+            Ok(Command::Mmu(MmuCommand::BypassFilament(BypassFilamentChange {
+                name: named_text(args, "NAME"),
+                material: named_text(args, "MATERIAL"),
+                vendor: named_text(args, "VENDOR"),
+                color: named_text(args, "COLOR"),
+                spool_id: named_value(args, "SPOOLID")?.map(|id| id as i64),
+                temperature: named_value(args, "TEMP")?.map(|degrees| degrees.round() as i32),
+            })))
+        }
         "MMU_GATE_MAP" => Ok(Command::Mmu(MmuCommand::GateMap {
             gate: required_index(args, "GATE")?,
             spool_id: named_value(args, "SPOOLID")?.map(|id| id as i64),

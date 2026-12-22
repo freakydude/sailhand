@@ -3,8 +3,8 @@
 //! the MMU.
 
 use crate::items::{
-    ActiveSpoolNote, compared_tool_items, fill_loaded, id_or_none, keeping_parts, lane_bar_colors, lane_colors,
-    load_path_item, no_path_item, replace_rows, reuse_flags, tool_match_item,
+    ActiveSpoolNote, bar_colors, compared_tool_items, fill_loaded, id_or_none, keeping_parts, lane_bar_colors,
+    lane_colors, load_path_item, no_path_item, replace_rows, reuse_flags, tool_match_item,
 };
 use crate::{
     AfcHubReturnItem, AfcToolItem, FilamentPathItem, MmuGateItem, MmuGatePage, MmuPageRange, MmuSensorItem, Printer,
@@ -20,7 +20,7 @@ use sailhand_core::domain::machine_tree::LaneId;
 use sailhand_core::domain::machine_tree::SpoolHolder;
 use sailhand_core::domain::spools::{self, FilamentColors, Lane};
 use sailhand_core::sources::PrinterStatus;
-use sailhand_core::sources::afc;
+use sailhand_core::sources::compat::afc as afc_compat;
 use sailhand_core::sources::happy_hare::{self, LoadedFilament, MmuStatus, PathSensor};
 use sailhand_core::sources::klipper::Setup;
 use sailhand_core::sources::spoolman::Spool;
@@ -124,15 +124,22 @@ impl MmuView {
 
         self.show_tools(printer, mmu, status, lanes, heads, file);
         printer.set_mmu_bypass(mmu.bypass_selected());
+        let bypass = bypass_item(mmu);
+        printer.set_mmu_has_bypass_filament(bypass.is_some());
+        printer.set_mmu_bypass_filament(bypass.unwrap_or_default());
         printer.set_mmu_endless_spool(mmu.endless_spool);
+        printer.set_mmu_endless_spool_auto_groups(mmu.endless_spool_auto_groups);
         // The pause shows the selected gate (or the bypass), whatever tile was tapped.
-        let colors = usize::try_from(mmu.gate)
-            .ok()
-            .and_then(|index| lanes.iter().find(|lane| lane.gate == Some(index)))
-            .map(|lane| lane_colors(status, lane))
-            .unwrap_or_default();
+        let colors = match usize::try_from(mmu.gate) {
+            Ok(index) => lanes
+                .iter()
+                .find(|lane| lane.gate == Some(index))
+                .map(|lane| lane_colors(status, lane))
+                .unwrap_or_default(),
+            Err(_) => bypass_colors(mmu),
+        };
         let selected_lane = match mmu.gate {
-            happy_hare::BYPASS => Some((LaneId::Bypass, "Bypass".to_owned())),
+            happy_hare::BYPASS => Some((LaneId::Bypass, BYPASS_LABEL.to_owned())),
             gate => usize::try_from(gate).ok().map(|gate| (LaneId::Gate(gate), format!("Gate {gate}"))),
         };
         let selected_label = selected_lane.as_ref().map(|(_, label)| label.clone());
@@ -161,7 +168,7 @@ impl MmuView {
     fn show_afc(&self, printer: &Printer, status: &PrinterStatus, lanes: &[Lane], heads: &[HeadRow], klipper: &Setup) {
         let service = changer::afc_service(status);
         printer.set_has_afc(service.is_some());
-        printer.set_afc_can_reset_tool_map(afc::reset_tool_map_command(klipper).is_some());
+        printer.set_afc_can_reset_tool_map(afc_compat::reset_tool_map_command(klipper).is_some());
         printer.set_afc_error(service.as_ref().is_some_and(|service| service.error));
         printer.set_afc_quiet_mode(service.as_ref().is_some_and(|service| service.quiet_mode));
         let virtual_bypass = service.as_ref().and_then(|service| service.virtual_bypass);
@@ -226,7 +233,7 @@ impl MmuView {
                     .map(|candidate| lane_colors(status, candidate))
                     .unwrap_or_default(),
             ),
-            LaneId::Bypass => ("Bypass".to_owned(), FilamentColors::default()),
+            LaneId::Bypass => (BYPASS_LABEL.to_owned(), status.happy_hare().map(bypass_colors).unwrap_or_default()),
             LaneId::Afc(name) => (
                 name.clone(),
                 lanes
@@ -402,6 +409,34 @@ fn buffer_word(side: BufferSide) -> &'static str {
 
 /// Names the piece of the load path while no gate is selected.
 const NO_GATE_LABEL: &str = "No gate";
+/// Names the bypass on its tile and its piece of the load path.
+const BYPASS_LABEL: &str = "Bypass";
+
+/// The colour of the filament Happy Hare keeps for the bypass; none while it keeps none.
+fn bypass_colors(mmu: &MmuStatus) -> FilamentColors {
+    let color = mmu.bypass_filament.as_ref().and_then(|filament| filament.color);
+    FilamentColors { colors: color.into_iter().collect(), longitudinal: false }
+}
+
+/// The filament Happy Hare keeps for the selected bypass, as the tile of a gate shows it; `None` while it keeps none.
+fn bypass_item(mmu: &MmuStatus) -> Option<MmuGateItem> {
+    let filament = mmu.bypass_filament.as_ref()?;
+    Some(MmuGateItem {
+        title: BYPASS_LABEL.into(),
+        index: -1,
+        name: filament.name.as_str().into(),
+        material: filament.material.as_str().into(),
+        colors: bar_colors(&bypass_colors(mmu)),
+        has_color: filament.color.is_some(),
+        group: -1,
+        selected: mmu.bypass_selected(),
+        loaded: mmu.bypass_selected() && mmu.filament != LoadedFilament::Unloaded,
+        spool_id: id_or_none(filament.spool_id),
+        temperature: whole_degrees(filament.temperature),
+        docked_head_row: -1,
+        ..MmuGateItem::default()
+    })
+}
 
 /// Tiles on a page of the Gates tab, the bypass included: all on one page up to this many.
 const SLOTS_ON_ONE_PAGE: usize = 5;
@@ -952,5 +987,26 @@ mod tests {
         assert!(!at_extruder(&happy_hare(Pull)));
         assert!(!at_extruder(&happy_hare(Readonly)));
         assert!(!at_extruder(&afc_status()));
+    }
+
+    #[test]
+    fn the_bypass_filament_shows_like_a_gate_and_nothing_without_one() {
+        use sailhand_core::sources::happy_hare::BypassFilament;
+        let mut mmu = MmuStatus { gate: happy_hare::BYPASS, filament: LoadedFilament::Loaded, ..MmuStatus::default() };
+        assert_eq!(bypass_item(&mmu), None);
+        mmu.bypass_filament = Some(BypassFilament {
+            name: "Orange".into(),
+            material: "PETG".into(),
+            color: Some([0xff, 0x80, 0x00, 0xff]),
+            spool_id: None,
+            temperature: Some(239.6),
+        });
+
+        let item = bypass_item(&mmu).expect("the bypass carries a filament");
+
+        assert_eq!((item.title.as_str(), item.material.as_str(), item.name.as_str()), ("Bypass", "PETG", "Orange"));
+        assert_eq!((item.has_color, item.colors.count, item.temperature, item.spool_id), (true, 1, 240, -1));
+        assert!(item.selected && item.loaded);
+        assert_eq!(item.availability.as_str(), "");
     }
 }

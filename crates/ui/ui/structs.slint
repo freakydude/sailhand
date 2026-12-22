@@ -652,6 +652,21 @@ export struct UpdateItem {
     up-to-date: bool,
 }
 
+// A commit of a repository that an update brings.
+export struct UpdateChangeItem {
+    subject: string,
+    // Author, date and short hash.
+    detail: string,
+    // The tag of the commit (a release); empty for none.
+    tag: string,
+}
+
+// One line of the release text of an update, without Markdown markers.
+export struct UpdateNoteItem {
+    text: string,
+    heading: bool,
+}
+
 // A light, heater or sensor that can be chosen in the settings: its Klipper object and its readable name.
 export struct ChoiceItem {
     object: string,

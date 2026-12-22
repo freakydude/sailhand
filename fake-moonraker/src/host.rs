@@ -16,7 +16,8 @@ struct PowerDevice {
 pub struct Host {
     power_devices: Vec<PowerDevice>,
     gcode_store: VecDeque<Value>,
-    klipper_updated: bool,
+    /// The components `machine.update.upgrade` has brought up to date.
+    updated: Vec<String>,
 }
 
 impl Default for Host {
@@ -27,7 +28,7 @@ impl Default for Host {
                 PowerDevice { name: "light", on: false, locked_while_printing: false },
             ],
             gcode_store: VecDeque::new(),
-            klipper_updated: false,
+            updated: Vec::new(),
         }
     }
 }
@@ -61,8 +62,13 @@ impl Host {
         self.power_devices.iter().find(|device| device.name == name).map(device_json)
     }
 
+    fn is_updated(&self, name: &str) -> bool {
+        self.updated.iter().any(|updated| updated == name)
+    }
+
     pub fn update_status(&self) -> Value {
-        let klipper_version = if self.klipper_updated { "v0.13.0-120" } else { "v0.13.0-100" };
+        let klipper = self.klipper_status();
+        let mainsail = if self.is_updated("mainsail") { "v2.15.0" } else { "v2.14.0" };
         json!({
             "busy": false,
             "github_rate_limit": 60,
@@ -71,12 +77,39 @@ impl Host {
             "version_info": {
                 "system": { "name": "system", "configured_type": "system", "package_count": 2, "package_list": ["libc6", "openssl"] },
                 "moonraker": { "name": "moonraker", "configured_type": "git_repo", "version": "v0.9.3-50", "remote_version": "v0.9.3-50", "is_valid": true, "commits_behind_count": 0 },
-                "klipper": { "name": "klipper", "configured_type": "git_repo", "version": klipper_version, "remote_version": "v0.13.0-120", "is_valid": true, "commits_behind_count": if self.klipper_updated { 0 } else { 20 } },
-                "mainsail": { "name": "mainsail", "configured_type": "web", "version": "v2.14.0", "remote_version": "v2.14.0" },
-                "crowsnest": { "name": "crowsnest", "configured_type": "git_repo", "version": "v4.1.12", "remote_version": "v4.1.12", "is_valid": true, "commits_behind_count": 0 },
+                "klipper": klipper,
+                // `net_deploy.py` l.488-502: owner and repo_name are the GitHub repository; Moonraker reports no release text.
+                "mainsail": { "name": "mainsail", "configured_type": "web", "owner": "mainsail-crew", "repo_name": "mainsail", "version": mainsail, "remote_version": "v2.15.0", "is_valid": true, "warnings": [], "anomalies": [] },
+                // `git_deploy.py` l.1057: `is_dirty` from `git describe --dirty`; the warning text is l.756-760.
+                "crowsnest": { "name": "crowsnest", "configured_type": "git_repo", "version": "v4.1.12", "remote_version": "v4.1.12", "is_valid": true, "commits_behind_count": 0, "is_dirty": true, "warnings": ["Repo is dirty.  Detected the following modified files: ['tools/install.sh']"], "anomalies": [] },
                 "moonraker-timelapse": { "name": "moonraker-timelapse", "configured_type": "git_repo", "version": "v0.0.1-150", "remote_version": "v0.0.1-150", "is_valid": true, "commits_behind_count": 0 },
-                "sailhand": { "name": "sailhand", "configured_type": "zip", "version": "v0.2.3", "remote_version": "v0.2.3" },
+                "sailhand": { "name": "sailhand", "configured_type": "zip", "owner": "freakydude", "repo_name": "sailhand", "version": "v0.2.3", "remote_version": "v0.2.3" },
             }
+        })
+    }
+
+    /// `git_deploy.py` l.1040-1067. `commits_behind` holds at most 30 untagged commits plus the tagged ones
+    /// (l.380-387, newest first); `date` is the commit time as text (`%ct`, l.197), `message` is the body without the
+    /// subject and left out when empty (l.1014-1017), `tag` is null for an untagged commit.
+    fn klipper_status(&self) -> Value {
+        let behind = !self.is_updated("klipper");
+        let commits = if behind {
+            json!([
+                { "sha": "9f2c1a7e5b3d4c6a8e0f1b2c3d4e5f6a7b8c9d0e", "author": "Kevin O'Connor", "date": "1735000000", "subject": "klippy: Fix homing retract on a delayed endstop", "message": "The retract move started before the endstop state was read.\n\nSigned-off-by: Kevin O'Connor <kevin@koconnor.net>", "tag": null },
+                { "sha": "7a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3", "author": "Dmitry Butyugin", "date": "1734900000", "subject": "input_shaper: Keep the shaper after a config reload", "tag": null },
+                { "sha": "5d4c3b2a1908f7e6d5c4b3a2918f7e6d5c4b3a29", "author": "Kevin O'Connor", "date": "1734800000", "subject": "docs: Update the Status_Reference for the new bed_mesh fields", "message": "Also fix a broken link.", "tag": null },
+                { "sha": "3c2b1a0f9e8d7c6b5a4938271605f4e3d2c1b0a9", "author": "Kevin O'Connor", "date": "1734700000", "subject": "klipper: Release v0.13.0-110", "tag": "v0.13.0-110" },
+            ])
+        } else {
+            json!([])
+        };
+        json!({
+            "name": "klipper", "configured_type": "git_repo", "is_valid": true, "is_dirty": false, "detached": false,
+            "version": if behind { "v0.13.0-100" } else { "v0.13.0-120" },
+            "remote_version": "v0.13.0-120",
+            "commits_behind_count": if behind { 20 } else { 0 },
+            "commits_behind": commits,
+            "warnings": [], "anomalies": []
         })
     }
 
@@ -88,8 +121,10 @@ impl Host {
         {
             return Err(format!("Updater {name} not available"));
         }
-        if matches!(name, None | Some("klipper")) {
-            self.klipper_updated = true;
+        for component in ["klipper", "mainsail"] {
+            if name.is_none_or(|name| name == component) && !self.is_updated(component) {
+                self.updated.push(component.to_owned());
+            }
         }
         Ok(())
     }
@@ -156,6 +191,23 @@ mod tests {
         host.upgrade(Some("klipper")).unwrap();
 
         assert_eq!(host.update_status()["version_info"]["klipper"]["version"], "v0.13.0-120");
+    }
+
+    #[test]
+    fn klipper_lists_commits_behind_until_it_is_upgraded() {
+        let mut host = Host::default();
+        let status = host.update_status();
+        let klipper = &status["version_info"]["klipper"];
+
+        assert_eq!(klipper["commits_behind"].as_array().map(Vec::len), Some(4));
+        assert_eq!(klipper["commits_behind"][3]["tag"], "v0.13.0-110");
+        assert_eq!(status["version_info"]["crowsnest"]["is_dirty"], true);
+
+        host.upgrade(None).unwrap();
+
+        let status = host.update_status();
+        assert_eq!(status["version_info"]["klipper"]["commits_behind"], json!([]));
+        assert_eq!(status["version_info"]["mainsail"]["version"], "v2.15.0");
     }
 
     #[test]

@@ -1,0 +1,21 @@
+// Preview: the dialog of a release whose text could not be fetched (old → new only), with the release text on its way,
+// and of the system packages. Open in the Slint preview or render with scripts/ui-preview.sh.
+
+import { AppWindow } from "../app.slint";
+import { Navigation, Page, UpdateDialog } from "../state.slint";
+import { Sample } from "sample.slint";
+
+export component UpdatesDialogVersionsPreview inherits AppWindow {
+    init => {
+        Sample.ready-printer();
+        Navigation.page = Page.updates;
+        UpdateDialog.open = true;
+        UpdateDialog.name = "system";
+        UpdateDialog.title = "System";
+        UpdateDialog.versions = "2 packages";
+        UpdateDialog.has-update = true;
+        UpdateDialog.packages = ["libc6", "openssl"];
+        UpdateDialog.link = "https://example.org/changes";
+        UpdateDialog.notes-loading = true;
+    }
+}

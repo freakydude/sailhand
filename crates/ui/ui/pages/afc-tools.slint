@@ -9,7 +9,7 @@ import { MmuGateItem, AfcToolItem } from "../structs.slint";
 import { ToolLabel } from "../components/tool-label.slint";
 import { IconButton, ScrollList } from "../components/controls.slint";
 import { FilamentColors, FilamentText } from "../components/filament-swatch.slint";
-import { DialogHeader, DialogPanel, Scrim } from "../components/dialog.slint";
+import { Dialog, DialogHeader } from "../components/dialog.slint";
 import { FilamentHalf, FilamentLine } from "mmu-tools.slint";
 
 // What a lane tile holds as the text of a row: material and name, or "Empty".
@@ -147,57 +147,52 @@ component LaneChoice inherits FilamentLine {
 }
 
 // The lane of one tool: all lanes to map the tool to; a tap on a lane maps the tool to it and closes the dialog.
-export component AfcToolLaneDialog inherits Scrim {
+export component AfcToolLaneDialog inherits Dialog {
     property <AfcToolItem> mapping: Printer.afc-tools[MmuDialogs.afc-tool];
     visible: MmuDialogs.afc-tool >= 0 && MmuDialogs.afc-tool < Printer.afc-tools.length;
+    panel-width: min(root.width - 2 * Theme.dialog-inset, 560px);
 
     function close() {
         MmuDialogs.afc-tool = -1;
     }
 
-    DialogPanel {
-        width: min(parent.width - 2 * Theme.dialog-inset, 560px);
-        height: parent.height - 2 * Theme.dialog-inset;
-        x: (parent.width - self.width) / 2;
-        y: Theme.dialog-inset;
-
-        VerticalLayout {
-            padding: Theme.dialog-padding;
-            spacing: Theme.spacing-medium;
-            DialogHeader {
-                title: @tr("Lane for T{}", root.mapping.tool);
-                close => { root.close(); }
-            }
-            choice-list := ScrollList {
-                vertical-stretch: 1;
-                property <length> row-step: Theme.row-height-small + Theme.spacing-small;
-                content-height: Printer.mmu-gates.length * self.row-step - Theme.spacing-small;
-                for tile[index] in Printer.mmu-gates: LaneChoice {
-                    y: index * choice-list.row-step;
-                    width: choice-list.row-width;
-                    tile: tile;
-                    selected: index == root.mapping.lane-row;
-                    clicked => {
-                        if (!self.selected) {
-                            Actions.map-tool-to-lane(root.mapping.tool, index);
-                        }
-                        root.close();
+    VerticalLayout {
+        padding: Theme.dialog-padding;
+        spacing: Theme.spacing-medium;
+        DialogHeader {
+            title: @tr("Lane for T{}", root.mapping.tool);
+            close => { root.close(); }
+        }
+        choice-list := ScrollList {
+            vertical-stretch: 1;
+            preferred-height: self.content-height;
+            property <length> row-step: Theme.row-height-small + Theme.spacing-small;
+            content-height: Printer.mmu-gates.length * self.row-step - Theme.spacing-small;
+            for tile[index] in Printer.mmu-gates: LaneChoice {
+                y: index * choice-list.row-step;
+                width: choice-list.row-width;
+                tile: tile;
+                selected: index == root.mapping.lane-row;
+                clicked => {
+                    if (!self.selected) {
+                        Actions.map-tool-to-lane(root.mapping.tool, index);
                     }
+                    root.close();
                 }
             }
-            // The printer's own T<n>: whatever its macros do to make this the tool in use.
-            HorizontalLayout {
-                alignment: end;
-                IconButton {
-                    width: 148px;
-                    height: Theme.touch;
-                    icon: Icons.mmu-select-gate;
-                    text: @tr("Run T{}", root.mapping.tool);
-                    horizontal: true;
-                    enabled: !Printer.motion-locked;
-                    clicked => {
-                        Actions.run-tool(root.mapping.tool);
-                    }
+        }
+        // The printer's own T<n>: whatever its macros do to make this the tool in use.
+        HorizontalLayout {
+            alignment: end;
+            IconButton {
+                width: 148px;
+                height: Theme.touch;
+                icon: Icons.mmu-select-gate;
+                text: @tr("Run T{}", root.mapping.tool);
+                horizontal: true;
+                enabled: !Printer.motion-locked;
+                clicked => {
+                    Actions.run-tool(root.mapping.tool);
                 }
             }
         }

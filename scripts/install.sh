@@ -8,7 +8,8 @@
 #   [-r 0|90|180|270]
 # Running it again (also as ~/sailhand/install.sh) brings the setup outside the program folder up to date, which
 # Moonraker's updates do not touch; without -m and -d it keeps the values of the existing installation. -r turns
-# picture and touch clockwise; without it the script asks in a terminal and otherwise keeps `rotation` of the settings.
+# picture and touch clockwise and only writes `rotation` to the settings; the service (sailhand-start.sh) turns the
+# display from that value at every start. Without -r the script asks in a terminal and otherwise keeps `rotation`.
 # Young software: use it with care and at your own risk (see the README).
 
 set -euo pipefail
@@ -79,7 +80,7 @@ report() { echo -e "\n###### $1"; }
 ROTATION_OPTION='^rotation[[:space:]]*[:=]'
 # `rotation` of the settings file; 0 without the file or the option.
 saved_rotation() {
-  grep -sE "$ROTATION_OPTION" "$SETTINGS_FILE" | head -n 1 | grep -oE '[0-9]+' || echo 0
+  sh "$SOURCE_DIR/sailhand-start.sh" rotation "$SETTINGS_FILE"
 }
 # Sets `rotation` in the settings file and leaves the rest of it as it is. A new [sailhand] section goes to the top:
 # below the SAVE_CONFIG block at the end every line must start with `#*#`.
@@ -97,27 +98,6 @@ save_rotation() {
     printf '[sailhand]\nrotation: %s\n' "$ROTATION" > "$SETTINGS_FILE"
   fi
 }
-# The Wayland output transform for a clockwise rotation. Wayland counts counter-clockwise: wlroots turns the touch of
-# an output with transform 90 to (1 - y, x) (types/wlr_cursor.c, apply_output_transform), which is clockwise 270 in
-# the framebuffer fallback (crates/app/src/framebuffer/rotation.rs).
-wayland_transform() {
-  echo $(((360 - $1) % 360))
-}
-# libinput's calibration matrix that turns the touch with the picture. wlroots turns only touch devices mapped to an
-# output, and cage maps them only by udev's WL_OUTPUT, which wlroots 0.16 and later ignore (cage issue 243).
-touch_rotation_matrix() {
-  case $1 in
-    90) echo "0 1 0 -1 0 1" ;;
-    180) echo "-1 0 1 0 -1 1" ;;
-    270) echo "0 -1 1 1 0 0" ;;
-  esac
-}
-# True when cage turns its output by itself (-r, up to 0.1.4 as in Bookworm); later versions take the transform from
-# a client such as wlr-randr instead.
-cage_rotates_by_itself() {
-  grep -q "Rotate the output" <<< "$(/usr/bin/cage -h 2>&1 || true)"
-}
-
 # The architecture of an ELF file as dpkg names it, read from e_machine (bytes 18-19, little endian).
 elf_architecture() {
   case $(od -An -tx1 -j18 -N2 "$1" | tr -d ' \n') in
@@ -198,9 +178,6 @@ if [ ${#missing[@]} -gt 0 ]; then
   exit 1
 fi
 sudo apt-get install -y "${packages[@]}"
-if [ -z "$FRAMEBUFFER_ONLY" ] && [ "$ROTATION" != 0 ] && ! cage_rotates_by_itself; then
-  sudo apt-get install -y wlr-randr
-fi
 # The libraries come with the packages above, so the program can only start now.
 if ! start_error=$("$SOURCE_DIR/$NAME" --version 2>&1 > /dev/null); then
   echo "The program does not start: $start_error"
@@ -239,21 +216,12 @@ fi
 
 report "Turning the display by $ROTATION degrees clockwise"
 save_rotation
-# The framebuffer fallback turns picture and touch itself; under cage the compositor turns the picture (service below)
-# and libinput the touch.
-if [ -z "$FRAMEBUFFER_ONLY" ] && [ "$ROTATION" != 0 ]; then
-  touchscreen='ACTION=="add|change", KERNEL=="event*", ENV{ID_INPUT_TOUCHSCREEN}=="1"'
-  printf '%s, ENV{LIBINPUT_CALIBRATION_MATRIX}="%s"\n' "$touchscreen" "$(touch_rotation_matrix "$ROTATION")" |
-    sudo tee "$TOUCH_ROTATION_RULE" > /dev/null
-  if [ -f /etc/udev/rules.d/99-touch-calibration.rules ]; then
-    echo "Note: /etc/udev/rules.d/99-touch-calibration.rules sets the touch matrix too and wins over the rotation;"
-    echo "remove it if taps land turned."
-  fi
-else
+# The framebuffer fallback turns picture and touch itself. Under cage the service turns both from `rotation` at every
+# start (sailhand-start.sh); a touch rule left by an earlier installer version would lag behind.
+if [ -n "$FRAMEBUFFER_ONLY" ]; then
   sudo rm -f "$TOUCH_ROTATION_RULE"
+  sudo udevadm control --reload-rules || true
 fi
-sudo udevadm control --reload-rules || true
-sudo udevadm trigger --subsystem-match=input --action=change || true
 
 report "Installing to $INSTALL_DIR"
 if [ "$SOURCE_DIR" != "$INSTALL_DIR" ]; then
@@ -262,23 +230,15 @@ if [ "$SOURCE_DIR" != "$INSTALL_DIR" ]; then
   # process until the restart below.
   cp -a --remove-destination "$SOURCE_DIR"/. "$INSTALL_DIR"/
 fi
-chmod 0755 "$INSTALL_DIR/$NAME" "$INSTALL_DIR/install.sh" "$INSTALL_DIR/uninstall.sh"
+chmod 0755 "$INSTALL_DIR/$NAME" "$INSTALL_DIR/install.sh" "$INSTALL_DIR/uninstall.sh" "$INSTALL_DIR/sailhand-start.sh"
 
 report "Creating $SERVICE_FILE"
 USER_ID=$(id -u)
 ARGUMENTS="--moonraker $MOONRAKER --settings $SETTINGS_FILE --logfile $DATA_DIR/logs/sailhand.log"
 PROGRAM="$INSTALL_DIR/$NAME --fullscreen $ARGUMENTS"
-transform=$(wayland_transform "$ROTATION")
-# -d: no client-side frame, otherwise winit keeps room for its title bar after leaving fullscreen (black bar).
-if [ "$ROTATION" = 0 ]; then
-  START="/usr/bin/cage -d -s -- $PROGRAM"
-elif cage_rotates_by_itself; then
-  # Each -r turns by one Wayland step of 90 degrees.
-  START="/usr/bin/cage -d -s $(printf -- '-r %.0s' $(seq $((transform / 90))))-- $PROGRAM"
-else
-  # Through sh: the script lies in the program folder, which Moonraker's updates replace.
-  START="/usr/bin/cage -d -s -- /bin/sh $INSTALL_DIR/rotate-output.sh $transform $PROGRAM"
-fi
+# Through sh: the scripts lie in the program folder, which Moonraker's updates replace.
+START="/bin/sh $INSTALL_DIR/sailhand-start.sh run $SETTINGS_FILE $PROGRAM"
+PREPARE_LINE="ExecStartPre=+/bin/sh $INSTALL_DIR/sailhand-start.sh prepare $SETTINGS_FILE"
 CONSOLE_LINES=""
 FRAMEBUFFER_HINT=""
 # The text console would draw into the framebuffer as well, so it is detached from the framebuffer while the
@@ -287,6 +247,7 @@ if [ -n "$FRAMEBUFFER_ONLY" ]; then
   echo "No DRM/KMS device, only a framebuffer: using the framebuffer fallback without cage."
   FRAMEBUFFER_HINT="Taps land off target (common on resistive SPI displays)? Calibrate: sudo bash $INSTALL_DIR/touch-calibrate.sh"
   START="$INSTALL_DIR/$NAME --framebuffer $ARGUMENTS"
+  PREPARE_LINE=""
   console_loop='for c in /sys/class/vtconsole/vtcon*; do grep -q "frame buffer" "$$c/name" && echo BIND > "$$c/bind"; done; true'
   CONSOLE_LINES="ExecStartPre=+/bin/sh -c '${console_loop/BIND/0}'
 ExecStopPost=+/bin/sh -c '${console_loop/BIND/1}'"
@@ -306,6 +267,7 @@ TTYPath=/dev/tty1
 StandardInput=tty
 Environment=XDG_RUNTIME_DIR=/run/user/$USER_ID
 $CONSOLE_LINES
+$PREPARE_LINE
 ExecStart=$START
 Restart=always
 RestartSec=5

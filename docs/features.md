@@ -170,8 +170,10 @@ The Changer page appears with Happy Hare, AFC or a tool changer. Tabs appear whe
 
 Needs a current Happy Hare v4. The Filament page opens on **Gates**; a strip on the print page shows the same.
 
-- Gates and bypass: status, material, colour, the tools fed by each gate.
-- The filament path of the selected gate from gate to nozzle, with sensors, hub, encoder and buffer.
+- Gates and bypass: status, material, colour, the tools fed by each gate; the bypass with the filament set for it.
+- The filament path of the selected gate from gate to nozzle, with sensors, hub, encoder and buffer; during a move the
+  position follows the filament (Happy Hare 4.3).
+- During a pause the banner counts down until the nozzle heater goes off and until the idle timeout (Happy Hare 4.3).
 - Sync-feedback buffer and FlowGuard on one scale from tangle to clog, with a line stating what stands out.
 - Encoder headroom and flow rate (estimates marked `~`).
 - A tap on a gate: select, load, preload, check, eject, pick the spool; set material, colour and temperature when
@@ -250,7 +252,9 @@ Setup per Happy Hare mode, AFC and tool changer: [Spoolman](printer-setup.md#spo
 
 - **Machine:** restart Klipper, firmware or the Klipper service; reboot or shut down the host; restart Moonraker;
   power devices.
-- **Updates:** Moonraker's update manager; update one component or all.
+- **Updates:** Moonraker's update manager; update one component or all. A tap on an entry shows what is coming:
+  commits of a repository, the release text of a web client or zip (from GitHub), packages of the system, the
+  changelog of a Python package, and hints such as modified files.
 - **Network:** Wi-Fi and Ethernet, see [Network settings](configuration.md#network-settings).
 - **Printers:** switch between printers, see [Several printers](configuration.md#several-printers).
 - **Settings:** visible macros, printer and login, fullscreen, standby. Presets are set in the

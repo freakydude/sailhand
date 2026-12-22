@@ -11,7 +11,7 @@ import { BarColors } from "../structs.slint";
 import { ButtonKind, IconButton, ScrollList, ToggleRow } from "../components/controls.slint";
 import { FilamentCompare } from "../components/filament-compare.slint";
 import { FilamentColors, FilamentEdge, FilamentText } from "../components/filament-swatch.slint";
-import { DialogHeader, DialogPanel, DialogTitle, Scrim } from "../components/dialog.slint";
+import { Dialog, DialogHeader, DialogTitle } from "../components/dialog.slint";
 import { SlotTile, VerdictIcon } from "../components/mmu-tiles.slint";
 
 // One side of a tool's row: a tap area with the filament's colour as its left edge over the full height.
@@ -264,7 +264,7 @@ component GroupRow inherits Rectangle {
         }
     }
     touch := TouchArea {
-        enabled: root.gate.group >= 0;
+        enabled: root.gate.group >= 0 && !Printer.mmu-endless-spool-auto-groups;
         clicked => { Actions.mmu-set-endless-spool-group(root.gate.index, mod(root.gate.group + 1, Printer.mmu-gates.length)); }
     }
 }
@@ -301,52 +301,46 @@ export component MmuToolsTab inherits Rectangle {
 
 // EndlessSpool: on a runout Happy Hare continues with the next gate of the same group instead of pausing; here it is
 // switched and the groups are set.
-export component EndlessSpoolDialog inherits Scrim {
+export component EndlessSpoolDialog inherits Dialog {
     visible: MmuDialogs.endless-spool-open;
+    panel-width: min(root.width - 2 * Theme.dialog-inset, 520px);
 
     function close() {
         MmuDialogs.endless-spool-open = false;
     }
 
-    DialogPanel {
-        width: min(parent.width - 2 * Theme.dialog-inset, 520px);
-        height: parent.height - 2 * Theme.dialog-inset;
-        x: (parent.width - self.width) / 2;
-        y: Theme.dialog-inset;
-
-        VerticalLayout {
-            padding: Theme.dialog-padding;
-            spacing: Theme.spacing;
-            DialogHeader {
-                title: @tr("EndlessSpool");
-                close => { root.close(); }
+    VerticalLayout {
+        padding: Theme.dialog-padding;
+        spacing: Theme.spacing;
+        DialogHeader {
+            title: @tr("EndlessSpool");
+            close => { root.close(); }
+        }
+        ToggleRow {
+            text: @tr("On a runout continue");
+            checked: Printer.mmu-endless-spool;
+            toggled => { Actions.mmu-set-endless-spool(!Printer.mmu-endless-spool); }
+        }
+        Text {
+            overflow: elide;
+            text: Printer.mmu-endless-spool ? @tr("Instead of pausing, Happy Hare continues with the next gate of the same group.") : @tr("Instead of pausing, Happy Hare continues with the next gate of the same group. The groups show when it is on.");
+            color: Theme.muted;
+            font-size: Theme.font-small;
+            wrap: word-wrap;
+        }
+        // Always in the layout, switched by visible: a conditional list squeezes the navigation.
+        group-list := ScrollList {
+            visible: Printer.mmu-endless-spool;
+            vertical-stretch: Printer.mmu-endless-spool ? 1 : 0;
+            preferred-height: Printer.mmu-endless-spool ? self.content-height : 0px;
+            property <length> row-step: Theme.touch + Theme.spacing-small;
+            content-height: Printer.mmu-gates.length * self.row-step - Theme.spacing-small;
+            for gate[index] in Printer.mmu-gates: GroupRow {
+                y: index * group-list.row-step;
+                width: group-list.row-width;
+                height: Theme.touch;
+                gate: gate;
             }
-            ToggleRow {
-                text: @tr("On a runout continue");
-                checked: Printer.mmu-endless-spool;
-                toggled => { Actions.mmu-set-endless-spool(!Printer.mmu-endless-spool); }
-            }
-            Text {
-                overflow: elide;
-                text: Printer.mmu-endless-spool ? @tr("Instead of pausing, Happy Hare continues with the next gate of the same group.") : @tr("Instead of pausing, Happy Hare continues with the next gate of the same group. The groups show when it is on.");
-                color: Theme.muted;
-                font-size: Theme.font-small;
-                wrap: word-wrap;
-            }
-            // Always in the layout, switched by visible: a conditional list squeezes the navigation.
-            group-list := ScrollList {
-                visible: Printer.mmu-endless-spool;
-                vertical-stretch: Printer.mmu-endless-spool ? 1 : 0;
-                property <length> row-step: Theme.touch + Theme.spacing-small;
-                content-height: Printer.mmu-gates.length * self.row-step - Theme.spacing-small;
-                for gate[index] in Printer.mmu-gates: GroupRow {
-                    y: index * group-list.row-step;
-                    width: group-list.row-width;
-                    height: Theme.touch;
-                    gate: gate;
-                }
-            }
-            Rectangle { vertical-stretch: Printer.mmu-endless-spool ? 0 : 1; }
         }
     }
 }
@@ -432,78 +426,72 @@ component LoadedLine inherits FilamentLine {
 }
 
 // One tool, compact: what the file asks of it next to what its gate holds, yellow where they differ.
-export component ToolDialog inherits Scrim {
+export component ToolDialog inherits Dialog {
     property <ToolMatchItem> mapping: Printer.mmu-tools[MmuDialogs.tool];
     visible: MmuDialogs.tool >= 0 && MmuDialogs.tool < Printer.mmu-tools.length;
+    panel-width: min(root.width - 2 * Theme.dialog-inset, 680px);
 
     function close() {
         MmuDialogs.tool = -1;
     }
 
-    DialogPanel {
-        width: min(parent.width - 2 * Theme.dialog-inset, 680px);
-        height: content.preferred-height;
-        x: (parent.width - self.width) / 2;
-        y: Theme.dialog-inset;
-
-        content := VerticalLayout {
-            padding: Theme.dialog-padding;
+    VerticalLayout {
+        padding: Theme.dialog-padding;
+        spacing: Theme.spacing;
+        DialogHeader {
+            title: root.mapping.gate >= 0 ? @tr("T{} · Gate {}", root.mapping.tool, root.mapping.gate) : @tr("T{}", root.mapping.tool);
+            close => { root.close(); }
+            VerdictIcon {
+                cross-axis-self-alignment: center;
+                verdict: root.mapping.used ? root.mapping.verdict : "";
+            }
+        }
+        // Without a compared file there is nothing to put the gate against: no columns and no headers, only what the
+        // gate holds.
+        if Printer.mmu-match-file != "": FilamentCompare {
+            mapping: root.mapping;
+            source-title: root.mapping.gate >= 0 ? @tr("Gate {}", root.mapping.gate) : "";
+        }
+        if Printer.mmu-match-file == "" && root.mapping.gate >= 0: Text {
+            overflow: elide;
+            text: @tr("Gate {} holds", root.mapping.gate);
+            color: Theme.muted;
+            font-size: Theme.font-small;
+        }
+        if Printer.mmu-match-file == "" && root.mapping.gate >= 0: LoadedLine {
+            mapping: root.mapping;
+        }
+        // Equal buttons in the default kind: none of them is the recommended one. They fill the row, each from the
+        // width of its content.
+        HorizontalLayout {
             spacing: Theme.spacing;
-            DialogHeader {
-                title: root.mapping.gate >= 0 ? @tr("T{} · Gate {}", root.mapping.tool, root.mapping.gate) : @tr("T{}", root.mapping.tool);
-                close => { root.close(); }
-                VerdictIcon {
-                    cross-axis-self-alignment: center;
-                    verdict: root.mapping.used ? root.mapping.verdict : "";
+            // The printer's own T<n>: whatever its macros do to make this the tool in use.
+            if !root.mapping.lacks-tool-command: IconButton {
+                height: Theme.touch;
+                icon: Icons.mmu-select-gate;
+                text: @tr("Run T{}", root.mapping.tool);
+                horizontal: true;
+                enabled: !Printer.motion-locked;
+                clicked => {
+                    Actions.run-tool(root.mapping.tool);
                 }
             }
-            // Without a compared file there is nothing to put the gate against: no columns and no headers, only what the
-            // gate holds.
-            if Printer.mmu-match-file != "": FilamentCompare {
-                mapping: root.mapping;
-                source-title: root.mapping.gate >= 0 ? @tr("Gate {}", root.mapping.gate) : "";
-            }
-            if Printer.mmu-match-file == "" && root.mapping.gate >= 0: Text {
-                overflow: elide;
-                text: @tr("Gate {} holds", root.mapping.gate);
-                color: Theme.muted;
-                font-size: Theme.font-small;
-            }
-            if Printer.mmu-match-file == "" && root.mapping.gate >= 0: LoadedLine {
-                mapping: root.mapping;
-            }
-            // Equal buttons in the default kind: none of them is the recommended one. They fill the row, each from the
-            // width of its content.
-            HorizontalLayout {
-                spacing: Theme.spacing;
-                // The printer's own T<n>: whatever its macros do to make this the tool in use.
-                if !root.mapping.lacks-tool-command: IconButton {
-                    height: Theme.touch;
-                    icon: Icons.mmu-select-gate;
-                    text: @tr("Run T{}", root.mapping.tool);
-                    horizontal: true;
-                    enabled: !Printer.motion-locked;
-                    clicked => {
-                        Actions.run-tool(root.mapping.tool);
-                    }
+            if Printer.has-spoolman && root.mapping.gate >= 0: IconButton {
+                height: Theme.touch;
+                icon: Icons.filament-spool;
+                text: @tr("Change spool");
+                horizontal: true;
+                clicked => {
+                    root.close();
+                    SpoolPicker.show(root.mapping.gate, Printer.mmu-gates[root.mapping.gate-row].spool-id);
                 }
-                if Printer.has-spoolman && root.mapping.gate >= 0: IconButton {
-                    height: Theme.touch;
-                    icon: Icons.filament-spool;
-                    text: @tr("Change spool");
-                    horizontal: true;
-                    clicked => {
-                        root.close();
-                        SpoolPicker.show(root.mapping.gate, Printer.mmu-gates[root.mapping.gate-row].spool-id);
-                    }
-                }
-                if Printer.mmu-gates.length > 1 && root.mapping.gate >= 0: IconButton {
-                    height: Theme.touch;
-                    text: @tr("Choose gate");
-                    clicked => {
-                        MmuDialogs.tool-gate = MmuDialogs.tool;
-                        root.close();
-                    }
+            }
+            if Printer.mmu-gates.length > 1 && root.mapping.gate >= 0: IconButton {
+                height: Theme.touch;
+                text: @tr("Choose gate");
+                clicked => {
+                    MmuDialogs.tool-gate = MmuDialogs.tool;
+                    root.close();
                 }
             }
         }
@@ -556,77 +544,72 @@ component GateChoice inherits FilamentLine {
 
 // The gate of one tool: left what the file wants and what the gate holds, right all gates to map the tool to; a tap on
 // a gate maps the tool to it and closes the dialog.
-export component ToolGateDialog inherits Scrim {
+export component ToolGateDialog inherits Dialog {
     property <ToolMatchItem> mapping: Printer.mmu-tools[MmuDialogs.tool-gate];
     visible: MmuDialogs.tool-gate >= 0 && MmuDialogs.tool-gate < Printer.mmu-tools.length;
+    panel-width: min(root.width - 2 * Theme.dialog-inset, 780px);
 
     function close() {
         MmuDialogs.tool-gate = -1;
     }
 
-    DialogPanel {
-        width: min(parent.width - 2 * Theme.dialog-inset, 780px);
-        height: parent.height - 2 * Theme.dialog-inset;
-        x: (parent.width - self.width) / 2;
-        y: Theme.dialog-inset;
-
-        VerticalLayout {
-            padding: Theme.dialog-padding;
+    VerticalLayout {
+        padding: Theme.dialog-padding;
+        spacing: Theme.spacing;
+        DialogHeader {
+            title: root.mapping.gate >= 0 ? @tr("T{} · Gate {}", root.mapping.tool, root.mapping.gate) : @tr("T{}", root.mapping.tool);
+            close => { root.close(); }
+        }
+        HorizontalLayout {
             spacing: Theme.spacing;
-            DialogHeader {
-                title: root.mapping.gate >= 0 ? @tr("T{} · Gate {}", root.mapping.tool, root.mapping.gate) : @tr("T{}", root.mapping.tool);
-                close => { root.close(); }
-            }
-            HorizontalLayout {
-                spacing: Theme.spacing;
-                VerticalLayout {
-                    width: 270px;
-                    spacing: Theme.spacing-medium;
-                    if root.mapping.used: Text {
-                        overflow: elide;
-                        text: @tr("The file wants");
-                        color: Theme.muted;
-                        font-size: Theme.font-small;
-                    }
-                    if root.mapping.used: WantedLine {
-                        mapping: root.mapping;
-                    }
-                    if root.mapping.gate >= 0: Text {
-                        overflow: elide;
-                        text: @tr("Gate {} holds", root.mapping.gate);
-                        color: Theme.muted;
-                        font-size: Theme.font-small;
-                    }
-                    if root.mapping.gate >= 0: LoadedLine {
-                        mapping: root.mapping;
-                    }
-                    Rectangle { vertical-stretch: 1; }
+            VerticalLayout {
+                width: 270px;
+                spacing: Theme.spacing-medium;
+                if root.mapping.used: Text {
+                    overflow: elide;
+                    text: @tr("The file wants");
+                    color: Theme.muted;
+                    font-size: Theme.font-small;
                 }
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: Theme.spacing-medium;
-                    Text {
-                        text: root.mapping.used ? @tr("Assign a gate to T{} · ✓ fits", root.mapping.tool) : @tr("Assign a gate to T{}", root.mapping.tool);
-                        color: Theme.muted;
-                        font-size: Theme.font-normal;
-                        overflow: elide;
-                    }
-                    choice-list := ScrollList {
-                        vertical-stretch: 1;
-                        property <length> row-step: Theme.row-height-small + Theme.spacing-small;
-                        content-height: Printer.mmu-gates.length * self.row-step - Theme.spacing-small;
-                        for gate[index] in Printer.mmu-gates: GateChoice {
-                            y: index * choice-list.row-step;
-                            width: choice-list.row-width;
-                            gate: gate;
-                            fits: root.mapping.used && root.mapping.fitting-gates[gate.index];
-                            selected: gate.index == root.mapping.gate;
-                            clicked => {
-                                if (!self.selected) {
-                                    Actions.mmu-map-tool(root.mapping.tool, gate.index);
-                                }
-                                root.close();
+                if root.mapping.used: WantedLine {
+                    mapping: root.mapping;
+                }
+                if root.mapping.gate >= 0: Text {
+                    overflow: elide;
+                    text: @tr("Gate {} holds", root.mapping.gate);
+                    color: Theme.muted;
+                    font-size: Theme.font-small;
+                }
+                if root.mapping.gate >= 0: LoadedLine {
+                    mapping: root.mapping;
+                }
+                Rectangle { vertical-stretch: 1; }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: Theme.spacing-medium;
+                Text {
+                    text: root.mapping.used ? @tr("Assign a gate to T{} · ✓ fits", root.mapping.tool) : @tr("Assign a gate to T{}", root.mapping.tool);
+                    color: Theme.muted;
+                    font-size: Theme.font-normal;
+                    overflow: elide;
+                }
+                choice-list := ScrollList {
+                    vertical-stretch: 1;
+                    preferred-height: self.content-height;
+                    property <length> row-step: Theme.row-height-small + Theme.spacing-small;
+                    content-height: Printer.mmu-gates.length * self.row-step - Theme.spacing-small;
+                    for gate[index] in Printer.mmu-gates: GateChoice {
+                        y: index * choice-list.row-step;
+                        width: choice-list.row-width;
+                        gate: gate;
+                        fits: root.mapping.used && root.mapping.fitting-gates[gate.index];
+                        selected: gate.index == root.mapping.gate;
+                        clicked => {
+                            if (!self.selected) {
+                                Actions.mmu-map-tool(root.mapping.tool, gate.index);
                             }
+                            root.close();
                         }
                     }
                 }

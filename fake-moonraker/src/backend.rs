@@ -10,7 +10,7 @@ use crate::spoolman::Spoolman;
 use crate::wled::Wled;
 use serde_json::{Value, json};
 use std::sync::Mutex;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::broadcast;
 
 const NOTIFICATION_BUFFER: usize = 64;
@@ -28,7 +28,6 @@ pub struct Backend {
     catalog: Mutex<Catalog>,
     /// Jobs that ended while the fake runs, newest first; the history lists them before the demo jobs.
     ended_jobs: Mutex<Vec<Value>>,
-    started: Instant,
     notifications: broadcast::Sender<String>,
     access: Access,
     names: LongNames,
@@ -52,7 +51,6 @@ impl Backend {
             gcode_help_enabled: profile.gcode_help,
             catalog: Mutex::new(Catalog::demo()),
             ended_jobs: Mutex::new(Vec::new()),
-            started: Instant::now(),
             notifications: broadcast::channel(NOTIFICATION_BUFFER).0,
             access: Access::default(),
             names: LongNames::new(profile.long_names),
@@ -150,8 +148,9 @@ impl Backend {
         self.with_printer(|printer| printer.advance(elapsed));
     }
 
+    /// Klipper's reactor time of the simulated printer, which its status and the Happy Hare timers share.
     pub fn eventtime(&self) -> f64 {
-        self.started.elapsed().as_secs_f64()
+        self.printer.lock().expect("printer lock poisoned").eventtime()
     }
 
     /// Every change of the printer passes here, so the end of a job is recorded like Moonraker's history does.

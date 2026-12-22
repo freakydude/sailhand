@@ -251,6 +251,9 @@ pub struct Printer {
     time_scale: f64,
     /// Simulated seconds since the start.
     uptime: f64,
+    /// Klipper's reactor time: real seconds since the start, the `eventtime` of the status; a restart keeps it, as the
+    /// host's monotonic clock runs on.
+    reactor_time: f64,
     profile: MachineProfile,
     mmu: Option<HappyHare>,
     /// `None` without AFC.
@@ -350,6 +353,7 @@ impl Printer {
         let mut printer = Self {
             time_scale,
             uptime: 0.0,
+            reactor_time: 0.0,
             profile,
             mmu: match (profile.mmu_units, profile.mmu_gates) {
                 (Some(units), _) => Some(HappyHare::with_units(units, profile.spoolman_mode)),
@@ -452,6 +456,7 @@ impl Printer {
 
     pub fn advance(&mut self, elapsed: Duration) {
         let seconds = elapsed.as_secs_f64() * self.time_scale;
+        self.reactor_time += elapsed.as_secs_f64();
         self.uptime += seconds;
         self.advance_pid_run(seconds);
         self.extruder.advance(seconds);
@@ -468,6 +473,7 @@ impl Printer {
         self.advance_print(seconds);
         self.calibration.advance(seconds);
         self.advance_idle(seconds);
+        self.follow_mmu_pause();
         let samples = self.temperature_samples();
         self.temperatures.advance(seconds, || samples.clone());
     }
@@ -515,18 +521,50 @@ impl Printer {
             self.inactive_seconds = 0.0;
             return;
         }
-        let was_idle = self.inactive_seconds >= IDLE_TIMEOUT_SECONDS;
+        let timeout = self.idle_timeout_seconds();
+        let was_idle = self.inactive_seconds >= timeout;
         self.inactive_seconds += seconds;
-        if !was_idle && self.inactive_seconds >= IDLE_TIMEOUT_SECONDS {
+        if !was_idle && self.inactive_seconds >= timeout {
             self.switch_heaters_off();
             self.homed = [false; 3];
+        }
+    }
+
+    /// Klipper's idle timeout in simulated seconds: Happy Hare sets its `timeout_pause` while it holds a pause
+    /// (`SET_IDLE_TIMEOUT`, `mmu_controller.py` v4.3.0 L2885, back to the default at L2950).
+    fn idle_timeout_seconds(&self) -> f64 {
+        if self.mmu.as_ref().is_some_and(HappyHare::holds_pause) {
+            crate::happy_hare::TIMEOUT_PAUSE_SECONDS
+        } else {
+            IDLE_TIMEOUT_SECONDS
+        }
+    }
+
+    /// Happy Hare's timers of an MMU pause; every pause of the fake is one. The heater of the paused extruder goes off
+    /// when its timer fires (`_hotend_off_handler` does nothing while printing), and `idle_timeout_time` is when
+    /// Klipper's idle timeout would end, only while it is `Ready` (`_idle_timeout_time`, `mmu_controller.py` v4.3.0
+    /// L2274-2294: rounded to whole seconds).
+    fn follow_mmu_pause(&mut self) {
+        let paused = self.print_state == PrintState::Paused;
+        if paused && self.mmu.as_ref().is_some_and(|mmu| !mmu.holds_pause()) {
+            // `SET_IDLE_TIMEOUT` in `Ready` starts the timer anew (`idle_timeout.py` L113-115 at 9ef7a5b).
+            self.inactive_seconds = self.inactive_seconds.min(BUSY_SECONDS);
+        }
+        let (now, time_scale) = (self.reactor_time, self.time_scale);
+        let idle_timeout_time = (self.idle_state() == "Ready")
+            .then(|| (now + (self.idle_timeout_seconds() - self.inactive_seconds) / time_scale).round());
+        let Some(mmu) = self.mmu.as_mut() else { return };
+        mmu.follow_pause(paused, now, time_scale);
+        mmu.set_idle_timeout_time(idle_timeout_time);
+        if mmu.take_heater_off(now) && self.print_state != PrintState::Printing {
+            self.extruder.target = 0.0;
         }
     }
 
     fn idle_state(&self) -> &'static str {
         if self.print_state == PrintState::Printing || self.inactive_seconds < BUSY_SECONDS {
             "Printing"
-        } else if self.inactive_seconds >= IDLE_TIMEOUT_SECONDS {
+        } else if self.inactive_seconds >= self.idle_timeout_seconds() {
             "Idle"
         } else {
             "Ready"
@@ -539,6 +577,7 @@ impl Printer {
         if result.is_err() {
             self.note_command_error();
         }
+        self.follow_mmu_pause();
         result
     }
 
@@ -697,7 +736,14 @@ impl Printer {
     }
 
     pub fn restart(&mut self) {
+        let reactor_time = self.reactor_time;
         *self = Self::with_profile(self.time_scale, self.profile);
+        self.reactor_time = reactor_time;
+    }
+
+    /// Klipper's reactor time in seconds, the `eventtime` of the status.
+    pub fn eventtime(&self) -> f64 {
+        self.reactor_time
     }
     /// Klipper text for the current state, as returned by `printer.info`.
     pub fn state_message(&self) -> &'static str {
@@ -893,6 +939,7 @@ impl Printer {
             return Err(CommandError::new(format!("Print job is not {}", from.as_str())));
         }
         self.print_state = to;
+        self.follow_mmu_pause();
         Ok(())
     }
 

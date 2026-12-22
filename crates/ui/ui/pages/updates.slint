@@ -18,6 +18,11 @@ component UpdateRow inherits Rectangle {
     accessible-role: list-item;
     accessible-label: root.update.label;
 
+    // The whole row opens what the update brings; the button above it updates at once.
+    TouchArea {
+        clicked => { Actions.show-update-details(root.update.name); }
+    }
+
     HorizontalLayout {
         padding: Theme.spacing-small;
         padding-left: Theme.padding;

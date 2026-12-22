@@ -1,12 +1,18 @@
 //! Raw state of the subscribed Klipper objects, updated from `notify_status_update`.
 
+use std::time::Instant;
+
 use serde_json::{Map, Value};
+
+use super::reactor_time::ReactorClock;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ObjectStore {
     objects: Map<String, Value>,
     /// Klipper's `eventtime` of the subscription's snapshot; updates sent before it are part of the snapshot.
     snapshot_eventtime: Option<f64>,
+    /// The `eventtime` of the newest snapshot or update and when it arrived, for moments stated in reactor time.
+    reactor_clock: Option<ReactorClock>,
 }
 
 impl ObjectStore {
@@ -14,6 +20,7 @@ impl ObjectStore {
     pub fn replace(&mut self, status: &Value) {
         self.objects = status.as_object().cloned().unwrap_or_default();
         self.snapshot_eventtime = None;
+        self.reactor_clock = None;
     }
 
     /// Replaces the entire state with the response to `printer.objects.subscribe`, which Klipper took at its
@@ -21,6 +28,7 @@ impl ObjectStore {
     pub fn replace_subscribed(&mut self, response: &Value) {
         self.replace(response.get("status").unwrap_or(&Value::Null));
         self.snapshot_eventtime = response.get("eventtime").and_then(Value::as_f64);
+        self.note_eventtime(self.snapshot_eventtime);
     }
 
     /// Applies the changes of a `notify_status_update` Klipper sent at `eventtime`; false, and nothing changes, when
@@ -33,8 +41,20 @@ impl ObjectStore {
         let older = matches!((eventtime, self.snapshot_eventtime), (Some(sent), Some(snapshot)) if sent < snapshot);
         if !older {
             self.merge(changes);
+            self.note_eventtime(eventtime);
         }
         !older
+    }
+
+    /// Klipper's clock as the newest snapshot or update stated it; `None` before one carried an `eventtime`.
+    pub fn reactor_clock(&self) -> Option<ReactorClock> {
+        self.reactor_clock
+    }
+
+    fn note_eventtime(&mut self, eventtime: Option<f64>) {
+        if let Some(eventtime) = eventtime {
+            self.reactor_clock = Some(ReactorClock::new(eventtime, Instant::now()));
+        }
     }
 
     /// Applies changed fields; fields not mentioned are kept. Klipper sends a changed field whole (`webhooks.py`,
@@ -54,6 +74,7 @@ impl ObjectStore {
     pub fn clear(&mut self) {
         self.objects.clear();
         self.snapshot_eventtime = None;
+        self.reactor_clock = None;
     }
 
     pub fn object(&self, name: &str) -> Option<&Value> {
@@ -151,6 +172,23 @@ mod tests {
 
         store.replace_subscribed(&json!({ "eventtime": 30.5, "status": { "mmu": { "action": "Idle" } } }));
         assert!(store.merge_update(&json!({ "mmu": { "action": "Selecting" } }), None));
+    }
+
+    #[test]
+    fn the_newest_eventtime_sets_the_reactor_clock() {
+        let mut store = ObjectStore::default();
+        assert_eq!(store.reactor_clock(), None);
+        store.replace_subscribed(&json!({ "eventtime": 30.5, "status": {} }));
+        let snapshot = store.reactor_clock().expect("the snapshot has an eventtime");
+
+        store.merge_update(&json!({ "mmu": { "action": "Idle" } }), Some(31.0));
+        let update = store.reactor_clock().expect("the update has an eventtime");
+
+        assert!(update.local(40.0) <= snapshot.local(40.5));
+        store.merge_update(&json!({ "mmu": { "action": "Idle" } }), None);
+        assert_eq!(store.reactor_clock(), Some(update));
+        store.clear();
+        assert_eq!(store.reactor_clock(), None);
     }
 
     #[test]

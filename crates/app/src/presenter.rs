@@ -53,6 +53,7 @@ use sailhand_core::sources::moonraker_server::files::{FileEntry, FileMetadata, T
 use sailhand_core::sources::moonraker_server::gcode_store::{ConsoleKind, ConsoleLine};
 use sailhand_core::sources::moonraker_server::history::{FinishedJob, PrintHistory};
 use sailhand_core::sources::moonraker_server::prompt::CLOSE_GCODE as CLOSE_PROMPT_GCODE;
+use sailhand_core::sources::moonraker_server::update_manager::UpdateInfo;
 use sailhand_core::sources::spoolman::{Spool, SpoolmanState};
 use sailhand_core::sources::toolchanger::ToolchangerStatus;
 use sailhand_core::step_choices::{DEFAULT_EXTRUDE_MM, nearest_step};
@@ -83,6 +84,8 @@ struct Cache {
     spoolman_known: bool,
     /// The spools of the picker, most recently used first.
     spool_list: Vec<Spool>,
+    /// The entries of Moonraker's update manager, for the dialog of an entry.
+    updates: Vec<UpdateInfo>,
     /// The newest job of the history, for the end of a finished print.
     newest_job: Option<FinishedJob>,
     /// The spool of a printer with one lane, for the weight of the filament a job uses.
@@ -680,6 +683,9 @@ impl Presenter {
         let (details, position) = interruption_details(status, &shown, &notice);
         printer.set_interruption_text(details.into());
         printer.set_interruption_position(position.into());
+        let timers = view::pause_timer_texts(&pause::pause_timers(status), std::time::Instant::now());
+        printer.set_pause_heater_off_in(timers.heater_off.into());
+        printer.set_pause_idle_timeout_in(timers.idle_timeout.into());
         if let Some(origin) = texts.expectation_origin {
             self.note_origin("print time expectation", Some(origin));
         }
@@ -697,15 +703,24 @@ impl Presenter {
         }
     }
 
+    /// The update manager's entry of that section name, as of its last status.
+    pub fn update_info(&self, name: &str) -> Option<UpdateInfo> {
+        self.cache.borrow().updates.iter().find(|update| update.name == name).cloned()
+    }
+
     pub fn handle_event(&self, event: Event) {
         match event {
             Event::Files(files) => self.show_files(files),
             Event::FileMetadata(metadata) => self.store_metadata(*metadata),
+            Event::FileWithoutMetadata { filename } => {
+                self.cache.borrow_mut().files.catalog.store_without_metadata(&filename);
+            }
             Event::PrintHistory(history) => self.store_history(history),
             Event::Thumbnail { filename, image } => self.store_thumbnail(&filename, &image),
             Event::TemperatureHistory(store) => self.history.store(store, &self.cache.borrow().snapshot.status),
             Event::PowerDevices(devices) => replace_rows(&self.power_devices, devices.iter().map(power_item).collect()),
             Event::Updates(updates) => {
+                self.cache.borrow_mut().updates.clone_from(&updates);
                 replace_rows(&self.updates, updates.iter().map(update_item).collect());
                 if let Some(window) = self.window.upgrade() {
                     let available = updates.iter().filter(|update| update.has_update()).count();

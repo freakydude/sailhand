@@ -5,10 +5,11 @@ use crate::session::Session;
 use sailhand::{Actions, ChangerTab, Dialogs, FilamentTab, MmuDialogs, Navigation, Page, Printer};
 use slint::{ComponentHandle, Model};
 
-/// Where taps land in the 800x480 layout (voron): the card "Filament sensors" of the Extruder tab, and the first row
-/// of the dialog it opens.
+/// Where taps land in the 800x480 layout: the card "Filament sensors" of the Extruder tab, and the first row of the
+/// dialog it opens. The dialog sits in the middle of the content area and is as high as its rows: the first row spans
+/// y 238-290 with the two sensors of `voron` and 266-318 with the one of `basic`; 278 hits both.
 const SENSORS_CARD: (f32, f32) = (300.0, 300.0);
-const DIALOG_FIRST_ROW: (f32, f32) = (430.0, 154.0);
+const DIALOG_FIRST_ROW: (f32, f32) = (430.0, 278.0);
 
 /// The sensor Klipper's list shows first, as Klipper's status reports it.
 fn first_enabled(session: &Session, object: &str) -> Option<bool> {

@@ -1,0 +1,26 @@
+// Preview: the dialog of a repository with commits behind (one tagged, the rest not listed) and a modified checkout.
+// Open in the Slint preview or render with scripts/ui-preview.sh.
+
+import { AppWindow } from "../app.slint";
+import { Navigation, Page, UpdateDialog } from "../state.slint";
+import { Sample } from "sample.slint";
+
+export component UpdatesDialogCommitsPreview inherits AppWindow {
+    init => {
+        Sample.ready-printer();
+        Navigation.page = Page.updates;
+        UpdateDialog.open = true;
+        UpdateDialog.name = "klipper";
+        UpdateDialog.title = "Klipper";
+        UpdateDialog.versions = "v0.13.0-100 → v0.13.0-120";
+        UpdateDialog.has-update = true;
+        UpdateDialog.hints = ["Modified files", "Repo has diverged from remote"];
+        UpdateDialog.changes = [
+            { subject: "klippy: Fix homing retract on a delayed endstop", detail: "Kevin O'Connor · 24.12.2024 02:26 · 9f2c1a7", tag: "" },
+            { subject: "input_shaper: Keep the shaper after a config reload and a very long subject that does not fit", detail: "Dmitry Butyugin · 23.12.2024 22:40 · 7a1b2c3", tag: "" },
+            { subject: "docs: Update the Status_Reference", detail: "Kevin O'Connor · 22.12.2024 18:53 · 5d4c3b2", tag: "" },
+            { subject: "klipper: Release v0.13.0-110", detail: "Kevin O'Connor · 21.12.2024 15:06 · 3c2b1a0", tag: "v0.13.0-110" },
+        ];
+        UpdateDialog.more = "and 16 more";
+    }
+}

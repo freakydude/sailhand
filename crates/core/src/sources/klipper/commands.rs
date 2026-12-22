@@ -2,7 +2,7 @@
 //! macros reaches Klipper through [`run_gcode`] as well.
 
 use super::moves::PlannedMove;
-use super::{BED_HEATER, EddyTap, FanKind, NOZZLE_HEATER, TestZ, instance};
+use super::{BED_HEATER, EddyTap, FanKind, NOZZLE_HEATER, TestZ};
 use crate::moonraker::Call;
 use serde_json::json;
 
@@ -150,6 +150,21 @@ pub fn move_axes(planned: &PlannedMove) -> String {
     )
 }
 
+/// The name Klipper registers a `register_mux_command` under for a section `<kind> <name>`: the last word of the
+/// section name (`heaters.py` l.25 and l.67, `fan_generic.py` l.14, `led.py` l.29, `filament_switch_sensor.py` l.11,
+/// all `config.get_name().split()[-1]`). Section names may have several words.
+fn registered_name(object: &str) -> &str {
+    let name = object.split_once(' ').map_or(object, |(_, name)| name);
+    name.split_whitespace().next_back().unwrap_or(name)
+}
+
+/// Like [`registered_name`], but for the sections Klipper registers under the first word after the kind
+/// (`temperature_fan.py` l.15 and `output_pin.py` l.230, `config.get_name().split()[1]`).
+fn first_word_name(object: &str) -> &str {
+    let name = object.split_once(' ').map_or(object, |(_, name)| name);
+    name.split_whitespace().next().unwrap_or(name)
+}
+
 /// G-code for a target temperature, matching the kind of heater; below zero is off. `M104` names `T0`, because without
 /// it Klipper heats the active extruder, which is another one once a tool changer has mounted a second head.
 pub fn heater_target(heater: &str, target: f64) -> String {
@@ -157,9 +172,10 @@ pub fn heater_target(heater: &str, target: f64) -> String {
     match heater.split_once(' ') {
         None if heater == NOZZLE_HEATER => format!("M104 T0 S{target}"),
         None if heater == BED_HEATER => format!("M140 S{target}"),
-        Some(("temperature_fan", name)) => format!("SET_TEMPERATURE_FAN_TARGET TEMPERATURE_FAN={name} TARGET={target}"),
-        Some((_, name)) => format!("SET_HEATER_TEMPERATURE HEATER={name} TARGET={target}"),
-        None => format!("SET_HEATER_TEMPERATURE HEATER={heater} TARGET={target}"),
+        Some(("temperature_fan", _)) => {
+            format!("SET_TEMPERATURE_FAN_TARGET TEMPERATURE_FAN={} TARGET={target}", first_word_name(heater))
+        }
+        _ => format!("SET_HEATER_TEMPERATURE HEATER={} TARGET={target}", registered_name(heater)),
     }
 }
 
@@ -168,7 +184,7 @@ pub fn fan_speed(fan: &str, speed: f64) -> Option<String> {
     let speed = speed.clamp(0.0, 1.0);
     match FanKind::of(fan)? {
         FanKind::Part => Some(format!("M106 S{}", (speed * FAN_PWM_MAX).round())),
-        FanKind::Generic => Some(format!("SET_FAN_SPEED FAN={} SPEED={:.2}", instance(fan), speed)),
+        FanKind::Generic => Some(format!("SET_FAN_SPEED FAN={} SPEED={:.2}", registered_name(fan), speed)),
         FanKind::Heater | FanKind::Controller => None,
     }
 }
@@ -178,7 +194,7 @@ pub fn set_led(led: &str, [red, green, blue, white]: [f64; 4]) -> String {
     let channel = |value: f64| format!("{:.2}", value.clamp(0.0, 1.0));
     format!(
         "SET_LED LED={} RED={} GREEN={} BLUE={} WHITE={} SYNC=0",
-        instance(led),
+        registered_name(led),
         channel(red),
         channel(green),
         channel(blue),
@@ -224,10 +240,11 @@ fn extrusion(length: f64, speed: f64) -> String {
     format!("M83\nG1 E{} F{}", number(length), number(speed.abs() * SECONDS_PER_MINUTE))
 }
 
-/// Switches a filament sensor (`filament_switch_sensor.py`: the name is the one after the kind, one word).
+/// Switches a filament sensor; `name` is the section name after the kind, of which Klipper registers the last word
+/// (`filament_switch_sensor.py` l.11 and l.39).
 pub fn set_filament_sensor(name: &str, enable: bool) -> Option<String> {
-    (!name.is_empty() && !name.contains(char::is_whitespace))
-        .then(|| format!("SET_FILAMENT_SENSOR SENSOR={name} ENABLE={}", u8::from(enable)))
+    let name = name.split_whitespace().next_back()?;
+    Some(format!("SET_FILAMENT_SENSOR SENSOR={name} ENABLE={}", u8::from(enable)))
 }
 
 /// `EXCLUDE_OBJECT` reads the name up to the next space, so names with spaces cannot be excluded.
@@ -352,7 +369,11 @@ mod tests {
             set_filament_sensor("unit0:mmu_exit_1", true).as_deref(),
             Some("SET_FILAMENT_SENSOR SENSOR=unit0:mmu_exit_1 ENABLE=1")
         );
-        assert_eq!(set_filament_sensor("my sensor", true), None);
+        assert_eq!(
+            set_filament_sensor("my sensor", true).as_deref(),
+            Some("SET_FILAMENT_SENSOR SENSOR=sensor ENABLE=1")
+        );
+        assert_eq!(set_filament_sensor("", true), None);
     }
 
     #[test]
@@ -389,6 +410,28 @@ mod tests {
             "SET_TEMPERATURE_FAN_TARGET TEMPERATURE_FAN=nevermore TARGET=40"
         );
         assert_eq!(heater_target("extruder1", 200.0), "SET_HEATER_TEMPERATURE HEATER=extruder1 TARGET=200");
+    }
+
+    #[test]
+    fn a_heater_with_several_words_is_named_by_its_last_word() {
+        assert_eq!(heater_target("heater_generic my chamber", 45.0), "SET_HEATER_TEMPERATURE HEATER=chamber TARGET=45");
+    }
+
+    #[test]
+    fn a_temperature_fan_with_several_words_is_named_by_its_first_word() {
+        assert_eq!(
+            heater_target("temperature_fan my nevermore", 40.0),
+            "SET_TEMPERATURE_FAN_TARGET TEMPERATURE_FAN=my TARGET=40"
+        );
+    }
+
+    #[test]
+    fn a_fan_and_a_led_with_several_words_are_named_by_their_last_word() {
+        assert_eq!(fan_speed("fan_generic my exhaust", 0.5).as_deref(), Some("SET_FAN_SPEED FAN=exhaust SPEED=0.50"));
+        assert_eq!(
+            set_led("neopixel my strip", [1.0, 0.0, 0.0, 0.0]),
+            "SET_LED LED=strip RED=1.00 GREEN=0.00 BLUE=0.00 WHITE=0.00 SYNC=0"
+        );
     }
 
     #[test]

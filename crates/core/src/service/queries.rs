@@ -3,7 +3,7 @@
 use super::session::Session;
 use super::{Event, QUERY_TIMEOUT, Query};
 use crate::moonraker::access::{self};
-use crate::moonraker::{Call, Connection, Endpoint};
+use crate::moonraker::{Call, CallError, Connection, Endpoint};
 use crate::sources::moonraker_server::files::{self, FileMetadata, ThumbnailImage};
 use crate::sources::moonraker_server::gcode_store;
 use crate::sources::moonraker_server::history;
@@ -172,7 +172,14 @@ async fn fetch(
     let events = match query {
         Query::Files => vec![Event::Files(files::parse_file_list(&call(files::list_call()).await?))],
         Query::FileDetails { filename } => {
-            let result = call(files::metadata_call(filename)).await?;
+            let call = files::metadata_call(filename);
+            let result = match connection.call(call.method, call.params).await {
+                Ok(result) => result,
+                Err(CallError::Rpc(error)) if files::is_missing_metadata(&error) => {
+                    return Ok(vec![Event::FileWithoutMetadata { filename: filename.clone() }]);
+                }
+                Err(error) => return Err(error.to_string()),
+            };
             let metadata = files::parse_metadata(&result).ok_or("unreadable metadata")?;
             let mut events = Vec::new();
             if let Some(path) = metadata.thumbnail_path() {

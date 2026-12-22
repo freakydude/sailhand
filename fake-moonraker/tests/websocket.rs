@@ -143,7 +143,7 @@ async fn file_list_and_metadata_are_available() {
     let list = client.request("server.files.list", json!({})).await;
     let metadata = client.request("server.files.metadata", json!({ "filename": "benchy.gcode" })).await;
 
-    assert_eq!(list["result"].as_array().unwrap().len(), 3);
+    assert_eq!(list["result"].as_array().unwrap().len(), 4);
     assert_eq!(metadata["result"]["layer_count"], 250);
 }
 

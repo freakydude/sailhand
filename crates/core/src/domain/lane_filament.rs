@@ -9,7 +9,7 @@ use super::machine_tree::{Lane, SpoolHolder};
 use crate::color::Rgba;
 use crate::sources::PrinterStatus;
 use crate::sources::afc::AfcLane;
-use crate::sources::happy_hare::{GateAvailability, MmuGate};
+use crate::sources::happy_hare::{GateAvailability, MmuGate, MmuStatus};
 use crate::sources::spoolman::Spool;
 
 /// Temperatures closer than this count as the same, in °C: Happy Hare and AFC keep whole degrees.
@@ -87,7 +87,7 @@ pub fn lane_filament(lane: &Lane, status: &PrinterStatus) -> LaneFilament {
     if let Some(gate) = lane.gate {
         let mmu = status.mmu.as_ref();
         if let Some(state) = mmu.and_then(|mmu| mmu.gates.iter().find(|state| state.index == gate)) {
-            return gate_filament(state, mmu.map(|mmu| mmu.default_extruder_temp), own_spool);
+            return gate_filament(state, mmu, own_spool);
         }
     }
     if let Some(state) = lane.name.as_ref().and_then(|name| status.afc.as_ref()?.lane(name)) {
@@ -108,9 +108,11 @@ pub fn spool_temperature(lane: &Lane, spool: &Spool, status: &PrinterStatus) -> 
     }
 }
 
-fn gate_filament(gate: &MmuGate, default_temp: Option<f64>, spool: Option<&Spool>) -> LaneFilament {
-    // Happy Hare takes only `color_hex`, which Spoolman leaves empty for a multi-colour filament (`mmu_server.py`).
-    let spool_color = spool.and_then(|spool| if spool.is_multi_color() { None } else { spool.colors.first().copied() });
+fn gate_filament(gate: &MmuGate, mmu: Option<&MmuStatus>, spool: Option<&Spool>) -> LaneFilament {
+    let default_temp = mmu.map(|mmu| mmu.default_extruder_temp);
+    let takes_first = mmu.is_some_and(MmuStatus::gate_takes_first_of_multi_colour);
+    let spool_color =
+        spool.filter(|spool| takes_first || !spool.is_multi_color()).and_then(|spool| spool.colors.first().copied());
     let mut filament = from_copy(&gate.material, gate.color, &gate.name, spool, spool_color);
     filament.empty = gate.availability == GateAvailability::Empty;
     if let Some(spool) = spool {
@@ -287,6 +289,22 @@ mod tests {
         let filament = first_lane(&blue_gate, &spoolman(rainbow));
         assert_eq!(filament.colors, [BLUE]);
         assert_eq!(filament.spool_differences, [SpoolDifference::Color { copy: Some(BLUE), spool: Some(RED) }]);
+    }
+
+    /// Happy Hare 4.3 copies the first colour of a multi-colour spool into the gate; that copy agrees.
+    #[test]
+    fn since_happy_hare_4_3_a_multi_colour_gate_holds_the_first_colour() {
+        let rainbow = Spool { colors: vec![RED, BLUE], ..red_pla(7) };
+        let mut status = happy_hare(SpoolmanMode::Push, gate_with("PLA", Some(RED), Some(200.0), Some(7)));
+        status.mmu.as_mut().unwrap().version = "4.3.0".into();
+        let filament = first_lane(&status, &spoolman(rainbow.clone()));
+        assert_eq!(filament.colors, [RED, BLUE]);
+        assert!(filament.spool_differences.is_empty());
+
+        let mut status = happy_hare(SpoolmanMode::Push, gate_with("PLA", None, Some(200.0), Some(7)));
+        status.mmu.as_mut().unwrap().version = "4.3.0".into();
+        let filament = first_lane(&status, &spoolman(rainbow));
+        assert_eq!(filament.spool_differences, [SpoolDifference::Color { copy: None, spool: Some(RED) }]);
     }
 
     #[test]

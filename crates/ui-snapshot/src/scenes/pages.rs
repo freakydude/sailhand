@@ -8,6 +8,7 @@ use super::temperature::heat_tabs;
 use crate::session::Session;
 use sailhand::{
     Actions, ChangerTab, Confirm, FilamentTab, MmuDialogs, MotionTab, Navigation, Page, Printer, RoutinesTab,
+    UpdateDialog,
 };
 use sailhand_core::Command;
 use sailhand_core::sources::klipper::tuning::TuningKey;
@@ -17,6 +18,18 @@ use std::time::Duration;
 /// The chip of T1 in the Tool-to-gate map of the prepared `long_job.gcode` (800x480, Happy Hare), below the two hints
 /// the file raises (nozzle diameter, temperature).
 const PREPARED_CHIP_T1: (f32, f32) = (585.0, 360.0);
+
+/// Tapping Klipper (commits behind, the last one tagged) and Crowsnest (modified checkout) opens what the update
+/// brings. Releases are left out: their text comes from GitHub, which a snapshot run must not depend on.
+fn update_dialogs(session: &mut Session) -> Result<(), String> {
+    for (name, picture) in [("klipper", "updates-dialog-klipper"), ("crowsnest", "updates-dialog-crowsnest")] {
+        session.window.global::<Actions>().invoke_show_update_details(name.into());
+        session.pump(Duration::from_millis(300));
+        session.capture(picture)?;
+        session.window.global::<UpdateDialog>().set_open(false);
+    }
+    Ok(())
+}
 
 /// A file prepared from the list: the print page shows it with its facts and the comparison of its tools (the fake's
 /// `long_job.gcode` asks for PLA and PETG). Dropped afterwards, so the other scenes see the printer's job.
@@ -109,6 +122,9 @@ pub(super) fn pages(session: &mut Session) -> Result<(), String> {
         }
         if page == Page::Settings {
             accent_choices(session)?;
+        }
+        if page == Page::Updates {
+            update_dialogs(session)?;
         }
         let has_tuning =
             session.presenter.snapshot().sources.klipper.tuning.get(TuningKey::MaxAccel, "extruder").is_some();

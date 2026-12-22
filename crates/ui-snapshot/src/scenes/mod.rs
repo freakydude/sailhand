@@ -1,7 +1,7 @@
 //! The run, split into scenes that can be chosen on the command line.
 
 use crate::session::Session;
-use sailhand::{Actions, Confirm, SpoolPicker};
+use sailhand::{Actions, Confirm, SpoolPicker, UpdateDialog};
 use sailhand_core::sources::klipper::{Activity, KlippyState};
 use sailhand_core::{Command, ConnectionState, Query};
 use slint::ComponentHandle;
@@ -233,6 +233,7 @@ fn close_dialogs(session: &mut Session) {
     session.window.global::<Actions>().invoke_close_prompt();
     session.window.global::<Confirm>().set_open(false);
     session.window.global::<SpoolPicker>().set_open(false);
+    session.window.global::<UpdateDialog>().set_open(false);
     session.pump(Duration::from_millis(600));
 }
 

@@ -2,7 +2,7 @@
 
 import { AppWindow } from "../app.slint";
 import { MacroFormDialog } from "../components/macro-form.slint";
-import { Navigation, Page, Printer } from "../state.slint";
+import { Dialogs, Navigation, Page, Printer } from "../state.slint";
 import { Sample } from "sample.slint";
 
 export component MacroFormPreview inherits AppWindow {
@@ -13,13 +13,12 @@ export component MacroFormPreview inherits AppWindow {
         y: 44px;
         width: parent.width - self.x;
         height: parent.height - self.y;
-        MacroFormDialog {
-            open: true;
-        }
+        MacroFormDialog { }
     }
 
     init => {
         Sample.ready-printer();
+        Dialogs.macro-form-open = true;
         Navigation.page = Page.console;
         Printer.macro-form-name = "PARK";
         Printer.macro-form = [

@@ -1,6 +1,6 @@
 //! The gates of the MMU: availability, loaded filament, colours and tool mapping.
 
-use crate::color::{Rgba, parse_hex};
+use crate::color::{Rgba, parse_css, parse_hex};
 use serde_json::Value;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -62,6 +62,60 @@ pub struct MmuGate {
 
 /// `gate` and `tool` while the bypass is selected (`TOOL_GATE_BYPASS` in `mmu_constants.py`).
 pub const BYPASS: i32 = -2;
+
+/// The filament in the bypass as Happy Hare keeps it (`bypass_filament`, 4.2 and newer): set by
+/// `MMU_GATE_MAP BYPASS=1` while the bypass is selected (`commands/mmu_gate_map.py` v4.3.0 L156-186), emptied when a
+/// gate is selected and after an unload from the bypass (`mmu_controller.py` v4.3.0 L4253-4254,
+/// `mmu_filament_movement.py` L3161-3163). It may hold only some fields (spool and TD before Spoolman answers,
+/// `mmu_controller.py` L2677).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct BypassFilament {
+    pub name: String,
+    pub material: String,
+    pub color: Option<Rgba>,
+    /// Spoolman spool; `None` for none (Happy Hare: -1).
+    pub spool_id: Option<u32>,
+    /// Nozzle temperature in °C.
+    pub temperature: Option<f64>,
+}
+
+impl BypassFilament {
+    fn is_empty(&self) -> bool {
+        self.name.is_empty()
+            && self.material.is_empty()
+            && self.color.is_none()
+            && self.spool_id.is_none()
+            && self.temperature.is_none()
+    }
+}
+
+/// The bypass filament: `active_filament` is `bypass_filament` while the bypass is selected (`mmu_controller.py`
+/// v4.2.0 L2012-2016, v4.3.0 L2158-2162); `None` otherwise, without the field (before 4.2) or when Happy Hare holds
+/// nothing for it.
+pub(super) fn read_bypass_filament(mmu: &Value, gate: i32) -> Option<BypassFilament> {
+    if gate != BYPASS {
+        return None;
+    }
+    let filament = mmu.get("active_filament")?;
+    let text = |field: &str| filament.get(field).and_then(Value::as_str).unwrap_or_default().to_owned();
+    let read = BypassFilament {
+        name: text("filament_name"),
+        material: text("material"),
+        color: bypass_color(&text("color")),
+        spool_id: filament.get("spool_id").and_then(Value::as_i64).and_then(|id| u32::try_from(id).ok()),
+        temperature: filament.get("temperature").and_then(Value::as_f64).filter(|degrees| *degrees > 0.0),
+    };
+    (!read.is_empty()).then_some(read)
+}
+
+/// `rrggbb`, `rrggbbaa` or a W3C colour name, as `MmuColorUtils.validate_color` lets them through (`mmu_utils.py`
+/// v4.3.0 L809-827); the bypass has no `gate_color_rgb` beside it.
+fn bypass_color(text: &str) -> Option<Rgba> {
+    parse_hex(text).or_else(|| {
+        let [red, green, blue] = parse_css(text).filter(|_| !text.trim().is_empty())?;
+        Some([red, green, blue, 0xff])
+    })
+}
 
 /// Happy Hare reports colours as floats from 0 to 1, a channel of 8 bits runs to 255.
 const COLOR_CHANNEL_MAX: f64 = 255.0;

@@ -12,7 +12,7 @@ import { Dialogs, Place, Printer, SetupHelperItem, SetupInputItem, SetupNav, Set
 import { Severity } from "../structs.slint";
 import { Highlight } from "../components/jump.slint";
 import { ButtonKind, IconButton, ScrollList, TextWithValue } from "../components/controls.slint";
-import { DialogHeader, DialogPanel, Scrim } from "../components/dialog.slint";
+import { Dialog, DialogHeader } from "../components/dialog.slint";
 import { NumberEntryDialog } from "../components/entry-dialogs.slint";
 import { Actions } from "../actions.slint";
 import { StepPanel } from "setup-steps.slint";
@@ -328,6 +328,40 @@ component HelperView inherits VerticalLayout {
     }
 }
 
+// All targets of the helper, over the tabs of the Actions page: a heater of a tool changer is one of many, so a list and not a row of chips.
+export component SetupTargetsDialog inherits Dialog {
+    property <length> target-row-step: Theme.touch + Theme.spacing;
+    visible: Dialogs.setup-targets-open;
+    panel-width: 440px;
+    VerticalLayout {
+        padding: Theme.dialog-padding;
+        spacing: Theme.spacing;
+        DialogHeader {
+            title: @tr("Choose target");
+            close => { Dialogs.setup-targets-open = false; }
+        }
+        list := ScrollList {
+            vertical-stretch: 1;
+            preferred-height: self.content-height;
+            content-height: Printer.setup-targets.length * root.target-row-step;
+            for target[index] in Printer.setup-targets: IconButton {
+                y: index * root.target-row-step;
+                width: list.row-width;
+                height: Theme.touch;
+                horizontal: true;
+                align-start: true;
+                text: Printer.setup-target-labels[index];
+                checked: target == SetupNav.target || (SetupNav.target == "" && index == 0);
+                clicked => {
+                    SetupNav.choose-target(target);
+                    Dialogs.setup-targets-open = false;
+                }
+                Highlight { place: Place.routine-setup; name: SetupNav.helper + "/" + SetupNav.step + "/" + target; }
+            }
+        }
+    }
+}
+
 export component SetupTab inherits Rectangle {
     // The target of a tuning: what the person typed, else what the core offers (230 °C for a nozzle, 70 °C for the
     // bed, nothing for another heater). Typed values are forgotten with the heater.
@@ -337,15 +371,12 @@ export component SetupTab inherits Rectangle {
     property <SetupInputItem> input;
     property <float> typed-target;
     property <float> pid-target: root.typed ? root.typed-target : Printer.history-pid-target;
-    property <int> dismissals: Dialogs.dismissals;
-    property <length> target-row-step: Theme.touch + Theme.spacing;
     changed object => { root.typed = false; }
-    changed dismissals => { targets.visible = false; }
 
     if SetupNav.helper == "": HelperList { }
     if SetupNav.helper != "": HelperView {
         pid-target: root.pid-target;
-        open-targets => { targets.visible = true; }
+        open-targets => { Dialogs.setup-targets-open = true; }
         edit-pid-target => {
             pid-entry.text = root.pid-target > 0 ? round(root.pid-target) : "";
             pid-entry.open = true;
@@ -354,43 +385,6 @@ export component SetupTab inherits Rectangle {
             root.input = input;
             input-entry.text = input.shown != "" ? input.value.to-fixed(input.decimals) : "";
             input-entry.open = true;
-        }
-    }
-
-    // All targets of the helper: a heater of a tool changer is one of many, so a list and not a row of chips.
-    targets := Scrim {
-        visible: false;
-        DialogPanel {
-            width: 440px;
-            height: parent.height - 2 * Theme.dialog-inset;
-            x: (parent.width - self.width) / 2;
-            y: Theme.dialog-inset;
-            VerticalLayout {
-                padding: Theme.dialog-padding;
-                spacing: Theme.spacing;
-                DialogHeader {
-                    title: @tr("Choose target");
-                    close => { targets.visible = false; }
-                }
-                list := ScrollList {
-                    vertical-stretch: 1;
-                    content-height: Printer.setup-targets.length * root.target-row-step;
-                    for target[index] in Printer.setup-targets: IconButton {
-                        y: index * root.target-row-step;
-                        width: list.row-width;
-                        height: Theme.touch;
-                        horizontal: true;
-                        align-start: true;
-                        text: Printer.setup-target-labels[index];
-                        checked: target == SetupNav.target || (SetupNav.target == "" && index == 0);
-                        clicked => {
-                            SetupNav.choose-target(target);
-                            targets.visible = false;
-                        }
-                        Highlight { place: Place.routine-setup; name: SetupNav.helper + "/" + SetupNav.step + "/" + target; }
-                    }
-                }
-            }
         }
     }
 

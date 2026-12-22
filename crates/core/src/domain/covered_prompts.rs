@@ -45,7 +45,7 @@ mod happy_hare {
     //! order: [the headline "Print is still paused", only for a repeated error] [the context] [the reason as one
     //! paragraph] [lines of `MMU_ERROR_DIALOG MSG=`] ["Fix: <pause_hint>", maybe led by "UNLOCK to restore heating,
     //! then", else `DIALOG_RESUME_HINT` without `MSG=` lines]. Footer: `ABORT|CANCEL_PRINT|error` (with `ABORT=1`),
-    //! `RESUME|RESUME|warning`, `UNLOCK|MMU_UNLOCK|primary`; `development` puts the buttons of
+    //! `RESUME|RESUME|warning`, `UNLOCK|MMU_UNLOCK|primary`; since 4.3.0 (`mmu_dialog.py` L116) the buttons of
     //! `MMU_ERROR_DIALOG BUTTONS=` before them. Sailhand shows the reason and hint in the pause banner (from
     //! `reason_for_pause`/`pause_hint`), Resume and Cancel on the print page and Unlock in the MMU strip.
 

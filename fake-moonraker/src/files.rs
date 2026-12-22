@@ -70,6 +70,8 @@ pub struct GcodeFile {
     pub first_layer_bed_temperature: f64,
     /// `nozzle_diameter` of the slicer's profile in mm.
     pub nozzle_diameter: f64,
+    /// Moonraker has no metadata of the file (`server.files.metadata` fails), e.g. while it is still being read.
+    pub has_metadata: bool,
 }
 
 impl GcodeFile {
@@ -83,7 +85,13 @@ impl GcodeFile {
             first_layer_extruder_temperature: 210.0,
             first_layer_bed_temperature: 60.0,
             nozzle_diameter: NOZZLE_DIAMETER,
+            has_metadata: true,
         }
+    }
+
+    fn without_metadata(mut self) -> Self {
+        self.has_metadata = false;
+        self
     }
 
     /// Sliced for another nozzle than the printer's and with a first layer above its `max_temp`, so that the print
@@ -182,11 +190,20 @@ impl GcodeFile {
         json!({ "path": self.path, "modified": self.modified, "size": self.size(), "permissions": "rw" })
     }
 
+    /// `server.files.thumbnails` answers a file without metadata with an empty list (Moonraker file_manager.py
+    /// `_handle_list_thumbs`, `if metadata is None: return []`).
     pub fn thumbnails(&self) -> Value {
-        self.thumbnail_entries("thumbnail_path")
+        if self.has_metadata { self.thumbnail_entries("thumbnail_path") } else { json!([]) }
     }
 
-    pub fn metadata(&self) -> Value {
+    /// `None` for a file without metadata: Moonraker raises error 404 "Metadata not available for <file>"
+    /// (file_manager.py `_handle_metadata_request`), which the JSON-RPC layer sends as -32601 (common.py
+    /// `JsonRPC.execute_method`, `if code == 404: code = -32601`).
+    pub fn metadata(&self) -> Option<Value> {
+        self.has_metadata.then(|| self.full_metadata())
+    }
+
+    fn full_metadata(&self) -> Value {
         json!({
             "filename": self.path,
             "size": self.size(),
@@ -232,6 +249,7 @@ impl Catalog {
                 GcodeFile::sample("calibration_cube.gcode", 1_700_000_000.0, 1_500.0, 100).printed(1_380.0),
                 GcodeFile::sample("benchy.gcode", 1_700_200_000.0, 7_200.0, 250).printed(7_650.0),
                 GcodeFile::sample("long_job.gcode", 1_700_100_000.0, 36_000.0, 600).sliced_beyond_the_printer(),
+                GcodeFile::sample("unread.gcode", 1_700_300_000.0, 600.0, 30).without_metadata(),
             ],
         }
     }
@@ -330,7 +348,7 @@ mod tests {
     fn metadata_points_to_servable_thumbnails() {
         let catalog = Catalog::demo();
         let thumbnail_of = |file: &str, index: usize| {
-            let metadata = catalog.find(file).unwrap().metadata();
+            let metadata = catalog.find(file).unwrap().metadata().unwrap();
             catalog.thumbnail(metadata["thumbnails"][index]["relative_path"].as_str().unwrap())
         };
 
@@ -338,7 +356,17 @@ mod tests {
             matches!(thumbnail_of("benchy.gcode", 1), Some(ThumbnailImage::Png(png)) if png.starts_with(b"\x89PNG"))
         );
         assert!(matches!(thumbnail_of("long_job.gcode", 0), Some(ThumbnailImage::Svg(_))));
-        assert_eq!(catalog.find("calibration_cube.gcode").unwrap().metadata()["thumbnails"], json!([]));
+        assert_eq!(catalog.find("calibration_cube.gcode").unwrap().metadata().unwrap()["thumbnails"], json!([]));
+    }
+
+    #[test]
+    fn a_file_without_metadata_has_neither_metadata_nor_thumbnails() {
+        let catalog = Catalog::demo();
+        let file = catalog.find("unread.gcode").unwrap();
+
+        assert_eq!(file.metadata(), None);
+        assert_eq!(file.thumbnails(), json!([]));
+        assert!(catalog.list().as_array().unwrap().iter().any(|entry| entry["path"] == "unread.gcode"));
     }
 
     #[test]
@@ -355,7 +383,7 @@ mod tests {
     fn list_contains_all_files_with_moonraker_fields() {
         let list = Catalog::demo().list();
 
-        assert_eq!(list.as_array().unwrap().len(), 3);
+        assert_eq!(list.as_array().unwrap().len(), 4);
         assert_eq!(list[0]["permissions"], "rw");
     }
 }

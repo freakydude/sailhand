@@ -172,6 +172,8 @@ export global Actions {
     callback reboot-host();
     callback shutdown-host();
     callback refresh-updates();
+    // Opens the dialog of an entry of Updates › (by its section name) with what the update brings.
+    callback show-update-details(string);
     callback upgrade(string);
     callback upgrade-all();
     callback load-console();

@@ -24,3 +24,11 @@ post_upgrade() {
     udevadm control --reload-rules || true
   fi
 }
+
+post_remove() {
+  # Written by the start script of the service.
+  rm -f /etc/udev/rules.d/71-sailhand-touch-rotation.rules
+  if [ -d /run/systemd/system ]; then
+    udevadm control --reload-rules || true
+  fi
+}

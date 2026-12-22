@@ -114,6 +114,10 @@ pub enum Query {
 pub enum Event {
     Files(Vec<FileEntry>),
     FileMetadata(Box<FileMetadata>),
+    /// Moonraker has no metadata for the file; the list and the print page show what the file list tells.
+    FileWithoutMetadata {
+        filename: String,
+    },
     PrintHistory(PrintHistory),
     Thumbnail {
         filename: String,
