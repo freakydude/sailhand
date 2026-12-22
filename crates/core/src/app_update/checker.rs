@@ -6,6 +6,7 @@ use super::UpdateChannel;
 use super::release::{AvailableUpdate, Release, ReleaseVersion, newest_update};
 use crate::atomic_file::write_atomically;
 use crate::clock;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -18,8 +19,11 @@ pub const CHECK_INTERVAL: Duration = Duration::from_hours(24);
 const START_DELAY: Duration = Duration::from_secs(20);
 /// A network that hangs ends the check as failed instead of keeping it running.
 const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
-/// Ten entries hold the newest release: older pre-releases are deleted when the next one is published.
+/// The newest releases and pre-releases, for the channel beta.
 const RELEASES_URL: &str = "https://api.github.com/repos/freakydude/sailhand/releases?per_page=10";
+/// The latest release, for the channel stable: all pre-releases are kept, so it can lie beyond the first page of the
+/// list. GitHub answers 404 while there is none.
+const LATEST_RELEASE_URL: &str = "https://api.github.com/repos/freakydude/sailhand/releases/latest";
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum UpdateStatus {
@@ -222,7 +226,8 @@ fn save(path: &Path, record: &CheckRecord) {
     }
 }
 
-/// The releases GitHub lists, newest first. Without a token: 60 requests an hour per address, far more than needed.
+/// The newest releases GitHub lists plus the latest release, which may appear twice. Without a token: 60 requests an
+/// hour per address, far more than needed.
 async fn fetch_releases() -> Result<Vec<Release>, String> {
     let user_agent = format!("sailhand/{}", crate::VERSION);
     // Reading the system's roots touches the file system once.
@@ -230,15 +235,32 @@ async fn fetch_releases() -> Result<Vec<Release>, String> {
         .await
         .map_err(|error| error.to_string())?
         .map_err(|error| error.to_string())?;
+    let mut releases: Vec<Release> =
+        github_json(&client, RELEASES_URL).await?.ok_or_else(|| "no release list".to_owned())?;
+    if let Some(latest) = github_json(&client, LATEST_RELEASE_URL).await? {
+        releases.push(latest);
+    }
+    Ok(releases)
+}
+
+/// The answer of the GitHub API at `url`; `None` for 404.
+async fn github_json<T: DeserializeOwned>(client: &reqwest::Client, url: &str) -> Result<Option<T>, String> {
     let response = client
-        .get(RELEASES_URL)
+        .get(url)
         .header("Accept", "application/vnd.github+json")
         .send()
         .await
-        .and_then(reqwest::Response::error_for_status)
         .map_err(|error| error.to_string())?;
-    let body = response.bytes().await.map_err(|error| error.to_string())?;
-    serde_json::from_slice(&body).map_err(|error| format!("unexpected answer: {error}"))
+    if response.status() == reqwest::StatusCode::NOT_FOUND {
+        return Ok(None);
+    }
+    let body = response
+        .error_for_status()
+        .map_err(|error| error.to_string())?
+        .bytes()
+        .await
+        .map_err(|error| error.to_string())?;
+    serde_json::from_slice(&body).map(Some).map_err(|error| format!("unexpected answer: {error}"))
 }
 
 #[cfg(test)]

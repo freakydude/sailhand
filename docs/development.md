@@ -119,7 +119,8 @@ The development tools are separate programs and never shipped: `fake-moonraker` 
   release. Pull requests get a comment listing the packages with download links and the jobs that failed, so an open
   pull request can be tried before it is merged.
 - Every push to `main` becomes prerelease `vX.Y.Z`: the builds attach their packages to a draft release as they
-  finish, and the last job publishes it, replacing the previous prerelease (`.github/scripts/publish-prerelease.sh`).
+  finish, and the last job publishes it (`.github/scripts/publish-prerelease.sh`). Its notes link the commits since
+  the previous release or prerelease; all prereleases are kept.
   A failed build leaves its packages out, and the release notes name it; failed tests or a cancelled run publish
   nothing, the previous prerelease stays. Their draft stays too, so **Re-run failed jobs** can still complete and
   publish it; the next push to `main` deletes it. Moonraker and Obtainium only ever see the finished release.

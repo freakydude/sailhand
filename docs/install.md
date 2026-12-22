@@ -11,7 +11,7 @@ The [releases page](https://github.com/freakydude/sailhand/releases) offers two 
 | Build       | Content                                                         | Update channel |
 | ----------- | --------------------------------------------------------------- | -------------- |
 | Release     | A tagged state of `main` (`vX.Y.0`). Few updates.               | `stable`       |
-| Pre-release | The latest `main` (`vX.Y.Z`), replaced by every merged change.  | `beta`         |
+| Pre-release | The latest `main` (`vX.Y.Z`), one for every merged change.      | `beta`         |
 
 Every change reaches `main` through a reviewed pull request with green checks (tests, builds and packages for all
 targets), and a release was the pre-release before. Testing on real printers is limited to the printers listed in
