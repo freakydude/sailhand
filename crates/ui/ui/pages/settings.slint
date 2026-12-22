@@ -5,7 +5,7 @@
 
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { AccentClash, Actions, Backlight, ChoiceItem, Confirm, Navigation, Network, Page, Printer, PrinterChoice, SettingsSection, Severity, UiSettings } from "../state.slint";
+import { AccentClash, Actions, Backlight, ChoiceItem, Confirm, ConfirmAction, Navigation, Network, Page, Printer, PrinterChoice, SettingsSection, Severity, UiSettings } from "../state.slint";
 import { ButtonKind, Card, IconButton, ListRow, ScrollList, ToggleRow, TouchSlider } from "../components/controls.slint";
 import { SystemTabs } from "../components/system-tabs.slint";
 import { StateIcons } from "../state-icons.slint";
@@ -253,7 +253,7 @@ component AccessCard inherits Card {
             text: @tr("Log out");
             horizontal: true;
             clicked => {
-                Confirm.ask(@tr("Log out"), @tr("The next connection needs the password again."), "log-out", "", false);
+                Confirm.ask(@tr("Log out"), @tr("The next connection needs the password again."), ConfirmAction.log-out, "", false);
             }
         }
     }

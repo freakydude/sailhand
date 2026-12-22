@@ -36,8 +36,20 @@ start_emulator() {
   local log=${TMPDIR:-/tmp}/sailhand-emulator.log
   echo "starting the emulator $avd (log: $log)"
   nohup "$sdk/emulator/emulator" -avd "$avd" >"$log" 2>&1 &
-  "$adb" wait-for-device
-  until [ "$("$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; do sleep 1; done
+  local emulator=$! deadline=$((SECONDS + 300))
+  # Without `adb wait-for-device`: it waits forever when the emulator does not come up.
+  until [ "$("$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; do
+    if ! kill -0 "$emulator" 2>/dev/null; then
+      echo "the emulator ended before it was ready:" >&2
+      tail -n 10 "$log" >&2
+      exit 1
+    fi
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      echo "the emulator is not ready after 5 minutes; see $log" >&2
+      exit 1
+    fi
+    sleep 1
+  done
 }
 
 if ! "$adb" get-state >/dev/null 2>&1; then

@@ -102,7 +102,11 @@ export component TemperatureChart inherits VerticalLayout {
                 stroke-width: 3px;
             }
             if Printer.history-temperature-path == "": Text {
+                x: Theme.dialog-inset;
+                width: parent.width - 2 * Theme.dialog-inset;
+                wrap: word-wrap;
                 overflow: elide;
+                horizontal-alignment: center;
                 text: @tr("Loading the history from Moonraker …");
                 color: Theme.muted;
                 font-size: Theme.font-small;
@@ -116,10 +120,15 @@ export component TemperatureChart inherits VerticalLayout {
         Rectangle { width: temperature-axis.width; }
         Rectangle {
             horizontal-stretch: 1;
-            for label in Printer.history-time-labels: Text {
+            // In a narrow chart only every second (third …) grid line has its label, so they do not run together.
+            property <length> label-width: 60px;
+            property <length> label-distance: (self.width - 2 * Theme.dialog-inset) / (Printer.history-time-labels.length + 1);
+            property <int> label-interval: max(1, ceil(self.label-width / max(1px, self.label-distance)));
+            for label[index] in Printer.history-time-labels: Text {
+                visible: mod(index + 1, parent.label-interval) == 0;
                 overflow: elide;
                 x: Theme.dialog-inset + (parent.width - 2 * Theme.dialog-inset) * label.position - self.width / 2;
-                width: 60px;
+                width: parent.label-width;
                 text: label.text;
                 color: Theme.muted;
                 font-size: Theme.font-small;

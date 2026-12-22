@@ -2,12 +2,24 @@
 //! bed mesh, endstop phase): what this printer offers as steps, which of them a print locks, and the last result of
 //! each step.
 
+/// Every variant of an enum for its `ALL`. A variant missing here does not compile (the match is not exhaustive), one
+/// named twice warns: `from_key` would otherwise silently not know it.
+macro_rules! all_variants {
+    ($type:ident: $($variant:ident),+ $(,)?) => {{
+        const _: fn($type) = |id| match id {
+            $($type::$variant => {})+
+        };
+        [$($type::$variant),+]
+    }};
+}
+
 pub mod actions;
 pub mod catalog;
 pub mod endstop_phase;
 pub mod extruder;
 pub mod hardware;
 pub mod load_cell;
+pub mod pending;
 pub mod probe;
 pub mod resonance;
 pub mod results;
@@ -19,12 +31,12 @@ pub use actions::{
     mesh_profile_not_loaded, screws_level, step_detail,
 };
 pub use catalog::{
-    AXIS_TWIST_SECTION, Availability, Group, Helper, HelperId, INPUT_SHAPER_SECTION, Step, StepId, StepKind,
-    TAP_Z_OFFSET, Z_OFFSET_SECTIONS, can_apply_z_offset, catalog, eddy_offset_pending, is_drift_section,
-    is_eddy_section, needs_first_setup, offers_tap_offset,
+    Availability, Group, Helper, HelperId, Step, StepId, StepKind, can_apply_z_offset, catalog, needs_first_setup,
+    offers_tap_offset,
 };
-pub use results::{
-    DRIFT_MIN_TEMP, DRIVE_CURRENT, ResultKey, ResultWatcher, SetupResults, StepResult, TABLE_POINTS, TABLE_RANGE,
-    TABLE_SHIFT, TAP_THRESHOLD, eddy_step_values, stored_screws,
+pub use pending::{
+    DELTA_RADIUS, DRIFT_MIN_TEMP, DRIVE_CURRENT, INPUT_SHAPER_SECTION, PendingStep, TABLE_RANGE, TAP_THRESHOLD,
+    TAP_Z_OFFSET, is_unnoticed, pending_steps, waiting_values,
 };
+pub use results::{ResultKey, ResultWatcher, SetupResults, StepResult, stored_screws};
 pub use run::{RunState, StepRun, run_result, step_run};

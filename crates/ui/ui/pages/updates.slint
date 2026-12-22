@@ -5,7 +5,7 @@
 import { Theme } from "../theme.slint";
 import { StateIcons } from "../state-icons.slint";
 import { Icons } from "../icons.slint";
-import { Actions, Confirm, Printer, UiSettings, Severity, UpdateItem } from "../state.slint";
+import { Actions, Confirm, ConfirmAction, Printer, UiSettings, Severity, UpdateItem } from "../state.slint";
 import { ButtonKind, IconButton, IconLabel, ScrollList, WrapText } from "../components/controls.slint";
 import { SystemTabs } from "../components/system-tabs.slint";
 
@@ -58,7 +58,7 @@ component UpdateRow inherits Rectangle {
             horizontal: true;
             text: @tr("Update");
             enabled: !Printer.host-actions-locked;
-            clicked => { Confirm.ask(@tr("Update {}", root.update.label), root.update.detail, "upgrade", root.update.name, false); }
+            clicked => { Confirm.ask(@tr("Update {}", root.update.label), root.update.detail, ConfirmAction.upgrade, root.update.name, false); }
         }
     }
 }
@@ -106,7 +106,7 @@ export component UpdatesPage inherits Rectangle {
                 kind: ButtonKind.accent;
                 text: @tr("Update all");
                 enabled: !Printer.host-actions-locked;
-                clicked => { Confirm.ask(@tr("Update all"), @tr("{} updates are installed one after the other.", Printer.updates-available), "upgrade-all", "", false); }
+                clicked => { Confirm.ask(@tr("Update all"), @tr("{} updates are installed one after the other.", Printer.updates-available), ConfirmAction.upgrade-all, "", false); }
             }
         }
         // Moonraker's updates replace only the program folder; what install.sh set up as root may be older.

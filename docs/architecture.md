@@ -50,7 +50,8 @@ flowchart LR
 | `crates/app`         | Binding of the UI to the core; binary `sailhand` (the only shipped program).                    | core, ui, slint                          |
 | `crates/ui-snapshot` | Development tool: renders the UI headless to PNG against a running (fake) Moonraker, in scenes.   | app, core                                |
 | `crates/icon-index`  | Checks `assets/icons` and generates `crates/ui/ui/icons.slint` and `assets/icons/overview.html`. | –                                        |
-| `fake-moonraker`     | Simulated Moonraker/Klipper for development and tests (profiles `basic`, `voron`, `happy-hare`, `ercf`).  | axum, tokio                              |
+| `crates/android`     | Android entry point: a native activity that starts the same application.                          | app                                      |
+| `fake-moonraker`     | Simulated Moonraker/Klipper for development and tests ([profiles](development.md#try-it-without-a-printer)). | axum, tokio                              |
 
 ## Core layers (`crates/core/src`)
 
@@ -67,9 +68,11 @@ nothing is loaded at runtime or can be switched off. What is detected is used.
 Sources: `klipper/` (Klipper's own objects, one module per kind: `job`, `motion`, `extruder`, `heaters`, `devices`
 (fans, LEDs), `filament_sensors`, `firmware_retraction`, `exclude_object`, `leveling`, `calibration` (bed mesh, bed screws, Z height, the modes Klipper waits in, pending `SAVE_CONFIG` items); `status.rs` puts them together,
 `setup.rs` detects what is there; plus configuration, macros, tuning values), `moonraker_server/` (files, job
-history, power, update manager, temperature and console stores, host information, WLED strips), `happy_hare/`, `spoolman.rs`,
+history, power, update manager, temperature and console stores, host information, WLED strips), `happy_hare/`,
+`afc.rs`, `toolchanger.rs`, `tool_macros.rs` (the macros `T<n>` with `spool_id` and `active`), `spoolman.rs`,
 `led_effect.rs`, `mainsail_config.rs` (layer pause macros) and `macro_conventions.rs` (`LOAD_FILAMENT`,
-`UNLOAD_FILAMENT`). `Sources` (`sources/mod.rs`) holds what was detected, each optional source as `Option` or an empty
+`UNLOAD_FILAMENT`). `compat/` holds what older versions of Happy Hare and AFC need: only there are versions compared or
+variants of a field told apart, everything else knows the newest form. `Sources` (`sources/mod.rs`) holds what was detected, each optional source as `Option` or an empty
 list, its variety as data (gates, sensors, LEDs). `PrinterStatus` is the state of all printer objects, Klipper's and
 those of its plugins. Happy Hare counts only while it is enabled and at least version 4.1
 (`PrinterStatus::happy_hare`); every rule that depends on it asks there. Each source also knows what it is told:
@@ -78,12 +81,15 @@ their reader (`led_effect.rs`, `spoolman.rs`, `moonraker_server/power.rs`, `mach
 `wled.rs`), and what it asks (`files::list_call()`, `spoolman::fetch_state()`, ...); `service/queries.rs` only
 sends those. `sources/fields.rs` reads single fields of the objects. `service/` has `session.rs` (handshake, login,
 loop), `dispatch.rs` (commands) and `queries.rs`; `commands/` has `resolve/` with one module per area (heating,
-lighting, filament, MMU, layer pause, calibration) and `error.rs` (`CommandError`). Beside the layers `backlight/`
-(brightness and standby: sysfs, ddcutil, simulated) and `network/` have their own services. The texts that name a command for people are in the app
+lighting, filament, lanes, MMU, docked head, motion, layer pause, calibration) and `error.rs` (`CommandError`). Beside the layers `backlight/`
+(brightness and standby: sysfs, ddcutil, simulated) and `network/` have their own services, and `app_update/` and
+`release_notes.rs` ask GitHub for releases and their texts. The texts that name a command for people are in the app
 (`command_name.rs`). G-code
 of every source reaches Klipper through `klipper::commands::run_gcode`.
 
-Domain: `filament.rs` (what Load and Unload run, which filament sensors belong to the printer), `pause.rs` (what is
+Domain, the main modules: `machine_tree.rs` (carriage, head, nozzle and lane as one tree, see
+[multi-tool.md](multi-tool.md)), `heads.rs` and `changer.rs` (what the Filament and Changer pages show of it), `setup/`
+(the setup helpers: steps, locks while printing, results; `pending.rs` alone maps what waits for `SAVE_CONFIG` to its step), `filament.rs` (what Load and Unload run, which filament sensors belong to the printer), `pause.rs` (what is
 known about a pause, planning a pause at a layer), `spools.rs` (lanes, hints before a print), `estimates.rs` (print
 time, weight, layers, flow; measured before estimated, see `sourced.rs`), `file_catalog.rs` (the file list joined
 with metadata, last completed print and its spool), `filament_match.rs` (what the tools of a file ask for against the
@@ -117,9 +123,10 @@ history, and the job Klipper lost in a shutdown or restart, which the print page
 4. The UI calls `Actions` callbacks; `actions.rs` turns them into `Command`s. Intents such as `Level`, `ApplyPreset` or
    `LoadFilament` are resolved by `Command::resolve` into what this printer needs; `Command::to_call` hands the
    result to the source that carries it out, which builds the G-code or Moonraker call; moves are clamped to the
-   axis range. The service refuses restarts, reboots and updates while a print runs (`Command::interrupts_print`)
-   and moves of the axes, the extruder or the MMU while the print moves the machine, not while it is paused
-   (`Command::moves_machine`); the UI locks the same pages. Heater targets that were sent but not
+   axis range. `Command::print_effect` says for every command what it would do to a running print: the service refuses
+   restarts, reboots and updates while a print runs, homing, leveling and probing likewise (the print resumes from
+   that position), and moves of the axes, the extruder or the MMU while the print moves the machine, not while it is
+   paused; the UI locks the same pages. Heater targets that were sent but not
    yet reported back are kept by the service and shown in the next `Snapshot`. Commands go onto the wire in the order they were
    sent (`Connection::start_call`); only the replies are awaited concurrently. A task per command would let two taps
    overtake each other, and a heater target is absolute.
@@ -129,7 +136,7 @@ history, and the job Klipper lost in a shutdown or restart, which the print page
    One area each is written by its own module next to it: `mmu_view.rs` (Happy Hare, tools and what the job's file
    asks of them), `files_view.rs` (file list, marks and the prepared file), `spool_view.rs` (Spoolman), `macro_view.rs` (macros and their
    form), `console_view.rs` (console), `status_view.rs` (status bar and flyout, the layout of the list is
-   `StatusLog::layout`), besides `calibration_view.rs`, `setup_view.rs` (Actions › Setup: helpers, steps, last results), `history_view.rs` and `objects_view.rs`. The presenter keeps the
+   `status_log::layout`), besides `calibration_view.rs`, `setup_view.rs` (Actions › Setup: helpers, steps, last results), `history_view.rs` and `objects_view.rs`. The presenter keeps the
    cache, routes events and writes the rest of the snapshot in small `show_*` steps.
 6. Connection loss: state `disconnected`, retry after 2 s, the pause doubling up to 15 s (`service/retry.rs`) and
    starting again at 2 s after a connection or with another printer; Klippy shutdown/restart via `notify_klippy_*` and
@@ -165,11 +172,12 @@ history, and the job Klipper lost in a shutdown or restart, which the print page
   `spool-strip.slint`, `busy-wheel.slint`. Messages (errors and informations) are kept in `status_log.rs`, pure logic
   that `status_view.rs` shows. Colours of filament are one struct, `BarColors` (up to six colours and whether they
   run along the filament), which `FilamentSwatch` draws.
-- `pages/`: print (with the file list in `files.slint` and the prepared file in `print-prepared.slint`), motion (tabs Axes, Tune and Expert from `tune.slint`), the Actions tabs (`commands-tabs.slint`): routines (Macros in `macros.slint` and Setup in `setup.slint`, the step contents in `setup-steps.slint`) and console, temperature, filament (with Happy Hare the
-  tabs Gates in `mmu.slint` with the dialogs in `mmu-dialogs.slint`, Extruder, Tools in `mmu-tools.slint` and
-  Service in `mmu-service.slint`;
-  otherwise the extruder alone), and the system tabs: system (machine), updates, printers, settings (sections Display, Network
-  in `network.slint`, Access, Logs, About); connection replaces the printer pages while
+- `pages/`: print (with the file list in `files.slint` and the prepared file in `print-prepared.slint`), motion (tabs Axes, Tune and Expert from `tune.slint`), the Actions tabs (`commands-tabs.slint`): routines (Macros in `macros.slint` and Setup in `setup.slint`, the step contents in `setup-steps.slint`) and console, temperature, filament (the
+  tab Gates, Lanes or Spools in `mmu.slint` with the dialogs in `mmu-dialogs.slint`, and a tab per mounted head;
+  otherwise the extruder alone), changer (Heads in `changer-heads.slint`, Tools in `mmu-tools.slint` or
+  `afc-tools.slint`, Service in `mmu-service.slint` or `afc-service.slint`, Sensors), and the system tabs: system
+  (machine), updates, printers, settings (sections Display, Colours, Network in `network.slint`, Status bar, Access,
+  Logs, Macros, About); connection replaces the printer pages while
   Moonraker or Klipper is not ready or wants a login.
 - `preview/`: small components with sample data (`sample.slint`) for `scripts/ui-preview.sh`, never imported by the app.
 - Pages only read globals and only call `Actions`/`Confirm`; printer-related logic belongs in the core.
@@ -213,8 +221,10 @@ history, and the job Klipper lost in a shutdown or restart, which the print page
 
 - **New command**: variant in `Command`, its G-code or call in the module of its source (with a test) and one line
   in `to_call` that hands it there (or, if what the printer has decides what it means, an intent resolved in
-  `Command::resolve`); callback in `state.slint` (`Actions`),
-  wiring in `actions.rs`, control on the page.
+  `Command::resolve`); its effect on a running print in `Command::print_effect` (the compiler asks for it); callback in
+  `actions.slint` (`Actions`), wiring in `actions.rs`, control on the page. A command that asks first also needs a
+  value in `ConfirmAction` and its branch in `Confirm.execute` (`state.slint`); the compiler does not notice a missing
+  branch.
 - **New source** (a plugin, a Moonraker component, a macro convention): its own module in `sources/` with detection
   (a field in `Sources`, `Option` or a list), its objects in `Sources::subscription`, its reader and tests; property
   in `Printer` and assignment in `presenter.rs`. An existing source grows inside its module. A source of tools,
@@ -240,8 +250,9 @@ history, and the job Klipper lost in a shutdown or restart, which the print page
   data in line when globals change (the script fails on compile errors).
 - `scripts/ui-snapshot.sh`, or `cargo run -p ui-snapshot`
   against a running fake, renders the pages
-  as PNG without a window (the scenes live in `crates/ui-snapshot/src/scenes/`). Scenes: `pages`, `spools`, `network`, `taps`, `typing`, `calibrate`, `printing`,
-  `shutdown`; `idle` is slow and runs only when chosen (or with `all`), `login` only when chosen by name (the fake then
+  as PNG without a window (the scenes live in `crates/ui-snapshot/src/scenes/`). Scenes: `pages`, `spools`, `toolchanger`, `lanes`, `network`,
+  `taps`, `typing`, `macros`, `calibrate`, `setup`, `setup-steps`, `z-height`, `printing`, `shutdown`; without a choice
+  they run in four groups side by side, each against its own fake. `idle` is slow and runs only when chosen (or with `all`), `login` only when chosen by name (the fake then
   wants a login).
 
 ## Development mode

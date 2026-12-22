@@ -47,7 +47,7 @@ pub struct Settings {
     /// Logs the program's own debug messages as well (for a bug report); `RUST_LOG` overrides it.
     pub verbose_log: bool,
     /// Rotation of picture and touch in degrees (0, 90, 180 or 270, clockwise). The framebuffer fallback turns both
-    /// itself; under cage the installer turns the output and the touch from this value.
+    /// itself; under cage the start script of the service (`sailhand-start.sh`) turns the output and the touch from this value.
     pub rotation: u16,
     /// Records the flow of each print in its own file (`record_flow`); only ever read from the file, written when set.
     pub record_flow: bool,
@@ -140,13 +140,13 @@ impl Settings {
         self.moonraker = Some(address);
     }
 
-    /// Removes the saved printer at this address or, if `uuid` is known, with this `uuid` (found under another address
-    /// than the saved one); returns the saved addresses removed, none if there was no such printer. `moonraker` stays, so the
+    /// Removes the saved printer with this `uuid` (it may be found under another address than the saved one) or, if none
+    /// has it, the one at this address: after a change of addresses another printer may be saved there. Returns the saved addresses removed, none if there was no such printer. `moonraker` stays, so the
     /// display keeps using it until another printer is chosen.
     pub fn forget_printer(&mut self, address: &str, uuid: Option<&str>) -> Vec<String> {
-        let is_it = |printer: &SavedPrinter| {
-            printer.address == address || uuid.is_some_and(|uuid| printer.uuid.as_deref() == Some(uuid))
-        };
+        let has_uuid = |printer: &SavedPrinter| uuid.is_some() && printer.uuid.as_deref() == uuid;
+        let by_uuid = self.printers.iter().any(has_uuid);
+        let is_it = |printer: &SavedPrinter| if by_uuid { has_uuid(printer) } else { printer.address == address };
         let (forgotten, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.printers).into_iter().partition(is_it);
         self.printers = kept;
         forgotten.into_iter().map(|printer| printer.address).collect()
@@ -409,6 +409,18 @@ mod tests {
         assert_eq!(forgotten, ["http://192.168.40.6:7125"]);
         assert!(settings.printer("http://192.168.40.7:7125").is_some());
         assert!(settings.forget_printer("http://192.168.40.9:7125", Some("29f7")).is_empty());
+    }
+
+    #[test]
+    fn forgetting_a_printer_keeps_another_one_saved_at_the_address_it_moved_to() {
+        let mut settings = first_start();
+        settings.choose_printer(&endpoint("192.168.1.6:7125"), "voron", Some("29f7"));
+        settings.choose_printer(&endpoint("192.168.1.7:7125"), "sidewinder", Some("beef"));
+
+        let forgotten = settings.forget_printer("http://192.168.1.7:7125", Some("29f7"));
+
+        assert_eq!(forgotten, ["http://192.168.1.6:7125"]);
+        assert!(settings.printer("http://192.168.1.7:7125").is_some());
     }
 
     #[test]

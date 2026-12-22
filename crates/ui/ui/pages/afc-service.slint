@@ -4,7 +4,7 @@
 
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { Actions, Confirm, Place, Printer, Severity } from "../state.slint";
+import { Actions, Confirm, ConfirmAction, Place, Printer, Severity } from "../state.slint";
 import { StateIcons } from "../state-icons.slint";
 import { AfcHubReturnItem } from "../structs.slint";
 import { Highlight } from "../components/jump.slint";
@@ -42,7 +42,7 @@ component HubReturnRow inherits Rectangle {
             horizontal: true;
             enabled: root.item.enabled && !Printer.motion-locked;
             clicked => {
-                Confirm.ask(@tr("Back to hub"), @tr("AFC pulls the filament of {} back until the hub is clear.", root.item.lane), "afc-reset-lane", root.item.lane, false);
+                Confirm.ask(@tr("Back to hub"), @tr("AFC pulls the filament of {} back until the hub is clear.", root.item.lane), ConfirmAction.afc-reset-lane, root.item.lane, false);
             }
         }
     }

@@ -3,7 +3,7 @@
 import { Theme } from "../theme.slint";
 import { StateIcons } from "../state-icons.slint";
 import { Icons } from "../icons.slint";
-import { Actions, Confirm, Navigation, Page, Printer, Severity } from "../state.slint";
+import { Actions, Confirm, ConfirmAction, Navigation, Page, Printer, Severity } from "../state.slint";
 import { Card, IconButton, IconLabel, ToggleRow, WrapText } from "../components/controls.slint";
 import { SystemTabs } from "../components/system-tabs.slint";
 
@@ -43,17 +43,17 @@ export component SystemPage inherits Rectangle {
                         SystemAction {
                             icon: Icons.system-klipper-restart;
                             text: @tr("Restart");
-                            clicked => { Confirm.ask(@tr("Restart Klipper"), @tr("Restarts Klipper and reloads the configuration; the MCUs keep running."), "restart-klipper", "", false); }
+                            clicked => { Confirm.ask(@tr("Restart Klipper"), @tr("Restarts Klipper and reloads the configuration; the MCUs keep running."), ConfirmAction.restart-klipper, "", false); }
                         }
                         SystemAction {
                             icon: Icons.system-firmware-restart;
                             text: @tr("Firmware restart");
-                            clicked => { Confirm.ask(@tr("Firmware restart"), @tr("Restarts Klipper and resets all MCUs, e.g. after a firmware update or an MCU error."), "firmware-restart", "", false); }
+                            clicked => { Confirm.ask(@tr("Firmware restart"), @tr("Restarts Klipper and resets all MCUs, e.g. after a firmware update or an MCU error."), ConfirmAction.firmware-restart, "", false); }
                         }
                         SystemAction {
                             icon: Icons.system-restart;
                             text: @tr("Restart service");
-                            clicked => { Confirm.ask(@tr("Restart service"), @tr("Klipper"), "restart-service", "klipper", false); }
+                            clicked => { Confirm.ask(@tr("Restart service"), @tr("Klipper"), ConfirmAction.restart-service, "klipper", false); }
                         }
                     }
                     WrapText {
@@ -71,17 +71,17 @@ export component SystemPage inherits Rectangle {
                         SystemAction {
                             icon: Icons.system-restart;
                             text: @tr("Reboot");
-                            clicked => { Confirm.ask(@tr("Reboot host"), @tr("The printer host restarts. The connection is lost for a while."), "reboot-host", "", true); }
+                            clicked => { Confirm.ask(@tr("Reboot host"), @tr("The printer host restarts. The connection is lost for a while."), ConfirmAction.reboot-host, "", true); }
                         }
                         SystemAction {
                             icon: Icons.system-shutdown;
                             text: @tr("Shutdown");
-                            clicked => { Confirm.ask(@tr("Shut down host"), @tr("The printer host powers off and must be switched on by hand."), "shutdown-host", "", true); }
+                            clicked => { Confirm.ask(@tr("Shut down host"), @tr("The printer host powers off and must be switched on by hand."), ConfirmAction.shutdown-host, "", true); }
                         }
                         SystemAction {
                             icon: Icons.system-restart;
                             text: @tr("Moonraker");
-                            clicked => { Confirm.ask(@tr("Restart service"), @tr("Moonraker"), "restart-service", "moonraker", false); }
+                            clicked => { Confirm.ask(@tr("Restart service"), @tr("Moonraker"), ConfirmAction.restart-service, "moonraker", false); }
                         }
                     }
                     WrapText {
@@ -113,7 +113,7 @@ export component SystemPage inherits Rectangle {
                         enabled: !(device.locked && Printer.is-printing);
                         toggled => {
                             if (device.on) {
-                                Confirm.ask(@tr("Switch off"), device.name, "power-off", device.name, true);
+                                Confirm.ask(@tr("Switch off"), device.name, ConfirmAction.power-off, device.name, true);
                             } else {
                                 Actions.set-power(device.name, true);
                             }

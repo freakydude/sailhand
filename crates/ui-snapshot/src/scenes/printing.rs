@@ -4,7 +4,7 @@ use super::STATUS_BAR_LIGHT;
 use super::ask;
 use super::temperature::{nozzle_history, temperature_leads_to_heaters};
 use crate::session::Session;
-use sailhand::{Actions, ChangerTab, Confirm, MmuDialogs, Navigation, Page, Printer, RoutinesTab};
+use sailhand::{Actions, ChangerTab, Confirm, ConfirmAction, MmuDialogs, Navigation, Page, Printer, RoutinesTab};
 use sailhand_core::Command;
 use sailhand_core::domain::load_path;
 use sailhand_core::sources::klipper::PrintState;
@@ -155,7 +155,7 @@ pub(super) fn printing(session: &mut Session) -> Result<(), String> {
     session.service.send(Command::ResumePrint);
     session.wait_until("print resumed", |snapshot| snapshot.status.job.state == PrintState::Printing)?;
     super::prompt::happy_hare_pause_notice(session)?;
-    ask(session, "Cancel print", "The print stops and cannot be resumed.", "cancel-print", "");
+    ask(session, "Cancel print", "The print stops and cannot be resumed.", ConfirmAction::CancelPrint, "");
     session.capture("confirm-cancel")?;
     session.window.global::<Confirm>().invoke_execute();
     session.wait_until("print cancelled", |snapshot| snapshot.status.job.state == PrintState::Cancelled)?;

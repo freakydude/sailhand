@@ -203,7 +203,7 @@ pub(crate) fn label(status: &PrinterStatus, object: &str) -> String {
         .unwrap_or_else(|| object.to_owned())
 }
 
-/// E.g. `212.4 °C / 215 °C`, or `–` while there is no value.
+/// E.g. `212.4 / 215 °C`, without the target while the heater is off, or `–` while there is no value.
 fn current_text(status: &PrinterStatus, object: &str) -> String {
     let (temperature, target) = match status.heater(object) {
         Some(heater) => (Some(heater.temperature), Some(heater.target)),

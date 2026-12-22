@@ -14,8 +14,8 @@ and its plugins report through Moonraker, so any machine driven by a supported p
 | Input         | A touch screen; mouse and keyboard work as well                                                 |
 | Optional      | NetworkManager for Wi-Fi, a controllable backlight for brightness and standby, the plugins below |
 
-Sailhand also runs as a window on Linux, Windows and Android and connects to a Moonraker on the network (see
-[Installation](install.md#desktop-linux-windows)).
+Sailhand also runs as a window on [Linux and Windows](install.md#desktop-linux-windows) and as an app on
+[Android](install.md#android), and connects to a Moonraker on the network.
 
 ## Plugins
 
@@ -72,7 +72,9 @@ the [diagnostic report](configuration.md#bug-reports).
 
 ## Privacy
 
-Sailhand talks only to the configured Moonraker and, on the printer host, to NetworkManager. Spoolman, power devices
-and WLED are reached through Moonraker. There is no telemetry. Updates are downloaded by Moonraker from the GitHub
-releases. Log and diagnostic report stay on the printer until you share them; see [Log](configuration.md#log) and
-[Bug reports](configuration.md#bug-reports).
+Sailhand talks to the chosen printer's Moonraker, on System → Printers also to the saved printers and those announced
+on the local network, and on the printer host to NetworkManager. Spoolman, power devices and WLED are reached through
+Moonraker. It asks GitHub for the release text of a web client or zip update when you open that entry and, on Android
+and Windows, once a day for a newer release (`update_channel: off` turns this off). There is no telemetry. Updates are
+downloaded by Moonraker from the GitHub releases. Log and diagnostic report stay on the printer until you share them;
+see [Log](configuration.md#log) and [Bug reports](configuration.md#bug-reports).

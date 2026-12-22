@@ -179,7 +179,8 @@ Needs a current Happy Hare v4. The Filament page opens on **Gates**; a strip on 
 - A tap on a gate: select, load, preload, check, eject, pick the spool; set material, colour and temperature when
   there is no spool. Differences to the spool show with **Take from Spoolman**.
 - Several units: one page per unit, opening on the unit of the loaded gate.
-- **Service:** home, recover, unlock, motors off, check all gates, servo up and down.
+- **Service:** home, recover, unlock, motors off, check all gates, servo up and down, sync feedback on and off
+  (with a buffer).
 
 Settings for a quieter console are in [Slicer and macros](printer-setup.md#happy-hare).
 
@@ -195,7 +196,7 @@ Settings for a quieter console are in [Slicer and macros](printer-setup.md#happy
   the lane's own, else the one of its material in `default_material_temps`.
 - The filament path of the selected lane through unit and hub to the head.
 - **Tools:** map tools to lanes (`SET_MAP`), reset the map.
-- **Service:** AFC's state, **Clear error**, and **Back to hub** per lane.
+- **Service:** AFC's state, **Clear error**, **Back to hub** per lane, **Quiet mode** and, where AFC has it, **Bypass**.
 - AFC's own tool changer (`AFC_Toolchanger`) shows its heads as below.
 
 ### Tool changers
@@ -244,9 +245,9 @@ Appears when Moonraker has the `spoolman` component:
 
 Setup per Happy Hare mode, AFC and tool changer: [Spoolman](printer-setup.md#spoolman).
 
-| ![Spool picker](screenshots/spool-picker.png) | ![Start print with hints](screenshots/spool-hints.png) | ![Spool preset on the temperature page](screenshots/temperature-spool.png) |
+| ![Spool picker](screenshots/spool-picker.png) | ![Start print with hints](screenshots/spool-hints.png) | ![Spool preset on the Thermal page](screenshots/temperature-spool.png) |
 | --------------------------------------------- | ------------------------------------------------------ | -------------------------------------------------------------------------- |
-| Spools with colour, material and weight left  | Before a print: what differs between file and spools   | The first preset on the temperature page belongs to the spool in use       |
+| Spools with colour, material and weight left  | Before a print: what differs between file and spools   | The first preset on the Thermal page belongs to the spool in use       |
 
 ## System
 
@@ -255,10 +256,10 @@ Setup per Happy Hare mode, AFC and tool changer: [Spoolman](printer-setup.md#spo
 - **Updates:** Moonraker's update manager; update one component or all. A tap on an entry shows what is coming:
   commits of a repository, the release text of a web client or zip (from GitHub), packages of the system, the
   changelog of a Python package, and hints such as modified files.
-- **Network:** Wi-Fi and Ethernet, see [Network settings](configuration.md#network-settings).
 - **Printers:** switch between printers, see [Several printers](configuration.md#several-printers).
-- **Settings:** visible macros, printer and login, fullscreen, standby. Presets are set in the
-  [settings file](configuration.md#preset).
+- **Settings:** display with fullscreen and standby, colours, network (Wi-Fi and Ethernet, see
+  [Network settings](configuration.md#network-settings)), status bar, login, logs, visible macros, and the version with
+  its updates. Presets are set in the [settings file](configuration.md#preset).
 
 | ![System › Machine](screenshots/system.png)               | ![Klipper in shutdown](screenshots/klippy-shutdown.png)   |
 | --------------------------------------------------------- | --------------------------------------------------------- |

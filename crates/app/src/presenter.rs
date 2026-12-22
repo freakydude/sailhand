@@ -74,6 +74,7 @@ pub struct DisplayChoices {
     pub chamber: Option<String>,
 }
 type ConsoleObserver = Box<dyn Fn(&ConsoleLine)>;
+type UpdatesObserver = Box<dyn Fn()>;
 
 #[derive(Default)]
 struct Cache {
@@ -138,6 +139,7 @@ pub struct Presenter {
     ready_observer: RefCell<Option<SnapshotObserver>>,
     display_choices: RefCell<DisplayChoices>,
     console_observer: RefCell<Option<ConsoleObserver>>,
+    updates_observer: RefCell<Option<UpdatesObserver>>,
     power_devices: Rc<VecModel<PowerItem>>,
     updates: Rc<VecModel<UpdateItem>>,
     host_interfaces: Rc<VecModel<HostInterfaceItem>>,
@@ -187,6 +189,7 @@ impl Presenter {
             ready_observer: RefCell::default(),
             display_choices: RefCell::default(),
             console_observer: RefCell::default(),
+            updates_observer: RefCell::default(),
             power_devices: Rc::default(),
             updates: Rc::default(),
             host_interfaces: Rc::default(),
@@ -322,7 +325,7 @@ impl Presenter {
     }
 
     /// Another printer was chosen: what came from the previous one outside the snapshot (files, spools, updates, power
-    /// devices, the host's network, console, charts, waiting commands) is dropped; the new printer's arrives anew.
+    /// devices, the host's network, console, messages, charts, waiting commands) is dropped; the new printer's arrives anew.
     fn forget_printer(&self, printer: &Printer) {
         *self.cache.borrow_mut() = Cache::default();
         *self.heater_watch.borrow_mut() = HeaterWatch::default();
@@ -330,10 +333,12 @@ impl Presenter {
         // The log notes each origin when it changes; the new printer's are noted anew.
         self.origins.borrow_mut().clear();
         self.mmu.forget();
+        self.setup.forget();
         self.running_commands.borrow_mut().clear();
         self.show_running_command();
         self.history.close();
         self.console.clear();
+        self.status.forget_printer();
         self.macros.forget_runs(printer);
         replace_rows(&self.power_devices, Vec::new());
         replace_rows(&self.updates, Vec::new());
@@ -712,9 +717,8 @@ impl Presenter {
         match event {
             Event::Files(files) => self.show_files(files),
             Event::FileMetadata(metadata) => self.store_metadata(*metadata),
-            Event::FileWithoutMetadata { filename } => {
-                self.cache.borrow_mut().files.catalog.store_without_metadata(&filename);
-            }
+            // Nothing to show; the next file list asks again.
+            Event::FileWithoutMetadata { .. } => {}
             Event::PrintHistory(history) => self.store_history(history),
             Event::Thumbnail { filename, image } => self.store_thumbnail(&filename, &image),
             Event::TemperatureHistory(store) => self.history.store(store, &self.cache.borrow().snapshot.status),
@@ -725,6 +729,9 @@ impl Presenter {
                 if let Some(window) = self.window.upgrade() {
                     let available = updates.iter().filter(|update| update.has_update()).count();
                     window.global::<Printer>().set_updates_available(available as i32);
+                }
+                if let Some(observer) = self.updates_observer.borrow().as_ref() {
+                    observer();
                 }
             }
             Event::UpdateManagerBusy(busy) => {
@@ -902,6 +909,7 @@ impl Presenter {
             return;
         }
         let Some((key, result)) = run_result(run, &self.setup_results.borrow().1, unix_now()) else { return };
+        self.setup.result_arrived(&key);
         let results = {
             let mut stored = self.setup_results.borrow_mut();
             stored.1.0.insert(key, result);
@@ -991,6 +999,11 @@ impl Presenter {
     /// Called with every snapshot after it is shown (the screen standby reads the printer from it).
     pub fn on_snapshot(&self, handler: impl Fn(&Snapshot) + 'static) {
         *self.snapshot_observer.borrow_mut() = Some(Box::new(handler));
+    }
+
+    /// Called after every new status of the update manager ([`Self::update_info`] already has it).
+    pub fn on_updates(&self, handler: impl Fn() + 'static) {
+        *self.updates_observer.borrow_mut() = Some(Box::new(handler));
     }
 
     /// Called with every console line that arrives live, not with the history loaded at the start.
@@ -1143,8 +1156,14 @@ impl Presenter {
         self.console.clear();
     }
 
+    /// A notice about the printer; it goes when another printer is chosen.
     pub fn show_notice(&self, text: &str, is_error: bool) {
         self.status.notice(text, is_error);
+    }
+
+    /// A notice about this display itself: its network, its settings, an app update.
+    pub fn show_display_notice(&self, text: &str, is_error: bool) {
+        self.status.display_notice(text, is_error);
     }
 
     fn is_printing(&self) -> bool {

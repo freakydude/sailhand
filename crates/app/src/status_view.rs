@@ -89,16 +89,26 @@ impl StatusView {
         }
     }
 
-    /// Feedback on an action of this display (not unread), or an error the app reports.
+    /// Feedback on an action at the printer (not unread), or an error the app reports about it.
     pub fn notice(self: &Rc<Self>, text: &str, is_error: bool) {
+        let id = self.add_notice(text, is_error);
+        self.show_event(id);
+    }
+
+    /// The same about this display itself (its network, its settings, an app update): it outlives a change of printer.
+    pub fn display_notice(self: &Rc<Self>, text: &str, is_error: bool) {
+        let id = self.add_notice(text, is_error);
+        self.log.borrow_mut().set_of_display(id);
+        self.show_event(id);
+    }
+
+    fn add_notice(&self, text: &str, is_error: bool) -> u64 {
         let mut log = self.log.borrow_mut();
-        let id = if is_error {
+        if is_error {
             log.add_error(text, clock::unix_seconds())
         } else {
             log.add_feedback(text, clock::unix_seconds())
-        };
-        drop(log);
-        self.show_event(id);
+        }
     }
 
     /// A command Klipper or Moonraker rejected; its duplicate response is recognised by the reason. `seen`: it stood
@@ -175,6 +185,12 @@ impl StatusView {
 
     pub fn clear(&self) {
         self.log.borrow_mut().clear();
+        self.refresh();
+    }
+
+    /// Another printer was chosen: only what is about this display stays.
+    pub fn forget_printer(&self) {
+        self.log.borrow_mut().forget_printer();
         self.refresh();
     }
 

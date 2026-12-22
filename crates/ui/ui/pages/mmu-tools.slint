@@ -6,7 +6,7 @@ import { Theme } from "../theme.slint";
 import { StateIcons } from "../state-icons.slint";
 import { ToolLabel } from "../components/tool-label.slint";
 import { Icons } from "../icons.slint";
-import { Actions, Confirm, MmuDialogs, MmuGateItem, SpoolPicker, ToolMatchItem, Printer, Severity } from "../state.slint";
+import { Actions, Confirm, ConfirmAction, MmuDialogs, MmuGateItem, SpoolPicker, ToolMatchItem, Printer, Severity } from "../state.slint";
 import { BarColors } from "../structs.slint";
 import { ButtonKind, IconButton, ScrollList, ToggleRow } from "../components/controls.slint";
 import { FilamentCompare } from "../components/filament-compare.slint";
@@ -207,7 +207,7 @@ component ToolsHeader inherits HorizontalLayout {
         text: @tr("Reset");
         horizontal: true;
         clicked => {
-            Confirm.ask(@tr("Reset tools"), @tr("Every tool takes its filament from the gate configured for it again, usually the gate of its number."), "mmu-reset-tool-map", "", false);
+            Confirm.ask(@tr("Reset tools"), @tr("Every tool takes its filament from the gate configured for it again, usually the gate of its number."), ConfirmAction.mmu-reset-tool-map, "", false);
         }
     }
 }

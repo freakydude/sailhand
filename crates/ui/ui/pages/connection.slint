@@ -2,7 +2,7 @@
 
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { Actions, Confirm, Place, Printer, Severity } from "../state.slint";
+import { Actions, Confirm, ConfirmAction, Place, Printer, Severity } from "../state.slint";
 import { StateIcons } from "../state-icons.slint";
 import { ButtonKind, IconButton } from "../components/controls.slint";
 import { Highlight } from "../components/jump.slint";
@@ -128,7 +128,7 @@ export component ConnectionPage inherits Rectangle {
                 horizontal: true;
                 align-start: true;
                 clicked => {
-                    Confirm.ask(@tr("Replace certificate"), @tr("Trust the new certificate instead of the one trusted before?"), "trust-certificate", Printer.certificate-fingerprint, true);
+                    Confirm.ask(@tr("Replace certificate"), @tr("Trust the new certificate instead of the one trusted before?"), ConfirmAction.trust-certificate, Printer.certificate-fingerprint, true);
                 }
             }
             if root.connected: IconButton {
@@ -136,7 +136,7 @@ export component ConnectionPage inherits Rectangle {
                 text: @tr("Restart Klipper");
                 horizontal: true;
                 align-start: true;
-                clicked => { Confirm.ask(@tr("Restart Klipper"), @tr("Restarts Klipper and reloads the configuration; the MCUs keep running."), "restart-klipper", "", false); }
+                clicked => { Confirm.ask(@tr("Restart Klipper"), @tr("Restarts Klipper and reloads the configuration; the MCUs keep running."), ConfirmAction.restart-klipper, "", false); }
             }
             if root.connected: IconButton {
                 icon: Icons.system-firmware-restart;
@@ -144,7 +144,7 @@ export component ConnectionPage inherits Rectangle {
                 horizontal: true;
                 align-start: true;
                 kind: ButtonKind.accent;
-                clicked => { Confirm.ask(@tr("Firmware restart"), @tr("Restarts Klipper and resets all MCUs, e.g. after a firmware update or an MCU error."), "firmware-restart", "", false); }
+                clicked => { Confirm.ask(@tr("Firmware restart"), @tr("Restarts Klipper and resets all MCUs, e.g. after a firmware update or an MCU error."), ConfirmAction.firmware-restart, "", false); }
             }
         }
     }

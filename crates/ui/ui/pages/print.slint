@@ -3,7 +3,7 @@
 import { Theme } from "../theme.slint";
 import { Units } from "../units.slint";
 import { Icons } from "../icons.slint";
-import { Actions, Confirm, FileItem, Navigation, Place, Printer, Severity } from "../state.slint";
+import { Actions, Confirm, ConfirmAction, FileItem, Navigation, Place, Printer, Severity } from "../state.slint";
 import { StateIcons } from "../state-icons.slint";
 import { ButtonKind, IconButton, IconLabel, ProgressBar, ValueTile, WrapText } from "../components/controls.slint";
 import { ExcludeObjectsDialog, LayerPauseDialog } from "../components/print-dialogs.slint";
@@ -504,7 +504,7 @@ export component PrintPage inherits Rectangle {
                 icon: Icons.print-cancel;
                 text: @tr("Cancel");
                 kind: ButtonKind.danger;
-                clicked => { Confirm.ask(@tr("Cancel print"), @tr("The print stops and cannot be resumed."), "cancel-print", "", true); }
+                clicked => { Confirm.ask(@tr("Cancel print"), @tr("The print stops and cannot be resumed."), ConfirmAction.cancel-print, "", true); }
             }
         }
     }

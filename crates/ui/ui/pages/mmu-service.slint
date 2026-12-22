@@ -2,7 +2,7 @@
 
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { Actions, Confirm, Printer } from "../state.slint";
+import { Actions, Confirm, ConfirmAction, Printer } from "../state.slint";
 import { ButtonKind, IconButton, ToggleRow } from "../components/controls.slint";
 import { GateCheck } from "mmu-dialogs.slint";
 
@@ -67,7 +67,7 @@ export component MmuServiceTab inherits Rectangle {
                 text: @tr("Motors off");
                 enabled: !Printer.motion-locked;
                 clicked => {
-                    Confirm.ask(@tr("MMU motors off"), @tr("The MMU can be moved by hand; the selector loses its position and must be homed again."), "mmu-motors-off", "", false);
+                    Confirm.ask(@tr("MMU motors off"), @tr("The MMU can be moved by hand; the selector loses its position and must be homed again."), ConfirmAction.mmu-motors-off, "", false);
                 }
             }
         }
@@ -83,7 +83,7 @@ export component MmuServiceTab inherits Rectangle {
                 enabled: !Printer.motion-locked;
                 clicked => {
                     if (Printer.mmu-filament != "unloaded") {
-                        GateCheck.ask(@tr("Check all gates"), "mmu-check-all-gates", "");
+                        GateCheck.ask(@tr("Check all gates"), ConfirmAction.mmu-check-all-gates, "");
                     } else {
                         Actions.mmu-check-all-gates();
                     }

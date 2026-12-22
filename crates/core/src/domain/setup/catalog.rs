@@ -2,29 +2,14 @@
 //! stands in for a Klipper command.
 
 use super::super::pid_tuning::tunable_heaters;
+use super::pending::pending_steps;
 use crate::commands::{Command, CommandError, SetupEffect};
 use crate::sources::PrinterStatus;
-use crate::sources::klipper::DRIFT_PREFIX;
 use crate::sources::klipper::Leveling;
 use crate::sources::klipper::Setup;
 use crate::sources::klipper::ZReference;
 use crate::sources::klipper::commands as klipper;
-use crate::sources::klipper::{PendingSection, is_load_cell_probe};
-
-/// Where the paper test writes its offset: `PROBE_CALIBRATE` under the probe's own section name (klippy `probe.py`
-/// `probe_calibrate_finalize`, `config.get_name()`), `Z_ENDSTOP_CALIBRATE` under the Z stepper.
-pub const Z_OFFSET_SECTIONS: [&str; 5] = ["probe", "bltouch", "smart_effector", "load_cell_probe", "stepper_z"];
-
-/// Whether `section` is the one of the printer's Eddy probe; the name may differ in case (`configfile.settings` is
-/// lower case, `save_config_pending_items` keeps it).
-pub fn is_eddy_section(setup: &Setup, section: &str) -> bool {
-    setup.eddy_probe.as_ref().is_some_and(|name| section.eq_ignore_ascii_case(&format!("probe_eddy_current {name}")))
-}
-
-/// Whether `section` is the drift calibration of the printer's Eddy probe (`temperature_probe <name>`).
-pub fn is_drift_section(setup: &Setup, section: &str) -> bool {
-    setup.eddy_probe.as_ref().is_some_and(|name| section.eq_ignore_ascii_case(&format!("{DRIFT_PREFIX}{name}")))
-}
+use crate::sources::klipper::is_load_cell_probe;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum HelperId {
@@ -42,18 +27,10 @@ pub enum HelperId {
 }
 
 impl HelperId {
-    const ALL: [Self; 11] = [
-        Self::ZHeight,
-        Self::EddyProbe,
-        Self::Leveling,
-        Self::BedMesh,
-        Self::Heaters,
-        Self::Extruder,
-        Self::Resonances,
-        Self::HardwareCheck,
-        Self::Probe,
-        Self::LoadCell,
-        Self::EndstopPhase,
+    const ALL: [Self; 11] = all_variants![
+        HelperId:
+            ZHeight, EddyProbe, Leveling, BedMesh, Heaters, Extruder, Resonances, HardwareCheck, Probe,
+            LoadCell, EndstopPhase,
     ];
 
     pub fn key(self) -> &'static str {
@@ -116,41 +93,13 @@ pub enum StepId {
 }
 
 impl StepId {
-    const ALL: [Self; 34] = [
-        Self::Home,
-        Self::PaperTest,
-        Self::FirstLayer,
-        Self::ApplyOffset,
-        Self::DriveCurrent,
-        Self::FirstSetup,
-        Self::ZHeights,
-        Self::TapThreshold,
-        Self::Drift,
-        Self::Level,
-        Self::MeasureScrews,
-        Self::AxisTwist,
-        Self::AdjustScrews,
-        Self::MeasureMesh,
-        Self::MeshProfiles,
-        Self::Tune,
-        Self::Heat,
-        Self::Extrude,
-        Self::RotationDistance,
-        Self::Accelerometer,
-        Self::Shaper,
-        Self::SaveConfig,
-        Self::Endstops,
-        Self::Steppers,
-        Self::ProbeCheck,
-        Self::ProbeAccuracy,
-        Self::ProbeOffset,
-        Self::Diagnose,
-        Self::Calibrate,
-        Self::TestTap,
-        Self::BedTilt,
-        Self::DeltaCalibrate,
-        Self::PhaseReport,
-        Self::PhaseCalibrate,
+    const ALL: [Self; 34] = all_variants![
+        StepId:
+            Home, PaperTest, FirstLayer, ApplyOffset, DriveCurrent, FirstSetup, ZHeights, TapThreshold,
+            Drift, Level, MeasureScrews, AxisTwist, AdjustScrews, MeasureMesh, MeshProfiles, Tune, Heat,
+            Extrude, RotationDistance, Accelerometer, Shaper, SaveConfig, Endstops, Steppers, ProbeCheck,
+            ProbeAccuracy, ProbeOffset, Diagnose, Calibrate, TestTap, BedTilt, DeltaCalibrate,
+            PhaseReport, PhaseCalibrate,
     ];
 
     pub fn key(self) -> &'static str {
@@ -249,10 +198,11 @@ pub struct Helper {
 /// The helpers this printer has, Hardware first, with the steps it can run now or after the print.
 pub fn catalog(setup: &Setup, status: &PrinterStatus) -> Vec<Helper> {
     let targets = tunable_heaters(status);
+    let waiting = pending_steps(setup, status);
     let mut helpers = Vec::new();
     let mut add = |id, group, targets: Vec<String>, steps: Vec<(StepId, StepKind)>| {
         let steps = steps.into_iter().map(|(step, kind)| build_step(step, kind, setup, status, &targets)).collect();
-        let pending = has_pending(id, setup, status, &targets);
+        let pending = waiting.iter().any(|step| step.key.helper == id);
         helpers.push(Helper { id, group, targets, steps, pending });
     };
     use StepId::*;
@@ -508,88 +458,6 @@ pub fn can_apply_z_offset(status: &PrinterStatus) -> bool {
 pub fn offers_tap_offset(setup: &Setup, status: &PrinterStatus) -> bool {
     setup.z_reference() == Some(ZReference::Eddy)
         && status.calibration.eddy.as_ref().is_some_and(|eddy| eddy.tap_threshold.current.is_some())
-}
-
-/// Whether an applied babystep waits in the Eddy probe's section: a shifted table or a new `tap_z_offset`.
-pub fn eddy_offset_pending(status: &PrinterStatus) -> bool {
-    status.calibration.eddy.as_ref().is_some_and(|eddy| {
-        let section = eddy.section();
-        eddy.table_shift.is_some()
-            || status.calibration.pending.iter().any(|pending| {
-                pending.section.eq_ignore_ascii_case(&section)
-                    && pending.options.iter().flatten().any(|(option, _)| option == TAP_Z_OFFSET)
-            })
-    })
-}
-
-/// The section `AXIS_TWIST_COMPENSATION_CALIBRATE` leaves its values in (`axis_twist_compensation.py` l.330-348).
-pub const AXIS_TWIST_SECTION: &str = "axis_twist_compensation";
-
-/// The section `SHAPER_CALIBRATE` leaves `shaper_type_<axis>` and `shaper_freq_<axis>` in (`shaper_calibrate.py`
-/// l.418-425).
-pub const INPUT_SHAPER_SECTION: &str = "input_shaper";
-
-/// The option of an Eddy probe that `Z_OFFSET_APPLY_PROBE METHOD=tap` sets (`probe_eddy_current.py` l.314).
-pub const TAP_Z_OFFSET: &str = "tap_z_offset";
-
-/// The options a load cell's calibration leaves in its section (`load_cell.py` l.435-447).
-pub const LOAD_CELL_OPTIONS: [&str; 2] = ["counts_per_gram", "reference_tare_counts"];
-/// The section `BED_TILT_CALIBRATE` leaves `x_adjust`, `y_adjust` and `z_adjust` in (`bed_tilt.py` l.41-44).
-pub const BED_TILT_SECTION: &str = "bed_tilt";
-/// `DELTA_CALIBRATE` leaves `delta_radius` in `[printer]` and `angle`, `arm_length`, `position_endstop` in each tower's
-/// stepper (`kinematics/delta.py` l.220-228), and its probed heights in `[delta_calibrate]`
-/// (`delta_calibrate.py` l.132-154).
-pub const DELTA_SECTION: &str = "delta_calibrate";
-pub const PRINTER_SECTION: &str = "printer";
-pub const DELTA_RADIUS: &str = "delta_radius";
-pub const DELTA_STEPPERS: [&str; 3] = ["stepper_a", "stepper_b", "stepper_c"];
-/// `ENDSTOP_PHASE_CALIBRATE STEPPER=` replaces `[endstop_phase <stepper>]` with its `trigger_phase`
-/// (`endstop_phase.py` l.183-187).
-pub const ENDSTOP_PHASE_PREFIX: &str = "endstop_phase ";
-
-/// Whether a pending section holds only what a load cell's calibration left: the load cell probe's section can wait
-/// with a `z_offset` of the paper test beside it.
-pub fn only_load_cell_options(pending: &PendingSection) -> bool {
-    pending.options.as_ref().is_some_and(|options| {
-        !options.is_empty() && options.iter().all(|(option, _)| LOAD_CELL_OPTIONS.contains(&option.as_str()))
-    })
-}
-
-/// Whether `pending` is a calibration of one of the printer's load cells.
-pub fn is_load_cell_pending(setup: &Setup, pending: &PendingSection) -> bool {
-    setup.load_cells.contains(&pending.section)
-        && pending.options.iter().flatten().any(|(option, _)| LOAD_CELL_OPTIONS.contains(&option.as_str()))
-}
-
-/// Whether `pending` is what `DELTA_CALIBRATE` or `BED_TILT_CALIBRATE` left.
-pub fn is_leveling_pending(pending: &PendingSection) -> bool {
-    let has = |wanted: &str| pending.options.iter().flatten().any(|(option, _)| option == wanted);
-    match pending.section.as_str() {
-        BED_TILT_SECTION | DELTA_SECTION => true,
-        PRINTER_SECTION => has(DELTA_RADIUS),
-        _ => false,
-    }
-}
-
-/// Whether a section `SAVE_CONFIG` would write belongs to the helper.
-fn has_pending(helper: HelperId, setup: &Setup, status: &PrinterStatus, targets: &[String]) -> bool {
-    if helper == HelperId::ZHeight && eddy_offset_pending(status) {
-        return true;
-    }
-    status.calibration.pending.iter().any(|pending| {
-        let section = pending.section.as_str();
-        match helper {
-            HelperId::ZHeight => Z_OFFSET_SECTIONS.contains(&section) && !only_load_cell_options(pending),
-            HelperId::EddyProbe => is_eddy_section(setup, section) || is_drift_section(setup, section),
-            HelperId::BedMesh => section.starts_with("bed_mesh ") || section == AXIS_TWIST_SECTION,
-            HelperId::Heaters => targets.iter().any(|target| target == section),
-            HelperId::Resonances => section == INPUT_SHAPER_SECTION,
-            HelperId::Leveling => is_leveling_pending(pending),
-            HelperId::LoadCell => is_load_cell_pending(setup, pending),
-            HelperId::EndstopPhase => section.starts_with(ENDSTOP_PHASE_PREFIX),
-            HelperId::Extruder | HelperId::HardwareCheck | HelperId::Probe => false,
-        }
-    })
 }
 
 #[cfg(test)]
@@ -916,21 +784,19 @@ mod tests {
         let setup = Setup { probe: true, eddy_probe: Some("eddy".into()), ..Setup::default() };
         let mut status = PrinterStatus::default();
         status.calibration.eddy = Some(EddyProbe { name: "eddy".into(), ..EddyProbe::default() });
-        let options = Some(vec![(TAP_Z_OFFSET.to_owned(), "0.050".to_owned())]);
+        let options = Some(vec![("tap_z_offset".to_owned(), "0.050".to_owned())]);
         status.calibration.pending = vec![PendingSection { section: "probe_eddy_current eddy".into(), options }];
         let pending: Vec<HelperId> =
             catalog(&setup, &status).iter().filter(|helper| helper.pending).map(|helper| helper.id).collect();
-        assert_eq!(pending, [HelperId::ZHeight, HelperId::EddyProbe]);
+        assert_eq!(pending, [HelperId::ZHeight], "no calibration of the Eddy probe itself");
     }
 
     #[test]
-    fn a_bltouch_offset_belongs_to_z_height_and_the_eddy_section_ignores_case() {
+    fn a_bltouch_offset_belongs_to_z_height() {
         let setup = Setup { probe: true, ..Setup::default() };
         let mut status = PrinterStatus::default();
         status.calibration.pending = vec![PendingSection { section: "bltouch".into(), options: Some(Vec::new()) }];
         assert!(helper_of(&catalog(&setup, &status), HelperId::ZHeight).pending);
-        let eddy = Setup { eddy_probe: Some("btt".into()), ..Setup::default() };
-        assert!(is_eddy_section(&eddy, "probe_eddy_current BTT"));
     }
 
     #[test]

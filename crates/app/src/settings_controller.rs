@@ -296,7 +296,7 @@ impl SettingsController {
         self.apply_setup_results();
         self.network.set_endpoint(&endpoint);
         self.service.connect_to(endpoint);
-        self.presenter.show_notice(&format!("Connecting to {name}"), false);
+        self.presenter.show_display_notice(&format!("Connecting to {name}"), false);
     }
 
     /// Removes the saved printer; the display keeps using it if it is the active one. Returns the saved addresses
@@ -444,7 +444,7 @@ impl SettingsController {
         change(&mut settings);
         if let Err(error) = self.file.borrow_mut().save(&settings) {
             log::warn!("{error}");
-            self.presenter.show_notice(&error.to_string(), true);
+            self.presenter.show_display_notice(&error.to_string(), true);
         }
     }
 }

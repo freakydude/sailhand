@@ -141,14 +141,14 @@ impl UpdateController {
             let presenter = Rc::downgrade(&self.presenter);
             let _ = slint::spawn_local(async move {
                 if let (Ok(Err(_)), Some(presenter)) = (opened.await, presenter.upgrade()) {
-                    presenter.show_notice(&failed(&url), true);
+                    presenter.show_display_notice(&failed(&url), true);
                 }
             });
         }
         #[cfg(not(target_os = "android"))]
         if let Err(error) = open_in_browser(&url) {
             log::warn!("cannot open {url}: {error}");
-            self.presenter.show_notice(&failed(&url), true);
+            self.presenter.show_display_notice(&failed(&url), true);
         }
     }
 }

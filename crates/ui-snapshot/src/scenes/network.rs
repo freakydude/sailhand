@@ -2,7 +2,7 @@
 
 use super::ask;
 use crate::session::Session;
-use sailhand::{Confirm, Navigation, Page};
+use sailhand::{Confirm, ConfirmAction, Navigation, Page};
 use sailhand_core::Query;
 use sailhand_core::network::{
     Adapter, AdapterKind, AdapterState, Availability, NetworkCommand, NetworkState, WifiNetwork,
@@ -26,7 +26,13 @@ pub(super) fn network(session: &mut Session) -> Result<(), String> {
     session.capture("network-connecting")?;
     session.settle_replies(Duration::from_secs(2));
 
-    ask(session, "Remove network", "The saved password of \"Garage\" is deleted.", "forget-network", "Garage");
+    ask(
+        session,
+        "Remove network",
+        "The saved password of \"Garage\" is deleted.",
+        ConfirmAction::ForgetNetwork,
+        "Garage",
+    );
     session.capture("network-forget")?;
     session.window.global::<Confirm>().set_open(false);
 
@@ -108,7 +114,7 @@ fn printers(session: &mut Session) -> Result<(), String> {
         session,
         "Remove printer",
         "The login and trusted certificate of \"ender\" are deleted.",
-        "forget-printer",
+        ConfirmAction::ForgetPrinter,
         "http://192.0.2.48:7125",
     );
     session.capture("printers-forget")?;

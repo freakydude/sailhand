@@ -4,7 +4,7 @@
 
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { Actions, Confirm, MmuDialogs, Navigation, Printer } from "../state.slint";
+import { Actions, Confirm, ConfirmAction, MmuDialogs, Navigation, Printer } from "../state.slint";
 import { MmuGateItem, AfcToolItem } from "../structs.slint";
 import { ToolLabel } from "../components/tool-label.slint";
 import { IconButton, ScrollList } from "../components/controls.slint";
@@ -88,7 +88,7 @@ export component AfcToolsTab inherits Rectangle {
                 text: @tr("Reset");
                 horizontal: true;
                 clicked => {
-                    Confirm.ask(@tr("Reset tools"), @tr("Every tool takes its filament from the lane AFC has configured for it again."), "mmu-reset-tool-map", "", false);
+                    Confirm.ask(@tr("Reset tools"), @tr("Every tool takes its filament from the lane AFC has configured for it again."), ConfirmAction.mmu-reset-tool-map, "", false);
                 }
             }
         }

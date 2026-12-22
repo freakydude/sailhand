@@ -87,7 +87,7 @@ impl NetworkController {
     }
 
     pub fn show_notice(&self, notice: &NetworkNotice) {
-        self.presenter.show_notice(&notice.message, notice.error);
+        self.presenter.show_display_notice(&notice.message, notice.error);
     }
 
     fn managed(&self) -> bool {

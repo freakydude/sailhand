@@ -22,11 +22,11 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 const WAIT_LIMIT: Duration = Duration::from_secs(20);
-/// Time for Slint and the services to settle before a picture is taken.
 /// A dialog with its dim layer changes more than this share of the picture; live values (status bar, chart) far less
 /// (measured 2026-12-22: 1.3 % in the Heaters helper).
 const DIALOG_CHANGED_SHARE: f32 = 0.2;
 const LIVE_CHANGED_SHARE: f32 = 0.05;
+/// Time for Slint and the services to settle before a picture is taken.
 const SETTLE_TIME: Duration = Duration::from_millis(200);
 /// The time of day every picture shows.
 const FROZEN_CLOCK: &str = "12:00";

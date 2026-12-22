@@ -27,7 +27,7 @@ pub struct FilamentSensor {
 }
 
 impl FilamentSensor {
-    /// The name `SET_FILAMENT_SENSOR SENSOR=` takes: the object without its kind.
+    /// The object without its kind; `SET_FILAMENT_SENSOR` takes only its last word (`commands::set_filament_sensor`).
     pub fn name(&self) -> &str {
         self.object.split_once(' ').map_or(&self.object, |(_, name)| name)
     }

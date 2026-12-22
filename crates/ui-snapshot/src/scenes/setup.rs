@@ -44,6 +44,7 @@ pub(super) fn setup(session: &mut Session) -> Result<(), String> {
         session.open_setup("leveling/bed_tilt/");
         action(session, "bed_tilt");
         wait_for_result(session, "bed_tilt")?;
+        wait_for_run_end(session)?;
         session.capture("setup-bed-tilt")?;
     }
     if klipper.calibration.endstop_phase {
@@ -124,6 +125,9 @@ fn load_cell_helper(session: &mut Session, target: &str, probe: bool) -> Result<
     session.capture("setup-load-cell-calibrate")?;
     action(session, "load_cell_grams");
     action(session, "load_cell_accept");
+    session.wait_until("load cell calibrated", |snapshot| snapshot.status.save_config_pending)?;
+    session.pump(Duration::from_millis(300));
+    session.capture("setup-load-cell-calibrated")?;
 
     if probe {
         session.open_setup(&path("test_tap"));
@@ -199,6 +203,13 @@ fn wait_for_answer(session: &mut Session) -> Result<(), String> {
     })
 }
 
+/// Pumps until the open step's last run has ended: only then do its values take the place of Klipper's answer.
+fn wait_for_run_end(session: &mut Session) -> Result<(), String> {
+    wait_for(session, "the end of the run", |session| {
+        session.window.global::<Printer>().get_setup_run().state == MacroRunState::Done
+    })
+}
+
 /// Pumps until the open step's value table has a row named `name`.
 fn wait_for_value(session: &mut Session, name: &str) -> Result<(), String> {
     wait_for(session, name, |session| {
@@ -230,11 +241,6 @@ fn action(session: &mut Session, key: &str) {
 /// Pumps until the step `key` of the open helper shows a result in the list.
 fn wait_for_result(session: &mut Session, key: &str) -> Result<(), String> {
     wait_for(session, &format!("the result of {key}"), |session| {
-        session
-            .window
-            .global::<Printer>()
-            .get_setup_steps()
-            .iter()
-            .any(|step| step.key == key && !step.result.is_empty())
+        session.window.global::<Printer>().get_setup_steps().iter().any(|step| step.key == key && !step.time.is_empty())
     })
 }

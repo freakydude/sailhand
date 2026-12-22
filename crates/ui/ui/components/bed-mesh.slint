@@ -4,7 +4,7 @@
 
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { Actions, Confirm, MeshDialogs, Printer } from "../state.slint";
+import { Actions, Confirm, ConfirmAction, MeshDialogs, Printer } from "../state.slint";
 import { ButtonKind, IconButton, Note, ScrollList } from "controls.slint";
 import { Dialog, DialogHeader } from "dialog.slint";
 import { TextEntryDialog } from "entry-dialogs.slint";
@@ -227,7 +227,7 @@ export component BedMeshProfilesDialog inherits Rectangle {
                         width: Theme.touch;
                         icon: Icons.ui-delete;
                         accessible-label: @tr("Remove {}", profile);
-                        clicked => { Confirm.ask(@tr("Remove profile"), @tr("Klipper removes {} for this session; Save config removes it from the configuration.", profile), "remove-bed-mesh", profile, true); }
+                        clicked => { Confirm.ask(@tr("Remove profile"), @tr("Klipper removes {} for this session; Save config removes it from the configuration.", profile), ConfirmAction.remove-bed-mesh, profile, true); }
                     }
                 }
             }

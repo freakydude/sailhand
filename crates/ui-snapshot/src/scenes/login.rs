@@ -2,7 +2,7 @@
 
 use super::ask;
 use crate::session::Session;
-use sailhand::{Actions, Confirm, Navigation, Page, Printer, SettingsSection};
+use sailhand::{Actions, Confirm, ConfirmAction, Navigation, Page, Printer, SettingsSection};
 use sailhand_core::ConnectionState;
 use slint::ComponentHandle;
 use std::time::Duration;
@@ -51,7 +51,7 @@ pub(super) fn logged_in(session: &mut Session) -> Result<(), String> {
     if session.window.global::<Printer>().get_login_user() != "test" {
         return Err("the settings do not show the logged-in user".into());
     }
-    ask(session, "Log out", "The next connection needs the password again.", "log-out", "");
+    ask(session, "Log out", "The next connection needs the password again.", ConfirmAction::LogOut, "");
     session.capture("confirm-log-out")?;
     session.window.global::<Confirm>().invoke_execute();
     session.wait_until("login required again", |snapshot| snapshot.connection == ConnectionState::LoginRequired)?;
