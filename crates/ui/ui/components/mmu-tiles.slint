@@ -219,8 +219,8 @@ export component GateTile inherits SlotTile {
     }
 }
 
-// Happy Hare offers the bypass on every MMU: filament fed by hand past the gates. Material and colour of the bypass
-// are not in its status, so the tile only names it.
+// Happy Hare offers the bypass on every MMU: filament fed by hand past the gates. While Happy Hare keeps no filament for
+// it (none set, or before 4.2) the tile only names it; with one the Gates tab shows a `GateTile` instead.
 export component BypassTile inherits SlotTile {
     selected: Printer.mmu-bypass;
     label: @tr("Bypass");

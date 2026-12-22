@@ -4,11 +4,11 @@ import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Actions, Dialogs, Printer, UiSettings } from "../state.slint";
 import { ButtonKind, IconButton, TextWithValue } from "controls.slint";
-import { DialogHeader, DialogPanel, Scrim } from "dialog.slint";
+import { Dialog, DialogHeader } from "dialog.slint";
 
 // The mode Klipper waits in during a calibration (manual probe or bed screws), started here or elsewhere. It opens
 // by itself and closes when Klipper leaves the mode; closing it here leaves the mode with ABORT (Frank, 2026-10-28).
-export component CalibrationDialog inherits Scrim {
+export component CalibrationDialog inherits Dialog {
     property <string> mode: Printer.calibration-mode;
     property <bool> probing: root.mode == "manual-probe";
     // Closed here; stays hidden until Klipper reports the end of the mode or the printer is back.
@@ -16,6 +16,7 @@ export component CalibrationDialog inherits Scrim {
     property <bool> ready: Printer.ready;
     property <int> dismissals: Dialogs.mode-dismissals;
     visible: root.mode != "" && !root.closing;
+    panel-width: min(root.width - 2 * Theme.dialog-inset, 640px);
 
     changed dismissals => {
         if (root.mode != "") { root.closing = true; }
@@ -27,112 +28,105 @@ export component CalibrationDialog inherits Scrim {
         root.closing = false;
     }
 
-    DialogPanel {
-        width: min(parent.width - 2 * Theme.dialog-inset, 640px);
-        height: content.preferred-height;
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
+    VerticalLayout {
+        padding: Theme.dialog-padding;
+        spacing: Theme.spacing;
+        DialogHeader {
+            title: root.probing ? @tr("Paper test: Z height") : @tr("Paper test: bed screws");
+            close => { Dialogs.dismiss(); }
+        }
+        Text {
+            overflow: elide;
+            text: root.probing
+                ? @tr("Move the nozzle until a sheet of paper between nozzle and bed drags slightly, then accept.")
+                : @tr("Turn the screw until a sheet of paper drags slightly. Accept if it needed no turn, Adjusted if you turned it.");
+            color: Theme.muted;
+            font-size: Theme.font-small;
+            wrap: word-wrap;
+        }
 
-        content := VerticalLayout {
-            padding: Theme.dialog-padding;
+        if root.probing: HorizontalLayout {
             spacing: Theme.spacing;
-            DialogHeader {
-                title: root.probing ? @tr("Paper test: Z height") : @tr("Paper test: bed screws");
-                close => { Dialogs.dismiss(); }
-            }
             Text {
                 overflow: elide;
-                text: root.probing
-                    ? @tr("Move the nozzle until a sheet of paper between nozzle and bed drags slightly, then accept.")
-                    : @tr("Turn the screw until a sheet of paper drags slightly. Accept if it needed no turn, Adjusted if you turned it.");
-                color: Theme.muted;
-                font-size: Theme.font-small;
-                wrap: word-wrap;
-            }
-
-            if root.probing: HorizontalLayout {
-                spacing: Theme.spacing;
-                Text {
-                    overflow: elide;
-                    text: @tr("Z {} mm", Printer.probe-z);
-                    color: Theme.foreground;
-                    font-size: Theme.font-huge;
-                    font-weight: 600;
-                    vertical-alignment: center;
-                }
-                Text {
-                    overflow: elide;
-                    horizontal-stretch: 1;
-                    text: (Printer.probe-z-lower != "" ? @tr("tried below: {}", Printer.probe-z-lower) : "")
-                        + (Printer.probe-z-lower != "" && Printer.probe-z-upper != "" ? "\n" : "")
-                        + (Printer.probe-z-upper != "" ? @tr("tried above: {}", Printer.probe-z-upper) : "");
-                    color: Theme.muted;
-                    font-size: Theme.font-small;
-                    horizontal-alignment: right;
-                    vertical-alignment: center;
-                }
-            }
-            if root.probing: HorizontalLayout {
-                spacing: Theme.spacing;
-                for distance in UiSettings.manual-probe-steps: IconButton {
-                    text: (distance > 0 ? "+" : "−") + abs(distance);
-                    clicked => { Actions.test-z(distance); }
-                }
-            }
-            // Klipper's own steps towards the heights tried (TESTZ Z=-- / - / + / ++), at most 0.2 mm each.
-            if root.probing: HorizontalLayout {
-                spacing: Theme.spacing;
-                IconButton {
-                    icon: Icons.ui-chevrons-down;
-                    accessible-label: @tr("Down to the height tried below");
-                    clicked => { Actions.test-z-tried("--"); }
-                }
-                IconButton {
-                    icon: Icons.ui-chevron-down;
-                    accessible-label: @tr("Halfway down to the height tried below");
-                    clicked => { Actions.test-z-tried("-"); }
-                }
-                IconButton {
-                    icon: Icons.ui-chevron-up;
-                    accessible-label: @tr("Halfway up to the height tried above");
-                    clicked => { Actions.test-z-tried("+"); }
-                }
-                IconButton {
-                    icon: Icons.ui-chevrons-up;
-                    accessible-label: @tr("Up to the height tried above");
-                    clicked => { Actions.test-z-tried("++"); }
-                }
-            }
-
-            if !root.probing: Text {
-                text: Printer.bed-screw;
+                text: @tr("Z {} mm", Printer.probe-z);
                 color: Theme.foreground;
                 font-size: Theme.font-huge;
                 font-weight: 600;
+                vertical-alignment: center;
+            }
+            Text {
                 overflow: elide;
+                horizontal-stretch: 1;
+                text: (Printer.probe-z-lower != "" ? @tr("tried below: {}", Printer.probe-z-lower) : "")
+                    + (Printer.probe-z-lower != "" && Printer.probe-z-upper != "" ? "\n" : "")
+                    + (Printer.probe-z-upper != "" ? @tr("tried above: {}", Printer.probe-z-upper) : "");
+                color: Theme.muted;
+                font-size: Theme.font-small;
+                horizontal-alignment: right;
+                vertical-alignment: center;
             }
-            if !root.probing: TextWithValue {
-                text: Printer.bed-screw-fine ? @tr("Fine adjustment") : "";
-                value: @tr("accepted in a row: {} of {}", Printer.bed-screws-accepted, Printer.bed-screws-count);
+        }
+        if root.probing: HorizontalLayout {
+            spacing: Theme.spacing;
+            for distance in UiSettings.manual-probe-steps: IconButton {
+                text: (distance > 0 ? "+" : "−") + abs(distance);
+                clicked => { Actions.test-z(distance); }
             }
+        }
+        // Klipper's own steps towards the heights tried (TESTZ Z=-- / - / + / ++), at most 0.2 mm each.
+        if root.probing: HorizontalLayout {
+            spacing: Theme.spacing;
+            IconButton {
+                icon: Icons.ui-chevrons-down;
+                accessible-label: @tr("Down to the height tried below");
+                clicked => { Actions.test-z-tried("--"); }
+            }
+            IconButton {
+                icon: Icons.ui-chevron-down;
+                accessible-label: @tr("Halfway down to the height tried below");
+                clicked => { Actions.test-z-tried("-"); }
+            }
+            IconButton {
+                icon: Icons.ui-chevron-up;
+                accessible-label: @tr("Halfway up to the height tried above");
+                clicked => { Actions.test-z-tried("+"); }
+            }
+            IconButton {
+                icon: Icons.ui-chevrons-up;
+                accessible-label: @tr("Up to the height tried above");
+                clicked => { Actions.test-z-tried("++"); }
+            }
+        }
 
-            HorizontalLayout {
-                spacing: Theme.spacing;
-                if !root.probing: IconButton {
-                    height: Theme.touch;
-                    horizontal: true;
-                    icon: Icons.calibration-bed-screws;
-                    text: @tr("Adjusted");
-                    clicked => { Actions.screw-adjusted(); }
-                }
-                IconButton {
-                    height: Theme.touch;
-                    horizontal: true;
-                    icon: Icons.ui-check;
-                    text: @tr("Accept");
-                    kind: ButtonKind.accent;
-                    clicked => { Actions.accept-calibration(); }
-                }
+        if !root.probing: Text {
+            text: Printer.bed-screw;
+            color: Theme.foreground;
+            font-size: Theme.font-huge;
+            font-weight: 600;
+            overflow: elide;
+        }
+        if !root.probing: TextWithValue {
+            text: Printer.bed-screw-fine ? @tr("Fine adjustment") : "";
+            value: @tr("accepted in a row: {} of {}", Printer.bed-screws-accepted, Printer.bed-screws-count);
+        }
+
+        HorizontalLayout {
+            spacing: Theme.spacing;
+            if !root.probing: IconButton {
+                height: Theme.touch;
+                horizontal: true;
+                icon: Icons.calibration-bed-screws;
+                text: @tr("Adjusted");
+                clicked => { Actions.screw-adjusted(); }
+            }
+            IconButton {
+                height: Theme.touch;
+                horizontal: true;
+                icon: Icons.ui-check;
+                text: @tr("Accept");
+                kind: ButtonKind.accent;
+                clicked => { Actions.accept-calibration(); }
             }
         }
     }

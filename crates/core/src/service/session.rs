@@ -19,6 +19,7 @@ use crate::moonraker::{
     CallError, CertificateFingerprint, Connection, ConnectionState, Endpoint, Notification, Tls, UntrustedCertificate,
 };
 use crate::sources::compat;
+use crate::sources::happy_hare::PauseTimers;
 use crate::sources::klipper::command_status;
 use crate::sources::klipper::{FanWatch, HeightWatch, JobWatch, KlippyState, PendingMoves, PendingTargets, PrintState};
 use crate::sources::moonraker_server::files;
@@ -326,6 +327,8 @@ pub(super) struct Session<'a> {
     pub(super) pending_moves: PendingMoves,
     /// What each fan's tachometer has measured since Klipper started; the snapshot marks the stalled ones.
     pub(super) fan_watch: FanWatch,
+    /// Happy Hare's pause timers as last published, converted once to this machine's clock.
+    pub(super) pause_timers: PauseTimers,
     pub(super) watches: &'a mut PrintWatches,
     /// The spools the lanes keep (gates, tool macros) at the last look; `None` until Spoolman was asked once.
     pub(super) spoolman_lane_spools: Option<Vec<u32>>,
@@ -383,6 +386,7 @@ impl<'a> Session<'a> {
             pending_targets: PendingTargets::default(),
             pending_moves: PendingMoves::default(),
             fan_watch: FanWatch::default(),
+            pause_timers: PauseTimers::default(),
             watches,
             spoolman_lane_spools: None,
             file_details: Arc::new(Semaphore::new(PARALLEL_FILE_DETAILS)),
@@ -823,7 +827,8 @@ impl<'a> Session<'a> {
     }
 
     /// The state with the heater targets and moves that were sent but not yet reported back, the fans that do not turn, the
-    /// height of the layer being printed, since when the print is paused and the job Klipper forgot in a restart.
+    /// height of the layer being printed, since when the print is paused, the job Klipper forgot in a restart and Happy
+    /// Hare's pause timers as first converted.
     pub(super) fn current_status(&mut self) -> PrinterStatus {
         let mut status = PrinterStatus::from_store(&self.store);
         let now = Instant::now();
@@ -833,6 +838,10 @@ impl<'a> Session<'a> {
         self.pending_moves.apply(&mut status.motion, now);
         status.previous_job = self.watches.job.apply(&mut status.job, clock::unix_seconds()).map(Box::new);
         status.leds.extend(self.wled.iter().map(WledStrip::led));
+        if let Some(mmu) = status.mmu.as_mut() {
+            mmu.pause_timers = mmu.pause_timers.settled(&self.pause_timers);
+            self.pause_timers = mmu.pause_timers;
+        }
         status
     }
 

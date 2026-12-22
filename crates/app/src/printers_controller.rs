@@ -127,13 +127,20 @@ impl PrintersController {
 
     /// Removes the saved printer together with its login and trusted certificate.
     fn forget(&self, address: &str) {
-        if !self.settings.forget_printer(address) {
+        let uuid = self.entries.borrow().iter().find(|entry| entry.address == address).and_then(|e| e.uuid.clone());
+        let mut forgotten = self.settings.forget_printer(address, uuid.as_deref());
+        if forgotten.is_empty() {
             return;
         }
-        if let Ok(endpoint) = Endpoint::parse(address)
-            && let Err(error) = self.credentials.forget(&endpoint)
-        {
-            log::warn!("cannot remove the credentials of {address}: {error}");
+        if !forgotten.iter().any(|saved| saved == address) {
+            forgotten.push(address.to_owned());
+        }
+        for address in &forgotten {
+            if let Ok(endpoint) = Endpoint::parse(address)
+                && let Err(error) = self.credentials.forget(&endpoint)
+            {
+                log::warn!("cannot remove the credentials of {address}: {error}");
+            }
         }
         self.saved_changed();
     }

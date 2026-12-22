@@ -2,10 +2,10 @@
 
 import { Icons } from "icons.slint";
 import { Theme } from "theme.slint";
-import { Severity, LaneWord, Page, Place, AxesAreaItem, AxisEntryItem, HeaterItem, HeadItem, SensorItem, FanItem, LedItem, LedEffectItem, TuningItem, FilamentSensorItem, PathSensorRow, BarColors, MmuGateItem, MmuGatePage, MmuPageRange, ToolMatchItem, ChartLabel, SetupHelperItem, SetupStepItem, SetupValueItem, SetupActionItem, SetupInputItem, FilamentPathItem, PathPartItem, PathPartKind, SpoolItem, MmuSensorItem, AfcHubReturnItem, AfcToolItem, PrintObjectItem, BedMapItem, BedMeshMap, MeshCellItem, MeshFrameItem, ScrewItem, FileItem, ConsoleItem, MessageItem, MacroItem, MacroRun, MacroRunState, MacroParamItem, PowerItem, UpdateItem, PresetItem, ChoiceItem, PrinterItem, WifiItem, AdapterStatus, AdapterItem, HostInterfaceItem } from "structs.slint";
+import { Severity, LaneWord, Page, Place, AxesAreaItem, AxisEntryItem, HeaterItem, HeadItem, SensorItem, FanItem, LedItem, LedEffectItem, TuningItem, FilamentSensorItem, PathSensorRow, BarColors, MmuGateItem, MmuGatePage, MmuPageRange, ToolMatchItem, ChartLabel, SetupHelperItem, SetupStepItem, SetupValueItem, SetupActionItem, SetupInputItem, FilamentPathItem, PathPartItem, PathPartKind, SpoolItem, MmuSensorItem, AfcHubReturnItem, AfcToolItem, PrintObjectItem, BedMapItem, BedMeshMap, MeshCellItem, MeshFrameItem, ScrewItem, FileItem, ConsoleItem, MessageItem, MacroItem, MacroRun, MacroRunState, MacroParamItem, PowerItem, UpdateItem, UpdateChangeItem, UpdateNoteItem, PresetItem, ChoiceItem, PrinterItem, WifiItem, AdapterStatus, AdapterItem, HostInterfaceItem } from "structs.slint";
 import { Actions } from "actions.slint";
 
-export { Severity, LaneWord, Page, Place, AxesAreaItem, AxisEntryItem, HeaterItem, HeadItem, SensorItem, FanItem, LedItem, LedEffectItem, TuningItem, FilamentSensorItem, PathSensorRow, BarColors, MmuGateItem, MmuGatePage, MmuPageRange, ToolMatchItem, ChartLabel, SetupHelperItem, SetupStepItem, SetupValueItem, SetupActionItem, SetupInputItem, FilamentPathItem, PathPartItem, PathPartKind, SpoolItem, MmuSensorItem, AfcHubReturnItem, AfcToolItem, PrintObjectItem, BedMapItem, BedMeshMap, MeshCellItem, MeshFrameItem, ScrewItem, FileItem, ConsoleItem, MessageItem, MacroItem, MacroRun, MacroRunState, MacroParamItem, PowerItem, UpdateItem, PresetItem, ChoiceItem, PrinterItem, WifiItem, AdapterStatus, AdapterItem, HostInterfaceItem } from "structs.slint";
+export { Severity, LaneWord, Page, Place, AxesAreaItem, AxisEntryItem, HeaterItem, HeadItem, SensorItem, FanItem, LedItem, LedEffectItem, TuningItem, FilamentSensorItem, PathSensorRow, BarColors, MmuGateItem, MmuGatePage, MmuPageRange, ToolMatchItem, ChartLabel, SetupHelperItem, SetupStepItem, SetupValueItem, SetupActionItem, SetupInputItem, FilamentPathItem, PathPartItem, PathPartKind, SpoolItem, MmuSensorItem, AfcHubReturnItem, AfcToolItem, PrintObjectItem, BedMapItem, BedMeshMap, MeshCellItem, MeshFrameItem, ScrewItem, FileItem, ConsoleItem, MessageItem, MacroItem, MacroRun, MacroRunState, MacroParamItem, PowerItem, UpdateItem, UpdateChangeItem, UpdateNoteItem, PresetItem, ChoiceItem, PrinterItem, WifiItem, AdapterStatus, AdapterItem, HostInterfaceItem } from "structs.slint";
 export { Actions } from "actions.slint";
 
 
@@ -69,6 +69,10 @@ export global Printer {
     in property <string> interruption-position;
     // The first fact of it alone, for the status bar.
     in property <string> interruption-headline;
+    // While Happy Hare holds the paused print: time left until it switches the paused nozzle's heater off and until
+    // Klipper's idle timeout ends ("9 min", "45 s"); empty while the timer does not run.
+    in property <string> pause-heater-off-in;
+    in property <string> pause-idle-timeout-in;
     // What a macro shows with M117 or SET_DISPLAY_TEXT (`display_status.message`); empty when none is set or an
     // empty M117 cleared it.
     in property <string> display-message;
@@ -268,6 +272,10 @@ export global Printer {
     in property <int> mmu-tool: -1;
     // The bypass is selected instead of a gate: filament fed by hand past the gates.
     in property <bool> mmu-bypass;
+    // The filament Happy Hare keeps for the selected bypass (material, colour, name, temperature), shown like a gate;
+    // `mmu-has-bypass-filament` is false when it keeps none.
+    in property <MmuGateItem> mmu-bypass-filament;
+    in property <bool> mmu-has-bypass-filament;
     // Every tool with its gate, in tool order; tools of the file without a gate at the end.
     in property <[ToolMatchItem]> mmu-tools;
     // The file the tools are compared with (the job's file for now), empty for none; how many of its tools fit, and
@@ -697,6 +705,30 @@ export global SpoolPicker {
     }
 }
 
+// What an entry of Updates › brings: opened by `Actions.show-update-details(name)`, which fills it from Moonraker's
+// update status (and, for releases, the release text from GitHub).
+export global UpdateDialog {
+    in-out property <bool> open;
+    // The section name in Moonraker's update manager, the key for `machine.update.upgrade`.
+    in property <string> name;
+    in property <string> title;
+    // `v1 → v2`, the version, or the number of packages.
+    in property <string> versions;
+    in property <bool> has-update;
+    // What is odd about the installation (modified files, detached HEAD, warnings of Moonraker).
+    in property <[string]> hints;
+    in property <[UpdateChangeItem]> changes;
+    // `and 16 more` when Moonraker lists fewer commits than there are; empty for none.
+    in property <string> more;
+    in property <[UpdateNoteItem]> notes;
+    // The release text is on its way from GitHub.
+    in property <bool> notes-loading;
+    // The changelog of a Python package, as text: the device has no browser.
+    in property <string> link;
+    // The system packages that get a new version.
+    in property <[string]> packages;
+}
+
 // The dialogs of the Gates and Tools tabs: the gate a tap opened (its row in `Printer.mmu-gates`, -1 for none), the
 // bypass, or the tool.
 export global MmuDialogs {
@@ -1025,6 +1057,7 @@ export global Dialogs {
     public function discard() {
         Confirm.open = false;
         SpoolPicker.open = false;
+        UpdateDialog.open = false;
         self.filament-sensors-open = false;
         MmuDialogs.gate-row = -1;
         MmuDialogs.bypass-open = false;

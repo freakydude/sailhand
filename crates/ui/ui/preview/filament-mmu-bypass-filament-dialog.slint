@@ -1,0 +1,15 @@
+// Preview: dialog of the selected bypass with the filament Happy Hare keeps for it. Open in the Slint preview or render
+// with scripts/ui-preview.sh.
+
+import { AppWindow } from "../app.slint";
+import { FilamentTab, MmuDialogs, Navigation, Page } from "../state.slint";
+import { Sample } from "sample.slint";
+
+export component FilamentMmuBypassFilamentDialogPreview inherits AppWindow {
+    init => {
+        Sample.mmu-bypass-filament();
+        Navigation.page = Page.filament;
+        Navigation.filament-tab = FilamentTab.gates;
+        MmuDialogs.bypass-open = true;
+    }
+}

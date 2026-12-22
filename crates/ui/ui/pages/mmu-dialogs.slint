@@ -9,7 +9,7 @@ import { ButtonKind, IconButton, IconLabel, TextWithValue } from "../components/
 import { JumpHint } from "../components/jump.slint";
 import { ActiveSpoolNotice } from "../components/active-spool-notice.slint";
 import { FilamentColors, FilamentEdge, FilamentSwatch } from "../components/filament-swatch.slint";
-import { DialogHeader, DialogPanel, Scrim } from "../components/dialog.slint";
+import { Dialog, DialogHeader } from "../components/dialog.slint";
 import { GateAvailabilityLabel, MmuTexts } from "../components/mmu-tiles.slint";
 import { NumberEntryDialog } from "../components/entry-dialogs.slint";
 import { FilamentSensorLabel } from "../components/sensor-grid.slint";
@@ -63,9 +63,9 @@ component ColorChoice inherits Rectangle {
 // spool with Spoolman, otherwise material and colour in Happy Hare's gate map or in the lane. Select, Preload, Check
 // and the title's tools are Happy Hare's; the tools and the EndlessSpool group are set on the Tools tab only.
 // Actions keep the dialog open, so one can follow another (unload, then eject); the status bar shows what runs, and
-// the buttons follow the status. Confirmations and the spool picker open above it. The dialog hangs from the top, so its actions stay in the same
-// place with and without Spoolman.
-export component GateDialog inherits Scrim {
+// the buttons follow the status. Confirmations and the spool picker open above it. The dialog is as high as its content
+// and sits in the middle. A `Rectangle` around it, because the temperature entry must lie over all of it.
+export component GateDialog inherits Rectangle {
     property <MmuGateItem> item: Printer.mmu-gates[MmuDialogs.gate-row];
     // Whether material, colour and nozzle temperature are set here, and a spool is picked or taken again, the core
     // decides (`item.sets-filament`, `can-pick-spool`, `can-refresh-spool`): it follows Happy Hare's Spoolman mode and
@@ -84,13 +84,10 @@ export component GateDialog inherits Scrim {
         MmuDialogs.gate-row = -1;
     }
 
-    DialogPanel {
-        width: min(parent.width - 2 * Theme.dialog-inset, 680px);
-        height: content.preferred-height;
-        x: (parent.width - self.width) / 2;
-        y: Theme.dialog-inset;
+    Dialog {
+        panel-width: min(root.width - 2 * Theme.dialog-inset, 680px);
 
-        content := VerticalLayout {
+        VerticalLayout {
             padding: Theme.dialog-padding;
             spacing: Theme.spacing;
             DialogHeader {
@@ -454,64 +451,93 @@ export component GateDialog inherits Scrim {
 }
 
 // The bypass: filament fed by hand past the gates, straight to the extruder. Happy Hare selects it only while no
-// filament is loaded; material and colour of the bypass are not in its status, so the dialog offers none.
-export component BypassDialog inherits Scrim {
+// filament is loaded. The filament it keeps for the selected bypass is only shown: it is set by Happy Hare's own
+// commands (`MMU_GATE_MAP BYPASS=1`, Spoolman), not here.
+export component BypassDialog inherits Dialog {
+    property <MmuGateItem> filament: Printer.mmu-bypass-filament;
+    property <string> temperature-text: root.filament.temperature > 0 ? Units.temperature(root.filament.temperature, 0) : "";
     visible: MmuDialogs.bypass-open;
+    panel-width: min(root.width - 2 * Theme.dialog-inset, 680px);
 
     function close() {
         MmuDialogs.bypass-open = false;
     }
 
-    DialogPanel {
-        width: min(parent.width - 2 * Theme.dialog-inset, 680px);
-        height: content.preferred-height;
-        x: (parent.width - self.width) / 2;
-        y: Theme.dialog-inset;
-
-        content := VerticalLayout {
-            padding: Theme.dialog-padding;
-            spacing: Theme.spacing;
-            DialogHeader {
-                title: @tr("Bypass");
-                close => { root.close(); }
-            }
-            Text {
-                overflow: elide;
-                text: @tr("Filament fed by hand past the gates, straight to the extruder. Load pulls it in once it is pushed into the bypass.");
-                color: Theme.muted;
-                font-size: Theme.font-small;
-                wrap: word-wrap;
-            }
-            if Printer.motion-locked: Text {
-                overflow: elide;
-                text: @tr("Not while printing");
-                color: Theme.muted;
-                font-size: Theme.font-small;
-            }
-            if !Printer.motion-locked && Printer.mmu-filament == "loaded" && !Printer.mmu-bypass: IconLabel {
-                icon: Icons.ui-info;
-                text: @tr("Unload first: Happy Hare selects the bypass only without loaded filament.");
-                color: Theme.muted;
-                font-size: Theme.font-small;
-            }
+    VerticalLayout {
+        padding: Theme.dialog-padding;
+        spacing: Theme.spacing;
+        DialogHeader {
+            title: @tr("Bypass");
+            close => { root.close(); }
+        }
+        // As a gate shows its filament: the colour as the left edge, material, name and nozzle temperature.
+        if Printer.mmu-has-bypass-filament: Rectangle {
+            height: Theme.touch;
+            border-radius: Theme.radius;
+            background: Theme.surface-raised;
             HorizontalLayout {
+                padding-right: Theme.padding;
                 spacing: Theme.spacing;
-                height: 76px;
-                IconButton {
-                    icon: Icons.mmu-select-gate;
-                    text: @tr("Select");
-                    enabled: !Printer.motion-locked && !Printer.mmu-bypass && Printer.mmu-filament != "loaded";
-                    clicked => {
-                        Actions.mmu-select-bypass();
+                FilamentEdge {
+                    colors: root.filament.colors;
+                    empty: !root.filament.has-color;
+                    gap-color: Theme.surface-raised;
+                    ground: Theme.surface;
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    Text {
+                        text: root.filament.material == "" ? "-" : root.filament.material;
+                        color: Theme.foreground;
+                        font-size: Theme.font-normal;
+                        font-weight: 700;
+                        overflow: elide;
+                    }
+                    TextWithValue {
+                        text: root.filament.name;
+                        value: root.temperature-text;
+                        color: Theme.muted;
                     }
                 }
-                IconButton {
-                    icon: Icons.mmu-load;
-                    text: @tr("Load");
-                    enabled: !Printer.motion-locked && Printer.mmu-filament != "loaded";
-                    clicked => {
-                        Actions.mmu-load-bypass();
-                    }
+            }
+        }
+        Text {
+            overflow: elide;
+            text: @tr("Filament fed by hand past the gates, straight to the extruder. Load pulls it in once it is pushed into the bypass.");
+            color: Theme.muted;
+            font-size: Theme.font-small;
+            wrap: word-wrap;
+        }
+        if Printer.motion-locked: Text {
+            overflow: elide;
+            text: @tr("Not while printing");
+            color: Theme.muted;
+            font-size: Theme.font-small;
+        }
+        if !Printer.motion-locked && Printer.mmu-filament == "loaded" && !Printer.mmu-bypass: IconLabel {
+            icon: Icons.ui-info;
+            text: @tr("Unload first: Happy Hare selects the bypass only without loaded filament.");
+            color: Theme.muted;
+            font-size: Theme.font-small;
+        }
+        HorizontalLayout {
+            spacing: Theme.spacing;
+            height: 76px;
+            IconButton {
+                icon: Icons.mmu-select-gate;
+                text: @tr("Select");
+                enabled: !Printer.motion-locked && !Printer.mmu-bypass && Printer.mmu-filament != "loaded";
+                clicked => {
+                    Actions.mmu-select-bypass();
+                }
+            }
+            IconButton {
+                icon: Icons.mmu-load;
+                text: @tr("Load");
+                enabled: !Printer.motion-locked && Printer.mmu-filament != "loaded";
+                clicked => {
+                    Actions.mmu-load-bypass();
                 }
             }
         }

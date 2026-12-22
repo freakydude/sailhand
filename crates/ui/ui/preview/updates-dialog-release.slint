@@ -1,0 +1,28 @@
+// Preview: the dialog of a web client with its release text from GitHub, long lines wrapped.
+// Open in the Slint preview or render with scripts/ui-preview.sh.
+
+import { AppWindow } from "../app.slint";
+import { Navigation, Page, UpdateDialog } from "../state.slint";
+import { Sample } from "sample.slint";
+
+export component UpdatesDialogReleasePreview inherits AppWindow {
+    init => {
+        Sample.ready-printer();
+        Navigation.page = Page.updates;
+        UpdateDialog.open = true;
+        UpdateDialog.name = "mainsail";
+        UpdateDialog.title = "Mainsail";
+        UpdateDialog.versions = "v2.14.0 → v2.15.0";
+        UpdateDialog.has-update = true;
+        UpdateDialog.notes = [
+            { text: "Features", heading: true },
+            { text: "• Show the filament sensors on the dashboard, grouped by the tool they belong to and sorted by name", heading: false },
+            { text: "• Add a button to clear the console", heading: false },
+            { text: "Bug fixes", heading: true },
+            { text: "• Fix the temperature chart when a heater is renamed", heading: false },
+            { text: "• Fix the layout of the history page on narrow displays", heading: false },
+            { text: "• Fix a crash when the printer reports no bed mesh profile", heading: false },
+            { text: "Full Changelog: https://github.com/mainsail-crew/mainsail/compare/v2.14.0...v2.15.0", heading: false },
+        ];
+    }
+}

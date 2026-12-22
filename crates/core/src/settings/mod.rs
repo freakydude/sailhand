@@ -140,12 +140,16 @@ impl Settings {
         self.moonraker = Some(address);
     }
 
-    /// Removes the saved printer; returns whether there was one. `moonraker` stays, so the display keeps using it
-    /// until another printer is chosen.
-    pub fn forget_printer(&mut self, address: &str) -> bool {
-        let before = self.printers.len();
-        self.printers.retain(|printer| printer.address != address);
-        self.printers.len() != before
+    /// Removes the saved printer at this address or, if `uuid` is known, with this `uuid` (found under another address
+    /// than the saved one); returns the saved addresses removed, none if there was no such printer. `moonraker` stays, so the
+    /// display keeps using it until another printer is chosen.
+    pub fn forget_printer(&mut self, address: &str, uuid: Option<&str>) -> Vec<String> {
+        let is_it = |printer: &SavedPrinter| {
+            printer.address == address || uuid.is_some_and(|uuid| printer.uuid.as_deref() == Some(uuid))
+        };
+        let (forgotten, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.printers).into_iter().partition(is_it);
+        self.printers = kept;
+        forgotten.into_iter().map(|printer| printer.address).collect()
     }
 
     /// The hidden macros of this printer; none for a printer that is not saved (an address from the command line).
@@ -387,10 +391,34 @@ mod tests {
         let mut settings = first_start();
         settings.choose_printer(&endpoint("voron.local:7125"), "voron", None);
 
-        assert!(settings.forget_printer("http://voron.local:7125"));
-        assert!(!settings.forget_printer("http://voron.local:7125"));
+        assert_eq!(settings.forget_printer("http://voron.local:7125", None), ["http://voron.local:7125"]);
+        assert!(settings.forget_printer("http://voron.local:7125", None).is_empty());
 
         assert_eq!(settings.moonraker.as_deref(), Some("http://voron.local:7125"));
         assert!(settings.hidden_macros("http://voron.local:7125").is_empty());
+    }
+
+    #[test]
+    fn a_printer_found_under_a_new_address_is_forgotten_by_its_uuid() {
+        let mut settings = first_start();
+        settings.choose_printer(&endpoint("192.168.40.6:7125"), "voron", Some("29f7"));
+        settings.choose_printer(&endpoint("192.168.40.7:7125"), "sidewinder", Some("beef"));
+
+        let forgotten = settings.forget_printer("http://192.168.40.9:7125", Some("29f7"));
+
+        assert_eq!(forgotten, ["http://192.168.40.6:7125"]);
+        assert!(settings.printer("http://192.168.40.7:7125").is_some());
+        assert!(settings.forget_printer("http://192.168.40.9:7125", Some("29f7")).is_empty());
+    }
+
+    #[test]
+    fn a_printer_without_a_uuid_is_forgotten_by_its_address() {
+        let mut settings = first_start();
+        settings.choose_printer(&endpoint("192.168.40.6:7125"), "voron", Some("29f7"));
+        settings.choose_printer(&endpoint("192.168.40.7:7125"), "sidewinder", None);
+
+        assert!(settings.forget_printer("http://192.168.40.9:7125", None).is_empty());
+        assert_eq!(settings.forget_printer("http://192.168.40.7:7125", None), ["http://192.168.40.7:7125"]);
+        assert!(settings.printer("http://192.168.40.6:7125").is_some());
     }
 }

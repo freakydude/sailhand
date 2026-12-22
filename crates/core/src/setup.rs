@@ -6,8 +6,10 @@ use std::path::Path;
 
 /// Raise by one whenever `install.sh` or the Debian package set up something new outside the program folder, and note
 /// what below. 1: `--logfile` in the service, the settings file `sailhand.conf` (the program also finds it when an
-/// older service still passes `sailhand.json`), the backlight udev rule, the groups `video` and `i2c`.
-pub const SETUP_VERSION: u32 = 1;
+/// older service still passes `sailhand.json`), the backlight udev rule, the groups `video` and `i2c`. 2: the service
+/// starts through `sailhand-start.sh`, which turns picture and touch by `rotation` of the settings file at every start
+/// (touch rule `71-sailhand-touch-rotation.rules`), and `wlr-randr` for cage 0.2 and later.
+pub const SETUP_VERSION: u32 = 2;
 
 /// Written by `install.sh` and the Debian package: the setup version they set up.
 pub const MARKER_FILE: &str = "/etc/sailhand/setup-version";

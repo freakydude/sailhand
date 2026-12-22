@@ -5,10 +5,11 @@ import { Icons } from "../icons.slint";
 import { Actions, Dialogs, Printer } from "../state.slint";
 import { ButtonKind, IconButton, ScrollList } from "controls.slint";
 import { NumberEntryDialog, TextEntryDialog } from "entry-dialogs.slint";
-import { DialogHeader, DialogPanel, Scrim } from "dialog.slint";
+import { Dialog, DialogHeader } from "dialog.slint";
 
-// Parameters of a macro: one field per parameter, Klipper defaults as placeholders. Running asks for confirmation.
-export component MacroFormDialog inherits Scrim {
+// Parameters of a macro: one field per parameter, Klipper defaults as placeholders. Running asks for confirmation. As
+// high as its fields need, the rest scrolls. A `Rectangle` around the dialog, because the entries must lie over all of it.
+export component MacroFormDialog inherits Rectangle {
     in-out property <bool> open;
     property <int> edit-index: -1;
     // A tap on the status bar or the navigation cancels the form.
@@ -19,12 +20,7 @@ export component MacroFormDialog inherits Scrim {
         root.open = false;
     }
 
-    DialogPanel {
-        x: Theme.dialog-inset;
-        y: Theme.dialog-inset;
-        width: parent.width - 2 * Theme.dialog-inset;
-        height: parent.height - 2 * Theme.dialog-inset;
-
+    Dialog {
         VerticalLayout {
             padding: Theme.dialog-padding;
             spacing: Theme.spacing;
@@ -37,6 +33,7 @@ export component MacroFormDialog inherits Scrim {
             // right. The names share one column width, so the fields line up.
             params-list := ScrollList {
                 vertical-stretch: 1;
+                preferred-height: self.content-height;
                 content-height: Printer.macro-form.length * (Theme.touch + Theme.spacing);
                 for param[index] in Printer.macro-form: Rectangle {
                     x: 8px;

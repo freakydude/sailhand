@@ -7,23 +7,20 @@ import { Actions, Printer, SpoolPicker, Severity } from "../state.slint";
 import { ButtonKind, IconButton, IconLabel, ScrollList, TextWithValue } from "controls.slint";
 import { FilamentColors, FilamentEdge } from "filament-swatch.slint";
 import { NumberEntryDialog } from "entry-dialogs.slint";
-import { DialogHeader, DialogPanel, Scrim } from "dialog.slint";
+import { Dialog, DialogHeader } from "dialog.slint";
 
 // Picks a spool of Spoolman for the gate (or, without MMU, as the active spool), weighs it, or unlinks it again.
 // The list shows the spools in a lane first, then the most recently used ones. Created only while open
-// (`if SpoolPicker.open`): hidden with `visible`, Slint would still keep a row for every spool.
-export component SpoolDialog inherits Scrim {
+// (`if SpoolPicker.open`): hidden with `visible`, Slint would still keep a row for every spool. As high as its list
+// needs, the rest scrolls. A `Rectangle` around the dialog, because the weight dialog must lie over all of it.
+export component SpoolDialog inherits Rectangle {
     property <int> selected: -1;
 
     init => {
         root.selected = SpoolPicker.current;
     }
 
-    DialogPanel {
-        x: Theme.dialog-inset;
-        y: Theme.dialog-inset;
-        width: parent.width - 2 * Theme.dialog-inset;
-        height: parent.height - 2 * Theme.dialog-inset;
+    Dialog {
 
         VerticalLayout {
             padding: Theme.dialog-padding;
@@ -40,6 +37,7 @@ export component SpoolDialog inherits Scrim {
             }
             spools-list := ScrollList {
                 vertical-stretch: 1;
+                preferred-height: self.content-height;
                 content-height: Printer.spools.length * (Theme.touch + Theme.spacing);
                 for spool[index] in Printer.spools: Rectangle {
                     x: 8px;

@@ -225,7 +225,7 @@ impl Session {
                 Ok(ok())
             }
             "server.files.list" => Ok(backend.catalog().list()),
-            "server.files.metadata" => Ok(find_file(backend, params)?.metadata()),
+            "server.files.metadata" => file_metadata(backend, params),
             "server.history.list" if backend.history_enabled() => Ok(backend.history()),
             "server.files.delete_file" => delete_file(backend, params),
             "server.files.thumbnails" => Ok(find_file(backend, params)?.thumbnails()),
@@ -497,6 +497,14 @@ fn find_file(backend: &Backend, params: &Value) -> Result<GcodeFile, RpcError> {
         .find(filename)
         .cloned()
         .ok_or_else(|| RpcError::new(NOT_FOUND, format!("File does not exist: {filename}")))
+}
+
+/// A file without metadata fails with 404, which Moonraker's JSON-RPC layer sends as -32601 like an unknown method
+/// (file_manager.py `_handle_metadata_request`, common.py `JsonRPC.execute_method`).
+fn file_metadata(backend: &Backend, params: &Value) -> Result<Value, RpcError> {
+    let file = find_file(backend, params)?;
+    file.metadata()
+        .ok_or_else(|| RpcError::new(METHOD_NOT_FOUND, format!("Metadata not available for <{}>", file.path)))
 }
 
 /// `path` is `gcodes/<file>`, as Moonraker takes it; the file that is being printed stays.

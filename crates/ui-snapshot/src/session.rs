@@ -7,6 +7,7 @@ use sailhand::network_controller::NetworkController;
 use sailhand::presenter::Presenter;
 use sailhand::printers_controller::{PrinterBridges, PrintersController};
 use sailhand::settings_controller::{Bridges, SettingsController};
+use sailhand::update_dialog::UpdateDialogController;
 use sailhand::{Actions, AppWindow, Navigation, Page, Place, Printer, RoutinesTab, actions};
 use sailhand_core::backlight::{BacklightBackend, BacklightService, BacklightState};
 use sailhand_core::network::{NetworkBackend, NetworkChannels, NetworkService};
@@ -51,6 +52,7 @@ pub struct Session {
     pub network_service: NetworkService,
     pub backlight: Rc<BacklightController>,
     pub printers: Rc<PrintersController>,
+    _update_dialog: Rc<UpdateDialogController>,
     platform_window: Rc<MinimalSoftwareWindow>,
     channels: ServiceChannels,
     network_channels: NetworkChannels,
@@ -124,6 +126,7 @@ impl Session {
             },
         );
         actions::bind(&window, &service, &presenter, &settings);
+        let update_dialog = UpdateDialogController::bind(&window, runtime.handle(), presenter.clone());
 
         Ok(Self {
             window,
@@ -133,6 +136,7 @@ impl Session {
             network_service,
             backlight,
             printers,
+            _update_dialog: update_dialog,
             platform_window,
             channels,
             network_channels,

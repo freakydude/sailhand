@@ -1,6 +1,7 @@
 {
   "debian": [
     "cage",
+    "wlr-randr",
     "seatd",
     "fontconfig",
     "fonts-dejavu-core",
@@ -16,6 +17,7 @@
   ],
   "arch": [
     "cage",
+    "wlr-randr",
     "seatd",
     "fontconfig",
     "ttf-dejavu",

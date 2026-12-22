@@ -1,6 +1,6 @@
 //! Moonraker's file manager: G-code files, their metadata and thumbnails.
 
-use crate::moonraker::Call;
+use crate::moonraker::{Call, RpcError};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -157,6 +157,16 @@ pub fn metadata_call(filename: &str) -> Call {
     Call::with("server.files.metadata", json!({ "filename": filename }))
 }
 
+/// Moonraker's 404 "Metadata not available for <file>" arrives as -32601 (file_manager.py
+/// `_handle_metadata_request`, common.py `JsonRPC.execute_method`: `if code == 404: code = -32601`). That code is also
+/// "Method not found", so only the message tells the two apart.
+pub fn is_missing_metadata(error: &RpcError) -> bool {
+    error.code == METHOD_NOT_FOUND && error.message.starts_with(METADATA_MISSING)
+}
+
+const METHOD_NOT_FOUND: i64 = -32601;
+const METADATA_MISSING: &str = "Metadata not available";
+
 pub fn parse_file_list(result: &Value) -> Vec<FileEntry> {
     let mut files: Vec<FileEntry> = serde_json::from_value::<Vec<FileEntry>>(result.clone())
         .unwrap_or_default()
@@ -175,6 +185,16 @@ pub fn parse_metadata(result: &Value) -> Option<FileMetadata> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn only_the_message_tells_missing_metadata_from_a_missing_method() {
+        let error = |message: &str| RpcError { code: -32601, message: message.to_owned() };
+
+        assert!(is_missing_metadata(&error("Metadata not available for <a.gcode>")));
+        assert!(!is_missing_metadata(&error("Method not found")));
+        assert!(!is_missing_metadata(&error("Method not found for transport HTTP")));
+        assert!(!is_missing_metadata(&RpcError { code: 404, message: "Metadata not available for <a>".to_owned() }));
+    }
 
     #[test]
     fn delete_names_the_file_below_the_gcodes_root() {

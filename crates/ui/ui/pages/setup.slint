@@ -12,7 +12,7 @@ import { Dialogs, Place, Printer, SetupHelperItem, SetupInputItem, SetupNav, Set
 import { Severity } from "../structs.slint";
 import { Highlight } from "../components/jump.slint";
 import { ButtonKind, IconButton, ScrollList, TextWithValue } from "../components/controls.slint";
-import { DialogHeader, DialogPanel, Scrim } from "../components/dialog.slint";
+import { Dialog, DialogHeader } from "../components/dialog.slint";
 import { NumberEntryDialog } from "../components/entry-dialogs.slint";
 import { Actions } from "../actions.slint";
 import { StepPanel } from "setup-steps.slint";
@@ -358,37 +358,33 @@ export component SetupTab inherits Rectangle {
     }
 
     // All targets of the helper: a heater of a tool changer is one of many, so a list and not a row of chips.
-    targets := Scrim {
+    targets := Dialog {
         visible: false;
-        DialogPanel {
-            width: 440px;
-            height: parent.height - 2 * Theme.dialog-inset;
-            x: (parent.width - self.width) / 2;
-            y: Theme.dialog-inset;
-            VerticalLayout {
-                padding: Theme.dialog-padding;
-                spacing: Theme.spacing;
-                DialogHeader {
-                    title: @tr("Choose target");
-                    close => { targets.visible = false; }
-                }
-                list := ScrollList {
-                    vertical-stretch: 1;
-                    content-height: Printer.setup-targets.length * root.target-row-step;
-                    for target[index] in Printer.setup-targets: IconButton {
-                        y: index * root.target-row-step;
-                        width: list.row-width;
-                        height: Theme.touch;
-                        horizontal: true;
-                        align-start: true;
-                        text: Printer.setup-target-labels[index];
-                        checked: target == SetupNav.target || (SetupNav.target == "" && index == 0);
-                        clicked => {
-                            SetupNav.choose-target(target);
-                            targets.visible = false;
-                        }
-                        Highlight { place: Place.routine-setup; name: SetupNav.helper + "/" + SetupNav.step + "/" + target; }
+        panel-width: 440px;
+        VerticalLayout {
+            padding: Theme.dialog-padding;
+            spacing: Theme.spacing;
+            DialogHeader {
+                title: @tr("Choose target");
+                close => { targets.visible = false; }
+            }
+            list := ScrollList {
+                vertical-stretch: 1;
+                preferred-height: self.content-height;
+                content-height: Printer.setup-targets.length * root.target-row-step;
+                for target[index] in Printer.setup-targets: IconButton {
+                    y: index * root.target-row-step;
+                    width: list.row-width;
+                    height: Theme.touch;
+                    horizontal: true;
+                    align-start: true;
+                    text: Printer.setup-target-labels[index];
+                    checked: target == SetupNav.target || (SetupNav.target == "" && index == 0);
+                    clicked => {
+                        SetupNav.choose-target(target);
+                        targets.visible = false;
                     }
+                    Highlight { place: Place.routine-setup; name: SetupNav.helper + "/" + SetupNav.step + "/" + target; }
                 }
             }
         }

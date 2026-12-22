@@ -9,6 +9,7 @@ use crate::presenter::Presenter;
 use crate::printers_controller::{PrinterBridges, PrintersController};
 use crate::settings_controller::{Bridges, SettingsController};
 use crate::update_controller::UpdateController;
+use crate::update_dialog::UpdateDialogController;
 use crate::{AppWindow, UiSettings};
 use sailhand_core::backlight::{BacklightBackend, BacklightService};
 use sailhand_core::network::{NetworkBackend, NetworkService};
@@ -72,6 +73,7 @@ pub struct Application {
     _printers: std::rc::Rc<PrintersController>,
     _backlight: std::rc::Rc<BacklightController>,
     _updates: Option<std::rc::Rc<UpdateController>>,
+    _update_dialog: std::rc::Rc<UpdateDialogController>,
     _clock: Timer,
     _runtime: tokio::runtime::Runtime,
 }
@@ -152,6 +154,7 @@ impl Application {
             PrinterBridges { settings: settings.clone(), discovery, credentials, presenter: presenter.clone() },
         );
         actions::bind(&window, &service, &presenter, &settings);
+        let update_dialog = UpdateDialogController::bind(&window, runtime.handle(), presenter.clone());
         let updates = options
             .app_updates
             .then(|| UpdateController::start(&window, runtime.handle(), settings.clone(), presenter.clone()))
@@ -204,6 +207,7 @@ impl Application {
             _printers: printers,
             _backlight: backlight,
             _updates: updates,
+            _update_dialog: update_dialog,
             _clock: clock,
             _runtime: runtime,
         })

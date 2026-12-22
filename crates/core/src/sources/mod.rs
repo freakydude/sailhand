@@ -15,6 +15,7 @@ pub mod macro_conventions;
 pub mod mainsail_config;
 pub mod moonraker_server;
 mod objects;
+pub mod reactor_time;
 pub mod spoolman;
 mod status;
 mod subscription;

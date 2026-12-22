@@ -67,6 +67,10 @@ pub(super) fn happy_hare_pause_notice(session: &mut Session) -> Result<(), Strin
     if !session.window.global::<Printer>().get_interruption_text().contains("Spare spools are in the drawer") {
         return Err("the pause banner lacks the line of Happy Hare's notice".into());
     }
+    // Happy Hare 4.3 counts down to the heater going off; the idle timeout follows once Klipper's is `Ready`.
+    if session.window.global::<Printer>().get_pause_heater_off_in().is_empty() {
+        return Err("the pause banner lacks the time until the nozzle goes off".into());
+    }
     session.capture("print-mmu-notice")?;
     resume(session)?;
 

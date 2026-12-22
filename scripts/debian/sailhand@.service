@@ -11,8 +11,10 @@ PAMName=login
 TTYPath=/dev/tty1
 StandardInput=tty
 Environment=XDG_RUNTIME_DIR=/run/user/%U
-# -d: no client-side frame, otherwise winit keeps room for its title bar after leaving fullscreen (black bar).
-ExecStart=/usr/bin/cage -d -s -- /usr/bin/sailhand --fullscreen --settings /home/%i/printer_data/config/sailhand.conf --logfile /home/%i/printer_data/logs/sailhand.log
+# The start script turns picture and touch by `rotation` of sailhand.conf at every start (as root: `+`, for the touch
+# rule) and runs cage around the program.
+ExecStartPre=+/bin/sh /usr/share/sailhand/sailhand-start.sh prepare /home/%i/printer_data/config/sailhand.conf
+ExecStart=/bin/sh /usr/share/sailhand/sailhand-start.sh run /home/%i/printer_data/config/sailhand.conf /usr/bin/sailhand --fullscreen --settings /home/%i/printer_data/config/sailhand.conf --logfile /home/%i/printer_data/logs/sailhand.log
 Restart=always
 RestartSec=5
 

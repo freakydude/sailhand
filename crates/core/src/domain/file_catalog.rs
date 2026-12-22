@@ -38,6 +38,8 @@ pub struct FileCatalog {
     last_ended: HashMap<String, EndedJob>,
     /// Files whose details were asked for since the last file list.
     requested: HashSet<String>,
+    /// Files Moonraker has no metadata for; they are not asked again until the file changes.
+    without_metadata: HashSet<String>,
     spools: HashMap<u32, Spool>,
 }
 
@@ -58,6 +60,7 @@ impl FileCatalog {
             .collect();
         for path in &outdated {
             self.metadata.remove(path);
+            self.without_metadata.remove(path);
         }
         self.entries = entries;
         // A new list asks again for what is still missing, also after a query that failed.
@@ -107,7 +110,11 @@ impl FileCatalog {
             .entries
             .iter()
             .take(DETAILS_LIMIT)
-            .filter(|entry| !self.metadata.contains_key(&entry.path) && !self.requested.contains(&entry.path))
+            .filter(|entry| {
+                !self.metadata.contains_key(&entry.path)
+                    && !self.requested.contains(&entry.path)
+                    && !self.without_metadata.contains(&entry.path)
+            })
             .map(|entry| entry.path.clone())
             .collect();
         self.requested.extend(needed.iter().cloned());
@@ -117,6 +124,10 @@ impl FileCatalog {
     /// Metadata also arrives for the file of the running job, which need not be in the list.
     pub fn store_metadata(&mut self, metadata: FileMetadata) {
         self.metadata.insert(metadata.filename.clone(), metadata);
+    }
+
+    pub fn store_without_metadata(&mut self, path: &str) {
+        self.without_metadata.insert(path.to_owned());
     }
 
     /// Takes what the job history tells about the files; a file printed recently moves up.
@@ -253,6 +264,21 @@ mod tests {
         assert_eq!(changed, ["a.gcode"]);
         assert_eq!(catalog.take_needing_details(), ["a.gcode"]);
         assert!(catalog.metadata("b.gcode").is_some());
+    }
+
+    #[test]
+    fn a_file_without_metadata_is_not_asked_again_until_it_changes() {
+        let mut catalog = FileCatalog::default();
+        catalog.set_entries(vec![entry("a.gcode")], "");
+        assert_eq!(catalog.take_needing_details(), ["a.gcode"]);
+        catalog.store_without_metadata("a.gcode");
+
+        catalog.set_entries(vec![entry("a.gcode")], "");
+        assert!(catalog.take_needing_details().is_empty());
+        assert!(catalog.info(&catalog.entries()[0]).metadata.is_none());
+
+        catalog.set_entries(vec![FileEntry { modified: 2.0, ..entry("a.gcode") }], "");
+        assert_eq!(catalog.take_needing_details(), ["a.gcode"]);
     }
 
     #[test]

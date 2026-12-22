@@ -365,7 +365,7 @@ fn gate_path(mmu: &MmuStatus, sensors: &[FilamentSensor], gate: usize) -> Option
         path.encoder = encoder(reported);
         path.position = Some(mmu.filament_pos);
         path.direction = mmu.filament_direction.signum();
-        path.distance = Some(mmu.filament_position);
+        path.distance = Some(filament_distance(mmu));
         path.bowden_progress = mmu.bowden_progress;
         path.buffer = mmu.sync_feedback.as_ref().map(|feedback| happy_hare_side(feedback.state));
         return Some(path);
@@ -404,9 +404,17 @@ fn reported_shared_path(mmu: &MmuStatus) -> LoadPath {
     path.extruder = generic(&mmu.sensors, EXTRUDER_ENTRY);
     path.toolhead = generic(&mmu.sensors, TOOLHEAD);
     path.direction = mmu.filament_direction.signum();
-    path.distance = Some(mmu.filament_position);
+    path.distance = Some(filament_distance(mmu));
     path.bowden_progress = mmu.bowden_progress;
     path
+}
+
+/// How far the filament has moved: while Happy Hare moves it, where the move has got to, since the commanded
+/// `filament_position` is already its end; at rest the commanded position, which also follows the extruder of a synced
+/// print while the live one holds where the last MMU command ended (`mmu_controller.py` v4.3.0 L950-951,
+/// `mmu_drive.py` L176-204).
+fn filament_distance(mmu: &MmuStatus) -> f64 {
+    if mmu.is_at_rest() { mmu.filament_position } else { mmu.filament_position_live }
 }
 
 fn afc_lane_path(afc: &AfcStatus, sensors: &[FilamentSensor], name: &str) -> Option<LoadPath> {
@@ -539,6 +547,8 @@ mod tests {
             filament_pos: 10,
             filament_direction: 1,
             filament_position: 512.0,
+            filament_position_live: 512.0,
+            action: "Idle".into(),
             sensors: vec![
                 MmuSensor { name: "mmu_entry".into(), triggered: Some(true) },
                 MmuSensor { name: "extruder".into(), triggered: Some(true) },
@@ -591,6 +601,20 @@ mod tests {
         assert_eq!((path.extruder, path.toolhead), (PathSensor::Triggered, PathSensor::Off));
         assert_eq!((path.position, path.direction, path.distance), (Some(10), 1, Some(512.0)));
         assert_eq!(path.buffer, Some(BufferSide::Tension));
+    }
+
+    /// Happy Hare commands a load to its end at once; the live position says how far it has got.
+    #[test]
+    fn a_moving_filament_shows_where_the_move_has_got_to() {
+        let mut status = two_heads();
+        let mmu = status.mmu.as_mut().expect("the fixture has Happy Hare");
+        (mmu.action, mmu.filament_position, mmu.filament_position_live) = ("Loading".into(), 1712.4, 412.65);
+        mmu.filament_pos = 3;
+
+        assert_eq!(load_path(&status, &LaneId::Gate(1)).unwrap().distance, Some(412.65));
+        let mmu = status.mmu.as_mut().expect("the fixture has Happy Hare");
+        mmu.action = "Idle".into();
+        assert_eq!(load_path(&status, &LaneId::Gate(1)).unwrap().distance, Some(1712.4));
     }
 
     #[test]

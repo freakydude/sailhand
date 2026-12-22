@@ -46,4 +46,5 @@ mod status_log;
 mod status_view;
 mod thumbnail;
 mod update_controller;
+pub mod update_dialog;
 mod view;

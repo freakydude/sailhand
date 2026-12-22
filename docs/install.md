@@ -92,23 +92,27 @@ The options are the same as above. The folder `sailhand-setup` can be deleted af
 
 ## Turning the display
 
-For a display mounted upside down (180) or a panel that is upright by nature (90 or 270), run the installer again
-with the rotation clockwise, or answer its question:
+For a display mounted upside down (180) or a panel that is upright by nature (90 or 270), set `rotation` in
+`sailhand.conf` (clockwise: 0, 90, 180 or 270) and restart Sailhand:
 
 ```bash
-~/sailhand/install.sh -r 180
+sudo systemctl restart sailhand            # zip installer; package: sailhand@$USER
 ```
 
-It stores the value as `rotation` in `sailhand.conf` and turns picture and touch together:
+The installer can write the value too, and asks for it when run in a terminal: `~/sailhand/install.sh -r 180`.
+
+The service reads the value at every start through `sailhand-start.sh` (zip installer and `.deb`/Arch package alike) and
+turns picture and touch together:
 
 - Under `cage` the compositor turns the picture: cage 0.1.4 (Bookworm) with its option `-r`, newer versions through
-  `wlr-randr`, which the installer adds then. The touch is turned by a libinput matrix in
-  `/etc/udev/rules.d/71-sailhand-touch-rotation.rules`. Sailhand keeps drawing on the GPU.
+  `wlr-randr` (a dependency of installer and packages). The touch is turned by a libinput
+  matrix in `/etc/udev/rules.d/71-sailhand-touch-rotation.rules`, which the start script writes. Sailhand keeps drawing
+  on the GPU.
 - In the [framebuffer fallback](#framebuffer-fallback) Sailhand turns both itself.
 
-Updates through Moonraker keep the rotation. The `.deb` and the Arch package do not turn the display yet. The kernel
-option `video=…,rotate=` and `display_rotate` in `config.txt` do not help: the first turns only the text console,
-the second does not work with the KMS driver of current Raspberry Pi OS.
+Updates through Moonraker keep the rotation. The kernel option `video=…,rotate=` and `display_rotate` in `config.txt`
+do not help: the first turns only the text console, the second does not work with the KMS driver of current Raspberry
+Pi OS.
 
 ## Framebuffer fallback
 

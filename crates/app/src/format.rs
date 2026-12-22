@@ -20,6 +20,12 @@ pub fn countdown(seconds: f64) -> String {
     duration::countdown(seconds)
 }
 
+/// Time until a timer of a pause runs out (the heater goes off, the idle timeout ends), in the form of
+/// [`countdown`]: seconds only in the last minute, so the banner changes once a minute before.
+pub fn pause_countdown(seconds: f64) -> String {
+    duration::countdown(seconds)
+}
+
 /// Whole minutes, for the time axis of a chart (`5 min`, `1 h 30 min`).
 pub fn duration_minutes(seconds: f64) -> String {
     duration_in(seconds, &MINUTE)

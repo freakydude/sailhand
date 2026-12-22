@@ -18,6 +18,7 @@ pub mod moonraker;
 pub mod network;
 pub mod printers;
 pub mod redact;
+pub mod release_notes;
 pub mod report;
 pub mod service;
 pub mod settings;

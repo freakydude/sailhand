@@ -98,7 +98,18 @@ export component MmuGatesTab inherits Rectangle {
                         MmuDialogs.gate-row = root.current.first-row + slot;
                     }
                 }
-                if root.current.bypass: BypassTile {
+                // The filament Happy Hare keeps for the selected bypass shows like a gate's.
+                if root.current.bypass && Printer.mmu-has-bypass-filament: GateTile {
+                    x: root.current.count * (tiles.cell-width + Theme.spacing);
+                    width: tiles.cell-width;
+                    height: tiles.height;
+                    gate: Printer.mmu-bypass-filament;
+                    clicked => {
+                        Actions.bypass-tapped();
+                        MmuDialogs.bypass-open = true;
+                    }
+                }
+                if root.current.bypass && !Printer.mmu-has-bypass-filament: BypassTile {
                     x: root.current.count * (tiles.cell-width + Theme.spacing);
                     width: tiles.cell-width;
                     height: tiles.height;

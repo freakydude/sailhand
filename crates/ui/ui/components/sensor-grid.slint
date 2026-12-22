@@ -9,7 +9,7 @@ import { Icons } from "../icons.slint";
 import { Actions, Dialogs, FilamentSensorItem, PathSensorRow, Printer } from "../state.slint";
 import { StateIcons } from "../state-icons.slint";
 import { Card, ScrollList, Switch } from "controls.slint";
-import { DialogHeader, DialogPanel, Scrim } from "dialog.slint";
+import { Dialog, DialogHeader } from "dialog.slint";
 
 // A sensor's name with its state icon, where it is only shown (grids, the gate dialog).
 export component FilamentSensorLabel inherits HorizontalLayout {
@@ -124,38 +124,31 @@ export component FilamentSensorSwitchGrid inherits Rectangle {
 }
 
 // Klipper's own sensors in a dialog, opened from the card of the Extruder tab: a tap on a row switches that sensor.
-export component FilamentSensorsDialog inherits Scrim {
+export component FilamentSensorsDialog inherits Dialog {
     property <int> dismissals: Dialogs.dismissals;
     property <int> count: Printer.filament-sensors.length;
     property <length> rows-height: self.count * Theme.row-height-small + max(0, self.count - 1) * Theme.spacing;
-    property <length> chrome-height: Theme.touch + Theme.spacing + 2 * Theme.dialog-padding;
-    property <length> list-height: min(self.rows-height, self.height - 2 * Theme.dialog-inset - self.chrome-height);
     visible: Dialogs.filament-sensors-open && self.count > 0;
+    panel-width: min(root.width - 2 * Theme.dialog-inset, 440px);
 
     changed dismissals => { Dialogs.filament-sensors-open = false; }
 
-    DialogPanel {
-        width: min(parent.width - 2 * Theme.dialog-inset, 440px);
-        height: root.chrome-height + root.list-height;
-        x: (parent.width - self.width) / 2;
-        y: Theme.dialog-inset;
-
-        VerticalLayout {
-            padding: Theme.dialog-padding;
-            spacing: Theme.spacing;
-            DialogHeader {
-                title: @tr("Filament sensors");
-                close => { Dialogs.filament-sensors-open = false; }
-            }
-            list := ScrollList {
-                height: root.list-height;
-                content-height: root.rows-height;
-                for sensor[index] in Printer.filament-sensors: SwitchRow {
-                    y: index * (Theme.row-height-small + Theme.spacing);
-                    width: list.row-width;
-                    height: Theme.row-height-small;
-                    sensor: sensor;
-                }
+    VerticalLayout {
+        padding: Theme.dialog-padding;
+        spacing: Theme.spacing;
+        DialogHeader {
+            title: @tr("Filament sensors");
+            close => { Dialogs.filament-sensors-open = false; }
+        }
+        list := ScrollList {
+            vertical-stretch: 1;
+            preferred-height: root.rows-height;
+            content-height: root.rows-height;
+            for sensor[index] in Printer.filament-sensors: SwitchRow {
+                y: index * (Theme.row-height-small + Theme.spacing);
+                width: list.row-width;
+                height: Theme.row-height-small;
+                sensor: sensor;
             }
         }
     }

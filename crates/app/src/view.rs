@@ -13,15 +13,17 @@ use sailhand_core::domain::pause::{Interruption, InterruptionFact};
 use sailhand_core::domain::print_hints::PrintHint;
 use sailhand_core::sources::happy_hare::{
     BufferSides, Emphasis, EncoderHeadroom, FlowGuardState, FlowGuardStatement, GateAvailability, LoadedFilament,
-    ServoPosition, SyncFeedbackState,
+    PauseTimers, ServoPosition, SyncFeedbackState,
 };
 use sailhand_core::sources::klipper::tuning::TuningRange;
 use sailhand_core::sources::klipper::{FanKind, PrintJob, PrintState, label};
 use sailhand_core::sources::mainsail_config::{self, PlannedLayerPause};
 use sailhand_core::sources::moonraker_server::files::FileMetadata;
 use sailhand_core::sources::moonraker_server::history::{FinishedJob, JobOutcome, LastPrint};
+use sailhand_core::sources::reactor_time::Deadline;
 use sailhand_core::sources::spoolman::Spool;
 use sailhand_core::{Provenance, Sourced};
+use std::time::Instant;
 
 const NO_VALUE: &str = "-";
 
@@ -163,6 +165,25 @@ fn paused_since(job: &PrintJob, now: DateTime<Local>) -> String {
         return start;
     }
     format!("{start} · {}", format::duration_minutes(paused_for))
+}
+
+/// The time left of Happy Hare's pause timers for the pause banner (`9 min`, `45 s`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PauseTimerTexts {
+    /// Until the heater of the paused extruder goes off; empty while it does not run or once it has run out.
+    pub heater_off: String,
+    /// Until Klipper's idle timeout ends; empty likewise.
+    pub idle_timeout: String,
+}
+
+pub fn pause_timer_texts(timers: &PauseTimers, now: Instant) -> PauseTimerTexts {
+    let left = |deadline: Option<Deadline>| {
+        deadline
+            .map(|deadline| deadline.remaining(now))
+            .filter(|remaining| !remaining.is_zero())
+            .map_or_else(String::new, |remaining| format::pause_countdown(remaining.as_secs_f64()))
+    };
+    PauseTimerTexts { heater_off: left(timers.heater_off), idle_timeout: left(timers.idle_timeout) }
 }
 
 /// When the shown job ended, from the job history; empty while it runs or if the history does not know (Moonraker
@@ -1090,5 +1111,22 @@ mod tests {
         assert_eq!(tuning_value(5000.0, &accel), "5000 mm/s²");
         let advance = sailhand_core::sources::klipper::tuning::TuningKey::PressureAdvance.range();
         assert_eq!(tuning_value(0.04, &advance), "0.040");
+    }
+
+    #[test]
+    fn pause_timers_count_down_and_vanish_when_run_out_or_not_running() {
+        use sailhand_core::sources::reactor_time::ReactorClock;
+        use std::time::Duration;
+        let now = Instant::now();
+        let clock = Some(ReactorClock::new(5000.0, now));
+        let timers = PauseTimers {
+            heater_off: Deadline::convert(5045.0, clock),
+            idle_timeout: Deadline::convert(5000.0 + 19.0 * 3600.0 + 1500.0, clock),
+        };
+
+        let texts = pause_timer_texts(&timers, now);
+        assert_eq!((texts.heater_off.as_str(), texts.idle_timeout.as_str()), ("45 s", "19 h 25 min"));
+        assert_eq!(pause_timer_texts(&timers, now + Duration::from_secs(50)).heater_off, "");
+        assert_eq!(pause_timer_texts(&PauseTimers::default(), now), PauseTimerTexts::default());
     }
 }

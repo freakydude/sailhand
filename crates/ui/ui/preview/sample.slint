@@ -398,6 +398,18 @@ export global Sample {
         Printer.mmu-flowguard-state = "ready";
     }
 
+    // The bypass selected with the filament `MMU_GATE_MAP BYPASS=1 NAME=Orange MATERIAL=PETG COLOR=ff8000 TEMP=240`
+    // set for it (Happy Hare 4.2 and newer).
+    public function mmu-bypass-filament() {
+        self.mmu();
+        Printer.mmu-gate = -1;
+        Printer.mmu-tool = -1;
+        Printer.mmu-bypass = true;
+        Printer.mmu-gates[0].selected = false;
+        Printer.mmu-has-bypass-filament = true;
+        Printer.mmu-bypass-filament = { title: "Bypass", index: -1, availability: "", name: "Orange", material: "PETG", colors: { first: #ff8000, count: 1 }, has-color: true, group: -1, selected: true, temperature: 240, docked-head-row: -1 };
+    }
+
     public function printing() {
         self.ready-printer();
         Printer.print-state = "printing";

@@ -17,6 +17,9 @@ export component PrintMmuPausedHintPreview inherits AppWindow {
         Printer.mmu-locked = true;
         Printer.interruption-text = "Runout on gate 1\nCheck the nozzle and extruder for a clog and remove any filament remains, then RESUME";
         Printer.interruption-position = "Layer 50 · 10.00 mm";
+        Printer.paused-since = "since 14:03 · 9 min";
+        Printer.pause-heater-off-in = "45 s";
+        Printer.pause-idle-timeout-in = "19 h 50 min";
         Printer.interruption-headline = "Filament runout detected at the entry sensor of gate 1";
         Printer.mmu-buffer-state = "tension";
         Printer.mmu-buffer-bias = -1;

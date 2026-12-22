@@ -5,11 +5,13 @@
 
 pub mod commands;
 mod gates;
+mod pause_timers;
 mod sensors;
 mod spoolman_mode;
 mod sync_feedback;
 
-pub use gates::{BYPASS, GateAvailability, LoadedFilament, MmuGate};
+pub use gates::{BYPASS, BypassFilament, GateAvailability, LoadedFilament, MmuGate};
+pub use pause_timers::PauseTimers;
 pub use sensors::{MmuSensor, PathSensor, is_shown_by_mmu};
 pub use spoolman_mode::SpoolmanMode;
 pub use sync_feedback::{
@@ -23,7 +25,7 @@ use super::klipper::NOZZLE_HEATER;
 use super::objects::ObjectStore;
 use super::subscription::Subscription;
 use crate::sourced::Sourced;
-use gates::{read_gates, read_tool_to_gate};
+use gates::{read_bypass_filament, read_gates, read_tool_to_gate};
 use sensors::{listed_sensors, read_sensors};
 use serde_json::Value;
 use sync_feedback::{
@@ -80,16 +82,24 @@ pub struct MmuStatus {
     pub filament_pos: i32,
     /// 1 loading, -1 unloading, 0 unknown.
     pub filament_direction: i32,
-    /// Distance the filament has moved in mm, as Happy Hare counts it.
+    /// Distance the filament has moved in mm, as Happy Hare counts it: the commanded position, which is already the end
+    /// of a move while it runs and also follows the extruder while the gear is synced (`mmu_drive.py` v4.3.0 L176-178).
     pub filament_position: f64,
+    /// Where the move under way has got to in mm; between MMU commands it holds where the last one ended
+    /// (`mmu_controller.py` v4.3.0 L951, `mmu_drive.py` L181-204).
+    pub filament_position_live: f64,
     /// 0 to 1 of the bowden while Happy Hare moves through it; `None` (Happy Hare: -1) otherwise.
     pub bowden_progress: Option<f64>,
     pub homed: bool,
     pub paused: bool,
     pub locked: bool,
+    /// What runs out while the MMU holds the print.
+    pub pause_timers: PauseTimers,
     /// Only selectors with a servo report it; `None` for the others.
     pub servo: Option<ServoPosition>,
     pub gates: Vec<MmuGate>,
+    /// The filament Happy Hare keeps for the bypass while it is selected; `None` otherwise.
+    pub bypass_filament: Option<BypassFilament>,
     /// The units of a multi-unit machine (`mmu_machine.unit_<n>`), in order; empty when Happy Hare does not report
     /// them (before version 4), in which case all gates form one unit.
     pub units: Vec<MmuUnit>,
@@ -290,6 +300,7 @@ pub(super) fn read_mmu(store: &ObjectStore) -> Option<MmuStatus> {
         filament_pos: integer(mmu, "filament_pos", FILAMENT_POS_UNKNOWN),
         filament_direction: integer(mmu, "filament_direction", 0),
         filament_position: mmu.get("filament_position").and_then(Value::as_f64).unwrap_or_default(),
+        filament_position_live: compat::read_live_filament_position(mmu),
         bowden_progress: mmu
             .get("bowden_progress")
             .and_then(Value::as_f64)
@@ -298,12 +309,14 @@ pub(super) fn read_mmu(store: &ObjectStore) -> Option<MmuStatus> {
         homed: flag(mmu, "is_homed"),
         paused: flag(mmu, "is_paused"),
         locked: flag(mmu, "is_locked"),
+        pause_timers: PauseTimers::read(mmu, store.reactor_clock()),
         servo: mmu
             .get("selector")
             .and_then(|selector| selector.get("servo"))
             .and_then(Value::as_str)
             .map(ServoPosition::parse),
         gates: read_gates(mmu, num_gates, &tool_to_gate),
+        bypass_filament: read_bypass_filament(mmu, gate),
         units,
         tool_to_gate,
         endless_spool: flag(mmu, "endless_spool_enabled"),
@@ -902,6 +915,51 @@ mod tests {
         assert_eq!(mmu.sensors.iter().find(|sensor| sensor.name == "extruder").unwrap().triggered, None);
         let unknown = read_mmu(&store(json!({ "mmu": { "bowden_progress": -1 } }))).unwrap();
         assert_eq!((unknown.filament_pos, unknown.bowden_progress), (-1, None));
+    }
+
+    #[test]
+    fn reads_the_live_position_beside_the_commanded_one() {
+        let mmu = read_mmu(&store(json!({ "mmu": { "filament_position": 1712.4, "filament_position_live": 412.65 } })))
+            .unwrap();
+
+        assert_eq!((mmu.filament_position, mmu.filament_position_live), (1712.4, 412.65));
+    }
+
+    /// `MMU_GATE_MAP BYPASS=1 NAME=Orange MATERIAL=petg COLOR=ff8000 TEMP=240` as `active_filament` reports it.
+    #[test]
+    fn reads_the_bypass_filament_only_while_the_bypass_is_selected() {
+        let bypass_filament = json!({
+            "filament_name": "Orange", "material": "PETG", "vendor": "Fake", "color": "ff8000", "td": null,
+            "spool_id": -1, "temperature": 240
+        });
+        let read = |gate: i32, filament: &Value| {
+            read_mmu(&store(json!({ "mmu": { "gate": gate, "active_filament": filament } }))).unwrap().bypass_filament
+        };
+
+        let filament = read(BYPASS, &bypass_filament).expect("the bypass carries a filament");
+        assert_eq!((filament.name.as_str(), filament.material.as_str()), ("Orange", "PETG"));
+        assert_eq!(
+            (filament.color, filament.spool_id, filament.temperature),
+            (Some([0xff, 0x80, 0, 0xff]), None, Some(240.0))
+        );
+        assert_eq!(read(1, &bypass_filament), None);
+        assert_eq!(read(BYPASS, &json!({})), None);
+        let named = read(BYPASS, &json!({ "color": "orange", "spool_id": 7 })).expect("colour and spool are known");
+        assert_eq!((named.color, named.spool_id), (Some([0xff, 0xa5, 0, 0xff]), Some(7)));
+        let without_field = read_mmu(&store(json!({ "mmu": { "gate": BYPASS } }))).unwrap();
+        assert_eq!(without_field.bypass_filament, None);
+    }
+
+    #[test]
+    fn the_pause_timers_need_the_eventtime_of_a_subscription() {
+        let mmu = json!({ "hotend_off_time": 5600.0, "idle_timeout_time": null });
+        let mut subscribed = ObjectStore::default();
+        subscribed.replace_subscribed(&json!({ "eventtime": 5000.0, "status": { "mmu": mmu.clone() } }));
+
+        let timers = read_mmu(&subscribed).unwrap().pause_timers;
+        assert_eq!(timers.heater_off.map(|deadline| deadline.reactor_time), Some(5600.0));
+        assert_eq!(timers.idle_timeout, None);
+        assert_eq!(read_mmu(&store(json!({ "mmu": mmu }))).unwrap().pause_timers, PauseTimers::default());
     }
 
     /// The load path draws entry, exit, shared exit and the sensors at the extruder; the list shows the rest.

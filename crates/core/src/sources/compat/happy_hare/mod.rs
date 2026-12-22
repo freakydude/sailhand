@@ -39,6 +39,14 @@ pub const SWITCHES: &[Switch] = &[
     },
     Switch {
         project: "Happy Hare",
+        name: "filament_position_live",
+        commit: "c04e8f27d54a",
+        date: "2026-11-25",
+        first_tag: Some("v4.3.0"),
+        upstream: "PR #1601",
+    },
+    Switch {
+        project: "Happy Hare",
         name: "sync_feedback_flow_rate_calibrated",
         commit: "7fc8ad7174fe",
         date: "2026-11-23",
@@ -89,6 +97,14 @@ pub fn read_estimated_flow_rate(mmu: &Value) -> Option<Sourced<f64>> {
         .or_else(|| field("sync_feedback_flow_rate", ORIGIN_SYNC_FEEDBACK))
 }
 
+/// Where the filament has got to in mm: `filament_position_live` (4.3.0, PR #1601) follows the move under way and holds
+/// where the last MMU command ended (`mmu_controller.py` v4.3.0 L951). Older versions lack it; then the commanded
+/// position `filament_position` stands in, which is already the end of a move while it runs.
+pub fn read_live_filament_position(mmu: &Value) -> f64 {
+    let field = |name: &str| mmu.get(name).and_then(Value::as_f64);
+    field("filament_position_live").or_else(|| field("filament_position")).unwrap_or_default()
+}
+
 /// The query for gate map fields an older Happy Hare changed in place, if the update may hide them.
 pub fn extra_queries_after(store: &ObjectStore, changes: &Value) -> Option<Value> {
     let version = store.object("mmu_machine").and_then(|machine| machine.get("happy_hare_version"));
@@ -104,5 +120,16 @@ mod tests {
         assert!(is_supported("4.1.0") && is_supported("v4.10") && !is_supported("4.0.9") && !is_supported(""));
         assert!(gate_takes_first_of_multi_colour("4.3.0") && !gate_takes_first_of_multi_colour("4.2.1"));
         assert!(standalone_bypass_uses_first_unit("4.3.0") && !standalone_bypass_uses_first_unit("unknown"));
+    }
+
+    #[test]
+    fn the_live_position_falls_back_to_the_commanded_one_before_4_3() {
+        use serde_json::json;
+        let current = json!({ "filament_position": 1712.4, "filament_position_live": 412.65 });
+        let before_4_3 = json!({ "filament_position": 1712.4 });
+
+        assert_eq!(read_live_filament_position(&current), 412.65);
+        assert_eq!(read_live_filament_position(&before_4_3), 1712.4);
+        assert_eq!(read_live_filament_position(&json!({})), 0.0);
     }
 }

@@ -1,0 +1,153 @@
+// What an entry of Updates › brings: the commits of a repository, the release text of a release, the packages of the
+// system or the changelog of a Python package, with what is odd about the installation as hints above. "Update" at the
+// bottom right is the main action; it stays open after the update starts (closes with the cross).
+
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Actions, Confirm, Printer, Severity, UpdateDialog } from "../state.slint";
+import { ButtonKind, IconButton, IconLabel, ScrollList } from "controls.slint";
+import { Dialog, DialogHeader } from "dialog.slint";
+import { StateIcons } from "../state-icons.slint";
+
+// A commit: its subject, who wrote it when, and its tag (a release) at the right edge.
+component CommitRow inherits Rectangle {
+    in property <string> subject;
+    in property <string> detail;
+    in property <string> tag;
+    min-height: Theme.row-height-small;
+    background: Theme.surface-raised;
+    border-radius: Theme.radius;
+
+    HorizontalLayout {
+        padding-left: Theme.padding;
+        padding-right: Theme.padding;
+        spacing: Theme.spacing;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            alignment: center;
+            Text {
+                text: root.subject;
+                color: Theme.foreground;
+                font-size: Theme.font-normal;
+                overflow: elide;
+            }
+            Text {
+                text: root.detail;
+                color: Theme.muted;
+                font-size: Theme.font-small;
+                overflow: elide;
+            }
+        }
+        if root.tag != "": Text {
+            // no-elide: a short tag at the edge, the subject beside it gives way
+            text: root.tag;
+            color: Theme.accent;
+            font-size: Theme.font-small;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component UpdateDetailsDialog inherits Dialog {
+    // The list takes the room beside its bar; the rows are laid out against this width, not the one the bar changes.
+    property <length> list-width: list.width - list.bar-room;
+
+    VerticalLayout {
+        padding: Theme.dialog-padding;
+        spacing: Theme.spacing;
+        DialogHeader {
+            title: UpdateDialog.title;
+            close => { UpdateDialog.open = false; }
+        }
+        Text {
+            text: UpdateDialog.versions;
+            color: Theme.foreground;
+            font-size: Theme.font-normal;
+            overflow: elide;
+        }
+        if UpdateDialog.hints.length > 0: Rectangle {
+            background: StateIcons.severity-tint(Severity.attention);
+            border-radius: Theme.radius;
+            VerticalLayout {
+                padding: Theme.spacing;
+                padding-left: Theme.spacing-medium;
+                spacing: Theme.spacing-small;
+                for hint in UpdateDialog.hints: IconLabel {
+                    icon: StateIcons.severity-icon(Severity.attention);
+                    icon-color: StateIcons.severity-color(Severity.attention);
+                    text: hint;
+                    font-size: Theme.font-small;
+                    icon-size: Theme.icon-compact;
+                }
+            }
+        }
+        list := ScrollList {
+            vertical-stretch: 1;
+            preferred-height: rows.preferred-height;
+            content-height: rows.preferred-height;
+            rows := VerticalLayout {
+                alignment: start;
+                x: 0px;
+                y: 0px;
+                width: root.list-width;
+                spacing: Theme.spacing-small;
+                for change in UpdateDialog.changes: CommitRow {
+                    subject: change.subject;
+                    detail: change.detail;
+                    tag: change.tag;
+                }
+                if UpdateDialog.more != "": Text {
+                    overflow: elide;
+                    text: UpdateDialog.more;
+                    color: Theme.muted;
+                    font-size: Theme.font-normal;
+                    height: Theme.row-height-compact;
+                    vertical-alignment: center;
+                }
+                for line in UpdateDialog.notes: Text {
+                    overflow: elide;
+                    text: line.text;
+                    color: line.heading ? Theme.foreground : Theme.muted;
+                    font-size: Theme.font-normal;
+                    font-weight: line.heading ? 700 : 400;
+                    wrap: word-wrap;
+                }
+                if UpdateDialog.notes-loading: Text {
+                    overflow: elide;
+                    text: @tr("Loading");
+                    color: Theme.muted;
+                    font-size: Theme.font-normal;
+                }
+                for package in UpdateDialog.packages: Text {
+                    text: package;
+                    color: Theme.foreground;
+                    font-size: Theme.font-normal;
+                    overflow: elide;
+                }
+                if UpdateDialog.link != "": Text {
+                    overflow: elide;
+                    text: UpdateDialog.link;
+                    color: Theme.muted;
+                    font-size: Theme.font-normal;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        if UpdateDialog.has-update: HorizontalLayout {
+            height: Theme.touch;
+            alignment: end;
+            IconButton {
+                width: 2 * Theme.button-narrow + Theme.spacing-large;
+                icon: Icons.system-update;
+                icon-size: Theme.icon-small;
+                horizontal: true;
+                kind: ButtonKind.accent;
+                text: @tr("Update");
+                enabled: !Printer.host-actions-locked;
+                clicked => { Confirm.ask(@tr("Update {}", UpdateDialog.title), UpdateDialog.versions, "upgrade", UpdateDialog.name, false); }
+            }
+        }
+    }
+}

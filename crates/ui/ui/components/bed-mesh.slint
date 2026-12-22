@@ -6,7 +6,7 @@ import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Actions, Confirm, MeshDialogs, Printer } from "../state.slint";
 import { ButtonKind, IconButton, Note, ScrollList } from "controls.slint";
-import { DialogHeader, DialogPanel, Scrim } from "dialog.slint";
+import { Dialog, DialogHeader } from "dialog.slint";
 import { TextEntryDialog } from "entry-dialogs.slint";
 
 // Width of the legend beside the map in the dialog.
@@ -127,68 +127,64 @@ component MeshLegend inherits VerticalLayout {
     }
 }
 
-// The map of the active mesh, as large as the content area allows, with the legend beside it.
-export component BedMeshDialog inherits Scrim {
+// The map of the active mesh, as large as the content area allows (full height), with the legend beside it.
+export component BedMeshDialog inherits Dialog {
     property <length> room-height: root.height - 16px - 2 * Theme.dialog-padding - Theme.touch - Theme.spacing;
     property <length> room-width: root.width - 16px - 2 * Theme.dialog-padding - 2 * Theme.spacing - MeshLayout.legend-width;
     property <float> aspect: Printer.bed-mesh-map.aspect > 0 ? Printer.bed-mesh-map.aspect : 1;
     property <length> map-height: min(root.room-height, root.room-width / root.aspect);
     visible: MeshDialogs.map-open;
+    full-height: true;
+    panel-width: 2 * Theme.dialog-padding + 2 * Theme.spacing + max(root.map-height * root.aspect, 260px) + MeshLayout.legend-width;
 
-    DialogPanel {
-        width: 2 * Theme.dialog-padding + 2 * Theme.spacing + max(root.map-height * root.aspect, 260px) + MeshLayout.legend-width;
-        height: parent.height - 2 * Theme.dialog-inset;
-        x: (parent.width - self.width) / 2;
-        y: Theme.dialog-inset;
-        VerticalLayout {
-            padding: Theme.dialog-padding;
-            spacing: Theme.spacing;
-            DialogHeader {
-                title: Printer.bed-mesh-active != "" ? @tr("Bed mesh: {}", Printer.bed-mesh-active) : @tr("Bed mesh");
-                close => { MeshDialogs.map-open = false; }
+    VerticalLayout {
+        padding: Theme.dialog-padding;
+        spacing: Theme.spacing;
+        DialogHeader {
+            title: Printer.bed-mesh-active != "" ? @tr("Bed mesh: {}", Printer.bed-mesh-active) : @tr("Bed mesh");
+            close => { MeshDialogs.map-open = false; }
+        }
+        // Fixed in the layout (no `if`): the note or the map is shown, the stretch stays.
+        Rectangle {
+            vertical-stretch: 1;
+            Note {
+                visible: !Printer.bed-mesh-map.shown;
+                width: parent.width;
+                height: parent.height;
+                text: @tr("No mesh active.");
             }
-            // Fixed in the layout (no `if`): the note or the map is shown, the stretch stays.
-            Rectangle {
-                vertical-stretch: 1;
-                Note {
-                    visible: !Printer.bed-mesh-map.shown;
-                    width: parent.width;
-                    height: parent.height;
-                    text: @tr("No mesh active.");
-                }
-                HorizontalLayout {
-                    visible: Printer.bed-mesh-map.shown;
-                    width: parent.width;
-                    height: parent.height;
-                    spacing: 2 * Theme.spacing;
-                    // Wrapper: the map keeps the shape of the measured area at the top left.
-                    Rectangle {
-                        horizontal-stretch: 1;
-                        MeshMap {
-                            x: 0;
-                            y: 0;
-                            width: root.map-height * root.aspect;
-                            height: root.map-height;
-                            large: true;
-                        }
+            HorizontalLayout {
+                visible: Printer.bed-mesh-map.shown;
+                width: parent.width;
+                height: parent.height;
+                spacing: 2 * Theme.spacing;
+                // Wrapper: the map keeps the shape of the measured area at the top left.
+                Rectangle {
+                    horizontal-stretch: 1;
+                    MeshMap {
+                        x: 0;
+                        y: 0;
+                        width: root.map-height * root.aspect;
+                        height: root.map-height;
+                        large: true;
                     }
-                    MeshLegend { }
                 }
+                MeshLegend { }
             }
         }
     }
+
 }
 
 // The saved profiles: a tap loads one, the bin removes it, Save as stores the active mesh under a new name.
-export component BedMeshProfilesDialog inherits Scrim {
+// As high as its profiles need, the rest scrolls. A `Rectangle` around the dialog, because the name entry must lie
+// over all of it.
+export component BedMeshProfilesDialog inherits Rectangle {
     property <length> row-step: Theme.touch + Theme.spacing;
     visible: MeshDialogs.profiles-open;
 
-    DialogPanel {
-        width: 440px;
-        height: parent.height - 2 * Theme.dialog-inset;
-        x: (parent.width - self.width) / 2;
-        y: Theme.dialog-inset;
+    Dialog {
+        panel-width: 440px;
         VerticalLayout {
             padding: Theme.dialog-padding;
             spacing: Theme.spacing;
@@ -201,6 +197,7 @@ export component BedMeshProfilesDialog inherits Scrim {
             }
             profiles := ScrollList {
                 vertical-stretch: 1;
+                preferred-height: self.content-height;
                 content-height: Printer.bed-mesh-profiles.length * root.row-step;
                 for profile[index] in Printer.bed-mesh-profiles: HorizontalLayout {
                     y: index * root.row-step;
