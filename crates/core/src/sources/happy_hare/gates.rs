@@ -63,7 +63,8 @@ pub struct MmuGate {
 /// `gate` and `tool` while the bypass is selected (`TOOL_GATE_BYPASS` in `mmu_constants.py`).
 pub const BYPASS: i32 = -2;
 
-/// The filament in the bypass as Happy Hare keeps it (`bypass_filament`, 4.2 and newer): set by
+/// The filament in the bypass as Happy Hare keeps it (`active_filament`; since 4.2 also `bypass_filament`,
+/// which survives a restart): set by
 /// `MMU_GATE_MAP BYPASS=1` while the bypass is selected (`commands/mmu_gate_map.py` v4.3.0 L156-186), emptied when a
 /// gate is selected and after an unload from the bypass (`mmu_controller.py` v4.3.0 L4253-4254,
 /// `mmu_filament_movement.py` L3161-3163). It may hold only some fields (spool and TD before Spoolman answers,
@@ -89,9 +90,8 @@ impl BypassFilament {
     }
 }
 
-/// The bypass filament: `active_filament` is `bypass_filament` while the bypass is selected (`mmu_controller.py`
-/// v4.2.0 L2012-2016, v4.3.0 L2158-2162); `None` otherwise, without the field (before 4.2) or when Happy Hare holds
-/// nothing for it.
+/// The bypass filament: `active_filament` while the bypass is selected (`mmu_controller.py` v4.1.0 L2287-2300,
+/// v4.2.0 L2012-2016, v4.3.0 L2158-2162); `None` otherwise or when Happy Hare holds nothing for it.
 pub(super) fn read_bypass_filament(mmu: &Value, gate: i32) -> Option<BypassFilament> {
     if gate != BYPASS {
         return None;

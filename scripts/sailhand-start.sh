@@ -14,7 +14,9 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 # `rotation` of the settings file as Sailhand reads it (crates/core/src/settings/file_format.rs); 0 without the file
 # or the option, and for a value that is no angle (Sailhand reports it itself).
 saved_rotation() {
-  value=$(grep -sE '^rotation[[:space:]]*[:=]' "$1" | head -n 1 | grep -oE '[0-9]+' || true)
+  # The key in any case; the value without an inline comment (`180  # 0, 90, 180 or 270`).
+  value=$(grep -siE '^rotation[[:space:]]*[:=]' "$1" | head -n 1 \
+    | sed -E 's/^[^:=]*[:=][[:space:]]*//; s/[[:space:]]+[#;].*$//; s/[[:space:]]+$//')
   case $value in
     90 | 180 | 270) echo "$value" ;;
     *) echo 0 ;;

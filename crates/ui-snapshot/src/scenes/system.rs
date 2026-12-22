@@ -2,7 +2,7 @@
 
 use super::ask;
 use crate::session::Session;
-use sailhand::{Confirm, Navigation, Page, Printer};
+use sailhand::{Confirm, ConfirmAction, Navigation, Page, Printer};
 use sailhand_core::Command;
 use sailhand_core::sources::klipper::{Activity, KlippyState, PrintState};
 use slint::ComponentHandle;
@@ -18,7 +18,7 @@ pub(super) fn shutdown(session: &mut Session) -> Result<(), String> {
     session.wait_until("print running", |snapshot| snapshot.status.job.state == PrintState::Printing)?;
     session.pump(Duration::from_secs(2));
     session.window.global::<Navigation>().set_page(Page::Print);
-    ask(session, "Cancel print", "The print stops and cannot be resumed.", "cancel-print", "");
+    ask(session, "Cancel print", "The print stops and cannot be resumed.", ConfirmAction::CancelPrint, "");
     session.service.send(Command::EmergencyStop);
     session.wait_until("shutdown", |snapshot| snapshot.status.klippy_state == KlippyState::Shutdown)?;
     session.pump(Duration::from_secs(1));

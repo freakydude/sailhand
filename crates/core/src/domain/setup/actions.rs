@@ -8,7 +8,7 @@ use super::hardware::hardware_detail;
 use super::load_cell::load_cell_detail;
 use super::probe::probe_detail;
 use super::resonance::resonance_detail;
-use super::results::SetupResults;
+use super::results::{ResultKey, SetupResults};
 use crate::commands::{Command, SetupEffect};
 use crate::domain::macro_runs::macro_name;
 use crate::sources::PrinterStatus;
@@ -259,6 +259,16 @@ pub struct InputKey {
 /// The numbers entered while the app runs; not stored.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StepInputs(pub BTreeMap<InputKey, f64>);
+
+impl StepInputs {
+    /// A step has a new result: numbers read off the measurement before it are dropped. The rest to the mark belongs to
+    /// one extrusion; with the next one it would give a wrong rotation distance.
+    pub fn result_arrived(&mut self, key: &ResultKey) {
+        if key.helper == HelperId::Extruder && key.step == StepId::Extrude {
+            self.0.retain(|entered, _| entered.input != InputId::RestToMark || entered.target != key.target);
+        }
+    }
+}
 
 /// An entry field of the open step: its value (`None` until entered) and the range the core accepts (`None`: Klipper
 /// sets no bound).

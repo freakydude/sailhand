@@ -4,7 +4,7 @@ import { Theme } from "../theme.slint";
 import { Units } from "../units.slint";
 import { StateIcons } from "../state-icons.slint";
 import { Icons } from "../icons.slint";
-import { Actions, Confirm, HeadItem, MmuDialogs, MmuGateItem, Navigation, Place, Printer, Severity, SpoolPicker, UiSettings } from "../state.slint";
+import { Actions, Confirm, ConfirmAction, HeadItem, MmuDialogs, MmuGateItem, Navigation, Place, Printer, Severity, SpoolPicker, UiSettings } from "../state.slint";
 import { ButtonKind, IconButton, IconLabel, TextWithValue } from "../components/controls.slint";
 import { JumpHint } from "../components/jump.slint";
 import { ActiveSpoolNotice } from "../components/active-spool-notice.slint";
@@ -16,7 +16,7 @@ import { FilamentSensorLabel } from "../components/sensor-grid.slint";
 
 // Happy Hare unloads loaded filament before it checks another gate, and loads it again afterwards outside a print.
 export global GateCheck {
-    public function ask(title: string, action: string, argument: string) {
+    public function ask(title: string, action: ConfirmAction, argument: string) {
         Confirm.ask(title, @tr("Happy Hare unloads the loaded filament first and, outside a print, loads it again afterwards."), action, argument, false);
     }
 }
@@ -399,7 +399,7 @@ export component GateDialog inherits Rectangle {
                     enabled: !Printer.motion-locked;
                     clicked => {
                         if (root.item.check-unloads-first) {
-                            GateCheck.ask(@tr("Check gate {}", root.item.index), "mmu-check-gate", root.item.index);
+                            GateCheck.ask(@tr("Check gate {}", root.item.index), ConfirmAction.mmu-check-gate, root.item.index);
                         } else {
                             Actions.mmu-check-gate(root.item.index);
                         }
@@ -413,7 +413,7 @@ export component GateDialog inherits Rectangle {
                     clicked => {
                         Confirm.ask(@tr("Eject filament"), Printer.has-mmu
                             ? @tr("Pulls the filament of gate {} out of the MMU. If it is loaded, it is only unloaded; eject again to pull it out.", root.item.index)
-                            : @tr("Pulls the filament of {} out of its unit.", root.item.title), "lane-eject", MmuDialogs.gate-row, false);
+                            : @tr("Pulls the filament of {} out of its unit.", root.item.title), ConfirmAction.lane-eject, MmuDialogs.gate-row, false);
                     }
                 }
             }

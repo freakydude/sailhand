@@ -26,7 +26,7 @@ Principles:
   then.
 - **Hand configuration last.** Sailhand settings or Sailhand macros that describe the machine are the last
   resort, or a way to individualise (experiments, new projects, special wishes); see
-  [Overrides](#overrides-the-last-resort).
+  [Overrides](#overrides-the-last-resort-not-built).
 
 ## The tree
 
@@ -174,7 +174,7 @@ Fluidd's tool buttons read: macros `T0` … `Tn` with the variables `active` and
 `ToolChangeCommands.vue`; Mainsail reads neither). INDX sets them from its own state (`save_variables`:
 `active_tool`, offsets), see
 [indx-tc-macros.cfg](https://github.com/BondtechAB/INDX/blob/main/macros/indx-tc-macros.cfg). For Sailhand this
-is a convention source like `LOAD_FILAMENT`: what the macros report is shown, nothing more is assumed.
+is a convention source like `LOAD_FILAMENT`: of these two only `active` is read, `color` is not.
 
 A spool per tool follows the convention of both clients: a variable `spool_id` on `gcode_macro T<n>` (Fluidd
 `SpoolSelectionDialog.vue`, Mainsail `SpoolmanChangeSpoolDialog.vue`). Both assign it with
@@ -240,15 +240,15 @@ The tree only says what is there; commands stay with the source that carries the
     "Lane mapping") and that `SAVE_GCODE_STATE` keeps M221 and the E position (Klipper G-Codes). The rest is
     documented only in the code.
 
-## Overrides (the last resort)
+## Overrides (the last resort, not built)
 
-When a link cannot be detected, or someone wants something special, two layers can help. Both are optional and
+When a link cannot be detected, or someone wants something special, two layers could help. Both would be optional and
 never needed for setups the detection covers:
 
 1. **Settings in Sailhand's configuration file**: name the missing links (this nozzle sits on that carriage),
    give lanes or heads display names, hide a level. They change the tree after the build, before the UI sees it.
 2. **Sailhand macros by convention**: if the printer defines, say, `SAILHAND_SELECT_TOOL` or
-   `SAILHAND_PARK`, Sailhand calls them instead of the source's command, as it already does with
+   `SAILHAND_PARK`, Sailhand would call them instead of the source's command, as it already does with
    `LOAD_FILAMENT` (`macro_conventions.rs`). That is the hook for experiments and new hardware that no source knows
    yet. Names and parameters to be defined once a real case needs them, together with what the macro leaves to read
    afterwards: without such a state the UI could only show that the command ran. They are an offer, never a
@@ -281,7 +281,7 @@ on its own first.
 
 The tree answers where filament goes. Sensors, fans and drivers answer what a part measures or does; they stay out of
 the tree. Every device exists once as a flat list entry under its Klipper object name (`heaters.rs`, `devices.rs`).
-A device is tied to a tree node only where the printer states it; everything else belongs to the machine ("System").
+A device is tied to a tree node only where the printer states it; everything else belongs to the machine.
 
 | Device | Tie that is stated | Where it shows |
 |---|---|---|
@@ -341,7 +341,7 @@ printer before building. The purpose of a Klipper sensor is stated too: `pause_o
 `insert_gcode` (insert, such as automatic loading). Plugin sensors serve their load path (position, homing, runout,
 sync feedback); the load path (`load_path.rs`) already places them.
 
-**Where they show (built).** Klipper's own sensors: the card "Filament sensors" of the Extruder tab opens a dialog with
+**Where they show (built).** Klipper's own sensors: the card "Filament sensors" of the head tab opens a dialog with
 a switch per sensor; with several heads they are rows with switches on Changer › Sensors. Happy Hare's and AFC's
 sensors: switched on Changer › Sensors, one card per place (toolhead, buffer, unit, gates or lanes; a gate's entry
 and exit, AFC's prep and load side by side), also on a machine with an MMU alone. The gate dialog and the drawn load
@@ -366,14 +366,14 @@ one-sided).
 | Happy Hare | the whole MMU | `MMU ENABLE=` (on again after a restart) | `mmu.enabled` | read |
 | Happy Hare | endless spool | `MMU_ENDLESS_SPOOL ENABLE=` (kept) | `endless_spool_enabled` | yes |
 | Happy Hare | FlowGuard | `MMU_FLOWGUARD ENABLE=` | `flowguard.enabled` | shown |
-| Happy Hare | sync feedback of the active unit | `MMU_SYNC_FEEDBACK ENABLE=` | `sync_feedback_enabled` (`None` without a buffer) | MMU › Service |
+| Happy Hare | sync feedback of the active unit | `MMU_SYNC_FEEDBACK ENABLE=` | `sync_feedback_enabled` (`None` without a buffer) | Changer › Service |
 | Happy Hare | MMU LEDs | `MMU_LED [UNIT=] ENABLE=` | `enabled` of `mmu_leds <unit>` (may be a string from the config) | – |
 | Happy Hare | fan control | `MMU_FAN [UNIT=] ENABLE=` | `mmu.fans[i].enabled` | – |
 | Happy Hare | NFC readers | `MMU_NFC [UNIT=] [SHARED=1\|GATE=] ENABLE=` | `mmu.nfc[i].shared.enabled`, `….gates[<gate>].enabled` | – |
 | AFC | buffer | `ENABLE_BUFFER BUFFER= LANE=`, `DISABLE_BUFFER BUFFER=` | `enabled` of `AFC_buffer <name>` (AFC itself switches it with the lane) | – |
 | AFC | eSpooler assist | `ENABLE_`/`DISABLE_ESPOOLER_ASSIST LANE=` | none (internal `enable_assist`) | – |
-| AFC | quiet mode | `AFC_QUIET_MODE ENABLE=` | `AFC.quiet_mode`; also the virtual `filament_switch_sensor quiet_mode` | AFC › Service |
-| AFC | virtual bypass (only without a hardware `bypass` sensor) | `SET_FILAMENT_SENSOR SENSOR=virtual_bypass ENABLE=`; AFC switches it off again while a lane is loaded | `AFC.bypass_state` (kept over a restart) | AFC › Service |
+| AFC | quiet mode | `AFC_QUIET_MODE ENABLE=` | `AFC.quiet_mode`; also the virtual `filament_switch_sensor quiet_mode` | Changer › Service |
+| AFC | virtual bypass (only without a hardware `bypass` sensor) | `SET_FILAMENT_SENSOR SENSOR=virtual_bypass ENABLE=`; AFC switches it off again while a lane is loaded | `AFC.bypass_state` (kept over a restart) | Changer › Service |
 | Tool changer | crash detection | `START_`/`STOP_TOOL_PROBE_CRASH_DETECTION` | none (`crash_detection_active` is internal) | – |
 | Tool changer | tool drop detection (usermod) | `TDD_START`/`TDD_STOP` | none (only in a fork, armed state internal) | – |
 | Moonraker | power devices, WLED | `machine.device_power.on/off`, `machine.wled.on/off` | `locked_while_printing` per device | yes |
@@ -381,7 +381,7 @@ one-sided).
 
 Checked on 2026-12-03 against the same commits; tool drop detection only in Contomo/klipper-toolchanger-hard 854e96b
 (not found upstream). AFC's virtual switches `quiet_mode` and `virtual_bypass` (`AFC.py` L447-458, created as
-`filament_switch_sensor` without a section of their own) are no sensors: both live on AFC › Service and leave the
+`filament_switch_sensor` without a section of their own) are no sensors: both live on Changer › Service and leave the
 sensor lists. A hardware `filament_switch_sensor bypass` stays a sensor.
 
 **Read only, no switch.** Endstops and probes: `query_endstops.last_query` and `probe.last_query` fill only after
@@ -416,9 +416,9 @@ was found (`moonraker_conn.py`, `app.py`).
   (`mmu_shared_exit`) and the encoder once at the unit, the sync feedback sensors once in its bowden (`BufferSide` in
   `load_path.rs`), `extruder` (before the gears) and `toolhead` (after them) at the head. AFC alike: prep and load at
   the lane, the hub at the unit, `tool_start` and `tool_end` at the head. Klipper's own sensors state no place:
-  Filament/Extruder with one head, the Sensors tab of the Changer page with several.
-- **System › Machine is the catch-all**, for what has no better home (power devices, output pins of unknown purpose,
-  sensors tied to nothing). Question each entry there again whenever we learn more about it.
+  the head tab of the Filament page with one head, the Sensors tab of the Changer page with several.
+- **System › Machine is the catch-all**, for what has no better home. Today these are the power devices; output pins of
+  unknown purpose are not shown yet. Question each entry there again whenever we learn more about it.
 - **App settings** (full screen, screen on, shown macros) are no printer functions and stay in Settings.
 
 ## Screens
@@ -555,7 +555,7 @@ direction) and `Point` (`Free | Triggered | Disabled`).
 - **Head tab** (Filament): the head's part of the chain (extruder entry, after gears, nozzle) instead of all filament
   sensors of the machine.
 - **Machine sensors** (no tie, decided 2026-11-11): with several heads on Changer › Sensors (first decided as System
-  only); with one head on the Extruder view. Rejected: on every head's view as "Printer" (repeats per head, ties
+  only); with one head on the head tab. Rejected: on every head's view as "Printer" (repeats per head, ties
   nothing).
 - **Happy Hare without a gate** (after a restart, before homing; decided 2026-11-11): the card shows what Happy Hare
   still reports in `mmu.sensors` (hub, extruder entry, after the gears), labelled "No gate", with no lane of its own.
@@ -626,7 +626,7 @@ last unit's).
 Rejected: unit chips above the tiles (one more row), the unit name only in the tile (no visible boundary).
 
 Not in package D: tool offsets and their calibration, part fans per head beyond the Thermal fan row, IDEX and the
-stages after it, an overview of heads on the print page. README wording about tool changers and AFC: Frank decides.
+stages after it, an overview of heads on the print page.
 
 ### D7 Changer page (decided 2026-11-12, package D7)
 
@@ -773,7 +773,7 @@ always shows what is mounted. No chip, no picker, no "viewed head" that differs 
 | IDEX | Lanes, T0, T1 (both while copy/mirror) | Heads per carriage, … |
 | INDX | Lanes, Nozzle | Nozzles, … |
 
-**Loading into a docked head** (decided 2026-12-10, package 6c; plan in the project notes). Each source decides,
+**Loading into a docked head** (decided 2026-12-10). Each source decides,
 in the order Happy Hare, AFC, then viesturz/KTC-easy. Where a source has no way, the control is hidden.
 
 - **Happy Hare: not offered.** Happy Hare never changes heads. It does load a unit whose extruder is not the active

@@ -11,9 +11,10 @@ export global Units {
         celsius.to-fixed(decimals) + " °C"
     }
 
-    // Current and target in one unit, the target in whole degrees: `210.3 / 215 °C`.
+    // Current and target in one unit, the target in whole degrees: `210.3 / 215 °C`; only the current one while the
+    // heater is off (target 0).
     public pure function temperature-of(celsius: float, target: float, decimals: int) -> string {
-        celsius.to-fixed(decimals) + " / " + round(target) + " °C"
+        target > 0 ? celsius.to-fixed(decimals) + " / " + round(target) + " °C" : self.temperature(celsius, decimals)
     }
 
     // Compact whole degrees where the context says Celsius (status bar, tiles): `215°`.

@@ -4,7 +4,7 @@
 import { Theme } from "../theme.slint";
 import { Units } from "../units.slint";
 import { Icons } from "../icons.slint";
-import { Actions, Confirm, MotionTab, Navigation, Printer, UiSettings } from "../state.slint";
+import { Actions, Confirm, ConfirmAction, MotionTab, Navigation, Printer, UiSettings } from "../state.slint";
 import { StateIcons } from "../state-icons.slint";
 import { ButtonKind, Card, IconButton, Note, StepSelector, TabBar, TabButton } from "../components/controls.slint";
 import { AxesPad, ModeSwitch, MoveEntryDialog } from "../components/axes-pad.slint";
@@ -174,7 +174,7 @@ component AxesTab inherits Rectangle {
                 horizontal: true;
                 align-start: true;
                 enabled: !Printer.position-locked;
-                clicked => { Confirm.ask(@tr("Motors off"), @tr("The axes lose their reference and must be homed again."), "disable-motors", "", false); }
+                clicked => { Confirm.ask(@tr("Motors off"), @tr("The axes lose their reference and must be homed again."), ConfirmAction.disable-motors, "", false); }
             }
         }
     }

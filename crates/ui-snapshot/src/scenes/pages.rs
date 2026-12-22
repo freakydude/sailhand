@@ -7,11 +7,11 @@ use super::sensors::{klipper_sensors, mmu_sensors};
 use super::temperature::heat_tabs;
 use crate::session::Session;
 use sailhand::{
-    Actions, ChangerTab, Confirm, FilamentTab, MmuDialogs, MotionTab, Navigation, Page, Printer, RoutinesTab,
-    UpdateDialog,
+    Actions, ChangerTab, Confirm, ConfirmAction, FilamentTab, MmuDialogs, MotionTab, Navigation, Page, Printer,
+    RoutinesTab, UpdateDialog,
 };
-use sailhand_core::Command;
 use sailhand_core::sources::klipper::tuning::TuningKey;
+use sailhand_core::{Command, Query};
 use slint::{ComponentHandle, Model, SharedString};
 use std::time::Duration;
 
@@ -28,6 +28,16 @@ fn update_dialogs(session: &mut Session) -> Result<(), String> {
         session.capture(picture)?;
         session.window.global::<UpdateDialog>().set_open(false);
     }
+    // The open dialog follows the update it started: no old versions and no second "Update".
+    session.window.global::<Actions>().invoke_show_update_details("klipper".into());
+    session.service.send(Command::Upgrade { name: "klipper".into() });
+    // Moonraker reports the end of an update by itself (`notify_update_response`), the fake does not.
+    session.pump(Duration::from_millis(300));
+    session.service.query(Query::Updates);
+    session.wait_for("the dialog to show the updated Klipper", Duration::from_secs(5), |session| {
+        !session.window.global::<UpdateDialog>().get_has_update()
+    })?;
+    session.window.global::<UpdateDialog>().set_open(false);
     Ok(())
 }
 
@@ -91,7 +101,7 @@ pub(super) fn pages(session: &mut Session) -> Result<(), String> {
         "Delete files".into(),
         SharedString::new(),
         names,
-        "delete-files".into(),
+        ConfirmAction::DeleteFiles,
         SharedString::new(),
         true,
     );

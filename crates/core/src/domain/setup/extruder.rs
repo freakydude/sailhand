@@ -361,6 +361,20 @@ mod tests {
     }
 
     #[test]
+    fn the_rest_to_the_mark_counts_only_for_its_own_extrusion() {
+        let extrusion =
+            |target: &str| ResultKey { helper: HelperId::Extruder, step: StepId::Extrude, target: Some(target.into()) };
+        let mut inputs = entered(StepId::RotationDistance, InputId::RestToMark, 23.0);
+
+        inputs.result_arrived(&ResultKey { step: StepId::RotationDistance, ..extrusion("extruder") });
+        inputs.result_arrived(&extrusion("extruder1"));
+        assert_eq!(inputs.0.len(), 1, "another step or extruder does not touch it");
+
+        inputs.result_arrived(&extrusion("extruder"));
+        assert!(inputs.0.is_empty());
+    }
+
+    #[test]
     fn after_setting_it_can_be_set_again_until_the_next_extrusion() {
         let measured = result_at(100, StepId::Extrude, &[("rotation_distance", "22.678900"), ("length", "100.0")]);
         let set = result_at(200, StepId::RotationDistance, &[("rotation_distance", "21.998000")]);

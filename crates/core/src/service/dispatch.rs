@@ -48,7 +48,11 @@ impl Session<'_> {
             self.refuse(command, CommandError::PrintRunning);
             return false;
         }
-        let Some(call) = command.to_call() else { return false };
+        let Some(call) = command.to_call() else {
+            // A name Klipper cannot take, or an intent nobody resolved: without this line the button would do nothing.
+            log::warn!("no call for {command:?}");
+            return false;
+        };
         let method = call.method;
         log::debug!("call {method} {}", call.params.as_ref().map(trail::brief).unwrap_or_default());
         // Every G-code script goes to the console, as Moonraker stores it in the console history: typed commands,

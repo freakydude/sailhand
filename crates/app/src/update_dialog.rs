@@ -10,6 +10,7 @@ use sailhand_core::sources::moonraker_server::update_manager::{
     Commit, ReleaseRepo, UpdateHint, UpdateInfo, UpdateKind,
 };
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use std::cell::RefCell;
 use std::rc::Rc;
 
 /// Characters of a commit hash shown, as `git log --oneline` does by default.
@@ -17,8 +18,6 @@ const SHORT_SHA_LEN: usize = 7;
 
 /// The text of the release `version` of `repo` that the dialog still waits for.
 struct ReleaseRequest {
-    /// The section name of the entry that asked.
-    entry: String,
     repo: ReleaseRepo,
     version: String,
 }
@@ -50,7 +49,7 @@ fn dialog_content(update: &UpdateInfo) -> DialogContent {
         .release_repo
         .clone()
         .filter(|_| update.has_update() && update.remote_version != "?")
-        .map(|repo| ReleaseRequest { entry: update.name.clone(), repo, version: update.remote_version.clone() });
+        .map(|repo| ReleaseRequest { repo, version: update.remote_version.clone() });
     DialogContent {
         title: item.label.to_string(),
         versions: item.detail.to_string(),
@@ -89,6 +88,8 @@ pub struct UpdateDialogController {
     runtime: tokio::runtime::Handle,
     presenter: Rc<Presenter>,
     notes: ReleaseNotesCache,
+    /// What the dialog shows, or showed last.
+    shown: RefCell<Option<UpdateInfo>>,
 }
 
 impl UpdateDialogController {
@@ -98,6 +99,13 @@ impl UpdateDialogController {
             runtime: runtime.clone(),
             presenter,
             notes: ReleaseNotesCache::default(),
+            shown: RefCell::default(),
+        });
+        let weak = Rc::downgrade(&controller);
+        controller.presenter.on_updates(move || {
+            if let Some(controller) = weak.upgrade() {
+                controller.refresh();
+            }
         });
         let weak = Rc::downgrade(&controller);
         window.global::<crate::Actions>().on_show_update_details(move |name| {
@@ -111,9 +119,33 @@ impl UpdateDialogController {
     fn show(&self, name: &str) {
         let Some(window) = self.window.upgrade() else { return };
         let Some(update) = self.presenter.update_info(name) else { return };
-        let content = dialog_content(&update);
+        self.fill(&window, &update);
+        self.shown.replace(Some(update));
+        window.global::<UpdateDialog>().set_open(true);
+    }
+
+    /// The open dialog follows a new status (after its own update, for one) and closes when its entry is gone.
+    fn refresh(&self) {
+        let Some(window) = self.window.upgrade() else { return };
         let dialog = window.global::<UpdateDialog>();
-        dialog.set_name(name.into());
+        if !dialog.get_open() {
+            return;
+        }
+        match self.presenter.update_info(&dialog.get_name()) {
+            None => dialog.set_open(false),
+            // An unchanged entry keeps its scroll position and release text.
+            Some(update) if self.shown.borrow().as_ref() == Some(&update) => {}
+            Some(update) => {
+                self.fill(&window, &update);
+                self.shown.replace(Some(update));
+            }
+        }
+    }
+
+    fn fill(&self, window: &AppWindow, update: &UpdateInfo) {
+        let content = dialog_content(update);
+        let dialog = window.global::<UpdateDialog>();
+        dialog.set_name(update.name.as_str().into());
         dialog.set_title(content.title.as_str().into());
         dialog.set_versions(content.versions.as_str().into());
         dialog.set_has_update(content.has_update);
@@ -129,14 +161,14 @@ impl UpdateDialogController {
         dialog.set_packages(strings_model(&content.packages));
         dialog.set_notes(ModelRc::new(VecModel::from(Vec::<UpdateNoteItem>::new())));
         dialog.set_notes_loading(content.release.is_some());
-        dialog.set_open(true);
         if let Some(request) = content.release {
-            self.fetch_notes(request);
+            self.fetch_notes(request, dialog.get_name(), dialog.get_versions());
         }
     }
 
-    /// Asks GitHub off the event loop; the answer is shown only if the dialog still stands for the same entry.
-    fn fetch_notes(&self, request: ReleaseRequest) {
+    /// Asks GitHub off the event loop; the answer is shown only if the dialog still stands for the same entry
+    /// and versions.
+    fn fetch_notes(&self, request: ReleaseRequest, entry: SharedString, versions: SharedString) {
         let notes = self.notes.clone();
         let window = self.window.clone();
         self.runtime.spawn(async move {
@@ -150,14 +182,14 @@ impl UpdateDialogController {
                 );
             }
             let lines = result.unwrap_or_default();
-            let _ = window.upgrade_in_event_loop(move |window| show_notes(&window, &lines, &request.entry));
+            let _ = window.upgrade_in_event_loop(move |window| show_notes(&window, &lines, &entry, &versions));
         });
     }
 }
 
-fn show_notes(window: &AppWindow, lines: &[NoteLine], entry: &str) {
+fn show_notes(window: &AppWindow, lines: &[NoteLine], entry: &str, versions: &str) {
     let dialog = window.global::<UpdateDialog>();
-    if !dialog.get_open() || dialog.get_name() != entry {
+    if !dialog.get_open() || dialog.get_name() != entry || dialog.get_versions() != versions {
         return;
     }
     let items: Vec<UpdateNoteItem> =

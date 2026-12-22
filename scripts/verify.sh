@@ -5,7 +5,7 @@
 # share one feature set, so the large generated UI code is compiled once for check and once for the build; keep it so
 # (see the tokio entry in Cargo.toml and the clippy steps below).
 # Linux only. Usage (repo root): scripts/verify.sh [--snapshot[=<scenes>]]
-#   --snapshot           also renders all UI snapshot scenes against a fake Moonraker (about 1.5 minutes more); once
+#   --snapshot           also renders all UI snapshot scenes against a fake Moonraker (about 1 minute more); once
 #                        before a commit
 #   --snapshot=pages,..  only these scenes, for the part of the UI that changed (names: scripts/ui-snapshot.sh -h)
 set -uo pipefail

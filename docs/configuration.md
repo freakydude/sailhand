@@ -52,7 +52,7 @@ hide_temperature_reports: True
 verbose_log: False
 
 [printer voron]
-moonraker: http://192.168.40.6:7125
+moonraker: http://voron.local:7125
 hidden_macros:
     LOAD_FILAMENT
     UNLOAD_FILAMENT
@@ -60,8 +60,8 @@ hidden_macros:
 [printer ratrig]
 moonraker: http://ratrig.local:7125
 
-[printer werkstatt]
-moonraker: https://192.168.40.20:7130
+[printer workshop]
+moonraker: https://192.168.1.20:7130
 
 [preset PLA]
 extruder: 210
@@ -93,7 +93,7 @@ off_when_idle_minutes: 5
 #*# drive_speed = 50
 #*#
 #*# [printer voron]
-#*# uuid = 29f7565a940247049493e8ff2a0d0c87
+#*# uuid = 0123456789abcdef0123456789abcdef
 #*# known_macros = PARK, LOAD_FILAMENT, UNLOAD_FILAMENT
 #*#
 #*# [printer ratrig]
@@ -148,13 +148,13 @@ General settings.
 #   Write the verbose log, see "Log" below.
 #rotation: 0
 #   Turn picture and touch clockwise by 0, 90, 180 or 270 degrees.
-#   Set by the installer (-r). Under cage run it again to change
-#   the value; the framebuffer fallback reads it at every start.
+#   Read at every start; restart Sailhand after a change. The
+#   installer can set it too (-r).
 #update_channel:
 #   stable, beta or off: which releases Sailhand looks for on GitHub
-#   (Settings → About). Only where Moonraker does not update it
-#   (Android, Windows, a desktop); the first start writes the channel
-#   of the installed build.
+#   (Settings → About). Only on Android, Windows and in a build of
+#   your own, not in an installation by the installer or a package;
+#   the first start writes the channel of the installed build.
 ```
 
 ### [printer]

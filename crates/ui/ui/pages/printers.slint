@@ -2,7 +2,7 @@
 
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { Confirm, Printer, PrinterChoice, PrinterItem } from "../state.slint";
+import { Confirm, ConfirmAction, Printer, PrinterChoice, PrinterItem } from "../state.slint";
 import { Card, IconButton, ListRow, ScrollList, TextWithValue, WrapText } from "../components/controls.slint";
 import { TextEntryDialog } from "../components/entry-dialogs.slint";
 import { SystemTabs } from "../components/system-tabs.slint";
@@ -69,7 +69,7 @@ component PrinterRow inherits ListRow {
             clicked => {
                 Confirm.ask(@tr("Remove printer"), root.printer.active
                     ? @tr("\"{}\" stays connected until you choose another printer. Its login and trusted certificate are deleted.", root.printer.name)
-                    : @tr("The login and trusted certificate of \"{}\" are deleted.", root.printer.name), "forget-printer", root.printer.address, true);
+                    : @tr("The login and trusted certificate of \"{}\" are deleted.", root.printer.name), ConfirmAction.forget-printer, root.printer.address, true);
             }
         }
     }

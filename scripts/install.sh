@@ -85,8 +85,8 @@ saved_rotation() {
 # Sets `rotation` in the settings file and leaves the rest of it as it is. A new [sailhand] section goes to the top:
 # below the SAVE_CONFIG block at the end every line must start with `#*#`.
 save_rotation() {
-  if grep -qsE "$ROTATION_OPTION" "$SETTINGS_FILE"; then
-    sed -i -E "s/$ROTATION_OPTION.*/rotation: $ROTATION/" "$SETTINGS_FILE"
+  if grep -qsiE "$ROTATION_OPTION" "$SETTINGS_FILE"; then
+    sed -i -E "s/$ROTATION_OPTION.*/rotation: $ROTATION/I" "$SETTINGS_FILE"
   elif [ "$ROTATION" = 0 ]; then
     return 0
   elif grep -qs '^\[sailhand\]' "$SETTINGS_FILE"; then

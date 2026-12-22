@@ -132,7 +132,9 @@ impl PrintersController {
         if forgotten.is_empty() {
             return;
         }
-        if !forgotten.iter().any(|saved| saved == address) {
+        // The address it was found at, unless another printer is saved there: that login is not ours to delete.
+        let saved_there = self.settings.saved_printers().iter().any(|printer| printer.address == address);
+        if !saved_there && !forgotten.iter().any(|saved| saved == address) {
             forgotten.push(address.to_owned());
         }
         for address in &forgotten {

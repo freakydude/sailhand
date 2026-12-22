@@ -122,8 +122,7 @@ Pi OS.
 displays use `cage`.
 
 Leave the display driver at `rotate=0` and [turn the display](#turning-the-display) with Sailhand instead, so that
-picture and touch turn together. Here `rotation` in `sailhand.conf` can also be changed by hand; restart Sailhand
-afterwards.
+picture and touch turn together.
 
 ### Calibrating the touch panel
 
@@ -150,7 +149,7 @@ sudo udevadm control --reload && sudo udevadm trigger
 ## Debian package
 
 Each release contains `sailhand_<version>_<arch>.deb` for `amd64`, `arm64` and `armhf`. apt installs the dependencies;
-Moonraker does **not** update the package. Use either the installer or a package, not both: both want `tty1`.
+Neither Moonraker nor Sailhand updates the package or reports a newer one: install the next file. Use either the installer or a package, not both: both want `tty1`.
 
 ```bash
 sudo apt install ./sailhand_<version>_arm64.deb
@@ -174,6 +173,7 @@ repository; update by installing the next file.
 ```bash
 sudo pacman -U sailhand-<version>-1-x86_64.pkg.tar.zst
 sudo systemctl disable getty@tty1
+sudo usermod -aG video,i2c,netdev $USER       # brightness, DDC/CI monitors, Wi-Fi
 sudo systemctl enable --now sailhand@$USER
 ```
 
@@ -226,8 +226,9 @@ Choose the printer on System → Printers, or start with `-m <url>`. System → 
 screen and keeps the mouse pointer; `-f` is the kiosk mode for touch screens and hides it (see
 [Command line](configuration.md#command-line)).
 
-Without Moonraker's update manager, Sailhand looks for a newer release on GitHub once a day in the background, as on
-Android; System → Settings → About shows it with the channel and a **Download** button for the release page.
+Updates: on Windows Sailhand looks for a newer release on GitHub once a day in the background, as on Android;
+System → Settings → About shows it with the channel and a **Download** button for the release page. The `.deb` does not
+look for updates: install the next file from the [releases page](https://github.com/freakydude/sailhand/releases).
 
 ## Updates and channels
 

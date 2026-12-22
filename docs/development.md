@@ -18,10 +18,12 @@ cargo run -p sailhand -- -m http://127.0.0.1:7125                       # the ap
 | Fake option    | Meaning                                                                          |
 | -------------- | -------------------------------------------------------------------------------- |
 | `--profile`    | the simulated machine, `voron` by default, see below                             |
-| `--gates`      | number of MMU gates, 1 to 16 (default 4; only with `happy-hare` and `ercf`)      |
+| `--gates`      | number of MMU gates, 1 to 16 (default 4; only with `ercf`, `happy-hare` and its buffer variants) |
 | `--port`       | port to listen on (default 7125; only one fake can run per port)                 |
 | `--time-scale` | simulation speed (default 10): heating and printing run that many times faster   |
 | `--auth`       | `<user>:<password>`: Moonraker wants a login (also accepts the API key `fake-api-key`) |
+
+`cargo run -p fake-moonraker -- --help` lists the rest, such as `--tls`, `--round-bed` or `--long-names`.
 
 | Profile      | Simulates                                                                                                                  |
 | ------------ | -------------------------------------------------------------------------------------------------------------------------- |
@@ -29,6 +31,7 @@ cargo run -p sailhand -- -m http://127.0.0.1:7125                       # the ap
 | `voron`      | adds Quad Gantry Level, a chamber heater, filament sensors, `exclude_object` and Spoolman                                  |
 | `happy-hare` | adds a Happy Hare MMU with a proportional sync-feedback buffer and FlowGuard, spools in the gates, and Spoolman            |
 | `ercf`       | like `happy-hare`, but without Spoolman: material and colour of the gates live in Happy Hare's gate map                    |
+| `happy-hare-encoder`, `happy-hare-co`, `happy-hare-to` | like `happy-hare`, with an encoder, a compression-only or a tension-only buffer |
 | `happy-hare-units` | Happy Hare v4 with two units (ERCF and Tradrack, four gates each) on one extruder                                    |
 | `toolchanger` | a Voron with a tool changer of three heads (klipper-toolchanger), no MMU                                                  |
 | `toolchanger-required` | like `toolchanger`, after viesturz's example config: initialize on home, a head must always be mounted           |
@@ -36,13 +39,15 @@ cargo run -p sailhand -- -m http://127.0.0.1:7125                       # the ap
 | `toolchanger-mixed` | a tool changer of three heads with one Happy Hare unit (ERCF) on the first head only; the other heads feed directly |
 | `afc`        | a Voron with one Box Turtle of AFC                                                                                         |
 | `afc-toolchanger` | a tool changer of four heads with AFC, after AFC's template for the Snapmaker U1                                     |
+| `bltouch`    | a printer with BLTouch, bed tilt and endstop phase                                                                         |
+| `load-cell`  | a printer with a load cell probe                                                                                           |
 
 The multi-tool profiles follow the plugins' source code field by field, see
 [multi-tool.md](multi-tool.md#what-each-source-reports).
 
 `FAKE_MMU_TANGLE BOOST=1` (G-code, simulator only) lets tangle prevention boost the gear current during a print. In VS Code
-the tasks and debug configurations "run: fake-moonraker", "run: sailhand (fake Moonraker)" and their Happy Hare
-variants start both. The app also takes `--simulate-network` and `--simulate-backlight` in development builds to try the Wi-Fi settings and the brightness without
+the debug configuration "debug: sailhand (fake Moonraker)" starts both and asks for the profile; the task
+"run: fake-moonraker" starts the simulator alone. The app also takes `--simulate-network` and `--simulate-backlight` in development builds to try the Wi-Fi settings and the brightness without
 NetworkManager or a backlight.
 
 ## Checks, screenshots and previews
@@ -51,7 +56,7 @@ NetworkManager or a backlight.
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-scripts/verify.sh [--snapshot]                           # Arch Linux: all of the above plus previews in one go; with the local skill check if `.claude/` exists (it is not part of the repository)
+scripts/verify.sh [--snapshot[=pages,printing]]          # Linux: all of the above in one go, plus release and Android clippy, previews and the UI text checks
 scripts/ui-preview.sh                                    # renders crates/ui/ui/preview/*.slint with sample data in seconds
 scripts/ui-snapshot.sh [-p happy-hare] [-s 1024x600] [-F] [-S pages,printing]   # starts the fake itself, renders the screens to PNG
 cargo run -p ui-snapshot -- --out shots --scenes all     # the same by hand (needs the fake running)
@@ -59,9 +64,10 @@ cargo run -p icon-index                                  # after changing icons 
 ```
 
 `ui-snapshot` runs the real UI headless against the fake and writes one PNG per screen (`-p` picks the fake profile,
-`-s` the window size, `-F` switches the fitting to the display off, `-S` chooses scenes: `pages`, `spools`, `network`,
-`taps`, `typing`, `calibrate`, `printing`, `shutdown`, and only when chosen `idle` (slow) and `login` (the fake then wants
-a login)). `ui-preview` renders single `.slint` files with fixed sample data, no build needed.
+`-s` the window size, `-F` switches the fitting to the display off, `-o` the output folder, `-X` further options for the
+fake, `-S` chooses scenes: `pages`, `spools`, `toolchanger`, `lanes`, `network`, `taps`, `typing`, `macros`, `calibrate`,
+`setup`, `setup-steps`, `z-height`, `printing`, `shutdown`, and only when chosen `docked`, `bed-mesh-dense`, `idle`
+(slow) and `login` (the fake then wants a login)). `ui-preview` renders single `.slint` files with fixed sample data, no build needed.
 
 The scripts in `scripts/` are bash and made for Linux (developed on Arch Linux). `scripts/setup-linux.sh` checks the
 environment and prints the missing packages as `pacman` commands; on Debian or Ubuntu install the packages named at
@@ -130,7 +136,7 @@ The development tools are separate programs and never shipped: `fake-moonraker` 
   then starts again at 0. All or nothing: the first failing job cancels the run, and the draft is deleted.
 - Assets: one zip per target, one `.deb` and one Arch package per Linux target (`.github/scripts/build-deb.sh`,
   `build-arch.sh`, files in `scripts/debian` and `scripts/arch`) and the APK. Linux zips contain `sailhand`, `install.sh`, `uninstall.sh`, `touch-calibrate.sh`, `sailhand-start.sh`, `rotate-output.sh`,
-  `system-dependencies.json` and `release_info.json` (version and asset name for Moonraker); Windows: `sailhand.exe`.
+  the polkit and udev rules, `system-dependencies.json` and `release_info.json` (version and asset name for Moonraker); Windows: `sailhand.exe`.
   Every zip and `.deb` also contains `LICENSE` and `THIRD-PARTY-LICENSES.html` (licenses of all compiled-in crates,
   generated by `cargo about` from `about.toml` and `about.hbs`).
 - Licenses of dependencies: `cargo deny check licenses` in CI fails on any crate whose license is not in the allow

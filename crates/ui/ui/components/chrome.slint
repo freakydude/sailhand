@@ -2,7 +2,7 @@
 
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { Backlight, Confirm, Dialogs, Navigation, Page, Printer, PrinterChoice, Severity } from "../state.slint";
+import { Backlight, Confirm, ConfirmAction, Dialogs, Navigation, Page, Printer, PrinterChoice, Severity } from "../state.slint";
 import { StateIcons } from "../state-icons.slint";
 import { BusyWheel } from "busy-wheel.slint";
 
@@ -382,7 +382,7 @@ export component StatusBar inherits Rectangle {
         stop-touch := TouchArea {
             clicked => {
                 Dialogs.dismiss();
-                Confirm.ask(@tr("Emergency stop"), @tr("Stops all motors and heaters immediately. Klipper must be restarted afterwards."), "emergency-stop", "", true);
+                Confirm.ask(@tr("Emergency stop"), @tr("Stops all motors and heaters immediately. Klipper must be restarted afterwards."), ConfirmAction.emergency-stop, "", true);
             }
         }
         Image {

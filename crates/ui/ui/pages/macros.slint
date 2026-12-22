@@ -5,7 +5,7 @@
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { StateIcons } from "../state-icons.slint";
-import { Actions, Confirm, Dialogs, MacroRunState, Navigation, Place, Printer, Severity } from "../state.slint";
+import { Actions, Confirm, ConfirmAction, Dialogs, MacroRunState, Navigation, Place, Printer, Severity } from "../state.slint";
 import { ButtonKind, IconButton, ScrollList } from "../components/controls.slint";
 import { BusyWheel } from "../components/busy-wheel.slint";
 import { ConsoleRow, ConsoleRows } from "../components/console-row.slint";
@@ -142,7 +142,7 @@ export component MacrosTab inherits Rectangle {
             Actions.open-macro-form(macro);
             Dialogs.macro-form-open = true;
         } else if (Printer.print-state == "printing") {
-            Confirm.ask(@tr("Run macro"), macro, "run-macro", macro, false);
+            Confirm.ask(@tr("Run macro"), macro, ConfirmAction.run-macro, macro, false);
         } else {
             Actions.run-macro(macro);
         }

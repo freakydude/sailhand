@@ -7,7 +7,7 @@ import { Theme } from "../theme.slint";
 import { Units } from "../units.slint";
 import { Icons } from "../icons.slint";
 import { StateIcons } from "../state-icons.slint";
-import { Confirm, MacroRunState, MeshDialogs, Navigation, Page, MeshMeasureDialog, Printer, ScrewItem, SetupActionItem, SetupInputItem, SetupStepItem, SetupValueItem, UiSettings } from "../state.slint";
+import { Confirm, ConfirmAction, MacroRunState, MeshDialogs, Navigation, Page, MeshMeasureDialog, Printer, ScrewItem, SetupActionItem, SetupInputItem, SetupStepItem, SetupValueItem, UiSettings } from "../state.slint";
 import { Actions } from "../actions.slint";
 import { RunHeader } from "../components/run-header.slint";
 import { JumpArrow } from "../components/jump.slint";
@@ -304,7 +304,7 @@ component SetupActionButton inherits IconButton {
     enabled: root.action.enabled && root.available;
     clicked => {
         if (root.action.confirm-title != "") {
-            Confirm.ask(root.action.confirm-title, root.action.confirm-text, "setup-action", root.action.key, false);
+            Confirm.ask(root.action.confirm-title, root.action.confirm-text, ConfirmAction.setup-action, root.action.key, false);
             Confirm.confirm-text = root.action.confirm-button;
         } else {
             Actions.setup-action(root.action.key);
@@ -468,7 +468,7 @@ export component StepPanel inherits Rectangle {
                             clicked => {
                                 Confirm.ask(@tr("PID tune {}", Printer.history-title),
                                     @tr("Heats to {} °C and takes several minutes. Klipper accepts no other command meanwhile; only the emergency stop ends it early.", round(root.pid-target)),
-                                    "pid-tune", round(root.pid-target), false);
+                                    ConfirmAction.pid-tune, round(root.pid-target), false);
                                 Confirm.confirm-text = @tr("Start");
                             }
                         }

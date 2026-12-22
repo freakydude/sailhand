@@ -4,7 +4,7 @@
 
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { Actions, Confirm, Printer, Severity, UpdateDialog } from "../state.slint";
+import { Actions, Confirm, ConfirmAction, Printer, Severity, UpdateDialog } from "../state.slint";
 import { ButtonKind, IconButton, IconLabel, ScrollList } from "controls.slint";
 import { Dialog, DialogHeader } from "dialog.slint";
 import { StateIcons } from "../state-icons.slint";
@@ -146,7 +146,7 @@ export component UpdateDetailsDialog inherits Dialog {
                 kind: ButtonKind.accent;
                 text: @tr("Update");
                 enabled: !Printer.host-actions-locked;
-                clicked => { Confirm.ask(@tr("Update {}", UpdateDialog.title), UpdateDialog.versions, "upgrade", UpdateDialog.name, false); }
+                clicked => { Confirm.ask(@tr("Update {}", UpdateDialog.title), UpdateDialog.versions, ConfirmAction.upgrade, UpdateDialog.name, false); }
             }
         }
     }

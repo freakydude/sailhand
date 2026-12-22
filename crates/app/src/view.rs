@@ -181,7 +181,7 @@ pub fn pause_timer_texts(timers: &PauseTimers, now: Instant) -> PauseTimerTexts 
         deadline
             .map(|deadline| deadline.remaining(now))
             .filter(|remaining| !remaining.is_zero())
-            .map_or_else(String::new, |remaining| format::pause_countdown(remaining.as_secs_f64()))
+            .map_or_else(String::new, |remaining| format::countdown(remaining.as_secs_f64()))
     };
     PauseTimerTexts { heater_off: left(timers.heater_off), idle_timeout: left(timers.idle_timeout) }
 }

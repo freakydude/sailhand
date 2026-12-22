@@ -937,12 +937,21 @@ export global Navigation {
     }
 }
 
+// What a confirmation does after OK; `Confirm.execute` has one branch for each.
+export enum ConfirmAction {
+    none, start-print, delete-files, cancel-print, emergency-stop, run-macro, recover-toolchanger, lane-eject,
+    mmu-motors-off, mmu-check-gate, mmu-check-all-gates, mmu-reset-tool-map, afc-reset-lane, save-config,
+    setup-action, pid-tune, remove-bed-mesh, reboot-host, shutdown-host, restart-service, upgrade, upgrade-all,
+    firmware-restart, restart-klipper, log-out, trust-certificate, disable-motors, power-off, connect-network,
+    disconnect-network, forget-network, forget-printer, wifi-off, wired-off
+}
+
 // Confirmation dialog: pages set text and action, `execute` runs the action after OK.
 export global Confirm {
     in-out property <bool> open;
     in-out property <string> title;
     in-out property <string> message;
-    in-out property <string> action;
+    in-out property <ConfirmAction> action;
     in-out property <string> argument;
     in-out property <bool> danger;
     // Things the action applies to, one row each, under the message: files to delete.
@@ -952,7 +961,7 @@ export global Confirm {
     // The text of the button; "Confirm" when empty.
     in-out property <string> confirm-text;
 
-    public function ask(title: string, message: string, action: string, argument: string, danger: bool) {
+    public function ask(title: string, message: string, action: ConfirmAction, argument: string, danger: bool) {
         self.items = [];
         self.tools = [];
         self.confirm-text = "";
@@ -966,57 +975,57 @@ export global Confirm {
 
     // Recover the tool changer after an error: initialise it and restore the position.
     public function ask-recover-toolchanger() {
-        self.ask(@tr("Recover tool changer"), @tr("Initializes the tool changer and restores the position after the error."), "recover-toolchanger", "", false);
+        self.ask(@tr("Recover tool changer"), @tr("Initializes the tool changer and restores the position after the error."), ConfirmAction.recover-toolchanger, "", false);
         self.confirm-text = @tr("Recover");
     }
 
-    public function ask-for-items(title: string, message: string, items: [string], action: string, argument: string, danger: bool) {
+    public function ask-for-items(title: string, message: string, items: [string], action: ConfirmAction, argument: string, danger: bool) {
         self.ask(title, message, action, argument, danger);
         self.items = items;
     }
 
     // The question before printing the file at `path` (shown as `name`), with the tools that do not fit.
     public function ask-to-start(name: string, path: string, tools: [ToolMatchItem]) {
-        self.ask(@tr("Start print"), name, "start-print", path, false);
+        self.ask(@tr("Start print"), name, ConfirmAction.start-print, path, false);
         self.tools = tools;
         self.confirm-text = @tr("Start print");
     }
 
     public function execute() {
         self.open = false;
-        if (self.action == "start-print") { Actions.start-print(self.argument); }
-        if (self.action == "delete-files") { Actions.delete-marked-files(); }
-        if (self.action == "cancel-print") { Actions.cancel-print(); }
-        if (self.action == "emergency-stop") { Actions.emergency-stop(); }
-        if (self.action == "run-macro") { Actions.run-macro(self.argument); }
-        if (self.action == "recover-toolchanger") { Actions.initialize-toolchanger(true); }
-        if (self.action == "lane-eject") { Actions.lane-eject(self.argument.to-float()); }
-        if (self.action == "mmu-motors-off") { Actions.mmu-motors-off(); }
-        if (self.action == "mmu-check-gate") { Actions.mmu-check-gate(self.argument.to-float()); }
-        if (self.action == "mmu-check-all-gates") { Actions.mmu-check-all-gates(); }
-        if (self.action == "mmu-reset-tool-map") { Actions.mmu-reset-tool-map(); }
-        if (self.action == "afc-reset-lane") { Actions.afc-reset-lane(self.argument); }
-        if (self.action == "save-config") { Actions.save-config(); }
-        if (self.action == "setup-action") { Actions.setup-action(self.argument); }
-        if (self.action == "pid-tune") { Actions.pid-tune(Printer.history-object, self.argument.to-float()); }
-        if (self.action == "remove-bed-mesh") { Actions.remove-bed-mesh(self.argument); }
-        if (self.action == "reboot-host") { Actions.reboot-host(); }
-        if (self.action == "shutdown-host") { Actions.shutdown-host(); }
-        if (self.action == "restart-service") { Actions.restart-service(self.argument); }
-        if (self.action == "upgrade") { Actions.upgrade(self.argument); }
-        if (self.action == "upgrade-all") { Actions.upgrade-all(); }
-        if (self.action == "firmware-restart") { Actions.firmware-restart(); }
-        if (self.action == "restart-klipper") { Actions.restart-klipper(); }
-        if (self.action == "log-out") { Actions.log-out(); }
-        if (self.action == "trust-certificate") { Actions.trust-certificate(self.argument); }
-        if (self.action == "disable-motors") { Actions.disable-motors(); }
-        if (self.action == "power-off") { Actions.set-power(self.argument, false); }
-        if (self.action == "connect-network") { Network.connect-pending(); }
-        if (self.action == "disconnect-network") { Network.disconnect(); }
-        if (self.action == "forget-network") { Network.forget(self.argument); }
-        if (self.action == "forget-printer") { PrinterChoice.forget(self.argument); }
-        if (self.action == "wifi-off") { Network.set-wifi-enabled(false); }
-        if (self.action == "wired-off") { Network.set-wired(self.argument, false); }
+        if (self.action == ConfirmAction.start-print) { Actions.start-print(self.argument); }
+        if (self.action == ConfirmAction.delete-files) { Actions.delete-marked-files(); }
+        if (self.action == ConfirmAction.cancel-print) { Actions.cancel-print(); }
+        if (self.action == ConfirmAction.emergency-stop) { Actions.emergency-stop(); }
+        if (self.action == ConfirmAction.run-macro) { Actions.run-macro(self.argument); }
+        if (self.action == ConfirmAction.recover-toolchanger) { Actions.initialize-toolchanger(true); }
+        if (self.action == ConfirmAction.lane-eject) { Actions.lane-eject(self.argument.to-float()); }
+        if (self.action == ConfirmAction.mmu-motors-off) { Actions.mmu-motors-off(); }
+        if (self.action == ConfirmAction.mmu-check-gate) { Actions.mmu-check-gate(self.argument.to-float()); }
+        if (self.action == ConfirmAction.mmu-check-all-gates) { Actions.mmu-check-all-gates(); }
+        if (self.action == ConfirmAction.mmu-reset-tool-map) { Actions.mmu-reset-tool-map(); }
+        if (self.action == ConfirmAction.afc-reset-lane) { Actions.afc-reset-lane(self.argument); }
+        if (self.action == ConfirmAction.save-config) { Actions.save-config(); }
+        if (self.action == ConfirmAction.setup-action) { Actions.setup-action(self.argument); }
+        if (self.action == ConfirmAction.pid-tune) { Actions.pid-tune(Printer.history-object, self.argument.to-float()); }
+        if (self.action == ConfirmAction.remove-bed-mesh) { Actions.remove-bed-mesh(self.argument); }
+        if (self.action == ConfirmAction.reboot-host) { Actions.reboot-host(); }
+        if (self.action == ConfirmAction.shutdown-host) { Actions.shutdown-host(); }
+        if (self.action == ConfirmAction.restart-service) { Actions.restart-service(self.argument); }
+        if (self.action == ConfirmAction.upgrade) { Actions.upgrade(self.argument); }
+        if (self.action == ConfirmAction.upgrade-all) { Actions.upgrade-all(); }
+        if (self.action == ConfirmAction.firmware-restart) { Actions.firmware-restart(); }
+        if (self.action == ConfirmAction.restart-klipper) { Actions.restart-klipper(); }
+        if (self.action == ConfirmAction.log-out) { Actions.log-out(); }
+        if (self.action == ConfirmAction.trust-certificate) { Actions.trust-certificate(self.argument); }
+        if (self.action == ConfirmAction.disable-motors) { Actions.disable-motors(); }
+        if (self.action == ConfirmAction.power-off) { Actions.set-power(self.argument, false); }
+        if (self.action == ConfirmAction.connect-network) { Network.connect-pending(); }
+        if (self.action == ConfirmAction.disconnect-network) { Network.disconnect(); }
+        if (self.action == ConfirmAction.forget-network) { Network.forget(self.argument); }
+        if (self.action == ConfirmAction.forget-printer) { PrinterChoice.forget(self.argument); }
+        if (self.action == ConfirmAction.wifi-off) { Network.set-wifi-enabled(false); }
+        if (self.action == ConfirmAction.wired-off) { Network.set-wired(self.argument, false); }
     }
 }
 

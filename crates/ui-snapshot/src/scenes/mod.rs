@@ -1,7 +1,7 @@
 //! The run, split into scenes that can be chosen on the command line.
 
 use crate::session::Session;
-use sailhand::{Actions, Confirm, SpoolPicker, UpdateDialog};
+use sailhand::{Actions, Confirm, ConfirmAction, SpoolPicker, UpdateDialog};
 use sailhand_core::sources::klipper::{Activity, KlippyState};
 use sailhand_core::{Command, ConnectionState, Query};
 use slint::ComponentHandle;
@@ -241,8 +241,8 @@ fn close_dialogs(session: &mut Session) {
 const STATUS_BAR_LIGHT: (f32, f32) = (700.0, 22.0);
 
 /// Opens the confirmation dialog as a page would.
-fn ask(session: &Session, title: &str, message: &str, action: &str, argument: &str) {
-    session.window.global::<Confirm>().invoke_ask(title.into(), message.into(), action.into(), argument.into(), true);
+fn ask(session: &Session, title: &str, message: &str, action: ConfirmAction, argument: &str) {
+    session.window.global::<Confirm>().invoke_ask(title.into(), message.into(), action, argument.into(), true);
 }
 
 #[cfg(test)]

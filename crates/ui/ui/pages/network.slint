@@ -2,7 +2,7 @@
 
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { AdapterItem, AdapterStatus, Confirm, HostInterfaceItem, Network, Printer, WifiItem } from "../state.slint";
+import { AdapterItem, AdapterStatus, Confirm, ConfirmAction, HostInterfaceItem, Network, Printer, WifiItem } from "../state.slint";
 import { StateIcons } from "../state-icons.slint";
 import { Card, IconButton, ListRow, IconLabel, ScrollList, TextWithValue, ToggleRow } from "../components/controls.slint";
 import { TextEntryDialog } from "../components/entry-dialogs.slint";
@@ -70,7 +70,7 @@ component WifiRow inherits ListRow {
             clicked => {
                 Confirm.ask(@tr("Disconnect {}", root.network.ssid), Printer.is-printing
                     ? @tr("A print is running. Without Wi-Fi this printer may no longer be reachable over the network.")
-                    : @tr("This printer may no longer be reachable over the network. The network stays saved."), "disconnect-network", "", true);
+                    : @tr("This printer may no longer be reachable over the network. The network stays saved."), ConfirmAction.disconnect-network, "", true);
             }
         }
         if root.network.known: IconButton {
@@ -81,7 +81,7 @@ component WifiRow inherits ListRow {
             clicked => {
                 Confirm.ask(@tr("Remove network"), root.network.active
                     ? @tr("\"{}\" is connected; removing it disconnects this printer from the network.", root.network.ssid)
-                    : @tr("The saved password of \"{}\" is deleted.", root.network.ssid), "forget-network", root.network.ssid, true);
+                    : @tr("The saved password of \"{}\" is deleted.", root.network.ssid), ConfirmAction.forget-network, root.network.ssid, true);
             }
         }
     }
@@ -184,7 +184,7 @@ component WifiCard inherits Card {
                 if (Network.wifi-enabled) {
                     Confirm.ask(@tr("Switch off Wi-Fi"), Printer.is-printing
                         ? @tr("A print is running. Without Wi-Fi this printer may no longer be reachable over the network.")
-                        : @tr("This printer may no longer be reachable over the network."), "wifi-off", "", true);
+                        : @tr("This printer may no longer be reachable over the network."), ConfirmAction.wifi-off, "", true);
                 } else {
                     Network.set-wifi-enabled(true);
                 }
@@ -310,7 +310,7 @@ component EthernetCard inherits Card {
                 if (root.on) {
                     Confirm.ask(@tr("Disconnect {}", root.adapter.interface), Printer.is-printing
                         ? @tr("A print is running. This printer may no longer be reachable over the network.")
-                        : @tr("This printer may no longer be reachable over the network."), "wired-off", root.adapter.interface, true);
+                        : @tr("This printer may no longer be reachable over the network."), ConfirmAction.wired-off, root.adapter.interface, true);
                 } else {
                     Network.set-wired(root.adapter.interface, true);
                 }
@@ -387,7 +387,7 @@ export component WifiConnectDialogs inherits Rectangle {
         Network.pending-password = password;
         Network.pending-hidden = hidden;
         if (Printer.is-printing) {
-            Confirm.ask(@tr("Change network"), @tr("A print is running. While switching to \"{}\" this printer is briefly not reachable over the network.", ssid), "connect-network", "", true);
+            Confirm.ask(@tr("Change network"), @tr("A print is running. While switching to \"{}\" this printer is briefly not reachable over the network.", ssid), ConfirmAction.connect-network, "", true);
         } else {
             Network.connect-pending();
         }

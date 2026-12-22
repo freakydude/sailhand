@@ -14,15 +14,9 @@ pub fn duration(seconds: f64) -> String {
     duration_in(seconds, &SECOND)
 }
 
-/// Time left of the running print, on the print page and in the status bar: `45 s`, `12 min`, `2 h 07 min`,
-/// `1 d 03 h`; seconds only in the last minute (Frank, 2026-11-27).
+/// Time left of the running print, on the print page and in the status bar, and until a timer of a pause runs out:
+/// `45 s`, `12 min`, `2 h 07 min`, `1 d 03 h`; seconds only in the last minute (Frank, 2026-11-27).
 pub fn countdown(seconds: f64) -> String {
-    duration::countdown(seconds)
-}
-
-/// Time until a timer of a pause runs out (the heater goes off, the idle timeout ends), in the form of
-/// [`countdown`]: seconds only in the last minute, so the banner changes once a minute before.
-pub fn pause_countdown(seconds: f64) -> String {
     duration::countdown(seconds)
 }
 

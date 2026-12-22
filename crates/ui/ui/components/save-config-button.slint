@@ -2,7 +2,7 @@
 // so it is not tappable while one runs or is paused. The call site sets the width (and may override `horizontal`/`kind`).
 
 import { Icons } from "../icons.slint";
-import { Confirm, Printer } from "../state.slint";
+import { Confirm, ConfirmAction, Printer } from "../state.slint";
 import { ButtonKind, IconButton } from "controls.slint";
 
 export component SaveConfigButton inherits IconButton {
@@ -11,5 +11,5 @@ export component SaveConfigButton inherits IconButton {
     horizontal: true;
     kind: ButtonKind.accent;
     enabled: Printer.save-config-pending && !Printer.is-printing;
-    clicked => { Confirm.ask(@tr("Save config"), @tr("Klipper writes the configuration and restarts."), "save-config", "", false); }
+    clicked => { Confirm.ask(@tr("Save config"), @tr("Klipper writes the configuration and restarts."), ConfirmAction.save-config, "", false); }
 }

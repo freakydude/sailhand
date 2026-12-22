@@ -169,6 +169,16 @@ impl SetupView {
         self.inputs.borrow_mut().0.insert(InputKey { helper, step, target, input }, value);
     }
 
+    /// A step has a new result: what was entered for the measurement before it no longer counts.
+    pub fn result_arrived(&self, key: &ResultKey) {
+        self.inputs.borrow_mut().result_arrived(key);
+    }
+
+    /// Another printer was chosen: the numbers entered belong to the previous one, even where the names match.
+    pub fn forget(&self) {
+        *self.inputs.borrow_mut() = StepInputs::default();
+    }
+
     /// The command of the open step's action `key`, if the step has it and a print allows it now.
     pub fn action_command(
         &self,

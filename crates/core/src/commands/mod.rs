@@ -33,6 +33,20 @@ pub enum SetupEffect {
     Quiet,
 }
 
+/// What a command would do to a running print; decides when it is refused ([`Command::refusal_during_print`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PrintEffect {
+    /// Always allowed.
+    Nothing,
+    /// Refused while the print moves the machine, allowed in a pause.
+    Moves,
+    /// Refused for the whole print, pause included.
+    LosesPosition,
+    MovesAndLosesPosition,
+    /// Ends or blocks the print: refused for the whole print, pause included.
+    Interrupts,
+}
+
 /// A command triggered by a person. The UI only knows this level, not G-code or JSON-RPC.
 ///
 /// Some commands state an intent (`Jog`, `MoveTo`, `Drive`, `Level`, `ApplyPreset`, `CoolDown`, `StepHeater`, `ApplyZOffset`, `LoadFilament`,
@@ -583,6 +597,135 @@ impl Command {
         )
     }
 
+    /// What this command would do to a running print. Without a wildcard on purpose: a new command does not compile
+    /// until someone has decided this for it.
+    fn print_effect(&self) -> PrintEffect {
+        match self {
+            Self::PidCalibrate { .. }
+            | Self::SaveConfig
+            | Self::RestartKlipper
+            | Self::FirmwareRestart
+            | Self::RestartService { .. }
+            | Self::RebootHost
+            | Self::ShutdownHost
+            | Self::Upgrade { .. }
+            | Self::UpgradeAll => PrintEffect::Interrupts,
+            Self::Home { .. }
+            | Self::DisableMotors
+            | Self::Level
+            | Self::QuadGantryLevel
+            | Self::ZTiltAdjust
+            | Self::CalibrateBedMesh
+            | Self::CalculateScrewsTilt
+            | Self::AdjustBedScrews
+            | Self::CalibrateZ
+            | Self::ProbeCalibrate
+            | Self::ZEndstopCalibrate
+            | Self::CalibrateEddyDriveCurrent
+            | Self::EddyCalibrate { .. }
+            | Self::EddyDriveCurrent { .. }
+            | Self::MoveToBedCentre { .. }
+            | Self::EddyTapCalibrate { .. } => PrintEffect::MovesAndLosesPosition,
+            Self::LoadBedMesh { .. } | Self::ClearBedMesh => PrintEffect::LosesPosition,
+            Self::Jog { .. }
+            | Self::MoveTo { .. }
+            | Self::Drive { .. }
+            | Self::Move { .. }
+            | Self::Extrude { .. }
+            | Self::ExtrudeDockedHead { .. }
+            | Self::ActivateExtruder { .. }
+            | Self::LoadFilament
+            | Self::UnloadFilament
+            | Self::MmuSelectGate { .. }
+            | Self::MmuLoad
+            | Self::MmuLoadGate { .. }
+            | Self::MmuUnload
+            | Self::MmuEject { .. }
+            | Self::MmuHome
+            | Self::MmuMotorsOff
+            | Self::MmuCheckGates { .. }
+            | Self::MmuPreload { .. }
+            | Self::MmuServo { .. }
+            | Self::PickUpHead { .. }
+            | Self::RunTool { .. }
+            | Self::DropHead
+            | Self::InitializeToolchanger { .. }
+            | Self::MmuSelectBypass
+            | Self::MmuLoadBypass
+            | Self::LoadLane { .. }
+            | Self::UnloadLane { .. }
+            | Self::EjectLane { .. }
+            | Self::AfcResetLane { .. } => PrintEffect::Moves,
+            Self::StartPrint { .. }
+            | Self::DeleteFile { .. }
+            | Self::PausePrint
+            | Self::ResumePrint
+            | Self::CancelPrint
+            | Self::PauseAtLayer { .. }
+            | Self::ClearLayerPause
+            | Self::SetHeaterTarget { .. }
+            | Self::StepHeater { .. }
+            | Self::ApplyPreset { .. }
+            | Self::CoolDown
+            | Self::SetFanSpeed { .. }
+            | Self::SetLight { .. }
+            | Self::ToggleLight { .. }
+            | Self::SetLed { .. }
+            | Self::SetLedEffect { .. }
+            | Self::AdjustZOffset { .. }
+            | Self::ResetZOffset
+            | Self::ApplyZOffset
+            | Self::ApplyZOffsetToProbe
+            | Self::ApplyZOffsetToEndstop
+            | Self::ApplyZOffsetToTap
+            | Self::SetSpeedFactor { .. }
+            | Self::SetTuning { .. }
+            | Self::StepTuning { .. }
+            | Self::ResetTuning { .. }
+            | Self::SaveBedMesh { .. }
+            | Self::RemoveBedMesh { .. }
+            | Self::TestZ { .. }
+            | Self::AcceptCalibration
+            | Self::ScrewAdjusted
+            | Self::AbortCalibration
+            | Self::RunMacro { .. }
+            | Self::RunGcode { .. }
+            | Self::ExcludeObject { .. }
+            | Self::SetFilamentSensor { .. }
+            | Self::MmuRecover
+            | Self::MmuUnlock
+            | Self::MmuMapTool { .. }
+            | Self::MmuResetToolMap
+            | Self::MmuEndlessSpool { .. }
+            | Self::MmuSyncFeedback { .. }
+            | Self::SetEndlessSpoolGroup { .. }
+            | Self::AssignGateSpool { .. }
+            | Self::SetGateFilament { .. }
+            | Self::AssignLaneSpool { .. }
+            | Self::RefreshLaneSpool { .. }
+            | Self::SetLaneFilament { .. }
+            | Self::SetLaneTemperature { .. }
+            | Self::MapToolToLane { .. }
+            | Self::ResetToolMap
+            | Self::AfcResetFailure
+            | Self::AfcQuietMode { .. }
+            | Self::AfcBypass { .. }
+            | Self::SetActiveSpool { .. }
+            | Self::AssignToolSpool { .. }
+            | Self::MeasureSpool { .. }
+            | Self::EmergencyStop
+            | Self::SetPowerDevice { .. }
+            | Self::SetWledStrip { .. }
+            | Self::RefreshUpdates => PrintEffect::Nothing,
+            Self::SetupScript { effect, .. } => match effect {
+                SetupEffect::Moves => PrintEffect::MovesAndLosesPosition,
+                SetupEffect::Extrudes => PrintEffect::Moves,
+                SetupEffect::Heats => PrintEffect::Interrupts,
+                SetupEffect::Quiet => PrintEffect::Nothing,
+            },
+        }
+    }
+
     /// Why this command is refused while a print runs, if it is: the same three checks, in the same order, whether the
     /// command is carried out or a button for it is only drawn.
     pub fn refusal_during_print(&self, status: &PrinterStatus) -> Option<CommandError> {
@@ -601,101 +744,20 @@ impl Command {
     /// `cmd_SAVE_CONFIG`, `request_exit('restart')`), and `PID_CALIBRATE` switches the heater off and blocks Klipper;
     /// they are refused while one runs ([`PrinterStatus::print_running`](crate::sources::PrinterStatus::print_running)).
     pub fn interrupts_print(&self) -> bool {
-        matches!(
-            self,
-            Self::RestartKlipper
-                | Self::SaveConfig
-                | Self::FirmwareRestart
-                | Self::RestartService { .. }
-                | Self::PidCalibrate { .. }
-                | Self::SetupScript { effect: SetupEffect::Heats, .. }
-                | Self::RebootHost
-                | Self::ShutdownHost
-                | Self::Upgrade { .. }
-                | Self::UpgradeAll
-        )
+        self.print_effect() == PrintEffect::Interrupts
     }
 
     /// Changes the position or the leveling a paused print resumes from (homing, leveling, probing, another bed mesh,
     /// motors off); refused for the whole print, pause included. What a pause is for (moving away, extruding, the MMU, the heads) stays
     /// allowed.
     pub fn loses_print_position(&self) -> bool {
-        matches!(
-            self,
-            Self::Home { .. }
-                | Self::DisableMotors
-                | Self::Level
-                | Self::QuadGantryLevel
-                | Self::ZTiltAdjust
-                | Self::CalibrateZ
-                | Self::ProbeCalibrate
-                | Self::ZEndstopCalibrate
-                | Self::CalibrateEddyDriveCurrent
-                | Self::EddyCalibrate { .. }
-                | Self::EddyDriveCurrent { .. }
-                | Self::EddyTapCalibrate { .. }
-                | Self::MoveToBedCentre { .. }
-                | Self::CalibrateBedMesh
-                | Self::LoadBedMesh { .. }
-                | Self::ClearBedMesh
-                | Self::CalculateScrewsTilt
-                | Self::AdjustBedScrews
-                | Self::SetupScript { effect: SetupEffect::Moves, .. }
-        )
+        matches!(self.print_effect(), PrintEffect::LosesPosition | PrintEffect::MovesAndLosesPosition)
     }
 
     /// Moves the axes, the extruder or the MMU on its own; refused while the print moves the machine
     /// ([`PrinterStatus::print_moving`](crate::sources::PrinterStatus::print_moving)), allowed while it is paused.
     /// The Move and Filament pages are locked then, too; G-code typed in the console is up to the person.
     pub fn moves_machine(&self) -> bool {
-        matches!(
-            self,
-            Self::Home { .. }
-                | Self::Jog { .. }
-                | Self::MoveTo { .. }
-                | Self::Drive { .. }
-                | Self::Move { .. }
-                | Self::DisableMotors
-                | Self::Level
-                | Self::QuadGantryLevel
-                | Self::ZTiltAdjust
-                | Self::CalibrateZ
-                | Self::ProbeCalibrate
-                | Self::ZEndstopCalibrate
-                | Self::CalibrateEddyDriveCurrent
-                | Self::EddyCalibrate { .. }
-                | Self::EddyDriveCurrent { .. }
-                | Self::EddyTapCalibrate { .. }
-                | Self::MoveToBedCentre { .. }
-                | Self::PickUpHead { .. }
-                | Self::RunTool { .. }
-                | Self::DropHead
-                | Self::InitializeToolchanger { .. }
-                | Self::CalibrateBedMesh
-                | Self::CalculateScrewsTilt
-                | Self::AdjustBedScrews
-                | Self::SetupScript { effect: SetupEffect::Moves | SetupEffect::Extrudes, .. }
-                | Self::Extrude { .. }
-                | Self::ExtrudeDockedHead { .. }
-                | Self::ActivateExtruder { .. }
-                | Self::LoadFilament
-                | Self::UnloadFilament
-                | Self::MmuSelectGate { .. }
-                | Self::MmuLoad
-                | Self::MmuLoadGate { .. }
-                | Self::MmuUnload
-                | Self::MmuEject { .. }
-                | Self::MmuHome
-                | Self::MmuMotorsOff
-                | Self::MmuCheckGates { .. }
-                | Self::MmuPreload { .. }
-                | Self::MmuServo { .. }
-                | Self::MmuSelectBypass
-                | Self::MmuLoadBypass
-                | Self::LoadLane { .. }
-                | Self::UnloadLane { .. }
-                | Self::EjectLane { .. }
-                | Self::AfcResetLane { .. }
-        )
+        matches!(self.print_effect(), PrintEffect::Moves | PrintEffect::MovesAndLosesPosition)
     }
 }
