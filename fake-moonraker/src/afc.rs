@@ -552,7 +552,10 @@ impl Afc {
                 self.fake_calibration_fail();
                 Ok(())
             }
-            AfcCommand::LaneReset { lane } => self.lane_reset(lane.as_deref()),
+            AfcCommand::LaneReset { lane } => {
+                self.lane_reset(lane.as_deref());
+                Ok(())
+            }
             AfcCommand::UnselectTool => {
                 self.unselect_tool();
                 Ok(())
@@ -582,38 +585,38 @@ impl Afc {
         self.console.push(format!("Tool mappings reset{}", if runout_too { " and runout lanes reset" } else { "" }));
     }
 
-    /// `AFC_functions.cmd_AFC_LANE_RESET` (L3323-3438 at v1.3.0) with AFC's messages. Pulling back a lane
-    /// whose filament is not the one in the hub never clears the hub, so AFC gives up after the bowden length.
-    fn lane_reset(&mut self, lane: Option<&str>) -> Result<(), CommandError> {
-        let name =
-            lane.ok_or_else(|| CommandError::new("No lane selected to reset, please provide a lane to reset."))?;
-        let index = self.lane_index(name).ok_or_else(|| CommandError::new(format!("'{name}' is not a valid lane")))?;
+    /// `AFC_functions.cmd_AFC_LANE_RESET` (L3323-3438 at 790e74d) with AFC's messages. It closes the dialog first; a
+    /// refusal is an error line (`AFC_error(pause=False)`, `AFC_error.py` L223-241) and the command ends well.
+    fn lane_reset(&mut self, lane: Option<&str>) {
+        self.console.push("// action:prompt_end".to_owned());
+        if let Err(message) = self.pull_lane_back(lane) {
+            self.console.push(format!("!! {message}"));
+        }
+    }
+
+    /// Pulling back a lane whose filament is not the one in the hub never clears the hub, so AFC gives up after the
+    /// bowden length.
+    fn pull_lane_back(&mut self, lane: Option<&str>) -> Result<(), String> {
+        let name = lane.ok_or("No lane selected to reset, please provide a lane to reset.")?;
+        let index = self.lane_index(name).ok_or_else(|| format!("'{name}' is not a valid lane"))?;
         // A lane without hub has a stand-in hub that is always clear (`AFC_lane.py` L611-615).
         if self.lanes[index].hub == DIRECT_HUB || !self.hub_state() {
-            return Err(CommandError::new(format!("Hub is already clear while trying to reset '{name}'")));
+            return Err(format!("Hub is already clear while trying to reset '{name}'"));
         }
         if let Some(loaded) = self.current() {
             let loaded = &self.lanes[loaded].name;
-            return Err(CommandError::new(format!(
-                "Toolhead is loaded with '{loaded}', unload or check sensor before resetting lane"
-            )));
+            return Err(format!("Toolhead is loaded with '{loaded}', unload or check sensor before resetting lane"));
         }
+        self.console.push(format!("// Resetting {name} to hub"));
         if !self.lanes[index].loaded {
-            return Err(CommandError::new(format!(
-                "'{name}' failed to reset to hub, load switch became false during reset"
-            )));
+            return Err(format!("'{name}' failed to reset to hub, load switch became false during reset"));
         }
         self.lanes[index].past_hub = false;
         if self.hub_state() {
-            return Err(CommandError::new(format!("'{name}' failed to reset to hub")));
+            return Err(format!("'{name}' failed to reset to hub"));
         }
         self.lanes[index].loaded_to_hub = true;
-        // `prompt.p_end()`, then `respond_info` (`AFC_functions.py` at 790e74d, `cmd_AFC_LANE_RESET`).
-        self.console.extend([
-            "// action:prompt_end".to_owned(),
-            format!("// Resetting {name} to hub"),
-            format!("// {name} reset to hub, take necessary action"),
-        ]);
+        self.console.push(format!("// {name} reset to hub, take necessary action"));
         Ok(())
     }
 
@@ -1526,13 +1529,22 @@ mod tests {
         assert_eq!(hub(&afc), true);
 
         // Another lane cannot clear the hub that lane3 holds.
-        assert_eq!(run(&mut afc, reset("lane1")), Err("'lane1' failed to reset to hub".into()));
+        assert_eq!(refused_reset(&mut afc, Some("lane1")), "!! 'lane1' failed to reset to hub");
         run(&mut afc, reset("lane3")).unwrap();
 
         assert_eq!(hub(&afc), false);
         assert_eq!(lane(&afc, "lane3")["loaded_to_hub"], true);
         assert_eq!(lane(&afc, "lane3")["load"], true);
-        assert_eq!(run(&mut afc, reset("lane3")), Err("Hub is already clear while trying to reset 'lane3'".into()));
+        assert_eq!(refused_reset(&mut afc, Some("lane3")), "!! Hub is already clear while trying to reset 'lane3'");
+    }
+
+    /// The last line of a reset that AFC refuses: the command itself ends well and closes the dialog first.
+    fn refused_reset(afc: &mut Afc, lane: Option<&str>) -> String {
+        afc.take_console();
+        run(afc, AfcCommand::LaneReset { lane: lane.map(str::to_owned) }).unwrap();
+        let mut lines = afc.take_console();
+        assert_eq!(lines[0], "// action:prompt_end");
+        lines.pop().unwrap()
     }
 
     #[test]
@@ -1540,16 +1552,13 @@ mod tests {
         let mut afc = box_turtle();
 
         assert_eq!(
-            run(&mut afc, reset("lane1")),
-            Err("Toolhead is loaded with 'lane2', unload or check sensor before resetting lane".into())
+            refused_reset(&mut afc, Some("lane1")),
+            "!! Toolhead is loaded with 'lane2', unload or check sensor before resetting lane"
         );
-        assert_eq!(run(&mut afc, reset("lane9")), Err("'lane9' is not a valid lane".into()));
-        assert_eq!(
-            run(&mut afc, AfcCommand::LaneReset { lane: None }),
-            Err("No lane selected to reset, please provide a lane to reset.".into())
-        );
+        assert_eq!(refused_reset(&mut afc, Some("lane9")), "!! 'lane9' is not a valid lane");
+        assert_eq!(refused_reset(&mut afc, None), "!! No lane selected to reset, please provide a lane to reset.");
         let mut changer = prepped(AfcLayout::Toolchanger, true);
-        assert_eq!(run(&mut changer, reset("e0")), Err("Hub is already clear while trying to reset 'e0'".into()));
+        assert_eq!(refused_reset(&mut changer, Some("e0")), "!! Hub is already clear while trying to reset 'e0'");
     }
 
     #[test]

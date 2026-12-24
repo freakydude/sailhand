@@ -360,7 +360,7 @@ pub enum AfcCommand {
     QuietMode {
         enabled: Option<bool>,
     },
-    /// `AFC_LANE_RESET LANE= [DISTANCE=]` (`AFC_functions.py` L3323-3438 at v1.3.0); the fake does not move a distance.
+    /// `AFC_LANE_RESET LANE= [DISTANCE=]` (`AFC_functions.py` L3323-3438 at 790e74d); the fake does not move a distance.
     LaneReset {
         lane: Option<String>,
     },
