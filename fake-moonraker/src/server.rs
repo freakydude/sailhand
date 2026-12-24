@@ -110,11 +110,14 @@ async fn run_session(mut socket: WebSocket, state: AppState, connection_id: u64,
                     // both over one connection in order, Moonraker queues both in the client's one FIFO
                     // (`common.py` `queue_message`); a notification is queued before the result it preceded.
                     let mut outgoing = pending_notifications(&mut notifications, &session, &state.backend);
+                    let lines = session.take_delayed_lines();
                     match (reply, session.take_reply_delay()) {
                         (Some(reply), Some(delay)) => {
                             let delayed_tx = delayed_tx.clone();
+                            let backend = state.backend.clone();
                             tokio::spawn(async move {
                                 tokio::time::sleep(delay).await;
+                                lines.iter().for_each(|line| backend.respond(line));
                                 let _ = delayed_tx.send(reply);
                             });
                         }

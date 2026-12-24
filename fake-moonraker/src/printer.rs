@@ -335,6 +335,13 @@ impl Printer {
         lines
     }
 
+    /// What long calibrations write after their run, and how long that takes in real time.
+    pub fn take_deferred(&mut self) -> (Vec<String>, Duration) {
+        let mut deferred = self.mmu.as_mut().map(HappyHare::take_deferred).unwrap_or_default();
+        deferred.append(self.afc.as_mut().map(Afc::take_deferred).unwrap_or_default());
+        (deferred.lines, Duration::from_secs_f64(deferred.seconds / self.time_scale))
+    }
+
     /// Whether the machine has a probe (`[probe]` or `[probe_eddy_current]`), so Klipper has `Z_OFFSET_APPLY_PROBE`.
     pub fn has_probe(&self) -> bool {
         self.calibration.has_probe()
@@ -737,7 +744,14 @@ impl Printer {
 
     pub fn restart(&mut self) {
         let reactor_time = self.reactor_time;
-        *self = Self::with_profile(self.time_scale, self.profile);
+        let before = std::mem::replace(self, Self::with_profile(self.time_scale, self.profile));
+        // Happy Hare and AFC keep their calibration in files.
+        if let (Some(mmu), Some(old)) = (self.mmu.as_mut(), &before.mmu) {
+            mmu.keep_saved_values(old);
+        }
+        if let (Some(afc), Some(old)) = (self.afc.as_mut(), &before.afc) {
+            afc.keep_saved_values(old);
+        }
         self.reactor_time = reactor_time;
     }
 

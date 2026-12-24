@@ -25,14 +25,15 @@ const BUFFER_PREFIX: &str = "AFC_buffer ";
 /// Section prefixes of lanes in `configfile.settings` (lowercased like every section there).
 const LANE_SECTIONS: [&str; 2] = ["afc_stepper ", "afc_lane "];
 const HUB_SECTION: &str = "afc_hub ";
-const AFC_FIELDS: [&str; 6] = ["current_load", "current_state", "error_state", "quiet_mode", "bypass_state", "lanes"];
+const AFC_FIELDS: [&str; 7] =
+    ["current_load", "current_state", "error_state", "quiet_mode", "bypass_state", "td1_present", "lanes"];
 /// The virtual bypass switch AFC creates without a hardware `bypass` sensor (`AFC.py` L447-452, `AFC_utils.py` L42-90):
 /// a Klipper filament switch without a section of its own. With `enable_sensors_in_gui: False` its object is renamed
 /// with a leading underscore (L82-86); the G-code name stays `virtual_bypass`.
 pub const VIRTUAL_BYPASS: &str = "virtual_bypass";
 pub const VIRTUAL_BYPASS_OBJECT: &str = "filament_switch_sensor virtual_bypass";
 const HIDDEN_VIRTUAL_BYPASS_OBJECT: &str = "_filament_switch_sensor virtual_bypass";
-const LANE_FIELDS: [&str; 15] = [
+const LANE_FIELDS: [&str; 16] = [
     "unit",
     "extruder",
     "hub",
@@ -43,6 +44,7 @@ const LANE_FIELDS: [&str; 15] = [
     "material",
     "extruder_temp",
     "weight",
+    "dist_hub",
     "load",
     "prep",
     "loaded_to_hub",
@@ -51,7 +53,7 @@ const LANE_FIELDS: [&str; 15] = [
 ];
 const EXTRUDER_FIELDS: [&str; 6] =
     ["on_shuttle", "lane_loaded", "tool_start", "tool_start_status", "tool_end", "tool_end_status"];
-const HUB_FIELDS: [&str; 1] = ["state"];
+const HUB_FIELDS: [&str; 2] = ["state", "afc_bowden_length"];
 const BUFFER_FIELDS: [&str; 1] = ["state"];
 /// The hub names that stand for no hub: the lane loads straight to the toolhead (`AFC_lane.py` L63).
 const DIRECT_HUBS: [&str; 2] = ["direct", "direct_load"];
@@ -84,6 +86,28 @@ pub struct AfcStatus {
     pub buffers: Vec<AfcBuffer>,
     /// Every `AFC_extruder` the lanes name, with the sensors at the toolhead.
     pub extruders: Vec<AfcExtruder>,
+    /// What `CALIBRATE_AFC` measures for each lane, in the order of `lanes`.
+    pub calibration: Vec<LaneCalibration>,
+}
+
+/// The lengths of a lane's way that AFC calibrates (`CALIBRATE_AFC`, `AFC_functions.py` L2995 at 790e74d).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct LaneCalibration {
+    pub lane: String,
+    /// From the lane to the hub in mm (`dist_hub`); a direct lane keeps its way to the toolhead there.
+    pub lane_length: Option<f64>,
+    /// From the hub to the toolhead in mm (`afc_bowden_length` of the hub); `None` for a direct lane.
+    pub hub_length: Option<f64>,
+    /// AFC measures the lane's whole way with `BOWDEN=`: it has no hub, or the hub has `use_dist_hub`
+    /// (`AFC_lane.py` `is_direct_dist`).
+    pub direct: bool,
+    /// The lane has a `td1_device_id` (its own or its unit's) and AFC sees a TD-1 (`td1_present`).
+    pub has_td1: bool,
+    /// Calibrating the lane ejects its filament; the length is measured when it is put in again (ViViD,
+    /// `AFC_vivid.py` L374-391).
+    pub ejects: bool,
+    /// The unit has nothing to calibrate (CFS, `AFC_CFS.py` L3267-3292).
+    pub unsupported: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -212,6 +236,8 @@ pub(super) fn read_afc(store: &ObjectStore) -> Option<AfcStatus> {
         .filter_map(|name| read_lane(store, settings, &material_temps, name))
         .collect();
     let heads = read_heads(store, settings, &lanes);
+    let calibration =
+        lanes.iter().map(|lane| read_calibration(store, settings, flag(afc, "td1_present"), lane)).collect();
     let several_units = lanes.iter().any(|lane| lane.unit != lanes[0].unit);
     Some(AfcStatus {
         state: text(afc, "current_state").to_owned(),
@@ -231,6 +257,7 @@ pub(super) fn read_afc(store: &ObjectStore) -> Option<AfcStatus> {
         lanes,
         heads,
         several_units,
+        calibration,
     })
 }
 
@@ -282,6 +309,41 @@ fn read_lane(store: &ObjectStore, settings: &Value, material_temps: &[MaterialTe
         at_hub: flag(lane, "loaded_to_hub"),
         in_tool: flag(lane, "tool_loaded"),
         status: text(lane, "status").to_owned(),
+    })
+}
+
+fn read_calibration(store: &ObjectStore, settings: &Value, td1_present: bool, lane: &AfcLane) -> LaneCalibration {
+    let length = |object: Option<&Value>, field: &str| object?.get(field).and_then(Value::as_f64);
+    let object = LANE_PREFIXES.iter().find_map(|prefix| store.object(&format!("{prefix}{}", lane.name)));
+    let hub = lane.hub.as_deref();
+    let hub_object = hub.and_then(|hub| store.object(&format!("{HUB_PREFIX}{hub}")));
+    let uses_lane_length =
+        hub.and_then(|hub| section(settings, HUB_SECTION, hub)).is_some_and(|hub| flag(hub, "use_dist_hub"));
+    let unit = unit_section(settings, &lane.unit);
+    let own = LANE_SECTIONS.iter().find_map(|prefix| section(settings, prefix, &lane.name));
+    let names_td1 = [own, unit.map(|(_, unit)| unit)]
+        .into_iter()
+        .flatten()
+        .any(|section| !text(section, "td1_device_id").is_empty());
+    let is_kind = |kind: &str| unit.is_some_and(|(found, _)| found == kind);
+    LaneCalibration {
+        lane: lane.name.clone(),
+        lane_length: length(object, "dist_hub"),
+        hub_length: length(hub_object, "afc_bowden_length").filter(|_| !uses_lane_length),
+        direct: hub.is_none() || uses_lane_length,
+        has_td1: td1_present && names_td1,
+        ejects: is_kind("afc_vivid"),
+        unsupported: is_kind("afc_cfs"),
+    }
+}
+
+/// The section of a unit (`[AFC_BoxTurtle Turtle_1]`, `[AFC_vivid …]`) with its kind in lower case.
+fn unit_section<'a>(settings: &'a Value, unit: &str) -> Option<(&'a str, &'a Value)> {
+    const NO_UNITS: [&str; 5] = ["afc_stepper", "afc_lane", "afc_hub", "afc_extruder", "afc_buffer"];
+    settings.as_object()?.iter().find_map(|(name, options)| {
+        let (kind, instance) = name.split_once(' ')?;
+        (kind.starts_with("afc_") && !NO_UNITS.contains(&kind) && instance.eq_ignore_ascii_case(unit))
+            .then_some((kind, options))
     })
 }
 
@@ -537,6 +599,10 @@ pub fn reset_tool_map(command: &str) -> String {
     format!("{command} RUNOUT=no")
 }
 
+/// Measures the lengths of a lane's way (`cmd_CALIBRATE_AFC`, `AFC_functions.py` L2995 at 790e74d).
+pub const CALIBRATE: &str = "CALIBRATE_AFC";
+pub const LANE_RESET: &str = "AFC_LANE_RESET";
+
 /// Clears the error state and sets AFC idle; no resume (`RESET_FAILURE`, `AFC_error.py` L172-195).
 pub const RESET_FAILURE: &str = "RESET_FAILURE";
 
@@ -548,7 +614,7 @@ pub fn quiet_mode(enabled: bool) -> String {
 /// Pulls the filament of `lane` back until the hub is clear (`AFC_LANE_RESET`, `AFC_functions.py` L3323-3438 at
 /// v1.3.0).
 pub fn reset_lane(lane: &str) -> String {
-    format!("AFC_LANE_RESET LANE={lane}")
+    format!("{LANE_RESET} LANE={lane}")
 }
 
 /// Docks the head on the shuttle of AFC's tool changer through its `custom_unselect`, else viesturz `UNSELECT_TOOL`
@@ -682,6 +748,36 @@ mod tests {
         assert_eq!(afc.lanes[0].extruder, "extruder");
         assert!(!afc.lanes[2].filled);
         assert!(afc.heads.is_empty() && !afc.several_units);
+    }
+
+    /// A Box Turtle with a TD-1, a lane without a hub and a ViViD (`AFC_vivid.py` L374-391).
+    #[test]
+    fn the_calibrated_lengths_come_from_lane_and_hub() {
+        let lane = |unit: &str, hub: &str, length: f64| json!({ "unit": unit, "hub": hub, "extruder": "extruder", "dist_hub": length });
+        let store = store(json!({
+            "AFC": { "td1_present": true, "lanes": ["lane1", "lane2", "lane3"] },
+            "AFC_stepper lane1": lane("Turtle_1", "Turtle_1", 80.0),
+            "AFC_stepper lane2": lane("Turtle_1", "direct", 1500.0),
+            "AFC_lane lane3": lane("Vivid_1", "Vivid_1", 60.0),
+            "AFC_hub Turtle_1": { "state": false, "afc_bowden_length": 1200.0 },
+            "configfile": { "settings": {
+                "afc_boxturtle turtle_1": { "hub": "Turtle_1" },
+                "afc_vivid vivid_1": {},
+                "afc_hub turtle_1": { "use_dist_hub": false },
+                "afc_stepper lane1": { "td1_device_id": "E6625877" },
+                "afc_stepper lane2": {},
+                "afc_lane lane3": {}
+            } },
+        }));
+
+        let calibration = read_afc(&store).unwrap().calibration;
+
+        let first = &calibration[0];
+        assert_eq!((first.lane_length, first.hub_length), (Some(80.0), Some(1200.0)));
+        assert!(first.has_td1 && !first.direct && !first.ejects);
+        assert_eq!((calibration[1].lane_length, calibration[1].hub_length), (Some(1500.0), None));
+        assert!(calibration[1].direct && !calibration[1].has_td1);
+        assert!(calibration[2].ejects && !calibration[2].unsupported);
     }
 
     /// The virtual bypass is there under either object name and reports `bypass_state`; a section of its own (a

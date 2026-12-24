@@ -16,6 +16,7 @@ impl Printer {
         self.add_sensors(&mut objects);
         self.add_toolchanger_status(&mut objects);
         self.add_afc_status(&mut objects);
+        self.add_mmu_variables(&mut objects);
         if let Some(retraction) = self.retraction {
             objects.insert("firmware_retraction".to_owned(), retraction_json(retraction));
         }
@@ -87,6 +88,15 @@ impl Printer {
     }
 
     /// Temperature and filament sensors beside the heaters.
+    /// Happy Hare's calibration in `save_variables`, beside what a tool changer saves there.
+    fn add_mmu_variables(&self, objects: &mut Map<String, Value>) {
+        let Some(mmu) = &self.mmu else { return };
+        let object = objects.entry("save_variables").or_insert_with(|| json!({ "variables": {} }));
+        if let Some(variables) = object.get_mut("variables").and_then(Value::as_object_mut) {
+            variables.extend(mmu.saved_variables());
+        }
+    }
+
     fn add_sensors(&self, objects: &mut Map<String, Value>) {
         if let Some(chamber) = self.chamber {
             objects.insert("heater_generic chamber".to_owned(), chamber.to_json());

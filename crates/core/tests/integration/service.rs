@@ -4,7 +4,7 @@ use crate::common::{self, WAIT_LIMIT};
 use fake_moonraker::access::{AccessConfig, HostCheck};
 use fake_moonraker::machine::{MachineProfile, SpoolmanMode as FakeSpoolmanMode};
 use futures_util::{SinkExt, StreamExt};
-use sailhand_core::commands::CommandError;
+use sailhand_core::commands::{CommandError, SetupEffect};
 use sailhand_core::credentials::Credential;
 use sailhand_core::domain::active_spool::{ActiveSpoolMismatch, active_spool_mismatch};
 use sailhand_core::domain::filament::{self, FilamentHandling};
@@ -357,6 +357,28 @@ async fn macro_run_responses(channels: &mut ServiceChannels) -> (Vec<String>, Op
             _ => {}
         }
     }
+}
+
+/// Klipper reports no change of `save_variables` that Happy Hare made in place: the new value comes by query.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_calibrated_gear_reaches_the_snapshot_without_a_notification() {
+    let endpoint = start_fake_with(MachineProfile::happy_hare(4)).await;
+    let (service, mut channels) = start_service(endpoint, CredentialStore::in_memory());
+    wait_for(&mut channels, ready).await;
+    service.send(Command::MmuHome);
+    service.send(Command::MmuSelectGate { gate: 0 });
+    let gear = |snapshot: &Snapshot| {
+        let mmu = snapshot.status.happy_hare()?;
+        mmu.calibration.first()?.gear_of(usize::try_from(mmu.gate).ok()?)
+    };
+    let before = gear(&wait_for(&mut channels, |snapshot| gear(snapshot).is_some()).await).unwrap();
+
+    let script = "MMU_CALIBRATE_GEAR LENGTH=100 MEASURED=98".to_owned();
+    service.send(Command::SetupScript { script, effect: SetupEffect::Extrudes });
+
+    let set = wait_for(&mut channels, |snapshot| gear(snapshot).is_some_and(|gear| gear != before)).await;
+    let expected = before * 0.98;
+    assert!((gear(&set).unwrap() - expected).abs() < 0.001, "{:?} instead of {expected}", gear(&set));
 }
 
 #[tokio::test(flavor = "multi_thread")]

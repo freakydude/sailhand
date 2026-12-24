@@ -12,6 +12,8 @@ use serde_json::{Map, Value, json};
 
 /// `AFC.spoolman` is the server URL of Moonraker's `[spoolman]` section (`AFC.py` L409, `AFC_utils.py` L444-454). The
 /// fake has no such option; this is Spoolman's default port on the machine itself.
+mod calibration;
+
 const SPOOLMAN_SERVER: &str = "http://127.0.0.1:7912";
 
 /// `AFCLaneState` (`AFC_lane.py` L65-76) as far as the fake reaches the values.
@@ -285,6 +287,12 @@ pub struct Afc {
     active_spool_events: Vec<Option<u32>>,
     /// Console lines of the last commands (AFC's log errors), which the session sends.
     console: Vec<String>,
+    /// `afc_bowden_length` and `afc_unload_bowden_length` of the hub.
+    bowden_length: f64,
+    unload_bowden_length: f64,
+    /// The next `CALIBRATE_AFC` fails (`FAKE_AFC_CALIBRATION_FAIL`).
+    calibration_fails: bool,
+    deferred: crate::deferred::Deferred,
 }
 
 impl Afc {
@@ -370,6 +378,10 @@ impl Afc {
             spoolman,
             active_spool_events: Vec::new(),
             console: Vec::new(),
+            bowden_length: HUB_BOWDEN_LENGTH,
+            unload_bowden_length: HUB_BOWDEN_LENGTH,
+            calibration_fails: false,
+            deferred: Default::default(),
         }
     }
 
@@ -530,6 +542,16 @@ impl Afc {
                 self.quiet_mode = enabled.unwrap_or(self.quiet_mode);
                 Ok(())
             }
+            AfcCommand::Calibrate(request) => self.calibrate(&request),
+            AfcCommand::HappyPrinting { step } => {
+                self.happy_printing(step.as_deref());
+                Ok(())
+            }
+            AfcCommand::CalibrationMenu => Ok(()),
+            AfcCommand::FakeCalibrationFail => {
+                self.fake_calibration_fail();
+                Ok(())
+            }
             AfcCommand::LaneReset { lane } => self.lane_reset(lane.as_deref()),
             AfcCommand::UnselectTool => {
                 self.unselect_tool();
@@ -586,6 +608,12 @@ impl Afc {
             return Err(CommandError::new(format!("'{name}' failed to reset to hub")));
         }
         self.lanes[index].loaded_to_hub = true;
+        // `prompt.p_end()`, then `respond_info` (`AFC_functions.py` at 790e74d, `cmd_AFC_LANE_RESET`).
+        self.console.extend([
+            "// action:prompt_end".to_owned(),
+            format!("// Resetting {name} to hub"),
+            format!("// {name} reset to hub, take necessary action"),
+        ]);
         Ok(())
     }
 
@@ -975,7 +1003,7 @@ impl Afc {
             "current_toolchange": 0,
             "number_of_toolchanges": 0,
             "spoolman": self.spoolman.then_some(SPOOLMAN_SERVER),
-            "td1_present": false,
+            "td1_present": self.has_td1(),
             "lane_data_enabled": false,
             "error_state": self.error,
             "bypass_state": self.virtual_bypass,
@@ -1092,7 +1120,7 @@ impl Afc {
             "cut_servo_clip_angle": 180.0,
             "cut_servo_prep_angle": 80.0,
             "lanes": self.lane_names(),
-            "afc_bowden_length": HUB_BOWDEN_LENGTH,
+            "afc_bowden_length": self.bowden_length,
         })
     }
 
@@ -1135,23 +1163,24 @@ impl Afc {
             json!({ "hub": BOX_TURTLE_UNIT, "extruder": "extruder", "buffer": BUFFER_NAME }),
         ));
         for lane in &self.lanes {
-            sections.push((
-                format!("afc_stepper {}", lane.name),
-                json!({
-                    "unit": format!("{BOX_TURTLE_UNIT}:{}", lane.index),
-                    "dist_hub": lane.dist_hub,
-                    "prep": format!("^!{BOX_TURTLE_UNIT}:TRG{}", lane.index),
-                    "load": format!("^{BOX_TURTLE_UNIT}:EXT{}", lane.index),
-                }),
-            ));
+            let mut options = json!({
+                "unit": format!("{BOX_TURTLE_UNIT}:{}", lane.index),
+                "dist_hub": lane.dist_hub,
+                "prep": format!("^!{BOX_TURTLE_UNIT}:TRG{}", lane.index),
+                "load": format!("^{BOX_TURTLE_UNIT}:EXT{}", lane.index),
+            });
+            if lane.name == calibration::TD1_LANE {
+                options["td1_device_id"] = json!(calibration::TD1_DEVICE_ID);
+            }
+            sections.push((format!("afc_stepper {}", lane.name), options));
         }
         sections.push((
             format!("afc_hub {}", BOX_TURTLE_UNIT.to_lowercase()),
             // `templates/AFC_Turtle_1.cfg` L123.
             json!({
                 "switch_pin": format!("^{BOX_TURTLE_UNIT}:HUB"),
-                "afc_bowden_length": HUB_BOWDEN_LENGTH,
-                "move_dis": 75.0,
+                "afc_bowden_length": self.bowden_length,
+                "move_dis": calibration::HUB_MOVE_DIS,
                 "cut": false,
             }),
         ));

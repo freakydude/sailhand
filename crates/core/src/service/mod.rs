@@ -111,6 +111,8 @@ pub enum Query {
     Spoolman,
     /// The most recently used spools of Spoolman, for the picker.
     SpoolList,
+    /// What Happy Hare saved of its calibration, which no subscription reports; goes into the next snapshot.
+    ChangerCalibration,
 }
 
 #[derive(Debug, Clone, PartialEq)]

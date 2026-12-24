@@ -1,5 +1,6 @@
 //! Subscription of a connection to printer objects (`printer.objects.subscribe`).
 
+use crate::happy_hare::only_calibration_differs;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 
@@ -42,7 +43,12 @@ impl Subscription {
             let previous = self.last_sent.get(name).and_then(Value::as_object);
             let differing: Map<String, Value> = fields
                 .iter()
-                .filter(|(field, value)| previous.and_then(|old| old.get(field.as_str())) != Some(*value))
+                .filter(|(field, value)| match previous.and_then(|old| old.get(field.as_str())) {
+                    Some(old) if name == "save_variables" && *field == "variables" => {
+                        !only_calibration_differs(old, value)
+                    }
+                    old => old != Some(*value),
+                })
                 .map(|(field, value)| (field.clone(), value.clone()))
                 .collect();
             if !differing.is_empty() {

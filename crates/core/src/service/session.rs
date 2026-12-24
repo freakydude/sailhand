@@ -19,6 +19,7 @@ use crate::moonraker::{
     CallError, CertificateFingerprint, Connection, ConnectionState, Endpoint, Notification, Tls, UntrustedCertificate,
 };
 use crate::sources::compat;
+use crate::sources::happy_hare;
 use crate::sources::happy_hare::PauseTimers;
 use crate::sources::klipper::command_status;
 use crate::sources::klipper::{FanWatch, HeightWatch, JobWatch, KlippyState, PendingMoves, PendingTargets, PrintState};
@@ -498,6 +499,7 @@ impl<'a> Session<'a> {
                     Some(Request::Connect(_)) => {}
                     Some(Request::Reconnect) => return SessionEnd::SwitchTo(self.endpoint.clone()),
                     Some(Request::Command(command)) => self.execute(command),
+                    Some(Request::Query(Query::ChangerCalibration)) => self.refresh_changer_calibration().await,
                     Some(Request::Query(query)) => self.answer(query),
                     Some(Request::LogIn { .. }) => log::debug!("login ignored: Moonraker already answers"),
                     Some(Request::LogOut) => return self.log_out().await,
@@ -544,11 +546,33 @@ impl<'a> Session<'a> {
         }
         if let Some(query) = answer.status_query.take() {
             match self.connection.call("printer.objects.query", Some(query)).await {
-                Ok(result) => answer.status = Some(command_status::answered_status(&result)),
+                Ok(result) => {
+                    let status = command_status::answered_status(&result);
+                    self.store_saved_values(&status);
+                    answer.status = Some(status);
+                }
                 Err(error) => log::warn!("status after a setup script: query failed: {error}"),
             }
         }
         self.outputs.event(answer.into_event());
+    }
+
+    /// Asks for the values Happy Hare saved, if the printer has them.
+    async fn refresh_changer_calibration(&mut self) {
+        if !self.klippy_ready || self.store.object("mmu").is_none() {
+            return;
+        }
+        match self.connection.call("printer.objects.query", Some(happy_hare::saved_values_query())).await {
+            Ok(result) => self.store_saved_values(&command_status::answered_status(&result)),
+            Err(error) => log::warn!("saved calibration of the filament changer: query failed: {error}"),
+        }
+    }
+
+    fn store_saved_values(&mut self, status: &Value) {
+        if let Some(saved) = happy_hare::saved_values_of(status) {
+            self.store.merge(&saved);
+            self.publish();
+        }
     }
 
     /// Moonraker wants a login: answers the requests until one succeeds (`None`), or says how the session ends.

@@ -3,8 +3,26 @@
 //! rule here is self-contained with its source and tests, and is removed again (function plus its entry in
 //! [`RULES`]) once the project offers the same directly.
 
+use crate::domain::macro_runs::MacroRuns;
 use crate::sources::PrinterStatus;
 use crate::sources::moonraker_server::prompt::Prompt;
+
+pub use afc::hub_reset;
+
+/// Whose command opened a prompt. Decided once when it arrives: afterwards the run it belongs to is over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PromptOrigin {
+    /// Another client, a macro, or not known (read from the history).
+    #[default]
+    Elsewhere,
+    /// A calibration this display started and shows itself.
+    OwnCalibration,
+}
+
+/// The origin of a prompt that just arrived.
+pub fn origin(prompt: &Prompt, runs: &MacroRuns) -> PromptOrigin {
+    if afc::belongs_to_run(prompt, runs) { PromptOrigin::OwnCalibration } else { PromptOrigin::Elsewhere }
+}
 
 /// What becomes of a prompt.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,13 +48,13 @@ impl Coverage {
 }
 
 /// A rule for one project's prompt: `None` if the prompt is not its own.
-type Rule = fn(&Prompt, &PrinterStatus) -> Option<Coverage>;
+type Rule = fn(&Prompt, &PrinterStatus, PromptOrigin) -> Option<Coverage>;
 
-const RULES: &[Rule] = &[happy_hare::pause_notice];
+const RULES: &[Rule] = &[happy_hare::pause_notice, afc::own_calibration];
 
 /// Whether the prompt is shown as a dialog or covered by Sailhand's own view.
-pub fn coverage(prompt: &Prompt, status: &PrinterStatus) -> Coverage {
-    RULES.iter().find_map(|rule| rule(prompt, status)).unwrap_or(Coverage::Show)
+pub fn coverage(prompt: &Prompt, status: &PrinterStatus, origin: PromptOrigin) -> Coverage {
+    RULES.iter().find_map(|rule| rule(prompt, status, origin)).unwrap_or(Coverage::Show)
 }
 
 mod happy_hare {
@@ -49,7 +67,7 @@ mod happy_hare {
     //! `MMU_ERROR_DIALOG BUTTONS=` before them. Sailhand shows the reason and hint in the pause banner (from
     //! `reason_for_pause`/`pause_hint`), Resume and Cancel on the print page and Unlock in the MMU strip.
 
-    use super::Coverage;
+    use super::{Coverage, PromptOrigin};
     use crate::sources::PrinterStatus;
     use crate::sources::moonraker_server::prompt::{Prompt, PromptItem};
 
@@ -61,7 +79,7 @@ mod happy_hare {
     const FIX_PREFIX: &str = "Fix:";
 
     /// Hidden while only the standard buttons are in it; the lines not stated by the reason go to the banner.
-    pub(super) fn pause_notice(prompt: &Prompt, status: &PrinterStatus) -> Option<Coverage> {
+    pub(super) fn pause_notice(prompt: &Prompt, status: &PrinterStatus, _: PromptOrigin) -> Option<Coverage> {
         let mmu = status.happy_hare()?;
         if prompt.title != TITLE {
             return None;
@@ -101,6 +119,73 @@ mod happy_hare {
     /// Letters and digits only, lower case: Happy Hare flattens whitespace and adds full stops for the dialog.
     fn normalized(text: &str) -> String {
         text.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+    }
+}
+
+mod afc {
+    //! The dialogs at the end of `CALIBRATE_AFC` (`AFC_functions.py` `_afc_cali_comp` L1186-1210, `_afc_cali_fail`
+    //! L1214-1250 at 790e74d): "AFC Calibration" or "TD-1 Calibration" asks for more calibrations, "… Failed" names the
+    //! lane and may offer `AFC_LANE_RESET`. AFC's menu to choose a unit is titled "AFC Calibration" too, so the buttons
+    //! decide as well. The setup helper shows the result, the error and the reset itself.
+
+    use super::{Coverage, PromptOrigin};
+    use crate::domain::macro_runs::MacroRuns;
+    use crate::domain::setup::changer::{HubReset, parameter};
+    use crate::sources::PrinterStatus;
+    use crate::sources::afc::{CALIBRATE, LANE_RESET};
+    use crate::sources::moonraker_server::prompt::{Prompt, PromptButton, PromptItem};
+
+    const COMPLETED_TITLES: [&str; 2] = ["AFC Calibration", "TD-1 Calibration"];
+    const FAILED_TITLES: [&str; 3] =
+        ["AFC Calibration Failed", "AFC Bowden Calibration Failed", "TD-1 Calibration Failed"];
+    /// The answer "No" to more calibrations; only the completed dialog has it.
+    const DONE_GCODE: &str = "AFC_HAPPY_P";
+    /// `LANE=all`: every lane of the unit.
+    const ALL_LANES: &str = "all";
+
+    pub(super) fn own_calibration(prompt: &Prompt, _: &PrinterStatus, origin: PromptOrigin) -> Option<Coverage> {
+        (origin == PromptOrigin::OwnCalibration && ends_calibration(prompt))
+            .then(|| Coverage::Hide { carry: Vec::new() })
+    }
+
+    /// Whether the prompt ends the calibration this display is running. The lane must fit too: our command may still
+    /// wait in Klipper's queue behind one from another client.
+    pub(super) fn belongs_to_run(prompt: &Prompt, runs: &MacroRuns) -> bool {
+        let Some(run) = runs.last(CALIBRATE).filter(|run| run.is_running()) else { return false };
+        let lane = ["LANE", "BOWDEN", "TD1"].iter().find_map(|name| parameter(&run.script, name));
+        ends_calibration(prompt) && lane.is_some_and(|lane| lane == ALL_LANES || names_lane(prompt, lane))
+    }
+
+    fn ends_calibration(prompt: &Prompt) -> bool {
+        let title = prompt.title.trim();
+        let completed = COMPLETED_TITLES.contains(&title) && buttons(prompt).any(|button| calls(button, DONE_GCODE));
+        completed || FAILED_TITLES.contains(&title)
+    }
+
+    fn names_lane(prompt: &Prompt, lane: &str) -> bool {
+        let is_name = |c: char| c.is_alphanumeric() || c == '_' || c == '-';
+        prompt.items.iter().any(|item| match item {
+            PromptItem::Text(text) => text.split(|c| !is_name(c)).any(|word| word == lane),
+            PromptItem::Buttons(_) => false,
+        })
+    }
+
+    /// The reset a failed calibration offers, as AFC wrote it.
+    pub fn hub_reset(prompt: &Prompt) -> Option<HubReset> {
+        let button = buttons(prompt).find(|button| calls(button, LANE_RESET))?;
+        Some(HubReset { lane: parameter(&button.gcode, "LANE")?.to_owned(), script: button.gcode.clone() })
+    }
+
+    fn calls(button: &PromptButton, command: &str) -> bool {
+        button.gcode.split_whitespace().next() == Some(command)
+    }
+
+    fn buttons(prompt: &Prompt) -> impl Iterator<Item = &PromptButton> {
+        let body = prompt.items.iter().flat_map(|item| match item {
+            PromptItem::Buttons(buttons) => buttons.as_slice(),
+            PromptItem::Text(_) => &[],
+        });
+        body.chain(&prompt.footer)
     }
 }
 
@@ -150,7 +235,7 @@ mod tests {
             "Fix: UNLOCK to restore heating, then reload gate 1",
         ]);
 
-        let coverage = coverage(&prompt, &status_with_happy_hare());
+        let coverage = coverage(&prompt, &status_with_happy_hare(), PromptOrigin::Elsewhere);
 
         assert_eq!(coverage, Coverage::Hide { carry: vec!["Check the spool holder".into()] });
     }
@@ -162,14 +247,20 @@ mod tests {
             "After fixing, press RESUME to continue printing (UNLOCK restores the nozzle temperature first)",
         ]);
 
-        assert_eq!(coverage(&prompt, &status_with_happy_hare()), Coverage::Hide { carry: vec![] });
+        assert_eq!(
+            coverage(&prompt, &status_with_happy_hare(), PromptOrigin::Elsewhere),
+            Coverage::Hide { carry: vec![] }
+        );
     }
 
     #[test]
     fn a_new_reason_after_a_repeated_error_is_carried() {
         let prompt = notice(&["Print is still paused", "Gate 2 is empty."]);
 
-        assert_eq!(coverage(&prompt, &status_with_happy_hare()).carried(), ["Gate 2 is empty."]);
+        assert_eq!(
+            coverage(&prompt, &status_with_happy_hare(), PromptOrigin::Elsewhere).carried(),
+            ["Gate 2 is empty."]
+        );
     }
 
     #[test]
@@ -177,14 +268,14 @@ mod tests {
         let mut prompt = notice(&["Runout at gate 1"]);
         prompt.footer.insert(0, button("Purge", "PURGE_TOOL", PromptStyle::Secondary));
 
-        assert_eq!(coverage(&prompt, &status_with_happy_hare()), Coverage::Show);
+        assert_eq!(coverage(&prompt, &status_with_happy_hare(), PromptOrigin::Elsewhere), Coverage::Show);
     }
 
     #[test]
     fn without_happy_hare_the_notice_is_shown() {
         let prompt = notice(&["Runout at gate 1"]);
 
-        assert_eq!(coverage(&prompt, &PrinterStatus::default()), Coverage::Show);
+        assert_eq!(coverage(&prompt, &PrinterStatus::default(), PromptOrigin::Elsewhere), Coverage::Show);
     }
 
     #[test]
@@ -192,6 +283,82 @@ mod tests {
         let mut prompt = notice(&["Runout at gate 1"]);
         prompt.title = "Filament change".into();
 
-        assert_eq!(coverage(&prompt, &status_with_happy_hare()), Coverage::Show);
+        assert_eq!(coverage(&prompt, &status_with_happy_hare(), PromptOrigin::Elsewhere), Coverage::Show);
+    }
+
+    const CANCEL: &str = "RESPOND TYPE=command MSG=action:prompt_end";
+
+    fn running(script: &str) -> MacroRuns {
+        let mut runs = MacroRuns::default();
+        runs.start(1, script, 0.0);
+        runs
+    }
+
+    /// `_afc_cali_comp` (`AFC_functions.py` L1186-1210 at 790e74d).
+    fn completed(lane: &str) -> Prompt {
+        Prompt {
+            title: "AFC Calibration".into(),
+            items: vec![
+                PromptItem::Text(format!("Calibration was completed for {lane}.")),
+                PromptItem::Text("Would you like to do more calibrations?".into()),
+                PromptItem::Buttons(vec![
+                    button("Yes", "AFC_Calibration", PromptStyle::Primary),
+                    button("No", "AFC_HAPPY_P STEP='AFC Calibration'", PromptStyle::Info),
+                ]),
+            ],
+            footer: vec![button("Cancel", CANCEL, PromptStyle::Info)],
+        }
+    }
+
+    /// `_afc_cali_fail` (`AFC_functions.py` L1214-1250 at 790e74d).
+    fn failed(lane: &str) -> Prompt {
+        let reset = format!("AFC_LANE_RESET LANE={lane} DISTANCE=50");
+        Prompt {
+            title: "AFC Bowden Calibration Failed".into(),
+            items: vec![
+                PromptItem::Text(format!("AFC Bowden Calibration Failed for {lane}. First: reset lane")),
+                PromptItem::Buttons(vec![button("Reset lane", &reset, PromptStyle::Primary)]),
+            ],
+            footer: vec![button("Cancel", CANCEL, PromptStyle::Info)],
+        }
+    }
+
+    #[test]
+    fn the_end_of_an_own_calibration_is_hidden() {
+        let runs = running("CALIBRATE_AFC BOWDEN=lane1");
+        for prompt in [completed("lane1"), failed("lane1")] {
+            let origin = origin(&prompt, &runs);
+            assert_eq!(origin, PromptOrigin::OwnCalibration);
+            assert!(matches!(coverage(&prompt, &PrinterStatus::default(), origin), Coverage::Hide { .. }));
+        }
+        assert_eq!(
+            origin(&completed("lane7"), &running("CALIBRATE_AFC LANE=all UNIT=T")),
+            PromptOrigin::OwnCalibration
+        );
+    }
+
+    #[test]
+    fn a_calibration_from_elsewhere_keeps_its_dialog() {
+        assert_eq!(origin(&completed("lane1"), &MacroRuns::default()), PromptOrigin::Elsewhere);
+        let other_lane = running("CALIBRATE_AFC LANE=lane1");
+        assert_eq!(origin(&completed("lane10"), &other_lane), PromptOrigin::Elsewhere, "another lane's calibration");
+        let mut over = running("CALIBRATE_AFC LANE=lane1");
+        over.finish(1, None, 1.0, None);
+        assert_eq!(origin(&completed("lane1"), &over), PromptOrigin::Elsewhere);
+        assert_eq!(coverage(&completed("lane1"), &PrinterStatus::default(), PromptOrigin::Elsewhere), Coverage::Show);
+    }
+
+    #[test]
+    fn the_menu_with_the_same_title_is_shown() {
+        let mut menu = completed("lane1");
+        menu.items[2] = PromptItem::Buttons(vec![button("T", "UNIT_CALIBRATION UNIT=T", PromptStyle::Primary)]);
+        assert_eq!(origin(&menu, &running("CALIBRATE_AFC LANE=lane1")), PromptOrigin::Elsewhere);
+    }
+
+    #[test]
+    fn a_failure_hands_on_the_reset_it_offers() {
+        let reset = hub_reset(&failed("lane2")).unwrap();
+        assert_eq!((reset.lane.as_str(), reset.script.as_str()), ("lane2", "AFC_LANE_RESET LANE=lane2 DISTANCE=50"));
+        assert_eq!(hub_reset(&completed("lane2")), None);
     }
 }
