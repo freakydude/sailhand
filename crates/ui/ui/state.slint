@@ -10,7 +10,8 @@ export { Actions } from "actions.slint";
 
 
 export global Printer {
-    // Connection: connection = connecting | connected | disconnected | login-required | untrusted-certificate; klippy-state as in Moonraker.
+    // Connection: connection = connecting | connected | disconnected | login-required | untrusted-certificate |
+    // address-refused (Moonraker answers, but not under this address); klippy-state as in Moonraker.
     in property <string> connection: "connecting";
     out property <bool> is-connected: self.connection == "connected";
     in property <string> klippy-state: "disconnected";
@@ -23,6 +24,8 @@ export global Printer {
     // or neither (Moonraker trusts this machine).
     in property <string> login-user;
     in property <bool> api-key;
+    // Why Moonraker does not trust this machine, in its own words, while a login is asked for; empty if it does not say.
+    in property <string> login-reason;
     // Moonraker's reason for refusing the last login; empty once a login is no longer asked for.
     in property <string> login-error;
     // The certificate Moonraker presents while `connection` is untrusted-certificate: the full fingerprint (the argument

@@ -34,6 +34,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tokio::sync::{Semaphore, mpsc};
+use tokio_tungstenite::tungstenite;
 
 pub(super) async fn run(
     mut endpoint: Endpoint,
@@ -73,6 +74,12 @@ pub(super) async fn run(
                 log::warn!("{} presented an untrusted certificate ({})", endpoint.display(), certificate.fingerprint);
                 SessionEnd::Untrusted(certificate)
             }
+            Err(OpenError::AddressRefused) => {
+                report_once(&mut reported_failure, "address refused".to_owned(), |_| {
+                    log::warn!("Moonraker refuses the address {} (allowed_hosts)", endpoint.display());
+                });
+                SessionEnd::AddressRefused
+            }
             Err(OpenError::Failed(failure)) => {
                 report_once(&mut reported_failure, failure, |failure| {
                     log::info!("cannot connect to {}: {failure}", endpoint.websocket_url());
@@ -85,6 +92,10 @@ pub(super) async fn run(
             SessionEnd::SwitchTo(next) => Retry::SwitchTo(next),
             SessionEnd::ConnectionLost => {
                 publish_connection(&outputs, &endpoint, ConnectionState::Disconnected);
+                wait_for_retry(retry_delay.take(), &mut requests, &outputs, &endpoint, &credentials).await
+            }
+            SessionEnd::AddressRefused => {
+                publish_connection(&outputs, &endpoint, ConnectionState::AddressRefused);
                 wait_for_retry(retry_delay.take(), &mut requests, &outputs, &endpoint, &credentials).await
             }
             SessionEnd::Untrusted(certificate) => {
@@ -137,6 +148,9 @@ struct Opened {
 enum OpenError {
     /// Neither the system nor the user trusts the certificate of this `https://` address.
     Untrusted(UntrustedCertificate),
+    /// The upgrade to a WebSocket got a 403: `allowed_hosts` does not list the host of this address
+    /// (`authorization.py`, `authenticate_request`).
+    AddressRefused,
     Failed(String),
 }
 
@@ -151,6 +165,9 @@ async fn open(
         Ok((connection, notifications)) => {
             let trusted_certificate = tls.trusted().filter(|_| endpoint.is_secure());
             Ok((Opened { connection, http, trusted_certificate }, notifications))
+        }
+        Err(tungstenite::Error::Http(response)) if response.status() == tungstenite::http::StatusCode::FORBIDDEN => {
+            Err(OpenError::AddressRefused)
         }
         Err(error) => {
             Err(tls.take_rejected().map_or_else(|| OpenError::Failed(error.to_string()), OpenError::Untrusted))
@@ -262,13 +279,19 @@ fn identity() -> Value {
     })
 }
 
+pub(crate) enum Introduction {
+    Done(Access),
+    /// Moonraker refused the stored access and then the connection itself; a new one may still be trusted.
+    Reopen,
+}
+
 /// Introduces this display on a fresh connection with the stored access of the address, and says what access it got.
 /// A stored login presents a fresh token; a stored access Moonraker refuses is dropped for this connection.
 pub(crate) async fn introduce(
     connection: &Connection,
     credentials: &CredentialStore,
     endpoint: &Endpoint,
-) -> Result<Access, AccessError> {
+) -> Result<Introduction, AccessError> {
     let (access, credential) = match credentials.credential(endpoint) {
         None => (Access::Open, None),
         Some(Credential::ApiKey { api_key }) => (Access::ApiKey, Some(("api_key", api_key))),
@@ -291,15 +314,26 @@ pub(crate) async fn introduce(
     };
     let presented = credential.as_ref().map(|(field, value)| (*field, value.as_str()));
     match access::identify(connection, identity(), presented).await {
-        Ok(()) => Ok(access),
+        Ok(()) => Ok(Introduction::Done(access)),
         // A wrong key is refused even where Moonraker would trust this machine.
         Err(AccessError::Refused(message)) if presented.is_some() => {
             log::warn!("Moonraker refused the stored access of this display: {message}");
-            access::identify(connection, identity(), None).await?;
-            Ok(Access::Open)
+            match access::identify(connection, identity(), None).await {
+                Ok(()) => Ok(Introduction::Done(Access::Open)),
+                // Moonraker 0.11.0 takes the trust from a connection that showed a wrong key (`common.py`,
+                // `authenticate`).
+                Err(AccessError::Refused(_)) => Ok(Introduction::Reopen),
+                Err(error) => Err(error),
+            }
         }
         Err(error) => Err(error),
     }
+}
+
+/// Introduces this display on the new connection after [`Introduction::Reopen`], without the stored access.
+pub(crate) async fn introduce_without_access(connection: &Connection) -> Result<Access, AccessError> {
+    access::identify(connection, identity(), None).await?;
+    Ok(Access::Open)
 }
 
 pub(super) struct Session<'a> {
@@ -412,8 +446,20 @@ impl<'a> Session<'a> {
             report_once(reported, error, |error| log::warn!("Moonraker handshake failed: {error}"));
             SessionEnd::ConnectionLost
         };
-        match self.introduce().await {
-            Ok(()) => {}
+        let introduced = match introduce(&self.connection, self.credentials, &self.endpoint).await {
+            Ok(Introduction::Done(access)) => Ok(access),
+            Ok(Introduction::Reopen) => {
+                let Ok((opened, new_notifications)) = open(&self.endpoint, self.credentials).await else {
+                    return handshake_failed(reported_failure, "cannot connect again without the access".to_owned());
+                };
+                self.connection = opened.connection;
+                notifications = new_notifications;
+                introduce_without_access(&self.connection).await
+            }
+            Err(error) => Err(error),
+        };
+        match introduced {
+            Ok(access) => self.access = access,
             Err(AccessError::Refused(message)) => {
                 log::info!("Moonraker wants a login: {message}");
                 if let Some(end) = self.wait_for_login(&mut notifications, requests).await {
@@ -507,13 +553,6 @@ impl<'a> Session<'a> {
         self.outputs.event(answer.into_event());
     }
 
-    /// Identifies with Moonraker, with the stored credential of this address if there is one. Refused means
-    /// Moonraker wants a login.
-    async fn introduce(&mut self) -> Result<(), AccessError> {
-        self.access = introduce(&self.connection, self.credentials, &self.endpoint).await?;
-        Ok(())
-    }
-
     /// Moonraker wants a login: answers the requests until one succeeds (`None`), or says how the session ends.
     async fn wait_for_login(
         &mut self,
@@ -521,8 +560,18 @@ impl<'a> Session<'a> {
         requests: &mut mpsc::UnboundedReceiver<Request>,
     ) -> Option<SessionEnd> {
         publish_connection(self.outputs, &self.endpoint, ConnectionState::LoginRequired);
+        let reason = access::refusal_reason(self.http.clone(), self.endpoint.clone());
+        tokio::pin!(reason);
+        let mut reason_pending = true;
         loop {
             tokio::select! {
+                reason = &mut reason, if reason_pending => {
+                    reason_pending = false;
+                    if let Some(reason) = reason {
+                        log::info!("Moonraker does not trust this display: {reason}");
+                        self.outputs.snapshot.send_modify(|snapshot| snapshot.login_reason = Some(reason));
+                    }
+                }
                 // An unauthorized connection gets no notifications; this only notices its end.
                 notification = notifications.recv() => if notification.is_none() {
                     return Some(SessionEnd::ConnectionLost);
@@ -880,6 +929,7 @@ impl<'a> Session<'a> {
             untrusted_certificate: None,
             trusted_certificate: self.trusted_certificate,
             access: self.access.clone(),
+            login_reason: None,
             tree,
             status,
             sources: self.sources.clone(),

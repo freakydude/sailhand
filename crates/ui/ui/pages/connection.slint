@@ -42,6 +42,7 @@ export component ConnectionPage inherits Rectangle {
                 overflow: elide;
                 text: root.login-required ? @tr("Moonraker wants a login")
                     : root.untrusted ? (root.changed ? @tr("Certificate has changed") : @tr("Certificate not trusted"))
+                    : Printer.connection == "address-refused" ? @tr("Moonraker refuses this address")
                     : !root.connected
                     ? (Printer.connection == "connecting" ? @tr("Connecting to Moonraker …") : @tr("Moonraker not reachable"))
                     : Printer.klippy-state == "startup" ? @tr("Klipper is starting …")
@@ -88,6 +89,13 @@ export component ConnectionPage inherits Rectangle {
                 text: @tr("Trusted before: {}", Printer.certificate-before);
                 color: Theme.muted;
                 font-size: Theme.font-small;
+                wrap: word-wrap;
+            }
+            if root.login-required && Printer.login-reason != "": Text {
+                overflow: elide;
+                text: Printer.login-reason;
+                color: Theme.muted;
+                font-size: Theme.font-normal;
                 wrap: word-wrap;
             }
             if root.login-required && Printer.login-error != "": Text {

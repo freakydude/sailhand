@@ -2,7 +2,7 @@
 //!
 //! Like Moonraker (`components/authorization.py`, `common.py`): a refusal over the WebSocket has the code -32602,
 //! login and refresh work without authorization, a logout ends every login of the user, a one-time token for HTTP
-//! is valid for five seconds. Not simulated: the expiry of access and refresh tokens, trusted clients,
+//! is valid for five seconds and one `Host`. Not simulated: the expiry of access and refresh tokens, trusted clients,
 //! `force_logins`, several users and LDAP.
 
 use serde_json::{Value, json};
@@ -24,6 +24,22 @@ pub struct AccessConfig {
     pub api_key: String,
     /// The client is in `trusted_clients`: it needs no login, but a token or key it shows must still be valid.
     pub trusted: bool,
+    /// Like Moonraker 0.11.0 (`common.py`, `authenticate`): a wrong token or key also takes the trust from the
+    /// connection that showed it. Before and after that release the trust stays.
+    pub revokes_trust: bool,
+    pub hosts: HostCheck,
+}
+
+/// Which `Host` headers Moonraker accepts (`authorization.py` after 0.11.0). Simplified: names without port, no
+/// patterns.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum HostCheck {
+    #[default]
+    Any,
+    /// The default check (`_check_host_authorized`): under another name a trusted client is not trusted.
+    Trusted(Vec<String>),
+    /// The option `allowed_hosts` (`authenticate_request`): every request under another name gets a 403.
+    Strict(Vec<String>),
 }
 
 impl AccessConfig {
@@ -36,11 +52,21 @@ impl AccessConfig {
             password: password.to_owned(),
             api_key: Self::API_KEY.to_owned(),
             trusted: false,
+            revokes_trust: false,
+            hosts: HostCheck::Any,
         }
     }
 
     pub fn trusting(self) -> Self {
         Self { trusted: true, ..self }
+    }
+
+    pub fn revoking_trust(self) -> Self {
+        Self { revokes_trust: true, ..self }
+    }
+
+    pub fn checking_hosts(self, hosts: HostCheck) -> Self {
+        Self { hosts, ..self }
     }
 }
 
@@ -58,7 +84,8 @@ struct Tokens {
     logouts: u64,
     access: HashSet<String>,
     refresh: HashSet<String>,
-    oneshot: HashMap<String, Instant>,
+    /// With the `Host` of the connection that asked for the token (`_check_oneshot_token` compares it).
+    oneshot: HashMap<String, (String, Instant)>,
 }
 
 impl Tokens {
@@ -78,18 +105,40 @@ impl Access {
         self.config.is_some()
     }
 
-    /// Only an authorized connection gets answers.
-    pub fn required(&self) -> bool {
-        self.config.as_ref().is_some_and(|config| !config.trusted)
+    /// A client that names Moonraker by this `Host` header needs no token or key.
+    pub fn trusts(&self, host: &str) -> bool {
+        self.config.as_ref().is_none_or(|config| {
+            config.trusted
+                && match &config.hosts {
+                    HostCheck::Trusted(names) => names.iter().any(|name| name == host_name(host)),
+                    HostCheck::Any | HostCheck::Strict(_) => true,
+                }
+        })
     }
 
-    /// `access.info`: the fake trusts nobody once it wants a login.
-    pub fn info(&self) -> Value {
+    /// The client itself is trusted, whatever name it uses.
+    pub fn trusted_client(&self) -> bool {
+        self.config.as_ref().is_none_or(|config| config.trusted)
+    }
+
+    /// Requests with this `Host` header get a 403.
+    pub fn forbids(&self, host: &str) -> bool {
+        match self.config.as_ref().map(|config| &config.hosts) {
+            Some(HostCheck::Strict(names)) => !names.iter().any(|name| name == host_name(host)),
+            _ => false,
+        }
+    }
+
+    pub fn revokes_trust(&self) -> bool {
+        self.config.as_ref().is_some_and(|config| config.revokes_trust)
+    }
+
+    pub fn info(&self, trusted: bool) -> Value {
         json!({
             "default_source": "moonraker",
             "available_sources": ["moonraker"],
-            "login_required": self.required(),
-            "trusted": !self.required(),
+            "login_required": !trusted,
+            "trusted": trusted,
         })
     }
 
@@ -146,24 +195,32 @@ impl Access {
         self.config.as_ref().is_some_and(|config| config.api_key == api_key)
     }
 
-    pub fn oneshot_token(&self) -> String {
+    pub fn oneshot_token(&self, host: &str) -> String {
         let mut tokens = self.lock();
         let token = tokens.issue("ONESHOT");
-        tokens.oneshot.insert(token.clone(), Instant::now());
+        tokens.oneshot.insert(token.clone(), (host.to_owned(), Instant::now()));
         token
     }
 
-    /// An HTTP request may pass with a fresh one-time token (used up by it) or the API key.
-    pub fn allows_download(&self, oneshot_token: Option<&str>, api_key: Option<&str>) -> bool {
-        if !self.required() || api_key.is_some_and(|key| self.accepts_api_key(key)) {
+    /// An HTTP request may pass with a fresh one-time token for the same `Host` (used up by it) or the API key.
+    pub fn allows_download(&self, host: &str, oneshot_token: Option<&str>, api_key: Option<&str>) -> bool {
+        if self.trusts(host) || api_key.is_some_and(|key| self.accepts_api_key(key)) {
             return true;
         }
         let issued = oneshot_token.and_then(|token| self.lock().oneshot.remove(token));
-        issued.is_some_and(|issued| issued.elapsed() < ONESHOT_TIMEOUT)
+        issued.is_some_and(|(issued_for, issued)| issued_for == host && issued.elapsed() < ONESHOT_TIMEOUT)
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Tokens> {
         self.tokens.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+/// The `Host` header without its port.
+fn host_name(host: &str) -> &str {
+    match host.rsplit_once(':') {
+        Some((name, port)) if port.bytes().all(|byte| byte.is_ascii_digit()) => name,
+        _ => host,
     }
 }
 
@@ -208,12 +265,14 @@ mod tests {
     #[test]
     fn a_oneshot_token_opens_one_download() {
         let access = access();
-        let token = access.oneshot_token();
+        let token = access.oneshot_token("pi:7125");
 
-        assert!(!access.allows_download(None, None));
-        assert!(access.allows_download(Some(&token), None));
-        assert!(!access.allows_download(Some(&token), None));
-        assert!(access.allows_download(None, Some(AccessConfig::API_KEY)));
-        assert!(Access::default().allows_download(None, None));
+        assert!(!access.allows_download("pi:7125", None, None));
+        assert!(access.allows_download("pi:7125", Some(&token), None));
+        assert!(!access.allows_download("pi:7125", Some(&token), None));
+        let token = access.oneshot_token("pi:7125");
+        assert!(!access.allows_download("Pi:7125", Some(&token), None), "issued for another Host");
+        assert!(access.allows_download("pi:7125", None, Some(AccessConfig::API_KEY)));
+        assert!(Access::default().allows_download("pi:7125", None, None));
     }
 }

@@ -146,9 +146,13 @@ history, and the job Klipper lost in a shutdown or restart, which the print page
    `access.refresh_jwt` with the stored refresh token. Refused (Moonraker's 401 arrives as RPC code -32602) means
    state `login-required`: the session stays open, commands fail, and `PrinterService::log_in` calls `access.login`
    on the same connection, which authorizes it; only the refresh token is stored. A key that Moonraker refuses where it
-   trusts the machine anyway is dropped for that connection. An authorized connection asks `server.info` every 30 s,
+   trusts the machine anyway is dropped for that connection; if Moonraker then refuses the connection itself (0.11.0
+   takes its trust away), a new one is opened without the key. While a login is asked for, one HTTP request fetches
+   Moonraker's reason, which the WebSocket does not tell. A 403 while connecting (`allowed_hosts`) is the state
+   `address-refused`, tried again like a lost connection. An authorized connection asks `server.info` every 30 s,
    because Moonraker sends nothing to a connection whose user logged out elsewhere, not even the logout. Thumbnails
-   over HTTP get a one-time token (`access.oneshot_token`, `?token=`). The credentials stay in
+   over HTTP get a one-time token (`access.oneshot_token`, `?token=`), valid only for the same `Host` header, so `Endpoint` writes the host for
+   both alike. The credentials stay in
    `~/.config/sailhand/credentials.json` (mode 0600) also when the settings lie in `printer_data/config`, which
    Moonraker serves and which is often backed up to git.
 8. Network: `NetworkService` (own task, `NetworkCommand` in, `NetworkState`/`NetworkNotice` out) uses the backend

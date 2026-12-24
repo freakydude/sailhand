@@ -3,7 +3,7 @@
 use crate::access::AccessConfig;
 use crate::backend::Backend;
 use crate::machine::MachineProfile;
-use crate::session::Session;
+use crate::session::{self, Session};
 use crate::tls::{TlsIdentity, TlsListener};
 use axum::Router;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
@@ -11,6 +11,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use serde_json::json;
 use std::collections::HashMap;
 use std::io;
 use std::sync::Arc;
@@ -68,6 +69,7 @@ pub async fn serve(listener: TcpListener, config: ServerConfig) -> io::Result<()
 fn router(state: AppState) -> Router {
     Router::new()
         .route("/websocket", get(websocket))
+        .route("/server/info", get(server_info))
         .route("/server/files/gcodes/{*path}", get(thumbnail))
         .with_state(state)
 }
@@ -83,13 +85,17 @@ async fn simulate(backend: Arc<Backend>) {
     }
 }
 
-async fn websocket(upgrade: WebSocketUpgrade, State(state): State<AppState>) -> Response {
+async fn websocket(headers: HeaderMap, upgrade: WebSocketUpgrade, State(state): State<AppState>) -> Response {
+    let host = host(&headers).to_owned();
+    if state.backend.access().forbids(&host) {
+        return refused(StatusCode::FORBIDDEN, "Host is forbidden");
+    }
     let connection_id = state.next_connection_id.fetch_add(1, Ordering::Relaxed);
-    upgrade.on_upgrade(move |socket| run_session(socket, state, connection_id))
+    upgrade.on_upgrade(move |socket| run_session(socket, state, connection_id, host))
 }
 
-async fn run_session(mut socket: WebSocket, state: AppState, connection_id: u64) {
-    let mut session = Session::new(connection_id);
+async fn run_session(mut socket: WebSocket, state: AppState, connection_id: u64, host: String) {
+    let mut session = Session::new(connection_id).with_host(&host);
     let mut status_ticker = tokio::time::interval(state.status_interval);
     let mut notifications = state.backend.notifications();
     // Replies that wait for a dwell; the session keeps answering other requests meanwhile.
@@ -156,6 +162,35 @@ fn pending_notifications(
     }
 }
 
+fn host(headers: &HeaderMap) -> &str {
+    headers.get(header::HOST).and_then(|value| value.to_str().ok()).unwrap_or_default()
+}
+
+/// A refusal over HTTP as Moonraker writes it (`application.py`, `write_error`): the message is only the name of the
+/// status, the reason stands at the end of the traceback (Tornado's `HTTPError.__str__`).
+fn refused(status: StatusCode, reason: &str) -> Response {
+    let name = status.canonical_reason().unwrap_or_default();
+    let code = status.as_u16();
+    let traceback =
+        format!("Traceback (most recent call last):\ntornado.web.HTTPError: HTTP {code}: {name} ({reason})\n");
+    let body = json!({ "error": { "code": code, "message": name, "traceback": traceback } });
+    (status, [(header::CONTENT_TYPE, "application/json; charset=UTF-8")], body.to_string()).into_response()
+}
+
+async fn server_info(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let access = state.backend.access();
+    let host = host(&headers);
+    if access.forbids(host) {
+        return refused(StatusCode::FORBIDDEN, "Host is forbidden");
+    }
+    if !access.trusts(host) {
+        let reason = if access.trusted_client() { "Unauthorized Host domain" } else { "Unauthorized" };
+        return refused(StatusCode::UNAUTHORIZED, reason);
+    }
+    let body = json!({ "result": session::server_info(&state.backend) });
+    ([(header::CONTENT_TYPE, "application/json; charset=UTF-8")], body.to_string()).into_response()
+}
+
 /// A fake that wants a login serves files only for a one-time token (`?token=`) or the API key (`X-Api-Key`).
 async fn thumbnail(
     State(state): State<AppState>,
@@ -164,7 +199,7 @@ async fn thumbnail(
     headers: HeaderMap,
 ) -> Response {
     let api_key = headers.get("X-Api-Key").and_then(|value| value.to_str().ok());
-    if !state.backend.access().allows_download(query.get("token").map(String::as_str), api_key) {
+    if !state.backend.access().allows_download(host(&headers), query.get("token").map(String::as_str), api_key) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let path = state.backend.names().path_to_short(&path);

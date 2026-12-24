@@ -11,7 +11,7 @@ mod session;
 mod trail;
 
 pub use flow_record::FlowRecording;
-pub(crate) use session::introduce;
+pub(crate) use session::{Introduction, introduce, introduce_without_access};
 
 use crate::commands::{Command, CommandError};
 use crate::credentials::CredentialStore;
@@ -80,6 +80,9 @@ pub struct Snapshot {
     /// suffice or the address is `http://`.
     pub trusted_certificate: Option<CertificateFingerprint>,
     pub access: Access,
+    /// While the connection is [`ConnectionState::LoginRequired`]: why Moonraker does not trust this display, in its
+    /// own words; none if it says no more than "Unauthorized".
+    pub login_reason: Option<String>,
     pub status: PrinterStatus,
     /// The machine from carriage to lane, built from `status` with every update.
     pub tree: MachineTree,
@@ -328,6 +331,8 @@ enum SessionEnd {
     ConnectionLost,
     /// Only before a session: the TLS handshake refused the certificate.
     Untrusted(UntrustedCertificate),
+    /// Only before a session: Moonraker does not answer under this address.
+    AddressRefused,
     SwitchTo(Endpoint),
     Shutdown,
 }

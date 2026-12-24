@@ -364,6 +364,7 @@ impl Presenter {
             Access::Open | Access::ApiKey => SharedString::new(),
         });
         printer.set_api_key(snapshot.access == Access::ApiKey);
+        printer.set_login_reason(snapshot.login_reason.as_deref().unwrap_or_default().into());
         if snapshot.connection != ConnectionState::LoginRequired {
             printer.set_login_error(SharedString::new());
         }
