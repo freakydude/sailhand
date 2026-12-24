@@ -128,7 +128,7 @@ pub fn remaining_print_seconds(job: &PrintJob, expected: Option<f64>) -> Option<
     let (progress, elapsed) = (job.progress, job.print_duration);
     let remaining_share = 1.0 - progress.clamp(0.0, 1.0);
     let Some(expected) = expected else {
-        return (progress > 0.0 && elapsed > 0.0).then(|| elapsed * remaining_share / progress);
+        return (progress > 0.0 && elapsed > 0.0).then_some(elapsed * remaining_share / progress);
     };
     if progress <= 0.0 {
         return Some(expected);
