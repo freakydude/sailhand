@@ -320,9 +320,7 @@ pub(crate) async fn introduce(
             log::warn!("Moonraker refused the stored access of this display: {message}");
             match access::identify(connection, identity(), None).await {
                 Ok(()) => Ok(Introduction::Done(Access::Open)),
-                // Moonraker 0.11.0 takes the trust from a connection that showed a wrong key (`common.py`,
-                // `authenticate`).
-                Err(AccessError::Refused(_)) => Ok(Introduction::Reopen),
+                Err(error) if compat::moonraker::wrong_key_may_have_cost_the_trust(&error) => Ok(Introduction::Reopen),
                 Err(error) => Err(error),
             }
         }

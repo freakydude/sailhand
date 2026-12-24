@@ -3,6 +3,7 @@
 use crate::common::{self, WAIT_LIMIT};
 use fake_moonraker::access::{AccessConfig, HostCheck};
 use fake_moonraker::machine::{MachineProfile, SpoolmanMode as FakeSpoolmanMode};
+use futures_util::{SinkExt, StreamExt};
 use sailhand_core::commands::CommandError;
 use sailhand_core::credentials::Credential;
 use sailhand_core::domain::active_spool::{ActiveSpoolMismatch, active_spool_mismatch};
@@ -24,9 +25,11 @@ use sailhand_core::{
     Access, Command, ConnectionState, CredentialStore, Endpoint, Event, PrinterService, Query, ServiceChannels,
     Snapshot,
 };
+use serde_json::{Value, json};
 use std::time::Duration;
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 use tokio::time::timeout;
+use tokio_tungstenite::tungstenite::Message;
 
 async fn start_fake() -> Endpoint {
     start_fake_with(MachineProfile::voron()).await
@@ -1072,10 +1075,43 @@ async fn a_one_time_token_counts_for_an_address_in_capitals() {
     next_event(&mut channels, |event| matches!(event, Event::Thumbnail { .. })).await;
 }
 
+async fn refuse_every_request(stream: TcpStream) {
+    let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+    while let Some(Ok(message)) = socket.next().await {
+        let Ok(text) = message.to_text() else { continue };
+        let Ok(request) = serde_json::from_str::<Value>(text) else { continue };
+        let refusal = json!({
+            "jsonrpc": "2.0", "id": request["id"], "error": { "code": -32602, "message": "Unauthorized" },
+        });
+        if socket.send(Message::text(refusal.to_string())).await.is_err() {
+            return;
+        }
+    }
+}
+
+/// An address in front of the fake: the first connection refuses every request, like one that Moonraker 0.11.0 took the
+/// trust from (`sources/compat/moonraker.rs`); the later ones reach the fake.
+async fn refuse_the_first_connection(fake: &Endpoint) -> Endpoint {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let fake = fake.socket_address();
+    tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        tokio::spawn(refuse_every_request(stream));
+        loop {
+            let (mut display, _) = listener.accept().await.unwrap();
+            let mut moonraker = TcpStream::connect(&fake).await.unwrap();
+            tokio::spawn(async move { tokio::io::copy_bidirectional(&mut display, &mut moonraker).await });
+        }
+    });
+    Endpoint::parse(&address.to_string()).unwrap()
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_wrong_key_does_not_lock_out_a_trusted_display_whose_connection_lost_the_trust() {
-    let access = AccessConfig::new("test", "secret").trusting().revoking_trust();
-    let endpoint = common::start_fake(MachineProfile::voron(), Some(access)).await;
+    let access = AccessConfig::new("test", "secret").trusting();
+    let fake = common::start_fake(MachineProfile::voron(), Some(access)).await;
+    let endpoint = refuse_the_first_connection(&fake).await;
     let wrong = Credential::ApiKey { api_key: "guess".to_owned() };
     let (_dir, credentials) = temporary_credentials();
     credentials.store(&endpoint, Some(wrong.clone())).unwrap();

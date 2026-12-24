@@ -24,9 +24,6 @@ pub struct AccessConfig {
     pub api_key: String,
     /// The client is in `trusted_clients`: it needs no login, but a token or key it shows must still be valid.
     pub trusted: bool,
-    /// Like Moonraker 0.11.0 (`common.py`, `authenticate`): a wrong token or key also takes the trust from the
-    /// connection that showed it. Before and after that release the trust stays.
-    pub revokes_trust: bool,
     pub hosts: HostCheck,
 }
 
@@ -52,17 +49,12 @@ impl AccessConfig {
             password: password.to_owned(),
             api_key: Self::API_KEY.to_owned(),
             trusted: false,
-            revokes_trust: false,
             hosts: HostCheck::Any,
         }
     }
 
     pub fn trusting(self) -> Self {
         Self { trusted: true, ..self }
-    }
-
-    pub fn revoking_trust(self) -> Self {
-        Self { revokes_trust: true, ..self }
     }
 
     pub fn checking_hosts(self, hosts: HostCheck) -> Self {
@@ -127,10 +119,6 @@ impl Access {
             Some(HostCheck::Strict(names)) => !names.iter().any(|name| name == host_name(host)),
             _ => false,
         }
-    }
-
-    pub fn revokes_trust(&self) -> bool {
-        self.config.as_ref().is_some_and(|config| config.revokes_trust)
     }
 
     pub fn info(&self, trusted: bool) -> Value {

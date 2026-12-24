@@ -71,7 +71,7 @@ Sources: `klipper/` (Klipper's own objects, one module per kind: `job`, `motion`
 history, power, update manager, temperature and console stores, host information, WLED strips), `happy_hare/`,
 `afc.rs`, `toolchanger.rs`, `tool_macros.rs` (the macros `T<n>` with `spool_id` and `active`), `spoolman.rs`,
 `led_effect.rs`, `mainsail_config.rs` (layer pause macros) and `macro_conventions.rs` (`LOAD_FILAMENT`,
-`UNLOAD_FILAMENT`). `compat/` holds what older versions of Happy Hare and AFC need: only there are versions compared or
+`UNLOAD_FILAMENT`). `compat/` holds what older versions of Happy Hare, AFC and Moonraker need: only there are versions compared or
 variants of a field told apart, everything else knows the newest form. `Sources` (`sources/mod.rs`) holds what was detected, each optional source as `Option` or an empty
 list, its variety as data (gates, sensors, LEDs). `PrinterStatus` is the state of all printer objects, Klipper's and
 those of its plugins. Happy Hare counts only while it is enabled and at least version 4.1
@@ -146,8 +146,8 @@ history, and the job Klipper lost in a shutdown or restart, which the print page
    `access.refresh_jwt` with the stored refresh token. Refused (Moonraker's 401 arrives as RPC code -32602) means
    state `login-required`: the session stays open, commands fail, and `PrinterService::log_in` calls `access.login`
    on the same connection, which authorizes it; only the refresh token is stored. A key that Moonraker refuses where it
-   trusts the machine anyway is dropped for that connection; if Moonraker then refuses the connection itself (0.11.0
-   takes its trust away), a new one is opened without the key. While a login is asked for, one HTTP request fetches
+   trusts the machine anyway is dropped for that connection; if Moonraker then refuses the connection itself
+   (`sources/compat/moonraker.rs`), a new one is opened without the key. While a login is asked for, one HTTP request fetches
    Moonraker's reason, which the WebSocket does not tell. A 403 while connecting (`allowed_hosts`) is the state
    `address-refused`, tried again like a lost connection. An authorized connection asks `server.info` every 30 s,
    because Moonraker sends nothing to a connection whose user logged out elsewhere, not even the logout. Thumbnails

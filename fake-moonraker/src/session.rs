@@ -48,8 +48,6 @@ pub struct Session {
     authorization: Authorization,
     /// The `Host` header the connection was opened with.
     host: String,
-    /// This connection lost the trust its client has (see [`access::AccessConfig::revokes_trust`]).
-    trust_revoked: bool,
 }
 
 /// What a connection showed; it only matters while the fake wants a login.
@@ -71,7 +69,6 @@ impl Session {
             reply_delay: None,
             authorization: Authorization::Missing,
             host: String::new(),
-            trust_revoked: false,
         }
     }
 
@@ -91,7 +88,7 @@ impl Session {
     }
 
     fn trusted(&self, backend: &Backend) -> bool {
-        !self.trust_revoked && backend.access().trusts(&self.host)
+        backend.access().trusts(&self.host)
     }
 
     /// Like Moonraker: a token or key must be valid even where none is needed, and without one the connection must
@@ -101,13 +98,11 @@ impl Session {
         if access.enabled() {
             if let Some(token) = params.get("access_token").and_then(Value::as_str) {
                 if !access.accepts_token(token) {
-                    self.trust_revoked |= access.revokes_trust();
                     return Err(RpcError::new(access::REFUSED, "Failed to decode JWT: unknown token"));
                 }
                 self.authorization = Authorization::Login { logouts: access.logouts() };
             } else if let Some(api_key) = params.get("api_key").and_then(Value::as_str) {
                 if !access.accepts_api_key(api_key) {
-                    self.trust_revoked |= access.revokes_trust();
                     return Err(RpcError::new(access::REFUSED, "Invalid API Key"));
                 }
                 self.authorization = Authorization::ApiKey;
