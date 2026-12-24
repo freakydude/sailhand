@@ -3,6 +3,7 @@
 //! Field names and value ranges follow Happy Hare 4.1 (`mmu_sync_feedback.py`, `mmu_sensor_manager.py`) and were
 //! checked against a real single-gate machine with a proportional sync-feedback buffer and no encoder.
 
+mod calibration;
 pub mod commands;
 mod gates;
 mod pause_timers;
@@ -10,6 +11,10 @@ mod sensors;
 mod spoolman_mode;
 mod sync_feedback;
 
+pub use calibration::{
+    GateValues, UnitCalibration, query_after_calibration, saved_values_of, saved_values_query, selected_gate,
+    values_of_gate,
+};
 pub use gates::{BYPASS, BypassFilament, GateAvailability, LoadedFilament, MmuGate};
 pub use pause_timers::PauseTimers;
 pub use sensors::{MmuSensor, PathSensor, is_shown_by_mmu};
@@ -60,6 +65,8 @@ impl ServoPosition {
 const ACTION_IDLE: &str = "Idle";
 /// Happy Hare's `filament_pos` when it does not know (`FILAMENT_POS_UNKNOWN` in `mmu_constants.py`).
 const FILAMENT_POS_UNKNOWN: i32 = -1;
+/// Parked in the gate (`FILAMENT_POS_UNLOADED`).
+const FILAMENT_POS_UNLOADED: i32 = 0;
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct MmuStatus {
     /// `mmu_machine.happy_hare_version`, for example `4.1.0`; empty when not reported.
@@ -103,6 +110,8 @@ pub struct MmuStatus {
     /// The units of a multi-unit machine (`mmu_machine.unit_<n>`), in order; empty when Happy Hare does not report
     /// them (before version 4), in which case all gates form one unit.
     pub units: Vec<MmuUnit>,
+    /// What each unit has calibrated; empty before Happy Hare 4.
+    pub calibration: Vec<UnitCalibration>,
     /// Gate of each tool (`ttg_map`).
     pub tool_to_gate: Vec<usize>,
     /// EndlessSpool is on (`endless_spool_enabled`); the groups are in [`MmuGate::endless_spool_group`].
@@ -153,6 +162,12 @@ impl MmuStatus {
         owner.or_else(|| {
             (compat::standalone_bypass_uses_first_unit(&self.version) && !self.units.is_empty()).then_some(0)
         })
+    }
+
+    /// Filament has left the gate, where Happy Hare refuses commands that need it parked (`check_if_loaded`,
+    /// `mmu_base_command.py` L359-363).
+    pub fn is_filament_loaded(&self) -> bool {
+        ![FILAMENT_POS_UNLOADED, FILAMENT_POS_UNKNOWN].contains(&self.filament_pos)
     }
 
     /// Happy Hare unloads loaded filament before it checks another gate (and loads it again afterwards outside a
@@ -265,6 +280,10 @@ impl MmuStatus {
 pub(super) fn subscribe(subscription: &mut Subscription) {
     subscription.add("mmu", None);
     subscription.add("mmu_machine", None);
+    // The first values only: see `calibration` why no change of them is ever reported.
+    if subscription.has("mmu") {
+        subscription.add("save_variables", Some(&["variables"]));
+    }
 }
 
 /// `None` without Happy Hare (no `mmu` object).
@@ -317,6 +336,7 @@ pub(super) fn read_mmu(store: &ObjectStore) -> Option<MmuStatus> {
             .map(ServoPosition::parse),
         gates: read_gates(mmu, num_gates, &tool_to_gate),
         bypass_filament: read_bypass_filament(mmu, gate),
+        calibration: calibration::read_calibration(machine, settings, store.object("save_variables"), &units),
         units,
         tool_to_gate,
         endless_spool: flag(mmu, "endless_spool_enabled"),

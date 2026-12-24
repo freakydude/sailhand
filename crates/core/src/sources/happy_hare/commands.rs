@@ -9,6 +9,15 @@ pub const UNLOCK: &str = "MMU_UNLOCK";
 /// Turns off the motors and servos of the MMU so it can be moved by hand; the selector loses its home.
 pub const MOTORS_OFF: &str = "MMU_MOTORS_OFF";
 
+/// Moves the filament of the selected gate, by default with the gear alone (`mmu_test_move.py`).
+pub const TEST_MOVE: &str = "MMU_TEST_MOVE";
+/// The calibration commands (`mmu_calibration_commands.py`); all but `MMU_CALIBRATE_GATE GATE=` act on the selected
+/// gate.
+pub const CALIBRATE_GEAR: &str = "MMU_CALIBRATE_GEAR";
+pub const CALIBRATE_ENCODER: &str = "MMU_CALIBRATE_ENCODER";
+pub const CALIBRATE_GATE: &str = "MMU_CALIBRATE_GATE";
+pub const CALIBRATE_BOWDEN: &str = "MMU_CALIBRATE_BOWDEN";
+
 /// Gates a command acts on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Gates {

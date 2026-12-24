@@ -1,6 +1,7 @@
 //! The Setup tab of the Routines page for the helpers without a bed: the extruder's rotation distance and the input
 //! shaper, and the hardware check, probe, load cell, bed tilt and endstop phase helpers. Their results come from the console, so each scene waits for the step's result line in the list.
 
+use super::setup_changer::changer;
 use crate::session::Session;
 use sailhand::{Actions, MacroRunState, Printer};
 use sailhand_core::Command;
@@ -50,7 +51,7 @@ pub(super) fn setup(session: &mut Session) -> Result<(), String> {
     if klipper.calibration.endstop_phase {
         endstop_phase(session)?;
     }
-    Ok(())
+    changer(session)
 }
 
 fn home(session: &mut Session) -> Result<(), String> {
@@ -154,25 +155,28 @@ fn endstop_phase(session: &mut Session) -> Result<(), String> {
 
 /// Heat, extrude 100 mm, enter the rest to the mark, set the new value; the heater is switched off at the end.
 fn extruder(session: &mut Session) -> Result<(), String> {
-    session.open_setup("extruder/heat/");
+    // A tool changer may start with another head than the first.
+    let active = session.presenter.snapshot().status.extruder.active_name().to_owned();
+    let path = |step: &str| format!("extruder/{step}/{active}");
+    session.open_setup(&path("heat"));
     input(session, "extrude_temperature", EXTRUDE_TEMPERATURE_C);
     session.capture("setup-extruder-heat")?;
     action(session, "heat");
     session.wait_until_for("nozzle hot", RESULT_LIMIT, |snapshot| snapshot.status.extruder.can_extrude)?;
 
-    session.open_setup("extruder/extrude/");
+    session.open_setup(&path("extrude"));
     action(session, "extrude");
     wait_for_result(session, "extrude")?;
     session.capture("setup-extruder-extrude")?;
 
-    session.open_setup("extruder/rotation_distance/");
+    session.open_setup(&path("rotation_distance"));
     input(session, "rest_to_mark", REST_TO_MARK_MM);
     session.capture("setup-extruder-rotation")?;
     action(session, "set_rotation");
     wait_for_result(session, "rotation_distance")?;
     session.capture("setup-extruder-set")?;
 
-    session.open_setup("extruder/heat/");
+    session.open_setup(&path("heat"));
     action(session, "heat_off");
     Ok(())
 }
@@ -218,28 +222,28 @@ fn wait_for_value(session: &mut Session, name: &str) -> Result<(), String> {
 }
 
 /// Pumps until the open step offers the button `key`.
-fn wait_for_action(session: &mut Session, key: &str) -> Result<(), String> {
+pub(super) fn wait_for_action(session: &mut Session, key: &str) -> Result<(), String> {
     wait_for(session, key, |session| {
         session.window.global::<Printer>().get_setup_actions().iter().any(|action| action.key == key)
     })
 }
 
-fn wait_for(session: &mut Session, what: &str, done: impl Fn(&Session) -> bool) -> Result<(), String> {
+pub(super) fn wait_for(session: &mut Session, what: &str, done: impl Fn(&Session) -> bool) -> Result<(), String> {
     session.wait_for(what, RESULT_LIMIT, done)
 }
 
-fn input(session: &mut Session, key: &str, value: f64) {
+pub(super) fn input(session: &mut Session, key: &str, value: f64) {
     session.window.global::<Actions>().invoke_setup_input(key.into(), value as f32);
     session.pump(Duration::from_millis(300));
 }
 
-fn action(session: &mut Session, key: &str) {
+pub(super) fn action(session: &mut Session, key: &str) {
     session.window.global::<Actions>().invoke_setup_action(key.into());
     session.pump(Duration::from_millis(300));
 }
 
 /// Pumps until the step `key` of the open helper shows a result in the list.
-fn wait_for_result(session: &mut Session, key: &str) -> Result<(), String> {
+pub(super) fn wait_for_result(session: &mut Session, key: &str) -> Result<(), String> {
     wait_for(session, &format!("the result of {key}"), |session| {
         session.window.global::<Printer>().get_setup_steps().iter().any(|step| step.key == key && !step.time.is_empty())
     })

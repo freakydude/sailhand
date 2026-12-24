@@ -8,6 +8,7 @@ mod bed_mesh;
 mod bed_tilt;
 mod bltouch;
 mod calibration;
+mod deferred;
 mod devices;
 mod eddy_drift;
 mod eddy_probe;

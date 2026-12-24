@@ -2,36 +2,45 @@
 //! `PromptDialog` global. A prompt Sailhand covers natively (`covered_prompts`) stays out of the dialog.
 
 use crate::{AppWindow, PromptButtonItem, PromptDialog, PromptRowItem, PromptStyle};
-use sailhand_core::domain::covered_prompts::{self, Coverage};
+use sailhand_core::domain::covered_prompts::{self, Coverage, PromptOrigin};
 use sailhand_core::sources::PrinterStatus;
 use sailhand_core::sources::moonraker_server::gcode_store::ConsoleLine;
 use sailhand_core::sources::moonraker_server::prompt::{self, Prompt, PromptButton, PromptItem, PromptTracker};
 use slint::{ComponentHandle, ModelRc, VecModel};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 pub struct PromptView {
     window: slint::Weak<AppWindow>,
     tracker: RefCell<PromptTracker>,
+    /// Of the open prompt, decided when it arrived.
+    origin: Cell<PromptOrigin>,
 }
 
 impl PromptView {
     pub fn new(window: &AppWindow) -> Self {
-        Self { window: window.as_weak(), tracker: RefCell::default() }
+        Self { window: window.as_weak(), tracker: RefCell::default(), origin: Cell::default() }
     }
 
     /// The history after a (re)connect: a prompt that is still open comes back. True if the prompt changed.
     pub fn show_history(&self, lines: &[ConsoleLine], status: &PrinterStatus) -> bool {
         let changed = self.tracker.borrow_mut().take_history(lines);
         if changed {
+            self.origin.set(PromptOrigin::Elsewhere);
             self.show(status);
         }
         changed
     }
 
-    /// A console line that arrived live. True if the prompt changed.
-    pub fn push(&self, line: &ConsoleLine, status: &PrinterStatus) -> bool {
+    /// A console line that arrived live; `origin_of` tells whose prompt a new one is. True if the prompt changed.
+    pub fn push(
+        &self,
+        line: &ConsoleLine,
+        status: &PrinterStatus,
+        origin_of: impl Fn(&Prompt) -> PromptOrigin,
+    ) -> bool {
         let changed = self.tracker.borrow_mut().feed(line);
         if changed {
+            self.origin.set(self.tracker.borrow().current().map(origin_of).unwrap_or_default());
             self.show(status);
         }
         changed
@@ -54,12 +63,18 @@ impl PromptView {
         self.show(status);
     }
 
+    /// The open prompt if it belongs to a calibration this display started.
+    pub fn own_calibration(&self) -> Option<Prompt> {
+        let own = self.origin.get() == PromptOrigin::OwnCalibration;
+        self.tracker.borrow().current().filter(|_| own).cloned()
+    }
+
     /// The lines of a covered prompt that belong in Sailhand's own view (the pause banner).
     pub fn carried(&self, status: &PrinterStatus) -> Vec<String> {
         self.tracker
             .borrow()
             .current()
-            .map(|prompt| covered_prompts::coverage(prompt, status).carried())
+            .map(|prompt| covered_prompts::coverage(prompt, status, self.origin.get()).carried())
             .unwrap_or_default()
     }
 
@@ -67,7 +82,7 @@ impl PromptView {
     fn dialog_prompt(&self, status: &PrinterStatus) -> Option<Prompt> {
         let tracker = self.tracker.borrow();
         let prompt = tracker.current()?;
-        (covered_prompts::coverage(prompt, status) == Coverage::Show).then(|| prompt.clone())
+        (covered_prompts::coverage(prompt, status, self.origin.get()) == Coverage::Show).then(|| prompt.clone())
     }
 
     fn show(&self, status: &PrinterStatus) {

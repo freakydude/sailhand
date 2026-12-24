@@ -2,9 +2,12 @@
 //! stands in for a Klipper command.
 
 use super::super::pid_tuning::tunable_heaters;
+use super::changer;
 use super::pending::pending_steps;
 use crate::commands::{Command, CommandError, SetupEffect};
 use crate::sources::PrinterStatus;
+use crate::sources::afc;
+use crate::sources::happy_hare::commands as mmu;
 use crate::sources::klipper::Leveling;
 use crate::sources::klipper::Setup;
 use crate::sources::klipper::ZReference;
@@ -24,13 +27,15 @@ pub enum HelperId {
     Probe,
     LoadCell,
     EndstopPhase,
+    /// Happy Hare's gates or AFC's lanes.
+    FilamentChanger,
 }
 
 impl HelperId {
-    const ALL: [Self; 11] = all_variants![
+    const ALL: [Self; 12] = all_variants![
         HelperId:
             ZHeight, EddyProbe, Leveling, BedMesh, Heaters, Extruder, Resonances, HardwareCheck, Probe,
-            LoadCell, EndstopPhase,
+            LoadCell, EndstopPhase, FilamentChanger,
     ];
 
     pub fn key(self) -> &'static str {
@@ -46,6 +51,7 @@ impl HelperId {
             Self::Probe => "probe",
             Self::LoadCell => "load_cell",
             Self::EndstopPhase => "endstop_phase",
+            Self::FilamentChanger => "filament_changer",
         }
     }
 
@@ -90,16 +96,25 @@ pub enum StepId {
     DeltaCalibrate,
     PhaseReport,
     PhaseCalibrate,
+    /// The changer's steps; `BowdenLength` is Happy Hare's and AFC's.
+    FilamentMove,
+    GearDistance,
+    EncoderResolution,
+    OtherGates,
+    LaneLength,
+    BowdenLength,
+    Td1Length,
 }
 
 impl StepId {
-    const ALL: [Self; 34] = all_variants![
+    const ALL: [Self; 41] = all_variants![
         StepId:
             Home, PaperTest, FirstLayer, ApplyOffset, DriveCurrent, FirstSetup, ZHeights, TapThreshold,
             Drift, Level, MeasureScrews, AxisTwist, AdjustScrews, MeasureMesh, MeshProfiles, Tune, Heat,
             Extrude, RotationDistance, Accelerometer, Shaper, SaveConfig, Endstops, Steppers, ProbeCheck,
             ProbeAccuracy, ProbeOffset, Diagnose, Calibrate, TestTap, BedTilt, DeltaCalibrate,
-            PhaseReport, PhaseCalibrate,
+            PhaseReport, PhaseCalibrate, FilamentMove, GearDistance, EncoderResolution, OtherGates,
+            LaneLength, BowdenLength, Td1Length,
     ];
 
     pub fn key(self) -> &'static str {
@@ -138,6 +153,13 @@ impl StepId {
             Self::DeltaCalibrate => "delta_calibrate",
             Self::PhaseReport => "phase_report",
             Self::PhaseCalibrate => "phase_calibrate",
+            Self::FilamentMove => "filament_move",
+            Self::GearDistance => "gear_distance",
+            Self::EncoderResolution => "encoder_resolution",
+            Self::OtherGates => "other_gates",
+            Self::LaneLength => "lane_length",
+            Self::BowdenLength => "bowden_length",
+            Self::Td1Length => "td1_length",
         }
     }
 
@@ -171,6 +193,8 @@ pub enum Availability {
     Locked(CommandError),
     /// A value the step needs is not entered or out of range.
     NeedsInput,
+    /// The state of the filament changer rules it out; a note of the step says why.
+    Blocked,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -224,6 +248,12 @@ pub fn catalog(setup: &Setup, status: &PrinterStatus) -> Vec<Helper> {
             extruders,
             vec![(Heat, Command), (Extrude, Command), (RotationDistance, Command)],
         );
+    }
+    // Happy Hare and AFC keep what they measure in their own files: no `SAVE_CONFIG`.
+    let changer_steps = changer::steps(setup, status);
+    let changer_targets = changer::targets(status);
+    if !changer_steps.is_empty() && !changer_targets.is_empty() {
+        add(HelperId::FilamentChanger, Group::Hardware, changer_targets, changer_steps);
     }
     if setup.calibration.endstop_phase {
         // Home several times, look at the phases, keep those of the chosen steppers (`docs/Endstop_Phase.md` l.47-72).
@@ -359,7 +389,7 @@ pub fn needs_first_setup(setup: &Setup, status: &PrinterStatus) -> bool {
 }
 
 fn build_step(id: StepId, kind: StepKind, setup: &Setup, status: &PrinterStatus, targets: &[String]) -> Step {
-    let builtin = builtin_of(id, setup);
+    let builtin = builtin_of(id, setup, status);
     let availability = match command_of(id, targets) {
         Some(command) => command.refusal_during_print(status).map_or(Availability::Ready, Availability::Locked),
         None => Availability::Ready,
@@ -394,7 +424,15 @@ fn command_of(step: StepId, targets: &[String]) -> Option<Command> {
         StepId::Tune => Command::PidCalibrate { heater: targets.first().cloned().unwrap_or_default(), target: 0.0 },
         StepId::SaveConfig => Command::SaveConfig,
         StepId::Heat => Command::SetupScript { script: String::new(), effect: SetupEffect::Heats },
-        StepId::Extrude => Command::SetupScript { script: String::new(), effect: SetupEffect::Extrudes },
+        // The changer moves only filament: open in a pause, where it can save a print after a failed load.
+        StepId::Extrude
+        | StepId::FilamentMove
+        | StepId::GearDistance
+        | StepId::EncoderResolution
+        | StepId::OtherGates
+        | StepId::LaneLength
+        | StepId::BowdenLength
+        | StepId::Td1Length => scripts(SetupEffect::Extrudes),
         // A new rotation distance would change the rest of a paused print.
         StepId::RotationDistance => Command::SetupScript { script: String::new(), effect: SetupEffect::Heats },
         StepId::Accelerometer => Command::SetupScript { script: String::new(), effect: SetupEffect::Heats },
@@ -408,8 +446,14 @@ fn command_of(step: StepId, targets: &[String]) -> Option<Command> {
     })
 }
 
-fn builtin_of(step: StepId, setup: &Setup) -> &'static str {
+fn builtin_of(step: StepId, setup: &Setup, status: &PrinterStatus) -> &'static str {
     match step {
+        StepId::FilamentMove => mmu::TEST_MOVE,
+        StepId::GearDistance => mmu::CALIBRATE_GEAR,
+        StepId::EncoderResolution => mmu::CALIBRATE_ENCODER,
+        StepId::OtherGates => mmu::CALIBRATE_GATE,
+        StepId::BowdenLength if status.happy_hare().is_some() => mmu::CALIBRATE_BOWDEN,
+        StepId::BowdenLength | StepId::LaneLength | StepId::Td1Length => afc::CALIBRATE,
         StepId::Home => klipper::HOME,
         StepId::PaperTest if setup.z_reference() == Some(ZReference::Probe) => klipper::PROBE_CALIBRATE,
         StepId::PaperTest => klipper::Z_ENDSTOP_CALIBRATE,

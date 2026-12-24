@@ -12,6 +12,8 @@ use serde_json::{Map, Value, json};
 
 /// `AFC.spoolman` is the server URL of Moonraker's `[spoolman]` section (`AFC.py` L409, `AFC_utils.py` L444-454). The
 /// fake has no such option; this is Spoolman's default port on the machine itself.
+mod calibration;
+
 const SPOOLMAN_SERVER: &str = "http://127.0.0.1:7912";
 
 /// `AFCLaneState` (`AFC_lane.py` L65-76) as far as the fake reaches the values.
@@ -285,6 +287,12 @@ pub struct Afc {
     active_spool_events: Vec<Option<u32>>,
     /// Console lines of the last commands (AFC's log errors), which the session sends.
     console: Vec<String>,
+    /// `afc_bowden_length` and `afc_unload_bowden_length` of the hub.
+    bowden_length: f64,
+    unload_bowden_length: f64,
+    /// The next `CALIBRATE_AFC` fails (`FAKE_AFC_CALIBRATION_FAIL`).
+    calibration_fails: bool,
+    deferred: crate::deferred::Deferred,
 }
 
 impl Afc {
@@ -370,6 +378,10 @@ impl Afc {
             spoolman,
             active_spool_events: Vec::new(),
             console: Vec::new(),
+            bowden_length: HUB_BOWDEN_LENGTH,
+            unload_bowden_length: HUB_BOWDEN_LENGTH,
+            calibration_fails: false,
+            deferred: Default::default(),
         }
     }
 
@@ -530,7 +542,20 @@ impl Afc {
                 self.quiet_mode = enabled.unwrap_or(self.quiet_mode);
                 Ok(())
             }
-            AfcCommand::LaneReset { lane } => self.lane_reset(lane.as_deref()),
+            AfcCommand::Calibrate(request) => self.calibrate(&request),
+            AfcCommand::HappyPrinting { step } => {
+                self.happy_printing(step.as_deref());
+                Ok(())
+            }
+            AfcCommand::CalibrationMenu => Ok(()),
+            AfcCommand::FakeCalibrationFail => {
+                self.fake_calibration_fail();
+                Ok(())
+            }
+            AfcCommand::LaneReset { lane } => {
+                self.lane_reset(lane.as_deref());
+                Ok(())
+            }
             AfcCommand::UnselectTool => {
                 self.unselect_tool();
                 Ok(())
@@ -560,32 +585,38 @@ impl Afc {
         self.console.push(format!("Tool mappings reset{}", if runout_too { " and runout lanes reset" } else { "" }));
     }
 
-    /// `AFC_functions.cmd_AFC_LANE_RESET` (L3323-3438 at v1.3.0) with AFC's messages. Pulling back a lane
-    /// whose filament is not the one in the hub never clears the hub, so AFC gives up after the bowden length.
-    fn lane_reset(&mut self, lane: Option<&str>) -> Result<(), CommandError> {
-        let name =
-            lane.ok_or_else(|| CommandError::new("No lane selected to reset, please provide a lane to reset."))?;
-        let index = self.lane_index(name).ok_or_else(|| CommandError::new(format!("'{name}' is not a valid lane")))?;
+    /// `AFC_functions.cmd_AFC_LANE_RESET` (L3323-3438 at 790e74d) with AFC's messages. It closes the dialog first; a
+    /// refusal is an error line (`AFC_error(pause=False)`, `AFC_error.py` L223-241) and the command ends well.
+    fn lane_reset(&mut self, lane: Option<&str>) {
+        self.console.push("// action:prompt_end".to_owned());
+        if let Err(message) = self.pull_lane_back(lane) {
+            self.console.push(format!("!! {message}"));
+        }
+    }
+
+    /// Pulling back a lane whose filament is not the one in the hub never clears the hub, so AFC gives up after the
+    /// bowden length.
+    fn pull_lane_back(&mut self, lane: Option<&str>) -> Result<(), String> {
+        let name = lane.ok_or("No lane selected to reset, please provide a lane to reset.")?;
+        let index = self.lane_index(name).ok_or_else(|| format!("'{name}' is not a valid lane"))?;
         // A lane without hub has a stand-in hub that is always clear (`AFC_lane.py` L611-615).
         if self.lanes[index].hub == DIRECT_HUB || !self.hub_state() {
-            return Err(CommandError::new(format!("Hub is already clear while trying to reset '{name}'")));
+            return Err(format!("Hub is already clear while trying to reset '{name}'"));
         }
         if let Some(loaded) = self.current() {
             let loaded = &self.lanes[loaded].name;
-            return Err(CommandError::new(format!(
-                "Toolhead is loaded with '{loaded}', unload or check sensor before resetting lane"
-            )));
+            return Err(format!("Toolhead is loaded with '{loaded}', unload or check sensor before resetting lane"));
         }
+        self.console.push(format!("// Resetting {name} to hub"));
         if !self.lanes[index].loaded {
-            return Err(CommandError::new(format!(
-                "'{name}' failed to reset to hub, load switch became false during reset"
-            )));
+            return Err(format!("'{name}' failed to reset to hub, load switch became false during reset"));
         }
         self.lanes[index].past_hub = false;
         if self.hub_state() {
-            return Err(CommandError::new(format!("'{name}' failed to reset to hub")));
+            return Err(format!("'{name}' failed to reset to hub"));
         }
         self.lanes[index].loaded_to_hub = true;
+        self.console.push(format!("// {name} reset to hub, take necessary action"));
         Ok(())
     }
 
@@ -975,7 +1006,7 @@ impl Afc {
             "current_toolchange": 0,
             "number_of_toolchanges": 0,
             "spoolman": self.spoolman.then_some(SPOOLMAN_SERVER),
-            "td1_present": false,
+            "td1_present": self.has_td1(),
             "lane_data_enabled": false,
             "error_state": self.error,
             "bypass_state": self.virtual_bypass,
@@ -1092,7 +1123,7 @@ impl Afc {
             "cut_servo_clip_angle": 180.0,
             "cut_servo_prep_angle": 80.0,
             "lanes": self.lane_names(),
-            "afc_bowden_length": HUB_BOWDEN_LENGTH,
+            "afc_bowden_length": self.bowden_length,
         })
     }
 
@@ -1135,23 +1166,24 @@ impl Afc {
             json!({ "hub": BOX_TURTLE_UNIT, "extruder": "extruder", "buffer": BUFFER_NAME }),
         ));
         for lane in &self.lanes {
-            sections.push((
-                format!("afc_stepper {}", lane.name),
-                json!({
-                    "unit": format!("{BOX_TURTLE_UNIT}:{}", lane.index),
-                    "dist_hub": lane.dist_hub,
-                    "prep": format!("^!{BOX_TURTLE_UNIT}:TRG{}", lane.index),
-                    "load": format!("^{BOX_TURTLE_UNIT}:EXT{}", lane.index),
-                }),
-            ));
+            let mut options = json!({
+                "unit": format!("{BOX_TURTLE_UNIT}:{}", lane.index),
+                "dist_hub": lane.dist_hub,
+                "prep": format!("^!{BOX_TURTLE_UNIT}:TRG{}", lane.index),
+                "load": format!("^{BOX_TURTLE_UNIT}:EXT{}", lane.index),
+            });
+            if lane.name == calibration::TD1_LANE {
+                options["td1_device_id"] = json!(calibration::TD1_DEVICE_ID);
+            }
+            sections.push((format!("afc_stepper {}", lane.name), options));
         }
         sections.push((
             format!("afc_hub {}", BOX_TURTLE_UNIT.to_lowercase()),
             // `templates/AFC_Turtle_1.cfg` L123.
             json!({
                 "switch_pin": format!("^{BOX_TURTLE_UNIT}:HUB"),
-                "afc_bowden_length": HUB_BOWDEN_LENGTH,
-                "move_dis": 75.0,
+                "afc_bowden_length": self.bowden_length,
+                "move_dis": calibration::HUB_MOVE_DIS,
                 "cut": false,
             }),
         ));
@@ -1497,13 +1529,22 @@ mod tests {
         assert_eq!(hub(&afc), true);
 
         // Another lane cannot clear the hub that lane3 holds.
-        assert_eq!(run(&mut afc, reset("lane1")), Err("'lane1' failed to reset to hub".into()));
+        assert_eq!(refused_reset(&mut afc, Some("lane1")), "!! 'lane1' failed to reset to hub");
         run(&mut afc, reset("lane3")).unwrap();
 
         assert_eq!(hub(&afc), false);
         assert_eq!(lane(&afc, "lane3")["loaded_to_hub"], true);
         assert_eq!(lane(&afc, "lane3")["load"], true);
-        assert_eq!(run(&mut afc, reset("lane3")), Err("Hub is already clear while trying to reset 'lane3'".into()));
+        assert_eq!(refused_reset(&mut afc, Some("lane3")), "!! Hub is already clear while trying to reset 'lane3'");
+    }
+
+    /// The last line of a reset that AFC refuses: the command itself ends well and closes the dialog first.
+    fn refused_reset(afc: &mut Afc, lane: Option<&str>) -> String {
+        afc.take_console();
+        run(afc, AfcCommand::LaneReset { lane: lane.map(str::to_owned) }).unwrap();
+        let mut lines = afc.take_console();
+        assert_eq!(lines[0], "// action:prompt_end");
+        lines.pop().unwrap()
     }
 
     #[test]
@@ -1511,16 +1552,13 @@ mod tests {
         let mut afc = box_turtle();
 
         assert_eq!(
-            run(&mut afc, reset("lane1")),
-            Err("Toolhead is loaded with 'lane2', unload or check sensor before resetting lane".into())
+            refused_reset(&mut afc, Some("lane1")),
+            "!! Toolhead is loaded with 'lane2', unload or check sensor before resetting lane"
         );
-        assert_eq!(run(&mut afc, reset("lane9")), Err("'lane9' is not a valid lane".into()));
-        assert_eq!(
-            run(&mut afc, AfcCommand::LaneReset { lane: None }),
-            Err("No lane selected to reset, please provide a lane to reset.".into())
-        );
+        assert_eq!(refused_reset(&mut afc, Some("lane9")), "!! 'lane9' is not a valid lane");
+        assert_eq!(refused_reset(&mut afc, None), "!! No lane selected to reset, please provide a lane to reset.");
         let mut changer = prepped(AfcLayout::Toolchanger, true);
-        assert_eq!(run(&mut changer, reset("e0")), Err("Hub is already clear while trying to reset 'e0'".into()));
+        assert_eq!(refused_reset(&mut changer, Some("e0")), "!! Hub is already clear while trying to reset 'e0'");
     }
 
     #[test]

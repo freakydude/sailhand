@@ -29,13 +29,14 @@ use crate::{axes_view, bed_map, format, thumbnail, view};
 use chrono::Local;
 use sailhand_core::clock;
 use sailhand_core::domain::active_spool::active_spool_mismatch;
+use sailhand_core::domain::covered_prompts::hub_reset;
 use sailhand_core::domain::faults;
 use sailhand_core::domain::filament::{self, FilamentHandling};
 use sailhand_core::domain::filament_match::{self, ToolMatch};
 use sailhand_core::domain::heads::{self, ChangerNote, HeadRow};
 use sailhand_core::domain::job_end::{self, ShownJob};
 use sailhand_core::domain::machine_tree::LaneId;
-use sailhand_core::domain::macro_runs::MacroRun;
+use sailhand_core::domain::macro_runs::{MacroRun, macro_name};
 use sailhand_core::domain::prepared_job::PreparedJob;
 use sailhand_core::domain::print_events::is_print_event;
 use sailhand_core::domain::print_hints;
@@ -46,6 +47,7 @@ use sailhand_core::domain::spools::{self, Lane};
 use sailhand_core::domain::temperature_limits::{BarReading, HeaterWatch};
 use sailhand_core::domain::{chamber, estimates, light, pause};
 use sailhand_core::sources::PrinterStatus;
+use sailhand_core::sources::afc;
 use sailhand_core::sources::klipper::commands::{MeshNameProblem, mesh_name_problem};
 use sailhand_core::sources::klipper::{Axis, BED_HEATER, KlippyState, Leveling, moves, tuning};
 use sailhand_core::sources::klipper::{ExtruderState, Heater, PrintJob, PrintState};
@@ -364,6 +366,7 @@ impl Presenter {
             Access::Open | Access::ApiKey => SharedString::new(),
         });
         printer.set_api_key(snapshot.access == Access::ApiKey);
+        printer.set_login_reason(snapshot.login_reason.as_deref().unwrap_or_default().into());
         if snapshot.connection != ConnectionState::LoginRequired {
             printer.set_login_error(SharedString::new());
         }
@@ -756,8 +759,11 @@ impl Presenter {
                 let on_run_card = self.macros.add_line(&line);
                 let in_setup_output = self.macros.any_running(&self.setup.output_macros());
                 self.show_setup_output();
-                let changed = self.prompt.push(&line, &self.cache.borrow().snapshot.status);
+                let changed = self
+                    .prompt
+                    .push(&line, &self.cache.borrow().snapshot.status, |prompt| self.macros.prompt_origin(prompt));
                 if changed {
+                    self.keep_hub_reset();
                     self.refresh_job_texts();
                 }
                 if line.kind == ConsoleKind::Response {
@@ -798,6 +804,9 @@ impl Presenter {
                 self.show_running_command();
             }
             Event::MacroRunStarted { id, script, time } => {
+                if macro_name(&script).eq_ignore_ascii_case(afc::CALIBRATE) {
+                    self.setup.set_hub_reset(None);
+                }
                 if let Some(window) = self.window.upgrade() {
                     self.macros.run_started(&window.global::<Printer>(), id, &script, time);
                 }
@@ -807,8 +816,25 @@ impl Presenter {
                 let Some(window) = self.window.upgrade() else { return };
                 if let Some(run) = self.macros.run_ended(&window.global::<Printer>(), id, error, time, status) {
                     self.note_console_result(&run);
+                    self.end_calibration_prompt(&run);
                 }
             }
+        }
+    }
+
+    /// The dialog of a failed calibration stays hidden, so the setup step offers its reset.
+    fn keep_hub_reset(&self) {
+        if let Some(reset) = self.prompt.own_calibration().as_ref().and_then(hub_reset) {
+            self.setup.set_hub_reset(Some(reset));
+            self.show_setup(&self.snapshot());
+        }
+    }
+
+    /// AFC's dialog after a calibration from here was not shown; closed once the run is over, it goes from the other
+    /// clients as well.
+    fn end_calibration_prompt(&self, run: &MacroRun) {
+        if run.name.eq_ignore_ascii_case(afc::CALIBRATE) && self.prompt.own_calibration().is_some() {
+            self.close_prompt();
         }
     }
 
@@ -964,6 +990,9 @@ impl Presenter {
         self.show_setup(&self.snapshot());
         if let Some(object) = self.window.upgrade().and_then(|window| SetupView::heater_in_view(&window)) {
             self.follow_pid(&object);
+        }
+        if self.window.upgrade().is_some_and(|window| SetupView::changer_in_view(&window)) {
+            self.service.query(Query::ChangerCalibration);
         }
     }
 

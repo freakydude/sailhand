@@ -76,6 +76,15 @@ fn fixed_label(id: ActionId) -> &'static str {
         ActionId::BedTilt | ActionId::DeltaCalibrate => "Measure",
         ActionId::PhaseReport => "Read phases",
         ActionId::PhaseCalibrate => "Keep phase",
+        ActionId::SelectGate => "Select gate",
+        ActionId::MoveFilament => "Move",
+        ActionId::SetGear => "Set",
+        ActionId::MeasureEncoder | ActionId::MeasureBowden | ActionId::MeasureLane | ActionId::MeasureTd1 => "Measure",
+        ActionId::MeasureGate => "This gate",
+        ActionId::MeasureGates => "All gates",
+        ActionId::BowdenByHand => "By hand",
+        ActionId::MeasureLanes => "All lanes",
+        ActionId::BackToHub => "Back to hub",
     }
 }
 
@@ -87,8 +96,8 @@ fn action_icon(id: ActionId) -> &'static str {
         ActionId::HomeXy => "home",
         ActionId::SetZ => "set",
         ActionId::DriftStart | ActionId::Heat | ActionId::HeatOff => "heat",
-        ActionId::Extrude => "extrude",
-        ActionId::SetRotation | ActionId::SetRotationAgain => "set",
+        ActionId::Extrude | ActionId::MoveFilament => "extrude",
+        ActionId::SetRotation | ActionId::SetRotationAgain | ActionId::SetGear => "set",
         ActionId::QueryAccelerometer
         | ActionId::AxesNoise
         | ActionId::ShaperX
@@ -100,7 +109,17 @@ fn action_icon(id: ActionId) -> &'static str {
         | ActionId::LoadCellDiagnose
         | ActionId::LoadCellCalibrate
         | ActionId::LoadCellAbort
-        | ActionId::PhaseReport => "run",
+        | ActionId::PhaseReport
+        | ActionId::SelectGate
+        | ActionId::MeasureEncoder
+        | ActionId::MeasureGate
+        | ActionId::MeasureGates
+        | ActionId::MeasureBowden
+        | ActionId::BowdenByHand
+        | ActionId::MeasureLane
+        | ActionId::MeasureLanes
+        | ActionId::MeasureTd1
+        | ActionId::BackToHub => "run",
         ActionId::Buzz => "buzz",
         ActionId::LoadCellTare | ActionId::LoadCellGrams | ActionId::LoadCellAccept | ActionId::PhaseCalibrate => "set",
         ActionId::PinDown
@@ -159,6 +178,14 @@ fn confirmation(id: ActionId) -> Option<(&'static str, &'static str, &'static st
         )),
         ActionId::ShaperX => Some(("Measure X", SHAKE_WARNING, "Start")),
         ActionId::ShaperY => Some(("Measure Y", SHAKE_WARNING, "Start")),
+        ActionId::MeasureLane => Some((
+            "Measure lane",
+            "The filament is ejected first. The lane is measured when you put it in again.",
+            "Start",
+        )),
+        ActionId::MeasureLanes => {
+            Some(("All lanes", "Every lane of this unit is measured, one after another.", "Start"))
+        }
         _ => None,
     }
 }
@@ -205,6 +232,23 @@ pub fn note_text(note: StepNote) -> &'static str {
         StepNote::PhaseReportFirst => "Read the phases first; they name the steppers to keep.",
         StepNote::PhaseNotWithProbeEndstop => "Z homes on the probe: its phase is not valid.",
         StepNote::PhaseSaveDropsOptions => "SAVE_CONFIG replaces the whole [endstop_phase] section; restart after.",
+        StepNote::GateNotSelected => "Another gate is selected.",
+        StepNote::CutFilamentFlush => "Cut the filament flush at the gate, move it, then measure what came out.",
+        StepNote::MovePushesOn => "Filament is loaded: it is pushed on into the extruder.",
+        StepNote::MoveFilamentFirst => "Move the filament first.",
+        StepNote::CountsForUnit => "Counts for every gate of the unit.",
+        StepNote::NotForThisUnit => "Nothing to calibrate on this unit.",
+        StepNote::NotForThisLane => "Nothing to calibrate on this lane.",
+        StepNote::ChangerDisabled => "Happy Hare is switched off.",
+        StepNote::ChangerLoaded => "Unload the filament first.",
+        StepNote::LaneNotLoaded => "The lane has no filament.",
+        StepNote::HubNotClear => "Filament is still in the hub.",
+        StepNote::EncoderNeedsFilament => "The filament must reach through the encoder.",
+        StepNote::ReferenceGate => "The first gate is the reference, set in the gear step.",
+        StepNote::BowdenEstimateBelow => "Enter a little less than the real length.",
+        StepNote::BowdenByHandFirst => "By hand: push the filament up to the extruder gear first.",
+        StepNote::OneLanePerHub => "One lane per hub is enough.",
+        StepNote::Td1TakesLong => "Moves 50 mm at a time with a pause after each.",
     }
 }
 
@@ -216,10 +260,17 @@ pub fn input_item(input: &StepInput) -> SetupInputItem {
         InputId::ExtrudeLength => ("Length", "mm", 0),
         InputId::RestToMark => ("Left to mark", "mm", 1),
         InputId::LoadGrams => ("Weight", "g", 0),
+        InputId::FilamentLength => ("Length", "mm", 0),
+        InputId::MeasuredLength => ("Measured", "mm", 1),
+        InputId::BowdenEstimate => ("Estimate", "mm", 0),
     };
     let shown = |value: f64| match input.id {
         InputId::DriftTarget | InputId::ExtrudeTemperature => format::temperature(value, 0),
-        InputId::ExtrudeLength | InputId::RestToMark => format::path_distance(value),
+        InputId::ExtrudeLength
+        | InputId::RestToMark
+        | InputId::FilamentLength
+        | InputId::MeasuredLength
+        | InputId::BowdenEstimate => format::path_distance(value),
         InputId::LoadGrams => format::filament_weight(value),
     };
     SetupInputItem {
@@ -280,6 +331,16 @@ mod tests {
     fn every_note_reads_as_one_short_sentence() {
         assert_eq!(note_text(StepNote::PhaseNotWithProbeEndstop), "Z homes on the probe: its phase is not valid.");
         assert!(note_text(StepNote::EndstopsByHand).len() <= 75);
+    }
+
+    #[test]
+    fn ejecting_a_lane_asks_first() {
+        let mut eject = action(ActionId::MeasureLane, None);
+        assert_eq!(action_item(&eject).confirm_title, "", "AFC only moves the filament to the hub and back");
+        eject.confirm = true;
+        let item = action_item(&eject);
+        assert_eq!((item.label.as_str(), item.confirm_title.as_str()), ("Measure", "Measure lane"));
+        assert!(item.confirm_text.contains("ejected"));
     }
 
     #[test]

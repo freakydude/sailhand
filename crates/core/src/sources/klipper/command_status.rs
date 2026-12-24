@@ -6,6 +6,7 @@
 
 use super::calibration::read_pending;
 use super::commands::{GET_POSITION, PROBE, PROBE_ACCURACY, QUERY_ENDSTOPS, QUERY_PROBE, SHAPER_CALIBRATE};
+use crate::sources::happy_hare::{commands as mmu, query_after_calibration};
 use serde_json::{Map, Value, json};
 
 const QUERY_ENDSTOPS_OBJECT: &str = "query_endstops";
@@ -24,6 +25,9 @@ const PENDING_ITEMS: &str = "save_config_pending_items";
 pub fn query_after(script: &str) -> Option<Value> {
     let command = script.split_whitespace().next()?.to_ascii_uppercase();
     let (object, field) = match command.as_str() {
+        mmu::TEST_MOVE | mmu::CALIBRATE_GEAR | mmu::CALIBRATE_ENCODER | mmu::CALIBRATE_GATE | mmu::CALIBRATE_BOWDEN => {
+            return Some(query_after_calibration());
+        }
         // `query_endstops.py` l.22-23, l.37.
         QUERY_ENDSTOPS => (QUERY_ENDSTOPS_OBJECT, LAST_QUERY),
         // `probe.py` l.70-73, l.82.

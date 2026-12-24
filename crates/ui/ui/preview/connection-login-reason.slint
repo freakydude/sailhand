@@ -1,0 +1,14 @@
+// Preview: Moonraker does not trust the display under this host name and says so. Render with scripts/ui-preview.sh.
+
+import { AppWindow } from "../app.slint";
+import { Printer } from "../state.slint";
+
+export component ConnectionLoginReasonPreview inherits AppWindow {
+    init => {
+        Printer.connection = "login-required";
+        Printer.login-reason = "Unauthorized Host domain";
+        Printer.klippy-state = "disconnected";
+        Printer.ready = false;
+        Printer.endpoint = "http://voron.fritz.box:7125";
+    }
+}

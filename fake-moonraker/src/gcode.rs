@@ -6,8 +6,10 @@ use crate::layer_pause::LayerPauseCommand;
 use std::fmt;
 
 mod afc;
+mod afc_calibration;
 mod calibration;
 mod happy_hare;
+mod happy_hare_calibration;
 mod heating;
 mod macros;
 mod motion;
@@ -295,44 +297,85 @@ pub enum ToolchangerCommand {
 /// parser. `T<n>` is a [`MmuCommand::ChangeTool`] as for Happy Hare.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AfcCommand {
+    Calibrate(AfcCalibrationRequest),
+    /// `AFC_HAPPY_P STEP=`.
+    HappyPrinting {
+        step: Option<String>,
+    },
+    /// `AFC_Calibration`.
+    CalibrationMenu,
+    FakeCalibrationFail,
     /// `CHANGE_TOOL LANE=` (`AFC.py` L2293).
-    ChangeTool { lane: Option<String> },
+    ChangeTool {
+        lane: Option<String>,
+    },
     /// `TOOL_LOAD LANE=` (L1427).
-    ToolLoad { lane: Option<String> },
+    ToolLoad {
+        lane: Option<String>,
+    },
     /// `TOOL_UNLOAD [LANE=]` (L1828).
-    ToolUnload { lane: Option<String> },
+    ToolUnload {
+        lane: Option<String>,
+    },
     /// `LANE_UNLOAD LANE=` (L1321).
-    LaneUnload { lane: Option<String> },
+    LaneUnload {
+        lane: Option<String>,
+    },
     /// `SET_SPOOL_ID LANE= SPOOL_ID=` (`AFC_spool.py` L325).
-    SetSpoolId { lane: Option<String>, spool_id: Option<String> },
+    SetSpoolId {
+        lane: Option<String>,
+        spool_id: Option<String>,
+    },
     /// `SET_COLOR LANE= COLOR=` (L197).
-    SetColor { lane: Option<String>, color: Option<String> },
+    SetColor {
+        lane: Option<String>,
+        color: Option<String>,
+    },
     /// `SET_MATERIAL LANE= MATERIAL=` (L261).
-    SetMaterial { lane: Option<String>, material: Option<String> },
+    SetMaterial {
+        lane: Option<String>,
+        material: Option<String>,
+    },
     /// `AFC_SET_SPOOL_TEMP LANE= EXTRUDER_TEMP=` (`AFC_spool.py` L120-150, main 2026-11); `BED_TEMP` is not used.
-    SetSpoolTemp { lane: Option<String>, extruder_temp: Option<String> },
+    SetSpoolTemp {
+        lane: Option<String>,
+        extruder_temp: Option<String>,
+    },
     /// `SET_MAP LANE= MAP=` (`AFC_spool.py` L1036-1075).
-    SetMap { lane: Option<String>, map: Option<String> },
+    SetMap {
+        lane: Option<String>,
+        map: Option<String>,
+    },
     /// `AFC_RESET_MAPPING [RUNOUT=]` (`AFC_spool.py` L138, L1893-1976; renamed from `RESET_AFC_MAPPING`, CHANGELOG.md
     /// 2026-08-15); the fake has no runout lanes, so `RUNOUT` only changes the log line.
-    ResetMapping { runout: Option<String> },
+    ResetMapping {
+        runout: Option<String>,
+    },
     /// `PREP` (`AFC_prep.py` L40-41, registered without help text, so it is not in `printer.gcode.help`).
     Prep,
     /// `RESET_FAILURE` (`AFC_error.py` L58, L172-195).
     ResetFailure,
     /// `AFC_QUIET_MODE [ENABLE=] [SPEED=]` (`AFC.py` L937-958 at 5ea84ea); a missing `ENABLE` keeps the state, and the
     /// fake has no speed.
-    QuietMode { enabled: Option<bool> },
-    /// `AFC_LANE_RESET LANE= [DISTANCE=]` (`AFC_functions.py` L3323-3438 at v1.3.0); the fake does not move a distance.
-    LaneReset { lane: Option<String> },
+    QuietMode {
+        enabled: Option<bool>,
+    },
+    /// `AFC_LANE_RESET LANE= [DISTANCE=]` (`AFC_functions.py` L3323-3438 at 790e74d); the fake does not move a distance.
+    LaneReset {
+        lane: Option<String>,
+    },
     /// `AFC_UNSELECT_TOOL` (`AFC_Toolchanger.py` L51-52, L153-190); only AFC's tool changer has it.
     UnselectTool,
     /// `FAKE_AFC_ERROR [LANE=]`: test hook of the fake, not in AFC. AFC goes into its error state; with `LANE` as
     /// after a load that stopped between hub and toolhead (the lane's filament past the hub, nothing in the toolhead).
-    FakeError { lane: Option<String> },
+    FakeError {
+        lane: Option<String>,
+    },
     /// `FAKE_AFC_INSERT LANE=`: test hook of the fake, not in AFC. A user pushes filament into the empty lane `LANE`;
     /// AFC's prep sensor callback loads it (`AFC_lane.py` L1379-1498 `prep_callback`).
-    FakeInsert { lane: Option<String> },
+    FakeInsert {
+        lane: Option<String>,
+    },
 }
 
 /// `SET_VELOCITY_LIMIT`; every value is optional, as in Klipper.
@@ -379,6 +422,8 @@ pub enum DeviceCommand {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MmuCommand {
+    /// `MMU_TEST_MOVE` and `MMU_CALIBRATE_*`.
+    Calibration(MmuCalibration),
     Home,
     Select {
         gate: usize,
@@ -500,6 +545,13 @@ impl MmuCommand {
     pub fn gcode_name(&self) -> &'static str {
         match self {
             MmuCommand::Home => "MMU_HOME",
+            MmuCommand::Calibration(calibration) => match calibration.kind {
+                MmuCalibrationKind::TestMove { .. } => "MMU_TEST_MOVE",
+                MmuCalibrationKind::Gear { .. } => "MMU_CALIBRATE_GEAR",
+                MmuCalibrationKind::Encoder { .. } => "MMU_CALIBRATE_ENCODER",
+                MmuCalibrationKind::Gate { .. } => "MMU_CALIBRATE_GATE",
+                MmuCalibrationKind::Bowden { .. } => "MMU_CALIBRATE_BOWDEN",
+            },
             MmuCommand::Select { .. } => "MMU_SELECT",
             MmuCommand::ChangeTool { .. } => "MMU_CHANGE_TOOL",
             MmuCommand::Load => "MMU_LOAD",
@@ -542,6 +594,8 @@ impl fmt::Display for CommandError {
 
 impl std::error::Error for CommandError {}
 
+pub use afc_calibration::AfcCalibrationRequest;
+pub use happy_hare_calibration::{MmuCalibration, MmuCalibrationKind};
 pub(crate) use respond::{DEMO_BED_CLEAR_PROMPT, DEMO_BUTTONS_PROMPT, DEMO_HEAT_SOAK, DEMO_HEAT_SOAK_BODY};
 pub(crate) use setup::{Bound, float_param, int_param};
 
@@ -571,6 +625,12 @@ fn parse_line(line: &str) -> Result<Command, CommandError> {
         return Ok(command);
     }
     if let Some(command) = setup::parse(line, &name, &args) {
+        return Ok(command);
+    }
+    if let Some(command) = happy_hare_calibration::parse(line, &name, &args) {
+        return Ok(command);
+    }
+    if let Some(command) = afc_calibration::parse(line, &name, &args) {
         return Ok(command);
     }
 

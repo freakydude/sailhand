@@ -4,14 +4,17 @@
 //! refresh work without being authorized. A connection stays authorized once `server.connection.identify` took a
 //! token or key, or once `access.login` succeeded on it, until it closes or the user logs out.
 
-use super::{CallError, Connection, RpcError};
+use super::{CallError, Connection, Endpoint, RpcError};
 use serde_json::{Value, json};
+use std::time::Duration;
 use thiserror::Error;
 
 /// Moonraker answers a refused request over the WebSocket with this code instead of HTTP's 401 (`common.py`,
 /// `JsonRPC.execute_method`). It is also the code for invalid parameters, so it means a refusal only for the
 /// requests here, whose parameters are always complete.
 const REFUSED: i64 = -32602;
+/// The login is offered at once; its reason may come a little later or not at all.
+const REASON_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Error)]
 pub enum AccessError {
@@ -78,6 +81,29 @@ pub async fn oneshot_token(connection: &Connection) -> Result<String, AccessErro
     answer.as_str().map(str::to_owned).ok_or(AccessError::Unreadable("access.oneshot_token"))
 }
 
+/// Moonraker's own reason for not trusting this display, e.g. "Unauthorized Host domain"; `None` if it gives none.
+/// The WebSocket opens without saying why it is not authorized; only a request over HTTP is refused with the reason.
+pub async fn refusal_reason(http: reqwest::Client, endpoint: Endpoint) -> Option<String> {
+    let request = async {
+        let response = http.get(endpoint.http_url("server/info")).send().await.ok()?;
+        if response.status() != reqwest::StatusCode::UNAUTHORIZED {
+            return None;
+        }
+        serde_json::from_slice(&response.bytes().await.ok()?).ok()
+    };
+    let answer: Value = tokio::time::timeout(REASON_TIMEOUT, request).await.ok()??;
+    parse_refusal_reason(&answer)
+}
+
+/// `error.message` is only the name of the status. The reason stands in the last line of `error.traceback`
+/// (`application.py`, `write_error`), written by Tornado's `HTTPError.__str__`: `HTTP 401: Unauthorized (<reason>)`.
+fn parse_refusal_reason(answer: &Value) -> Option<String> {
+    let traceback = answer.pointer("/error/traceback")?.as_str()?;
+    let (_, reason) = traceback.trim_end().lines().last()?.split_once("HTTP 401: Unauthorized (")?;
+    let reason = reason.strip_suffix(')')?;
+    (reason != "Unauthorized").then(|| reason.to_owned())
+}
+
 fn parse_login(answer: &Value) -> Option<Login> {
     Some(Login {
         username: text_field(answer, "username")?,
@@ -106,6 +132,23 @@ mod tests {
         assert_eq!((login.username.as_str(), login.token.as_str()), ("frank", "jwt"));
         assert_eq!(login.refresh_token, "refresh");
         assert!(parse_login(&json!({ "username": "frank" })).is_none());
+    }
+
+    #[test]
+    fn reads_the_reason_from_the_last_line_of_the_traceback() {
+        let answer = |last: &str| {
+            let traceback = format!("Traceback (most recent call last):\n  File \"web.py\"\n{last}\n");
+            json!({ "error": { "code": 401, "message": "Unauthorized", "traceback": traceback } })
+        };
+        let reason = |last: &str| parse_refusal_reason(&answer(last));
+
+        assert_eq!(
+            reason("tornado.web.HTTPError: HTTP 401: Unauthorized (Unauthorized Host domain)").as_deref(),
+            Some("Unauthorized Host domain")
+        );
+        assert_eq!(reason("tornado.web.HTTPError: HTTP 401: Unauthorized (Unauthorized)"), None);
+        assert_eq!(reason("tornado.web.HTTPError: HTTP 401: Unauthorized"), None);
+        assert_eq!(parse_refusal_reason(&json!({ "error": { "message": "Unauthorized" } })), None);
     }
 
     #[test]

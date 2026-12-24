@@ -1,9 +1,10 @@
 //! End-to-end test of the service against the fake Moonraker in the same process.
 
 use crate::common::{self, WAIT_LIMIT};
-use fake_moonraker::access::AccessConfig;
+use fake_moonraker::access::{AccessConfig, HostCheck};
 use fake_moonraker::machine::{MachineProfile, SpoolmanMode as FakeSpoolmanMode};
-use sailhand_core::commands::CommandError;
+use futures_util::{SinkExt, StreamExt};
+use sailhand_core::commands::{CommandError, SetupEffect};
 use sailhand_core::credentials::Credential;
 use sailhand_core::domain::active_spool::{ActiveSpoolMismatch, active_spool_mismatch};
 use sailhand_core::domain::filament::{self, FilamentHandling};
@@ -24,9 +25,11 @@ use sailhand_core::{
     Access, Command, ConnectionState, CredentialStore, Endpoint, Event, PrinterService, Query, ServiceChannels,
     Snapshot,
 };
+use serde_json::{Value, json};
 use std::time::Duration;
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 use tokio::time::timeout;
+use tokio_tungstenite::tungstenite::Message;
 
 async fn start_fake() -> Endpoint {
     start_fake_with(MachineProfile::voron()).await
@@ -354,6 +357,28 @@ async fn macro_run_responses(channels: &mut ServiceChannels) -> (Vec<String>, Op
             _ => {}
         }
     }
+}
+
+/// Klipper reports no change of `save_variables` that Happy Hare made in place: the new value comes by query.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_calibrated_gear_reaches_the_snapshot_without_a_notification() {
+    let endpoint = start_fake_with(MachineProfile::happy_hare(4)).await;
+    let (service, mut channels) = start_service(endpoint, CredentialStore::in_memory());
+    wait_for(&mut channels, ready).await;
+    service.send(Command::MmuHome);
+    service.send(Command::MmuSelectGate { gate: 0 });
+    let gear = |snapshot: &Snapshot| {
+        let mmu = snapshot.status.happy_hare()?;
+        mmu.calibration.first()?.gear_of(usize::try_from(mmu.gate).ok()?)
+    };
+    let before = gear(&wait_for(&mut channels, |snapshot| gear(snapshot).is_some()).await).unwrap();
+
+    let script = "MMU_CALIBRATE_GEAR LENGTH=100 MEASURED=98".to_owned();
+    service.send(Command::SetupScript { script, effect: SetupEffect::Extrudes });
+
+    let set = wait_for(&mut channels, |snapshot| gear(snapshot).is_some_and(|gear| gear != before)).await;
+    let expected = before * 0.98;
+    assert!((gear(&set).unwrap() - expected).abs() < 0.001, "{:?} instead of {expected}", gear(&set));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1052,6 +1077,101 @@ async fn a_wrong_key_asks_for_a_login_but_does_not_lock_out_a_trusted_display() 
     let (_service, mut channels) = start_service(trusting, credentials);
     let snapshot = wait_for(&mut channels, ready).await;
     assert_eq!(snapshot.access, Access::Open);
+}
+
+/// The address of the fake with `localhost` in capitals instead of `127.0.0.1`.
+fn under_capital_localhost(endpoint: &Endpoint) -> Endpoint {
+    Endpoint::parse(&endpoint.display().replace("127.0.0.1", "LOCALHOST")).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_one_time_token_counts_for_an_address_in_capitals() {
+    let endpoint = under_capital_localhost(&start_guarded_fake().await);
+    let (service, mut channels) = start_service(endpoint, CredentialStore::in_memory());
+
+    wait_for(&mut channels, login_required).await;
+    service.log_in("test", "secret");
+    wait_for(&mut channels, ready).await;
+    service.query(Query::FileDetails { filename: "benchy.gcode".into() });
+
+    next_event(&mut channels, |event| matches!(event, Event::Thumbnail { .. })).await;
+}
+
+async fn refuse_every_request(stream: TcpStream) {
+    let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+    while let Some(Ok(message)) = socket.next().await {
+        let Ok(text) = message.to_text() else { continue };
+        let Ok(request) = serde_json::from_str::<Value>(text) else { continue };
+        let refusal = json!({
+            "jsonrpc": "2.0", "id": request["id"], "error": { "code": -32602, "message": "Unauthorized" },
+        });
+        if socket.send(Message::text(refusal.to_string())).await.is_err() {
+            return;
+        }
+    }
+}
+
+/// An address in front of the fake: the first connection refuses every request, like one that Moonraker 0.11.0 took the
+/// trust from (`sources/compat/moonraker.rs`); the later ones reach the fake.
+async fn refuse_the_first_connection(fake: &Endpoint) -> Endpoint {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let fake = fake.socket_address();
+    tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        tokio::spawn(refuse_every_request(stream));
+        loop {
+            let (mut display, _) = listener.accept().await.unwrap();
+            let mut moonraker = TcpStream::connect(&fake).await.unwrap();
+            tokio::spawn(async move { tokio::io::copy_bidirectional(&mut display, &mut moonraker).await });
+        }
+    });
+    Endpoint::parse(&address.to_string()).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wrong_key_does_not_lock_out_a_trusted_display_whose_connection_lost_the_trust() {
+    let access = AccessConfig::new("test", "secret").trusting();
+    let fake = common::start_fake(MachineProfile::voron(), Some(access)).await;
+    let endpoint = refuse_the_first_connection(&fake).await;
+    let wrong = Credential::ApiKey { api_key: "guess".to_owned() };
+    let (_dir, credentials) = temporary_credentials();
+    credentials.store(&endpoint, Some(wrong.clone())).unwrap();
+
+    let (_service, mut channels) = start_service(endpoint.clone(), credentials.clone());
+    let snapshot = wait_for(&mut channels, ready).await;
+
+    assert_eq!(snapshot.access, Access::Open);
+    assert_eq!(credentials.credential(&endpoint), Some(wrong));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_login_says_why_moonraker_does_not_trust_the_display() {
+    let hosts = HostCheck::Trusted(vec!["127.0.0.1".to_owned()]);
+    let access = AccessConfig::new("test", "secret").trusting().checking_hosts(hosts);
+    let trusted = common::start_fake(MachineProfile::voron(), Some(access)).await;
+
+    let (_service, mut channels) = start_service(under_capital_localhost(&trusted), CredentialStore::in_memory());
+    let snapshot = wait_for(&mut channels, |snapshot| snapshot.login_reason.is_some()).await;
+    assert_eq!(snapshot.connection, ConnectionState::LoginRequired);
+    assert_eq!(snapshot.login_reason.as_deref(), Some("Unauthorized Host domain"));
+
+    let (_service, mut channels) = start_service(trusted, CredentialStore::in_memory());
+    let snapshot = wait_for(&mut channels, ready).await;
+    assert_eq!(snapshot.login_reason, None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_address_moonraker_does_not_allow_is_not_unreachable() {
+    let hosts = HostCheck::Strict(vec!["127.0.0.1".to_owned()]);
+    let access = AccessConfig::new("test", "secret").trusting().checking_hosts(hosts);
+    let allowed = common::start_fake(MachineProfile::voron(), Some(access)).await;
+
+    let (service, mut channels) = start_service(under_capital_localhost(&allowed), CredentialStore::in_memory());
+    wait_for(&mut channels, |snapshot| snapshot.connection == ConnectionState::AddressRefused).await;
+
+    service.connect_to(allowed);
+    wait_for(&mut channels, ready).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

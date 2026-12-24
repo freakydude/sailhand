@@ -199,6 +199,8 @@ async fn fetch(
         }
         Query::Spoolman => vec![Event::Spoolman(Box::new(spoolman::fetch_state(connection, lane_spools).await?))],
         Query::SpoolList => vec![Event::SpoolList(spoolman::fetch_spool_list(connection).await?)],
+        // Answered by the session itself: the values belong into its state.
+        Query::ChangerCalibration => Vec::new(),
         Query::PowerDevices => {
             vec![Event::PowerDevices(power::parse_power_devices(&call(power::devices_call()).await?))]
         }

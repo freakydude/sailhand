@@ -2,6 +2,7 @@
 //! the core works out from them, and short notes on what the step shows. The app only words and draws them.
 
 use super::catalog::{Availability, Helper, HelperId, Step, StepId};
+use super::changer::changer_detail;
 use super::endstop_phase::phase_detail;
 use super::extruder::extruder_detail;
 use super::hardware::hardware_detail;
@@ -81,10 +82,25 @@ pub enum ActionId {
     /// `ENDSTOP_PHASE_CALIBRATE` without a stepper (the report) and with one (subject: the stepper).
     PhaseReport,
     PhaseCalibrate,
+    /// Happy Hare: select the gate the commands act on, move filament, set the gear from what was measured, then the
+    /// encoder, one or all other gates and the bowden (automatic, or from filament put in by hand).
+    SelectGate,
+    MoveFilament,
+    SetGear,
+    MeasureEncoder,
+    MeasureGate,
+    MeasureGates,
+    MeasureBowden,
+    BowdenByHand,
+    /// AFC: one lane, all lanes of its unit, the way to the TD-1, and pulling a lane back after a failure.
+    MeasureLane,
+    MeasureLanes,
+    MeasureTd1,
+    BackToHub,
 }
 
 impl ActionId {
-    const ALL: [Self; 47] = all_variants![
+    const ALL: [Self; 59] = all_variants![
         ActionId:
             TwistX, TwistY, MeasureAdaptive, DriveCurrent, CentreNozzle, CentreSensor, HomeXy, SetZ,
             PaperTest, TapZHeights, TapGuess, TapRefine, TapVerify, DriftStart, DriftNext, DriftComplete,
@@ -92,7 +108,8 @@ impl ActionId {
             AxesNoise, ShaperX, ShaperY, QueryEndstops, Buzz, QueryProbe, PinDown, PinUp, TouchMode,
             ProbeAccuracy, ProbePoint, LiftZ, NozzleHere, LoadCellDiagnose, LoadCellCalibrate,
             LoadCellTare, LoadCellGrams, LoadCellAccept, LoadCellAbort, TestTap, BedTilt, DeltaCalibrate,
-            PhaseReport, PhaseCalibrate,
+            PhaseReport, PhaseCalibrate, SelectGate, MoveFilament, SetGear, MeasureEncoder, MeasureGate,
+            MeasureGates, MeasureBowden, BowdenByHand, MeasureLane, MeasureLanes, MeasureTd1, BackToHub,
     ];
 
     pub fn key(self) -> &'static str {
@@ -144,6 +161,18 @@ impl ActionId {
             Self::DeltaCalibrate => "delta_calibrate",
             Self::PhaseReport => "phase_report",
             Self::PhaseCalibrate => "phase_calibrate",
+            Self::SelectGate => "select_gate",
+            Self::MoveFilament => "move_filament",
+            Self::SetGear => "set_gear",
+            Self::MeasureEncoder => "measure_encoder",
+            Self::MeasureGate => "measure_gate",
+            Self::MeasureGates => "measure_gates",
+            Self::MeasureBowden => "measure_bowden",
+            Self::BowdenByHand => "bowden_by_hand",
+            Self::MeasureLane => "measure_lane",
+            Self::MeasureLanes => "measure_lanes",
+            Self::MeasureTd1 => "measure_td1",
+            Self::BackToHub => "back_to_hub",
         }
     }
 
@@ -187,11 +216,20 @@ pub enum InputId {
     RestToMark,
     /// The known weight on the load cell for `CALIBRATE GRAMS=` (g).
     LoadGrams,
+    /// How far the gear moves the filament for the measurement (mm).
+    FilamentLength,
+    /// How far the filament really came (mm).
+    MeasuredLength,
+    /// Slightly less than the bowden length (mm), for a measurement by collision.
+    BowdenEstimate,
 }
 
 impl InputId {
-    const ALL: [Self; 5] =
-        all_variants!(InputId: DriftTarget, ExtrudeTemperature, ExtrudeLength, RestToMark, LoadGrams);
+    const ALL: [Self; 8] = all_variants![
+        InputId:
+            DriftTarget, ExtrudeTemperature, ExtrudeLength, RestToMark, LoadGrams, FilamentLength,
+            MeasuredLength, BowdenEstimate,
+    ];
 
     pub fn key(self) -> &'static str {
         match self {
@@ -200,6 +238,9 @@ impl InputId {
             Self::ExtrudeTemperature => "extrude_temperature",
             Self::ExtrudeLength => "extrude_length",
             Self::RestToMark => "rest_to_mark",
+            Self::FilamentLength => "filament_length",
+            Self::MeasuredLength => "measured_length",
+            Self::BowdenEstimate => "bowden_estimate",
         }
     }
 
@@ -225,9 +266,12 @@ impl StepInputs {
     /// A step has a new result: numbers read off the measurement before it are dropped. The rest to the mark belongs to
     /// one extrusion; with the next one it would give a wrong rotation distance.
     pub fn result_arrived(&mut self, key: &ResultKey) {
-        if key.helper == HelperId::Extruder && key.step == StepId::Extrude {
-            self.0.retain(|entered, _| entered.input != InputId::RestToMark || entered.target != key.target);
-        }
+        let read_off = match (key.helper, key.step) {
+            (HelperId::Extruder, StepId::Extrude) => InputId::RestToMark,
+            (HelperId::FilamentChanger, StepId::FilamentMove) => InputId::MeasuredLength,
+            _ => return,
+        };
+        self.0.retain(|entered, _| entered.input != read_off || entered.target != key.target);
     }
 }
 
@@ -343,6 +387,38 @@ pub enum StepNote {
     /// `SAVE_CONFIG` replaces the whole `[endstop_phase <stepper>]` section, its other options are lost; it takes effect
     /// after the restart (`endstop_phase.py` l.183-187).
     PhaseSaveDropsOptions,
+    /// Happy Hare's command acts on the selected gate, and that is another one.
+    GateNotSelected,
+    /// Cut the filament flush where it leaves the gate, then move it and measure what came out.
+    CutFilamentFlush,
+    /// Filament is loaded: Happy Hare moves it all the same, on into the extruder.
+    MovePushesOn,
+    /// There is no moved length to measure, or it was used already.
+    MoveFilamentFirst,
+    /// The value counts for every gate of the unit.
+    CountsForUnit,
+    /// The unit of the chosen gate has nothing to calibrate here.
+    NotForThisUnit,
+    NotForThisLane,
+    /// Happy Hare is switched off and refuses everything.
+    ChangerDisabled,
+    /// Filament is loaded, which the changer refuses.
+    ChangerLoaded,
+    /// AFC measures only a lane with filament at both switches.
+    LaneNotLoaded,
+    HubNotClear,
+    /// The encoder must see the filament (`mmu_calibration_commands.py` L113).
+    EncoderNeedsFilament,
+    /// The first gate is the reference and set with the gear step (`mmu_calibration_mixins.py` L316-321).
+    ReferenceGate,
+    /// The entered length stays slightly below the real one (`mmu_calibration_commands.py` L413).
+    BowdenEstimateBelow,
+    /// By hand: push the filament up to the extruder gear first; Happy Hare measures the way back.
+    BowdenByHandFirst,
+    /// One lane is enough for each hub (`AFC_unit.py` L402-404).
+    OneLanePerHub,
+    /// 50 mm at a time with 5 s in between (`AFC_BoxTurtle.py` L403-406).
+    Td1TakesLong,
 }
 
 /// What the open step offers beyond its fixed controls.
@@ -384,6 +460,7 @@ pub fn step_detail(
         HelperId::HardwareCheck => hardware_detail(setup, status, step.id, &mut detail),
         HelperId::Probe => probe_detail(setup, status, step.id, results, &mut detail),
         HelperId::LoadCell => load_cell_detail(status, step.id, target, inputs, &mut detail),
+        HelperId::FilamentChanger => changer_detail(status, step.id, target, inputs, results, &mut detail),
         HelperId::EndstopPhase => phase_detail(setup, status, step.id, results, &mut detail),
         _ => other_detail(setup, status, helper.id, step.id, &mut detail),
     }
