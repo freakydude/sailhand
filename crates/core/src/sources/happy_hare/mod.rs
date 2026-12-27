@@ -3,6 +3,7 @@
 //! Field names and value ranges follow Happy Hare 4.1 (`mmu_sync_feedback.py`, `mmu_sensor_manager.py`) and were
 //! checked against a real single-gate machine with a proportional sync-feedback buffer and no encoder.
 
+mod calibration;
 pub mod commands;
 mod gates;
 mod pause_timers;
@@ -10,6 +11,10 @@ mod sensors;
 mod spoolman_mode;
 mod sync_feedback;
 
+pub use calibration::{
+    GateValues, UnitCalibration, query_after_calibration, saved_values_of, saved_values_query, selected_gate,
+    values_of_gate,
+};
 pub use gates::{BYPASS, BypassFilament, GateAvailability, LoadedFilament, MmuGate};
 pub use pause_timers::PauseTimers;
 pub use sensors::{MmuSensor, PathSensor, is_shown_by_mmu};
@@ -60,6 +65,8 @@ impl ServoPosition {
 const ACTION_IDLE: &str = "Idle";
 /// Happy Hare's `filament_pos` when it does not know (`FILAMENT_POS_UNKNOWN` in `mmu_constants.py`).
 const FILAMENT_POS_UNKNOWN: i32 = -1;
+/// Parked in the gate (`FILAMENT_POS_UNLOADED`).
+const FILAMENT_POS_UNLOADED: i32 = 0;
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct MmuStatus {
     /// `mmu_machine.happy_hare_version`, for example `4.1.0`; empty when not reported.
@@ -90,6 +97,9 @@ pub struct MmuStatus {
     pub filament_position_live: f64,
     /// 0 to 1 of the bowden while Happy Hare moves through it; `None` (Happy Hare: -1) otherwise.
     pub bowden_progress: Option<f64>,
+    /// Where the filament's end is in the extruder, 0 at the gears to 1 at the nozzle; it holds between moves and is 1
+    /// once loaded (`mmu_controller.py` v4.3.1 L1626-1661). `None` where it is not known and before Happy Hare 4.3.1.
+    pub extruder_progress: Option<f64>,
     pub homed: bool,
     pub paused: bool,
     pub locked: bool,
@@ -103,6 +113,8 @@ pub struct MmuStatus {
     /// The units of a multi-unit machine (`mmu_machine.unit_<n>`), in order; empty when Happy Hare does not report
     /// them (before version 4), in which case all gates form one unit.
     pub units: Vec<MmuUnit>,
+    /// What each unit has calibrated; empty before Happy Hare 4.
+    pub calibration: Vec<UnitCalibration>,
     /// Gate of each tool (`ttg_map`).
     pub tool_to_gate: Vec<usize>,
     /// EndlessSpool is on (`endless_spool_enabled`); the groups are in [`MmuGate::endless_spool_group`].
@@ -124,7 +136,7 @@ pub struct MmuStatus {
 }
 
 /// One unit of a Happy Hare machine: a run of gates that share a selector.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct MmuUnit {
     /// The name of its `[mmu_unit <name>]` section; empty before Happy Hare 4.
     pub name: String,
@@ -137,6 +149,9 @@ pub struct MmuUnit {
     /// The `[mmu_toolhead <name>]` that owns the extruder and toolhead sensors on the unit's way (`toolhead`, `default`
     /// by default; `mmu_unit.py` L462-463 at 7df830f). Several units may name the same.
     pub toolhead: String,
+    /// Where the toolhead sensor sits between the extruder gears (0) and the nozzle (1), from the distances of that
+    /// section; `None` without usable distances.
+    pub toolhead_sensor_at: Option<f64>,
     /// The `[mmu_buffer <name>]` on the unit's way (`buffer`), which owns the buffer sensors; `None` without one.
     pub buffer: Option<String>,
     /// The unit has the bypass (`mmu_machine.unit_<n>.has_bypass`; `mmu_unit.py` `has_bypass()`, and `mmu_machine.py`
@@ -153,6 +168,12 @@ impl MmuStatus {
         owner.or_else(|| {
             (compat::standalone_bypass_uses_first_unit(&self.version) && !self.units.is_empty()).then_some(0)
         })
+    }
+
+    /// Filament has left the gate, where Happy Hare refuses commands that need it parked (`check_if_loaded`,
+    /// `mmu_base_command.py` L359-363).
+    pub fn is_filament_loaded(&self) -> bool {
+        ![FILAMENT_POS_UNLOADED, FILAMENT_POS_UNKNOWN].contains(&self.filament_pos)
     }
 
     /// Happy Hare unloads loaded filament before it checks another gate (and loads it again afterwards outside a
@@ -178,18 +199,35 @@ fn read_units(machine: &Value, num_units: usize, settings: &Value) -> Vec<MmuUni
             let display_name = Some(text(unit, "display_name")).filter(|shown| !shown.is_empty()).unwrap_or(name);
             let section = section(settings, "mmu_unit ", name);
             let option = |key: &str| section.map(|section| text(section, key)).filter(|value| !value.is_empty());
+            let toolhead = option("toolhead").unwrap_or(DEFAULT_TOOLHEAD);
             Some(MmuUnit {
                 name: name.to_owned(),
                 display_name: display_name.to_owned(),
                 first_gate: count(unit, "first_gate")?,
                 num_gates: count(unit, "num_gates")?,
                 extruder: option("extruder_name").unwrap_or(NOZZLE_HEATER).to_owned(),
-                toolhead: option("toolhead").unwrap_or(DEFAULT_TOOLHEAD).to_owned(),
+                toolhead: toolhead.to_owned(),
+                toolhead_sensor_at: read_toolhead_sensor_at(settings, toolhead),
                 buffer: option("buffer").map(str::to_owned),
                 has_bypass: flag(unit, "has_bypass"),
             })
         })
         .collect()
+}
+
+/// `toolhead_extruder_to_nozzle` and `toolhead_sensor_to_nozzle` of `[mmu_toolhead <name>]`
+/// (`unit/mmu_toolhead_wrapper.py` v4.3.1 L41-42); a sensor outside the stretch is a wrong configuration.
+fn read_toolhead_sensor_at(settings: &Value, toolhead: &str) -> Option<f64> {
+    let section = section(settings, "mmu_toolhead ", toolhead)?;
+    let distance = |key: &str| section.get(key).and_then(Value::as_f64);
+    let (gears, sensor) = (distance("toolhead_extruder_to_nozzle")?, distance("toolhead_sensor_to_nozzle")?);
+    (0.0 < sensor && sensor < gears).then_some(1.0 - sensor / gears)
+}
+
+/// A progress in percent as 0 to 1; `None` while Happy Hare reports -1 or lacks the field.
+pub(super) fn read_progress(mmu: &Value, field: &str) -> Option<f64> {
+    let percent = mmu.get(field).and_then(Value::as_f64).filter(|percent| *percent >= 0.0)?;
+    Some((percent / 100.0).min(1.0))
 }
 
 /// The buffer on the way of the gate's unit; without a selected gate the first buffer there is.
@@ -265,6 +303,10 @@ impl MmuStatus {
 pub(super) fn subscribe(subscription: &mut Subscription) {
     subscription.add("mmu", None);
     subscription.add("mmu_machine", None);
+    // The first values only: see `calibration` why no change of them is ever reported.
+    if subscription.has("mmu") {
+        subscription.add("save_variables", Some(&["variables"]));
+    }
 }
 
 /// `None` without Happy Hare (no `mmu` object).
@@ -301,11 +343,8 @@ pub(super) fn read_mmu(store: &ObjectStore) -> Option<MmuStatus> {
         filament_direction: integer(mmu, "filament_direction", 0),
         filament_position: mmu.get("filament_position").and_then(Value::as_f64).unwrap_or_default(),
         filament_position_live: compat::read_live_filament_position(mmu),
-        bowden_progress: mmu
-            .get("bowden_progress")
-            .and_then(Value::as_f64)
-            .filter(|percent| *percent >= 0.0)
-            .map(|percent| (percent / 100.0).min(1.0)),
+        bowden_progress: compat::read_bowden_progress(mmu),
+        extruder_progress: read_progress(mmu, "extruder_progress"),
         homed: flag(mmu, "is_homed"),
         paused: flag(mmu, "is_paused"),
         locked: flag(mmu, "is_locked"),
@@ -317,6 +356,7 @@ pub(super) fn read_mmu(store: &ObjectStore) -> Option<MmuStatus> {
             .map(ServoPosition::parse),
         gates: read_gates(mmu, num_gates, &tool_to_gate),
         bypass_filament: read_bypass_filament(mmu, gate),
+        calibration: calibration::read_calibration(machine, settings, store.object("save_variables"), &units),
         units,
         tool_to_gate,
         endless_spool: flag(mmu, "endless_spool_enabled"),
@@ -406,6 +446,18 @@ mod tests {
             units.iter().map(|unit| (unit.display_name.as_str(), unit.extruder.as_str())).collect::<Vec<_>>(),
             [("ERCF", "extruder"), ("Tradrack", "extruder1")]
         );
+    }
+
+    #[test]
+    fn the_toolhead_sensor_sits_where_the_configured_distances_put_it() {
+        let at = |gears: f64, sensor: f64| {
+            let toolhead = json!({ "toolhead_extruder_to_nozzle": gears, "toolhead_sensor_to_nozzle": sensor });
+            read_toolhead_sensor_at(&json!({ "mmu_toolhead t0": toolhead }), "T0")
+        };
+
+        assert_eq!(at(80.0, 60.0), Some(0.25));
+        assert_eq!((at(60.0, 80.0), at(0.0, 0.0)), (None, None));
+        assert_eq!(read_toolhead_sensor_at(&json!({ "mmu_toolhead t0": {} }), "t0"), None);
     }
 
     #[test]
@@ -906,12 +958,13 @@ mod tests {
     fn reads_the_position_on_the_path_and_skips_disabled_sensors() {
         let mmu = read_mmu(&store(json!({ "mmu": {
             "filament_pos": 3, "filament_direction": 1, "filament_position": 412.6, "bowden_progress": 35.0,
+            "extruder_progress": 0,
             "sensors": { "mmu_entry": true, "extruder": null }
         } })))
         .unwrap();
 
         assert_eq!((mmu.filament_pos, mmu.filament_direction, mmu.filament_position), (3, 1, 412.6));
-        assert_eq!(mmu.bowden_progress, Some(0.35));
+        assert_eq!((mmu.bowden_progress, mmu.extruder_progress), (Some(0.35), Some(0.0)));
         assert_eq!(mmu.sensors.iter().find(|sensor| sensor.name == "extruder").unwrap().triggered, None);
         let unknown = read_mmu(&store(json!({ "mmu": { "bowden_progress": -1 } }))).unwrap();
         assert_eq!((unknown.filament_pos, unknown.bowden_progress), (-1, None));

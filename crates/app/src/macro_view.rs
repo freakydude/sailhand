@@ -5,9 +5,11 @@ use crate::console_view::ClockRows;
 use crate::format;
 use crate::items::replace_rows;
 use crate::{ConsoleItem, MacroItem, MacroParamItem, MacroRun as MacroRunItem, MacroRunState, Printer};
+use sailhand_core::domain::covered_prompts::{self, PromptOrigin};
 use sailhand_core::domain::macro_runs::{MacroRun, MacroRuns, RunOutcome, StatusAfter, macro_name};
 use sailhand_core::sources::klipper::{MacroDetails, MacroForm, offered_macros};
 use sailhand_core::sources::moonraker_server::gcode_store::ConsoleLine;
+use sailhand_core::sources::moonraker_server::prompt::Prompt;
 use slint::{Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -90,6 +92,11 @@ impl MacroView {
             self.show_run(printer);
         }
         self.runs.borrow().last(&name).cloned()
+    }
+
+    /// Whose command opened a prompt that just arrived.
+    pub fn prompt_origin(&self, prompt: &Prompt) -> PromptOrigin {
+        covered_prompts::origin(prompt, &self.runs.borrow())
     }
 
     /// Another printer: its macros and runs are others.

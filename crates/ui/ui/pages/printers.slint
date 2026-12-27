@@ -46,6 +46,7 @@ component PrinterRow inherits ListRow {
                         : Printer.connection == "connecting" ? @tr("Connecting …")
                         : Printer.connection == "login-required" ? @tr("Login needed")
                         : Printer.connection == "untrusted-certificate" ? @tr("Certificate not trusted")
+                        : Printer.connection == "address-refused" ? @tr("Address refused")
                         : @tr("Not reachable"))
                     : !root.printer.saved ? @tr("Found")
                     : root.printer.reachability == "reachable" ? @tr("Reachable")

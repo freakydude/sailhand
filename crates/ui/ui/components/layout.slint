@@ -1,0 +1,64 @@
+// The containers of a page. They alone know how areas and actions are arranged; a page names its areas and fills them.
+
+import { Theme } from "../theme.slint";
+
+// Where the areas of a `SplitPane` and the tiles of an `ActionBar` go. Slint takes `row` and `col` only where the
+// element is used, so the pages pass them on from here. The numbers must run without a gap: an empty row or column
+// of a grid still costs its spacing.
+export global Arrange {
+    // Areas below instead of beside each other. Nothing sets it yet.
+    in property <bool> portrait;
+
+    pure public function pane-row(index: int) -> int { return root.portrait ? index : 0; }
+    pure public function pane-col(index: int) -> int { return root.portrait ? 0 : index; }
+    pure public function bar-row(index: int) -> int { return root.portrait ? 0 : index; }
+    pure public function bar-col(index: int) -> int { return root.portrait ? index : 0; }
+
+    // No limit: an area fills the pane, whatever its content allows.
+    out property <length> unlimited: 100000px;
+}
+
+// Two or three areas (`MainArea`, `SideArea`, `ActionBar`) next to each other, in the order of their index.
+export component SplitPane inherits GridLayout {
+    spacing: Theme.spacing;
+    @children
+}
+
+// The area that takes the room the others leave.
+export component MainArea inherits Rectangle {
+    horizontal-stretch: 1;
+    vertical-stretch: 1;
+    max-width: Arrange.unlimited;
+    max-height: Arrange.unlimited;
+    @children
+}
+
+// An area of a fixed size: a list to choose from, a picture, a column of values.
+export component SideArea inherits Rectangle {
+    in property <length> size;
+    // Its height where the areas lie below each other.
+    in property <length> portrait-size: Theme.row-height;
+    min-width: Arrange.portrait ? 0px : root.size;
+    max-width: Arrange.portrait ? Arrange.unlimited : root.size;
+    // What the content needs at least still counts, as in a plain layout.
+    min-height: Arrange.portrait ? root.portrait-size : content.min-height;
+    max-height: Arrange.portrait ? root.portrait-size : Arrange.unlimited;
+    content := Rectangle {
+        @children
+    }
+}
+
+// The actions of a page. Its children are placed with `Arrange.bar-row` and `Arrange.bar-col`.
+export component ActionBar inherits SideArea {
+    in property <length> gap: Theme.spacing;
+    GridLayout {
+        spacing: root.gap;
+        @children
+    }
+}
+
+// Free room between the tiles of an `ActionBar`, or after them.
+export component BarSpace inherits Rectangle {
+    horizontal-stretch: 1;
+    vertical-stretch: 1;
+}

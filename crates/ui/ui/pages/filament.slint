@@ -13,6 +13,7 @@ import { ActiveSpoolNotice } from "../components/active-spool-notice.slint";
 import { SpoolStrip } from "../components/spool-strip.slint";
 import { AfcHint, ChangerHint } from "../components/changer-hint.slint";
 import { Highlight } from "../components/jump.slint";
+import { ActionBar, Arrange, BarSpace, MainArea, SplitPane } from "../components/layout.slint";
 import { MmuGatesTab } from "mmu.slint";
 import { BypassDialog, GateDialog } from "mmu-dialogs.slint";
 
@@ -43,6 +44,9 @@ component ExtruderTab inherits Rectangle {
     property <float> nozzle-temperature: root.has-head ? root.head.temperature : Printer.nozzle-temperature;
     property <float> nozzle-target: root.has-head ? root.head.target : Printer.nozzle-target;
     property <bool> can-extrude: Printer.can-extrude && !Printer.motion-locked;
+    // The actions in their order: Load, Unload, each only with its macro.
+    property <int> unload-tile: Printer.has-load-macro ? 1 : 0;
+    property <int> space-tile: root.unload-tile + (Printer.has-unload-macro ? 1 : 0);
 
     VerticalLayout {
         padding: Theme.padding;
@@ -55,98 +59,108 @@ component ExtruderTab inherits Rectangle {
             font-size: Theme.font-small;
         }
 
-        HorizontalLayout {
-            spacing: Theme.spacing;
+        SplitPane {
             vertical-stretch: 1;
 
-            VerticalLayout {
-                horizontal-stretch: 1;
-                spacing: Theme.spacing;
-                if Printer.has-spoolman && !root.has-head && Printer.spool-at-extruder: SpoolStrip { }
-                if Printer.has-spoolman && root.has-head && root.head.lanes <= 1: SpoolStrip {
-                    for-head: true;
-                    head: root.head;
-                }
-                Card {
-                    title: root.has-head ? @tr("Nozzle {}", root.head.label) : @tr("Nozzle");
-                    icon: Icons.thermal-nozzle;
+            MainArea {
+                row: Arrange.pane-row(0);
+                col: Arrange.pane-col(0);
+                VerticalLayout {
+                    spacing: Theme.spacing;
+                    if Printer.has-spoolman && !root.has-head && Printer.spool-at-extruder: SpoolStrip { }
+                    if Printer.has-spoolman && root.has-head && root.head.lanes <= 1: SpoolStrip {
+                        for-head: true;
+                        head: root.head;
+                    }
+                    Card {
+                        title: root.has-head ? @tr("Nozzle {}", root.head.label) : @tr("Nozzle");
+                        icon: Icons.thermal-nozzle;
+                        HorizontalLayout {
+                            spacing: Theme.spacing;
+                            Text {
+                                overflow: elide;
+                                text: Units.temperature-of(root.nozzle-temperature, root.nozzle-target, 1);
+                                color: Theme.foreground;
+                                font-size: Theme.font-large;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                            if Printer.motion-locked: Text {
+                                overflow: elide;
+                                text: @tr("Not while printing");
+                                color: Theme.muted;
+                                font-size: Theme.font-small;
+                                vertical-alignment: center;
+                            }
+                            if !Printer.motion-locked && !Printer.can-extrude: IconLabel {
+                                icon: Icons.ui-warning;
+                                text: @tr("Too cold to extrude");
+                                color: StateIcons.severity-color(Severity.attention);
+                            }
+                        }
+                    }
                     HorizontalLayout {
                         spacing: Theme.spacing;
-                        Text {
-                            overflow: elide;
-                            text: Units.temperature-of(root.nozzle-temperature, root.nozzle-target, 1);
-                            color: Theme.foreground;
-                            font-size: Theme.font-large;
-                            font-weight: 600;
-                            vertical-alignment: center;
+                        vertical-stretch: 1;
+                        IconButton {
+                            icon: Icons.filament-retract;
+                            text: @tr("Retract {}", Units.length(UiSettings.extrude-length, 0));
+                            icon-size: root.has-head ? Theme.icon : 40px;
+                            enabled: root.can-extrude;
+                            clicked => { Actions.extrude(-UiSettings.extrude-length, UiSettings.extrude-speed); }
                         }
-                        Rectangle { horizontal-stretch: 1; }
-                        if Printer.motion-locked: Text {
-                            overflow: elide;
-                            text: @tr("Not while printing");
-                            color: Theme.muted;
-                            font-size: Theme.font-small;
-                            vertical-alignment: center;
-                        }
-                        if !Printer.motion-locked && !Printer.can-extrude: IconLabel {
-                            icon: Icons.ui-warning;
-                            text: @tr("Too cold to extrude");
-                            color: StateIcons.severity-color(Severity.attention);
+                        IconButton {
+                            icon: Icons.filament-extrude;
+                            text: @tr("Extrude {}", Units.length(UiSettings.extrude-length, 0));
+                            icon-size: root.has-head ? Theme.icon : 40px;
+                            kind: ButtonKind.accent;
+                            enabled: root.can-extrude;
+                            clicked => { Actions.extrude(UiSettings.extrude-length, UiSettings.extrude-speed); }
                         }
                     }
-                }
-                HorizontalLayout {
-                    spacing: Theme.spacing;
-                    vertical-stretch: 1;
-                    IconButton {
-                        icon: Icons.filament-retract;
-                        text: @tr("Retract {}", Units.length(UiSettings.extrude-length, 0));
-                        icon-size: root.has-head ? Theme.icon : 40px;
-                        enabled: root.can-extrude;
-                        clicked => { Actions.extrude(-UiSettings.extrude-length, UiSettings.extrude-speed); }
+                    // A tool changer shows the head's part of the filament path here; the sensors of the machine are on System.
+                    if root.has-head && root.head.has-nozzle: Card {
+                        icon: Icons.filament-sensor;
+                        FilamentPath {
+                            path: root.head.path;
+                        }
                     }
-                    IconButton {
-                        icon: Icons.filament-extrude;
-                        text: @tr("Extrude {}", Units.length(UiSettings.extrude-length, 0));
-                        icon-size: root.has-head ? Theme.icon : 40px;
-                        kind: ButtonKind.accent;
-                        enabled: root.can-extrude;
-                        clicked => { Actions.extrude(UiSettings.extrude-length, UiSettings.extrude-speed); }
+                    if !root.has-head && Printer.filament-sensors.length > 0: Card {
+                        title: @tr("Filament sensors");
+                        icon: Icons.filament-sensor;
+                        tappable: true;
+                        clicked => { Dialogs.filament-sensors-open = true; }
+                        FilamentSensorGrid { }
                     }
-                }
-                // A tool changer shows the head's part of the filament path here; the sensors of the machine are on System.
-                if root.has-head && root.head.has-nozzle: Card {
-                    icon: Icons.filament-sensor;
-                    FilamentPath {
-                        path: root.head.path;
-                    }
-                }
-                if !root.has-head && Printer.filament-sensors.length > 0: Card {
-                    title: @tr("Filament sensors");
-                    icon: Icons.filament-sensor;
-                    tappable: true;
-                    clicked => { Dialogs.filament-sensors-open = true; }
-                    FilamentSensorGrid { }
                 }
             }
 
-            VerticalLayout {
+            ActionBar {
+                row: Arrange.pane-row(1);
+                col: Arrange.pane-col(1);
                 // With Happy Hare, loading and unloading belong to the Gates tab; without buttons the column goes away.
-                width: Printer.has-load-macro || Printer.has-unload-macro ? 120px : 0px;
-                spacing: Theme.spacing;
+                size: Printer.has-load-macro || Printer.has-unload-macro ? 120px : 0px;
                 if Printer.has-load-macro: IconButton {
+                    row: Arrange.bar-row(0);
+                    col: Arrange.bar-col(0);
                     icon: Icons.filament-load;
                     text: @tr("Load");
                     enabled: !Printer.motion-locked;
                     clicked => { Actions.load-filament(); }
                 }
                 if Printer.has-unload-macro: IconButton {
+                    row: Arrange.bar-row(root.unload-tile);
+                    col: Arrange.bar-col(root.unload-tile);
                     icon: Icons.filament-unload;
                     text: @tr("Unload");
                     enabled: !Printer.motion-locked;
                     clicked => { Actions.unload-filament(); }
                 }
-                Rectangle { vertical-stretch: 1; }
+                BarSpace {
+                    row: Arrange.bar-row(root.space-tile);
+                    col: Arrange.bar-col(root.space-tile);
+                }
             }
         }
 

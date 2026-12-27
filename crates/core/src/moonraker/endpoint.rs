@@ -32,9 +32,18 @@ impl Endpoint {
         Ok(Self { secure, authority: authority.to_owned() })
     }
 
+    /// With the host written as the HTTP client writes it (lower case, no default port): both send it as the `Host`
+    /// header, and Moonraker takes a one-time token only with the `Host` it was issued for (`authorization.py`,
+    /// `_check_oneshot_token`).
     pub fn websocket_url(&self) -> String {
         let scheme = if self.secure { "wss" } else { "ws" };
-        format!("{scheme}://{}/websocket", self.authority)
+        format!("{scheme}://{}/websocket", self.host_header().unwrap_or_else(|| self.authority.clone()))
+    }
+
+    fn host_header(&self) -> Option<String> {
+        let url = reqwest::Url::parse(&self.http_url("")).ok()?;
+        let host = url.host_str()?;
+        Some(url.port().map_or_else(|| host.to_owned(), |port| format!("{host}:{port}")))
     }
 
     pub fn http_url(&self, path: &str) -> String {
@@ -128,6 +137,24 @@ mod tests {
     fn accepts_websocket_and_secure_urls() {
         assert_eq!(Endpoint::parse("ws://10.0.0.2/websocket").unwrap().display(), "http://10.0.0.2");
         assert_eq!(Endpoint::parse("https://pi").unwrap().websocket_url(), "wss://pi/websocket");
+    }
+
+    #[test]
+    fn the_websocket_names_the_host_like_the_http_client() {
+        let cases = [
+            ("http://Voron.local:7125", "ws://voron.local:7125/websocket"),
+            ("http://pi:80", "ws://pi/websocket"),
+            ("https://pi:443", "wss://pi/websocket"),
+            ("https://pi:80", "wss://pi:80/websocket"),
+            ("http://[FE80::1]:7125", "ws://[fe80::1]:7125/websocket"),
+            ("http://[::1]:80", "ws://[::1]/websocket"),
+        ];
+        for (address, websocket) in cases {
+            let endpoint = Endpoint::parse(address).unwrap();
+            assert_eq!(endpoint.websocket_url(), websocket, "{address}");
+            // The key of the settings and credentials stays as the user wrote it.
+            assert_eq!(endpoint.display(), address);
+        }
     }
 
     #[test]

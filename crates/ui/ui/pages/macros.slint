@@ -11,6 +11,7 @@ import { BusyWheel } from "../components/busy-wheel.slint";
 import { ConsoleRow, ConsoleRows } from "../components/console-row.slint";
 import { Highlight, JumpHint } from "../components/jump.slint";
 import { RunHeader } from "../components/run-header.slint";
+import { Arrange, MainArea, SideArea, SplitPane } from "../components/layout.slint";
 
 // One macro of the list; the chosen one has the accent border like the entries of the section list.
 component MacroRow inherits Rectangle {
@@ -148,12 +149,13 @@ export component MacrosTab inherits Rectangle {
         }
     }
 
-    HorizontalLayout {
+    SplitPane {
         padding: Theme.padding;
-        spacing: Theme.spacing;
 
-        Rectangle {
-            width: root.list-width;
+        SideArea {
+            row: Arrange.pane-row(0);
+            col: Arrange.pane-col(0);
+            size: root.list-width;
             background: Theme.surface;
             border-radius: Theme.radius;
             VerticalLayout {
@@ -163,35 +165,38 @@ export component MacrosTab inherits Rectangle {
             }
         }
 
-        VerticalLayout {
-            horizontal-stretch: 1;
-            spacing: Theme.spacing;
-            HorizontalLayout {
+        MainArea {
+            row: Arrange.pane-row(1);
+            col: Arrange.pane-col(1);
+            VerticalLayout {
                 spacing: Theme.spacing;
-                height: Theme.touch;
-                // The name again, the whole of it where the list cuts it: at list size, beside a narrower button
-                // (Frank 2026-11-28).
-                Text {
-                    horizontal-stretch: 1;
-                    text: root.chosen == "" ? @tr("Choose a macro.") : root.chosen;
-                    color: root.chosen == "" ? Theme.muted : Theme.foreground;
-                    font-size: Theme.font-normal;
-                    font-weight: root.chosen == "" ? 400 : 700;
-                    vertical-alignment: center;
-                    overflow: elide;
+                HorizontalLayout {
+                    spacing: Theme.spacing;
+                    height: Theme.touch;
+                    // The name again, the whole of it where the list cuts it: at list size, beside a narrower button
+                    // (Frank 2026-11-28).
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.chosen == "" ? @tr("Choose a macro.") : root.chosen;
+                        color: root.chosen == "" ? Theme.muted : Theme.foreground;
+                        font-size: Theme.font-normal;
+                        font-weight: root.chosen == "" ? 400 : 700;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    IconButton {
+                        width: 2 * Theme.button-narrow;
+                        icon: Icons.calibration-run;
+                        text: @tr("Run");
+                        horizontal: true;
+                        kind: ButtonKind.accent;
+                        enabled: root.chosen != "";
+                        clicked => { root.run-macro(root.chosen); }
+                    }
                 }
-                IconButton {
-                    width: 2 * Theme.button-narrow;
-                    icon: Icons.ui-check;
-                    text: @tr("Run");
-                    horizontal: true;
-                    kind: ButtonKind.accent;
-                    enabled: root.chosen != "";
-                    clicked => { root.run-macro(root.chosen); }
-                }
+                if root.chosen != "": RunCard { vertical-stretch: 1; }
+                if root.chosen == "": Rectangle { vertical-stretch: 1; }
             }
-            if root.chosen != "": RunCard { vertical-stretch: 1; }
-            if root.chosen == "": Rectangle { vertical-stretch: 1; }
         }
     }
 

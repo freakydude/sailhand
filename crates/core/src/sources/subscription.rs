@@ -12,10 +12,15 @@ impl<'a> Subscription<'a> {
         Self { available, objects: Map::new() }
     }
 
+    /// Whether the printer has the object.
+    pub(in crate::sources) fn has(&self, name: &str) -> bool {
+        self.available.iter().any(|candidate| candidate == name)
+    }
+
     /// Subscribes `name` with `fields`, or with all fields for `None`, if the printer has the object.
     /// Adding an object twice (`z_thermal_adjust` for the Z offset and as a sensor) subscribes both sets of fields.
     pub(in crate::sources) fn add(&mut self, name: &str, fields: Option<&[&str]>) {
-        if self.available.iter().any(|candidate| candidate == name) {
+        if self.has(name) {
             let fields = fields.map_or(Value::Null, |fields| json!(fields));
             match self.objects.get_mut(name) {
                 Some(existing) => merge_fields(existing, fields),

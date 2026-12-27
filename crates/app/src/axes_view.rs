@@ -1,4 +1,4 @@
-//! The Axes tab of the Motion page: the area of the live pad and the number entries of the axes.
+//! The tabs Axes and Pads of the Motion page: the area of the pads and the number entries of the axes.
 
 use crate::{AxesAreaItem, AxisEntryItem, format};
 use sailhand_core::sources::klipper::moves;

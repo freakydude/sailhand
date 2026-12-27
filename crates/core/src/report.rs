@@ -13,9 +13,10 @@
 
 use crate::credentials::CredentialStore;
 use crate::domain::machine_tree::MachineTree;
-use crate::moonraker::{Connection, Endpoint, InvalidEndpoint, Tls};
+use crate::moonraker::access::AccessError;
+use crate::moonraker::{Connection, Endpoint, InvalidEndpoint, Notification, Tls};
 use crate::redact;
-use crate::service::{Access, introduce};
+use crate::service::{Access, Introduction, introduce, introduce_without_access};
 use crate::settings::{Settings, SettingsStore};
 use crate::sources::moonraker_server::{ServerComponents, server_info};
 use crate::sources::{ObjectStore, PrinterStatus, Sources};
@@ -24,6 +25,7 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use thiserror::Error;
+use tokio::sync::mpsc;
 
 /// Name of the report file.
 pub const FILE_NAME: &str = "sailhand-report.json";
@@ -103,16 +105,9 @@ pub async fn write(request: ReportRequest) -> Result<PathBuf, ReportError> {
     Ok(path)
 }
 
-/// The report of the printer behind `endpoint`, with `sailhand` as what this program says about itself.
-pub async fn collect(
-    endpoint: &Endpoint,
-    credentials: &CredentialStore,
-    sailhand: Value,
-) -> Result<Value, ReportError> {
-    let url = endpoint.websocket_url();
+async fn connect(url: &str, tls: &Tls) -> Result<(Connection, mpsc::UnboundedReceiver<Notification>), ReportError> {
     let connect_failed = ReportError::Connect;
-    let tls = Tls::new(credentials.trusted_certificate(endpoint));
-    let (connection, _notifications) = tokio::time::timeout(CALL_TIMEOUT, Connection::open(&url, &tls))
+    tokio::time::timeout(CALL_TIMEOUT, Connection::open(url, tls))
         .await
         .map_err(|_| connect_failed("no answer".to_owned()))?
         .map_err(|error| match tls.take_rejected() {
@@ -121,9 +116,26 @@ pub async fn collect(
                 certificate.fingerprint
             )),
             None => connect_failed(error.to_string()),
-        })?;
-    let access =
-        introduce(&connection, credentials, endpoint).await.map_err(|error| ReportError::Access(error.to_string()))?;
+        })
+}
+
+/// The report of the printer behind `endpoint`, with `sailhand` as what this program says about itself.
+pub async fn collect(
+    endpoint: &Endpoint,
+    credentials: &CredentialStore,
+    sailhand: Value,
+) -> Result<Value, ReportError> {
+    let url = endpoint.websocket_url();
+    let tls = Tls::new(credentials.trusted_certificate(endpoint));
+    let refused = |error: AccessError| ReportError::Access(error.to_string());
+    let (mut connection, mut _notifications) = connect(&url, &tls).await?;
+    let access = match introduce(&connection, credentials, endpoint).await.map_err(refused)? {
+        Introduction::Done(access) => access,
+        Introduction::Reopen => {
+            (connection, _notifications) = connect(&url, &tls).await?;
+            introduce_without_access(&connection).await.map_err(refused)?
+        }
+    };
     let moonraker = Asker(&connection);
 
     let server = moonraker.ask("server.info", None).await;

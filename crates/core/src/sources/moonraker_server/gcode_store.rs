@@ -58,7 +58,9 @@ impl ConsoleLine {
             ConsoleKind::Command => self.message.clone(),
             ConsoleKind::Response => {
                 let lines: Vec<&str> = self.message.split('\n').map(strip_response_marker).collect();
-                strip_markup(&lines.join("\n"))
+                // AFC starts some errors with a line break (`!! \nFailed to calibrate …`, `AFC_BoxTurtle.py`); a banner
+                // shows the first line only.
+                strip_markup(lines.join("\n").trim_start_matches('\n'))
             }
         }
     }
@@ -144,6 +146,11 @@ mod tests {
         assert_eq!(response("!! Lost connection").text(), "Lost connection");
         assert_eq!(response("// Klipper state: Ready").text(), "Klipper state: Ready");
         assert_eq!(response(r#"// <b><span style="color:#87CEEB">EMPTY</span></b>&nbsp;gate"#).text(), "EMPTY gate");
+    }
+
+    #[test]
+    fn a_message_starts_with_its_first_line_of_text() {
+        assert_eq!(response("!! \nFailed to calibrate lane1").text(), "Failed to calibrate lane1");
     }
 
     #[test]

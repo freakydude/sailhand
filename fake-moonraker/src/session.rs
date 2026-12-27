@@ -45,7 +45,11 @@ pub struct Session {
     connection_id: u64,
     subscription: Subscription,
     reply_delay: Option<Duration>,
+    /// Console lines that go out when the delayed reply does, just before it.
+    delayed_lines: Vec<String>,
     authorization: Authorization,
+    /// The `Host` header the connection was opened with.
+    host: String,
 }
 
 /// What a connection showed; it only matters while the fake wants a login.
@@ -65,19 +69,29 @@ impl Session {
             connection_id,
             subscription: Subscription::default(),
             reply_delay: None,
+            delayed_lines: Vec::new(),
             authorization: Authorization::Missing,
+            host: String::new(),
         }
+    }
+
+    pub fn with_host(self, host: &str) -> Self {
+        Self { host: host.to_owned(), ..self }
     }
 
     /// Moonraker sends notifications only to authorized connections.
     pub fn authorized(&self, backend: &Backend) -> bool {
         let access = backend.access();
-        !access.required()
+        self.trusted(backend)
             || match self.authorization {
                 Authorization::Missing => false,
                 Authorization::ApiKey => true,
                 Authorization::Login { logouts } => logouts == access.logouts(),
             }
+    }
+
+    fn trusted(&self, backend: &Backend) -> bool {
+        backend.access().trusts(&self.host)
     }
 
     /// Like Moonraker: a token or key must be valid even where none is needed, and without one the connection must
@@ -121,6 +135,11 @@ impl Session {
     /// How long the reply to the last message waits (a script with `G4`); the server sends it later.
     pub fn take_reply_delay(&mut self) -> Option<Duration> {
         self.reply_delay.take()
+    }
+
+    /// What a long command writes at its end, to be sent after the delay.
+    pub fn take_delayed_lines(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.delayed_lines)
     }
 
     /// Handles an incoming message; `None` if no reply is due.
@@ -173,14 +192,14 @@ impl Session {
         }
         match method {
             "server.connection.identify" => self.identify(backend, params),
-            "access.info" => Ok(backend.access().info()),
+            "access.info" => Ok(backend.access().info(self.trusted(backend))),
             "access.login" => self.log_in(backend, params),
             "access.refresh_jwt" => backend
                 .access()
                 .refresh(params.get("refresh_token").and_then(Value::as_str).unwrap_or_default())
                 .map_err(|message| RpcError::new(access::REFUSED, message)),
             "access.logout" => Self::log_out(backend),
-            "access.oneshot_token" => Ok(json!(backend.access().oneshot_token())),
+            "access.oneshot_token" => Ok(json!(backend.access().oneshot_token(&self.host))),
             "server.info" => Ok(server_info(backend)),
             "printer.info" => Ok(printer_info(backend)),
             "printer.gcode.help" if backend.gcode_help_enabled() => Ok(gcode_help(backend)),
@@ -200,8 +219,9 @@ impl Session {
             "printer.objects.subscribe" => self.subscribe(backend, params),
             "printer.objects.list" => Ok(json!({ "objects": backend.object_names() })),
             "printer.objects.query" => query_objects(backend, params),
-            "printer.gcode.script" => run_script(backend, params).map(|(reply, dwell)| {
+            "printer.gcode.script" => run_script(backend, params).map(|(reply, dwell, lines)| {
                 self.reply_delay = Some(dwell).filter(|dwell| !dwell.is_zero());
+                self.delayed_lines.extend(lines);
                 reply
             }),
             "printer.print.start" => start_print(backend, params),
@@ -267,7 +287,7 @@ const HELP_TEXT: &str = "Available commands:\n\
     HELP: Show this list";
 
 /// Runs a script; also returns how long its dwells (`G4`) take.
-fn run_script(backend: &Backend, params: &Value) -> Result<(Value, Duration), RpcError> {
+fn run_script(backend: &Backend, params: &Value) -> Result<(Value, Duration, Vec<String>), RpcError> {
     let script = required_str(params, "script")?;
     backend.record_command(script);
     let outcome = gcode::parse_script(script)
@@ -302,13 +322,17 @@ fn run_script(backend: &Backend, params: &Value) -> Result<(Value, Duration), Rp
     for line in backend.with_printer(super::printer::Printer::take_console) {
         backend.respond(&line);
     }
+    let (mut deferred, run_time) = backend.with_printer(super::printer::Printer::take_deferred);
+    if outcome.is_err() || run_time.is_zero() {
+        deferred.drain(..).for_each(|line| backend.respond(&line));
+    }
     if let Err(error) = &outcome {
         backend.respond(&format!("!! {}", error.message()));
     }
     // What Happy Hare, AFC or the tool macros told Moonraker happened even if a later command of the script failed.
     report_active_spool_events(backend);
     let dwell = outcome?;
-    Ok((ok(), dwell))
+    Ok((ok(), dwell + run_time, deferred))
 }
 
 /// Hands the active spool changes of the filament changers to Moonraker's Spoolman component, in the order they
@@ -348,7 +372,7 @@ fn spoolman_proxy(backend: &Backend, params: &Value) -> Value {
     }
 }
 
-fn server_info(backend: &Backend) -> Value {
+pub(crate) fn server_info(backend: &Backend) -> Value {
     let state = backend.with_printer(|printer| printer.klippy_state());
     let mut components = vec!["file_manager", "machine", "data_store", "update_manager", "power"];
     if backend.history_enabled() {
@@ -385,6 +409,22 @@ fn printer_info(backend: &Backend) -> Value {
 }
 
 /// Commands AFC registers for its lanes, its map and its errors (the `T<n>` of the lanes come from `AFC.maps`, which is empty until PREP).
+/// Happy Hare's `HELP_BRIEF` of each (`mmu_calibration_commands.py`, `mmu_test_move.py` at b7c0a35).
+const MMU_CALIBRATION_COMMANDS: [(&str, &str); 5] = [
+    ("MMU_TEST_MOVE", "Test filament move to help debug setup / options"),
+    ("MMU_CALIBRATE_GEAR", "Calibration routine for gear stepper rotational distance of selected gate"),
+    ("MMU_CALIBRATE_ENCODER", "Calibration routine for the MMU encoder"),
+    ("MMU_CALIBRATE_GATE", "Optional calibration of rotational distance using calibrated encoder and gate 0 reference"),
+    ("MMU_CALIBRATE_BOWDEN", "Calibration of reference bowden length for selected gate"),
+];
+
+/// AFC's descriptions (`AFC_functions.py` at 790e74d).
+const AFC_CALIBRATION_COMMANDS: [(&str, &str); 3] = [
+    ("CALIBRATE_AFC", "calibrate the dist hub for lane and then afc_bowden_length"),
+    ("AFC_HAPPY_P", "Opens prompt after calibration is complete"),
+    ("AFC_CALIBRATION", "Open prompt to begin calibration by selecting Unit to calibrate"),
+];
+
 const AFC_COMMANDS: [&str; 12] = [
     "CHANGE_TOOL",
     "TOOL_LOAD",
@@ -440,6 +480,16 @@ fn gcode_help(backend: &Backend) -> Value {
     if gates > 0 {
         // Registered by Happy Hare whatever `spoolman_support` is (`mmu_spoolman.py`); with `off` it only logs.
         help.insert(MMU_SPOOLMAN_COMMAND.to_owned(), json!("Complete Spoolman integration"));
+    }
+    if gates > 0 {
+        for (command, text) in MMU_CALIBRATION_COMMANDS {
+            help.insert(command.to_owned(), json!(text));
+        }
+    }
+    if status.get("AFC").is_some() {
+        for (command, text) in AFC_CALIBRATION_COMMANDS {
+            help.insert(command.to_owned(), json!(text));
+        }
     }
     if let Some(maps) = status.pointer("/AFC/maps").and_then(Value::as_array) {
         for command in AFC_COMMANDS {

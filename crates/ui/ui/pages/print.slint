@@ -9,92 +9,69 @@ import { ButtonKind, IconButton, IconLabel, ProgressBar, ValueTile, WrapText } f
 import { ExcludeObjectsDialog, LayerPauseDialog } from "../components/print-dialogs.slint";
 import { Highlight } from "../components/jump.slint";
 import { Thumbnail } from "../components/thumbnail.slint";
+import { ActionBar, Arrange, BarSpace, MainArea, SideArea, SplitPane } from "../components/layout.slint";
+import { ActionBar, Arrange, BarSpace, MainArea, SideArea, SplitPane } from "../components/layout.slint";
 import { SpoolStrip } from "../components/spool-strip.slint";
 import { MmuStrip } from "mmu.slint";
 import { FileBrowser } from "files.slint";
 import { PreparedJob } from "print-prepared.slint";
 import { ToolDialog, ToolGateDialog } from "mmu-tools.slint";
 
-// A paused or failed print and what the sources state about it; the reason is never guessed.
-component InterruptionBanner inherits Rectangle {
-    in property <bool> failed;
+// What is known about a pause or an error and not in the status bar, which names the state and its reason (Frank
+// 2026-12-27): since when, what to do, what runs out. Left out where there is nothing of it.
+component InterruptionNote inherits Rectangle {
     in property <string> details;
-    // Where the print stands, beside the title.
-    in property <string> position;
-    // Since when a pause lasts, after the title; empty if not known.
-    in property <string> since;
-    // Time left until Happy Hare switches the nozzle off and until the idle timeout ends; empty while not running.
-    in property <string> heater-off-in;
-    in property <string> idle-timeout-in;
-    property <color> tone: root.failed ? StateIcons.severity-color(Severity.error) : StateIcons.severity-color(Severity.attention);
-    background: StateIcons.severity-tint(root.failed ? Severity.error : Severity.attention);
+    // Klipper lost the print: the status bar shows the restarted Klipper, so this is the only place that says it.
+    in property <bool> lost;
+    background: root.lost ? StateIcons.severity-tint(Severity.error) : Theme.surface;
     border-radius: Theme.radius;
-    min-height: Theme.row-height-small;
+    min-height: Theme.row-height-compact;
 
     HorizontalLayout {
         padding-top: Theme.spacing-medium;
         padding-bottom: Theme.spacing-medium;
-        padding-right: Theme.spacing-medium;
         padding-left: Theme.padding;
+        padding-right: Theme.padding;
         spacing: Theme.spacing;
-        Image {
+        if root.lost: Image {
             cross-axis-self-alignment: center;
-            source: root.failed ? Icons.state-error : Icons.print-pause;
-            colorize: root.tone;
+            source: StateIcons.severity-icon(Severity.error);
+            colorize: StateIcons.severity-color(Severity.error);
             width: Theme.icon-large;
             height: Theme.icon-large;
         }
         VerticalLayout {
             horizontal-stretch: 1;
             alignment: center;
-            spacing: Theme.spacing-tight;
-            HorizontalLayout {
-                spacing: Theme.spacing;
-                Text {
-                    overflow: elide;
-                    text: root.failed ? @tr("Print failed") : @tr("Paused");
-                    color: root.tone;
-                    font-size: Theme.font-normal;
-                    font-weight: 600;
-                }
-                if root.since != "": Text {
-                    overflow: elide;
-                    text: root.since;
-                    color: Theme.muted;
-                    font-size: Theme.font-small;
-                    vertical-alignment: center;
-                }
-                Text {
-                    horizontal-stretch: 1;
-                    text: root.position;
-                    color: Theme.muted;
-                    font-size: Theme.font-small;
-                    horizontal-alignment: right;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
-            }
-            // Reason and hint can be long (`max-height` does not limit a wrapped text).
+            spacing: Theme.spacing-small;
+            // Hints can be long (`max-height` does not limit a wrapped text).
             if root.details != "": Text {
                 max-lines: 5;
                 text: root.details;
                 color: Theme.foreground;
-                font-size: Theme.font-small;
+                font-size: Theme.font-normal;
                 wrap: word-wrap;
                 overflow: elide;
             }
-            if root.heater-off-in != "" || root.idle-timeout-in != "": HorizontalLayout {
-                spacing: Theme.spacing-medium;
-                if root.heater-off-in != "": IconLabel {
-                    icon: Icons.thermal-nozzle;
-                    text: @tr("Nozzle off in {}", root.heater-off-in);
+            if Printer.paused-since != "" || Printer.pause-heater-off-in != "" || Printer.pause-idle-timeout-in != "": HorizontalLayout {
+                spacing: Theme.spacing-large;
+                if Printer.paused-since != "": IconLabel {
+                    icon: Icons.print-pause;
+                    text: Printer.paused-since;
                     color: Theme.muted;
                     font-size: Theme.font-small;
                     icon-size: Theme.icon-compact;
                 }
-                if root.idle-timeout-in != "": IconLabel {
+                if Printer.pause-heater-off-in != "": IconLabel {
+                    icon: Icons.thermal-nozzle;
+                    text: @tr("Nozzle off in {}", Printer.pause-heater-off-in);
+                    color: Theme.muted;
+                    font-size: Theme.font-small;
+                    icon-size: Theme.icon-compact;
+                }
+                if Printer.pause-idle-timeout-in != "": IconLabel {
                     icon: Icons.state-idle;
-                    text: @tr("Idle timeout in {}", root.idle-timeout-in);
+                    text: @tr("Idle timeout in {}", Printer.pause-idle-timeout-in);
                     color: Theme.muted;
                     font-size: Theme.font-small;
                     icon-size: Theme.icon-compact;
@@ -103,25 +80,6 @@ component InterruptionBanner inherits Rectangle {
             }
         }
     }
-}
-
-// The banner with the mark that lights up when a message leads to the print.
-component InterruptionSpot inherits Rectangle {
-    in property <bool> failed;
-    in property <string> details;
-    in property <string> position;
-    in property <string> since;
-    in property <string> heater-off-in;
-    in property <string> idle-timeout-in;
-    InterruptionBanner {
-        failed: root.failed;
-        details: root.details;
-        position: root.position;
-        since: root.since;
-        heater-off-in: root.heater-off-in;
-        idle-timeout-in: root.idle-timeout-in;
-    }
-    Highlight { place: Place.print; }
 }
 
 // What a macro shows with M117 or SET_DISPLAY_TEXT, as a caption at the foot of the preview: the same place in every
@@ -211,10 +169,11 @@ component ProgressCard inherits Rectangle {
                 font-size: root.complete ? Theme.font-large : Theme.font-huge;
                 font-weight: 700;
                 vertical-alignment: center;
+                // Fills the gap itself: a filler would cost a second spacing, which `100 %` beside `23 h 59 m` needs.
+                horizontal-stretch: 1;
             }
-            Rectangle { horizontal-stretch: 1; }
-            // How the job ended, in a word beside its icon; the figures row below keeps its room.
-            if root.finished: Text {
+            // How the job ended, in a word beside its icon, unless the status bar says it (it does until Klipper restarts).
+            if root.finished && root.state != Printer.print-state: Text {
                 overflow: elide;
                 text: root.state == "complete" ? @tr("Finished") : root.state == "cancelled" ? @tr("Cancelled") : @tr("Failed");
                 color: Theme.muted;
@@ -246,7 +205,7 @@ component ProgressCard inherits Rectangle {
         }
         HorizontalLayout {
             spacing: Theme.spacing;
-            // Icons instead of words: the row has to hold durations like `12 h 34 min`, a filament pair and an ETA with date.
+            // Icons instead of words: the row has to hold durations like `12 h 34 m`, a filament pair and an ETA with date.
             // The total time of an ended job stands here unless it leads the card.
             ProgressDetail { icon: Icons.print-duration; value: Printer.elapsed; }
             Rectangle { horizontal-stretch: 1; }
@@ -257,6 +216,8 @@ component ProgressCard inherits Rectangle {
             if root.state == "printing": ProgressDetail { icon: Icons.print-eta; value: Printer.eta; }
         }
     }
+    // A message about a pause or an error leads here.
+    Highlight { place: Place.print; }
 }
 
 // The layer and the heights, which take the place of the label as the flow does on the speed tile. A tap plans a pause
@@ -279,6 +240,26 @@ component SpeedTile inherits ValueTile {
     value: Units.speed(Printer.live-velocity);
 }
 
+// Changing the filament in a pause with the printer's own macros, as on the Filament page.
+component FilamentChangeRow inherits HorizontalLayout {
+    spacing: Theme.spacing;
+    height: Theme.row-height-small;
+    if Printer.has-unload-macro: IconButton {
+        icon: Icons.filament-unload;
+        text: @tr("Unload");
+        horizontal: true;
+        min-height: Theme.row-height-small;
+        clicked => { Actions.unload-filament(); }
+    }
+    if Printer.has-load-macro: IconButton {
+        icon: Icons.filament-load;
+        text: @tr("Load");
+        horizontal: true;
+        min-height: Theme.row-height-small;
+        clicked => { Actions.load-filament(); }
+    }
+}
+
 // The printer's job, running or ended: preview, name, progress and the figures of the print in the upper block; below
 // it over the full width what holds the print up and the filament in use.
 component JobView inherits VerticalLayout {
@@ -286,16 +267,19 @@ component JobView inherits VerticalLayout {
     callback plan-layer-pause();
     // With Happy Hare the lower band needs the room of its strip (recover buttons under a pause); otherwise the preview
     // takes more of it.
-    property <length> strip-top-height: 220px;
-    property <length> plain-top-height: 272px;
-    property <length> top-height: Printer.has-mmu ? root.strip-top-height : root.plain-top-height;
+    // The heights are those of the column beside the preview, so both end on one line. Without the strip the preview is
+    // a little narrower than high: the time that is left needs the width.
+    property <length> top-height: Printer.has-mmu ? 217px : 277px;
+    property <length> preview-width: Printer.has-mmu ? 217px : 272px;
+    property <bool> has-note: Printer.interruption-rest != "" || (Printer.job-state == "paused"
+        && (Printer.paused-since != "" || Printer.pause-heater-off-in != "" || Printer.pause-idle-timeout-in != ""));
 
     spacing: Theme.spacing;
     HorizontalLayout {
         height: root.top-height;
         spacing: Theme.spacing;
         Thumbnail {
-            width: root.top-height;
+            width: root.preview-width;
             source: Printer.job-thumbnail;
             available: Printer.has-job-thumbnail;
             if Printer.display-message != "": DisplayMessageCaption {
@@ -331,18 +315,15 @@ component JobView inherits VerticalLayout {
             }
             if !Printer.has-mmu: LayerTile { clicked => { root.plan-layer-pause(); } }
             if !Printer.has-mmu && Printer.job-state == "printing": SpeedTile { }
+            // In a pause the filament can be changed here, where the speed stood: nothing moves (Frank 2026-12-27).
+            if !Printer.has-mmu && Printer.job-state == "paused" && (Printer.has-load-macro || Printer.has-unload-macro): FilamentChangeRow { }
             // Free room stays under the tiles, so nothing moves when the speed tile leaves with a pause.
             Rectangle { vertical-stretch: 1; }
         }
     }
-    // A pause or an error shows what is known about it, over the full width.
-    if Printer.job-state == "paused" || Printer.job-state == "error": InterruptionSpot {
-        failed: Printer.job-state == "error";
-        details: Printer.interruption-text;
-        position: Printer.interruption-position;
-        since: Printer.paused-since;
-        heater-off-in: Printer.pause-heater-off-in;
-        idle-timeout-in: Printer.pause-idle-timeout-in;
+    if root.has-note: InterruptionNote {
+        details: Printer.interruption-rest;
+        lost: Printer.job-state == "error" && Printer.print-state != "error";
     }
     if Printer.has-spoolman && Printer.spool-at-extruder: SpoolStrip { }
     if Printer.has-mmu: MmuStrip { }
@@ -416,52 +397,70 @@ export component PrintPage inherits Rectangle {
     property <bool> idle: !root.prepared && !root.has-job;
     property <bool> finished: Printer.job-state == "complete" || Printer.job-state == "cancelled" || Printer.job-state == "error";
     property <length> side-width: 220px;
+    // The thumbnail of a prepared file stands in an area of its own before the job.
+    property <int> job-pane: root.prepared ? 1 : 0;
+    property <bool> has-objects: Printer.is-printing && Printer.print-objects.length > 0;
+    // While printing, Pause or Resume leads the actions, else Files and, with a job, the button that starts it.
+    property <int> space-tile: Printer.is-printing ? (root.has-objects ? 2 : 1) : (root.prepared || root.has-job ? 2 : 1);
 
-    HorizontalLayout {
+    SplitPane {
         padding: Theme.padding;
-        spacing: Theme.spacing;
 
-        if !root.prepared && root.has-job: JobView {
-            horizontal-stretch: 1;
-            finished: root.finished;
-            plan-layer-pause => { layer-pause-dialog.open(); }
-        }
-
-        if root.prepared: VerticalLayout {
-            width: root.side-width;
-            Thumbnail {
-                height: root.side-width;
-                source: Printer.prepared.thumbnail;
-                available: Printer.prepared.has-thumbnail;
+        if !root.prepared && root.has-job: MainArea {
+            row: Arrange.pane-row(root.job-pane);
+            col: Arrange.pane-col(root.job-pane);
+            JobView {
+                finished: root.finished;
+                plan-layer-pause => { layer-pause-dialog.open(); }
             }
-            Rectangle { vertical-stretch: 1; }
         }
 
-        if root.prepared || root.idle: VerticalLayout {
-            horizontal-stretch: 1;
-            spacing: Theme.spacing;
-            // Long names have no spaces and keep what matters at the end (a version): break anywhere, two lines at
-            // most.
-            WrapText {
-                max-lines: 2;
-                height: Theme.name-height;
-                text: root.prepared ? Printer.prepared.name : Printer.recent-files.length > 0 ? @tr("Recent files") : @tr("No print loaded");
-                color: root.idle ? Theme.muted : Theme.foreground;
-                font-size: Theme.font-normal;
-                font-weight: 600;
-                wrap: char-wrap;
+        if root.prepared: SideArea {
+            row: Arrange.pane-row(0);
+            col: Arrange.pane-col(0);
+            size: root.side-width;
+            portrait-size: root.side-width;
+            VerticalLayout {
+                Thumbnail {
+                    height: root.side-width;
+                    source: Printer.prepared.thumbnail;
+                    available: Printer.prepared.has-thumbnail;
+                }
+                Rectangle { vertical-stretch: 1; }
             }
-            if root.prepared: PreparedJob { }
-            if root.idle: RecentFiles { }
-            // Free room stays at the bottom; it must sit outside the conditional blocks, which would cap the column's
-            // height otherwise.
-            Rectangle { vertical-stretch: 1; }
         }
 
-        VerticalLayout {
-            width: 104px;
-            spacing: Theme.spacing;
+        if root.prepared || root.idle: MainArea {
+            row: Arrange.pane-row(root.job-pane);
+            col: Arrange.pane-col(root.job-pane);
+            VerticalLayout {
+                spacing: Theme.spacing;
+                // Long names have no spaces and keep what matters at the end (a version): break anywhere, two lines at
+                // most.
+                WrapText {
+                    max-lines: 2;
+                    height: Theme.name-height;
+                    text: root.prepared ? Printer.prepared.name : Printer.recent-files.length > 0 ? @tr("Recent files") : @tr("No print loaded");
+                    color: root.idle ? Theme.muted : Theme.foreground;
+                    font-size: Theme.font-normal;
+                    font-weight: 600;
+                    wrap: char-wrap;
+                }
+                if root.prepared: PreparedJob { }
+                if root.idle: RecentFiles { }
+                // Free room stays at the bottom; it must sit outside the conditional blocks, which would cap the column's
+                // height otherwise.
+                Rectangle { vertical-stretch: 1; }
+            }
+        }
+
+        ActionBar {
+            row: Arrange.pane-row(root.job-pane + 1);
+            col: Arrange.pane-col(root.job-pane + 1);
+            size: 104px;
             if !Printer.is-printing: ActionTile {
+                row: Arrange.bar-row(0);
+                col: Arrange.bar-col(0);
                 icon: Icons.file-folder;
                 text: @tr("Files");
                 kind: !root.prepared && !root.has-job ? ButtonKind.accent : ButtonKind.normal;
@@ -471,36 +470,51 @@ export component PrintPage inherits Rectangle {
                 }
             }
             if root.prepared: ActionTile {
+                row: Arrange.bar-row(1);
+                col: Arrange.bar-col(1);
                 icon: Icons.print-start;
                 text: @tr("Print");
                 kind: ButtonKind.accent;
                 clicked => { Confirm.ask-to-start(Printer.prepared.name, Printer.prepared-path, Actions.start-tools(Printer.prepared-path)); }
             }
             if !Printer.is-printing && !root.prepared && root.has-job: ActionTile {
+                row: Arrange.bar-row(1);
+                col: Arrange.bar-col(1);
                 icon: root.finished ? Icons.print-repeat : Icons.print-start;
                 text: root.finished ? @tr("Reprint") : @tr("Print");
                 kind: ButtonKind.accent;
                 clicked => { Confirm.ask-to-start(Printer.job-name, Printer.filename, Actions.start-tools(Printer.filename)); }
             }
             if Printer.print-state == "printing": ActionTile {
+                row: Arrange.bar-row(0);
+                col: Arrange.bar-col(0);
                 icon: Icons.print-pause;
                 text: @tr("Pause");
                 clicked => { Actions.pause-print(); }
             }
             if Printer.print-state == "paused": ActionTile {
+                row: Arrange.bar-row(0);
+                col: Arrange.bar-col(0);
                 icon: Icons.print-resume;
                 text: @tr("Resume");
                 kind: ButtonKind.accent;
                 clicked => { Actions.resume-print(); }
             }
-            if Printer.is-printing && Printer.print-objects.length > 0: ActionTile {
+            if root.has-objects: ActionTile {
+                row: Arrange.bar-row(1);
+                col: Arrange.bar-col(1);
                 icon: Icons.print-exclude-object;
                 text: @tr("Objects");
                 clicked => { objects-dialog.open = true; }
             }
-            Rectangle { vertical-stretch: 1; }
+            BarSpace {
+                row: Arrange.bar-row(root.space-tile);
+                col: Arrange.bar-col(root.space-tile);
+            }
             // Rarely needed and asked back: at the bottom, away from Pause.
             if Printer.is-printing: ActionTile {
+                row: Arrange.bar-row(root.space-tile + 1);
+                col: Arrange.bar-col(root.space-tile + 1);
                 icon: Icons.print-cancel;
                 text: @tr("Cancel");
                 kind: ButtonKind.danger;

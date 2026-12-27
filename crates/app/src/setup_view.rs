@@ -15,6 +15,9 @@ use chrono::{DateTime, Local, TimeZone};
 use sailhand_core::Command;
 use sailhand_core::domain::macro_runs::MacroRun;
 use sailhand_core::domain::pid_tuning::PidTuning;
+use sailhand_core::domain::setup::changer::{
+    BEFORE_VALUE, BOWDEN_VALUE, ENCODER_VALUE, HUB_BOWDEN_VALUE, HubReset, LANE_VALUE, TD1_VALUE, back_to_hub,
+};
 use sailhand_core::domain::setup::endstop_phase::RANGE_SUFFIX;
 use sailhand_core::domain::setup::extruder::{
     EXTRUDED_VALUE, LENGTH_VALUE, MARK_VALUE, ROTATION_DECIMALS, ROTATION_DISTANCE_VALUE,
@@ -47,6 +50,7 @@ const NAME_SEPARATOR: char = '/';
 /// Name of the babystep in a step line (the value of `SET_GCODE_OFFSET Z`).
 const BABYSTEP: &str = "babystep";
 const TRIGGERED: &str = "TRIGGERED";
+const NOT_CALIBRATED: &str = "Not calibrated";
 
 /// What is chosen in the tab: helper, step and target by their keys; an empty helper is the list.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -71,6 +75,8 @@ pub struct SetupView {
     /// The macros the open step's scripts call: their newest run is the step's run.
     output_macros: RefCell<Vec<String>>,
     inputs: RefCell<StepInputs>,
+    /// The reset AFC offered after a calibration this display started failed.
+    hub_reset: RefCell<Option<HubReset>>,
 }
 
 impl SetupView {
@@ -127,11 +133,7 @@ impl SetupView {
         printer.set_z_offset_tap(offers_tap_offset(setup, status));
         replace_rows(&self.steps, steps);
         replace_rows(&self.values, values);
-        let readable = open.is_some_and(|helper| helper.id == HelperId::LoadCell);
-        let labels = targets
-            .iter()
-            .map(|object| if readable { klipper_label(object) } else { label(status, object) }.into())
-            .collect();
+        let labels = targets.iter().map(|target| target_label(open, status, target).into()).collect();
         replace_rows(&self.targets, targets.into_iter().map(Into::into).collect());
         replace_rows(&self.target_labels, labels);
     }
@@ -174,6 +176,17 @@ impl SetupView {
     /// Another printer was chosen: the numbers entered belong to the previous one, even where the names match.
     pub fn forget(&self) {
         *self.inputs.borrow_mut() = StepInputs::default();
+        self.set_hub_reset(None);
+    }
+
+    /// The reset to offer at its lane, or that there is none (any more).
+    pub fn set_hub_reset(&self, reset: Option<HubReset>) {
+        *self.hub_reset.borrow_mut() = reset;
+    }
+
+    /// Whether the filament changer helper is open.
+    pub fn changer_in_view(window: &AppWindow) -> bool {
+        window.global::<SetupNav>().get_helper() == HelperId::FilamentChanger.key()
     }
 
     /// The command of the open step's action `key`, if the step has it and a print allows it now.
@@ -204,12 +217,17 @@ impl SetupView {
         results: &SetupResults,
     ) -> StepDetail {
         let inputs = self.inputs.borrow();
-        helper
+        let mut detail = helper
             .steps
             .iter()
             .find(|step| step.id.key() == choice.step)
             .map(|step| step_detail(setup, status, helper, step, &choice.target, &inputs, results))
-            .unwrap_or_default()
+            .unwrap_or_default();
+        let reset = self.hub_reset.borrow();
+        let reset =
+            reset.as_ref().filter(|reset| helper.id == HelperId::FilamentChanger && reset.lane == choice.target);
+        detail.actions.extend(reset.and_then(|reset| back_to_hub(reset, status)));
+        detail
     }
 
     /// A jump from a message: `helper/step/target`, parts left empty where the message does not name them.
@@ -292,6 +310,16 @@ fn group_title(group: Group) -> &'static str {
     }
 }
 
+fn target_label(helper: Option<&Helper>, status: &PrinterStatus, target: &str) -> String {
+    match helper.map(|helper| helper.id) {
+        Some(HelperId::LoadCell) => klipper_label(target),
+        Some(HelperId::FilamentChanger) if status.happy_hare().is_some() => format!("Gate {target}"),
+        // AFC's lanes as they are named in its config.
+        Some(HelperId::FilamentChanger) => target.to_owned(),
+        _ => label(status, target),
+    }
+}
+
 fn helper_title(helper: HelperId) -> &'static str {
     match helper {
         HelperId::Heaters => "Heaters",
@@ -305,6 +333,7 @@ fn helper_title(helper: HelperId) -> &'static str {
         HelperId::Probe => "Probe",
         HelperId::LoadCell => "Load cell",
         HelperId::EndstopPhase => "Endstop phase",
+        HelperId::FilamentChanger => "Filament changer",
     }
 }
 
@@ -368,6 +397,13 @@ fn step_title(step: StepId, setup: &Setup) -> &'static str {
         StepId::DeltaCalibrate => "Delta calibrate",
         StepId::PhaseReport => "Phases",
         StepId::PhaseCalibrate => "Keep phase",
+        StepId::FilamentMove => "Move",
+        StepId::GearDistance => "Gear",
+        StepId::EncoderResolution => "Encoder",
+        StepId::OtherGates => "Other gates",
+        StepId::LaneLength => "Lane to hub",
+        StepId::BowdenLength => "Bowden",
+        StepId::Td1Length => "TD-1",
     }
 }
 
@@ -433,7 +469,8 @@ fn lock_text(step: &Step) -> &'static str {
     match step.availability {
         Availability::Ready => "",
         Availability::Locked(_) => LOCKED_TEXT,
-        Availability::NeedsInput => "",
+        // The open step's buttons and notes show these.
+        Availability::NeedsInput | Availability::Blocked => "",
     }
 }
 
@@ -468,7 +505,9 @@ fn result_text(step: StepId, result: &StepResult) -> String {
             (Some(length), Some(used)) => format!("{} at {}", format::path_distance(length), rotation(used)),
             _ => String::new(),
         },
-        StepId::RotationDistance => value(ROTATION_DISTANCE_VALUE).map(rotation).unwrap_or_default(),
+        StepId::RotationDistance | StepId::GearDistance | StepId::OtherGates => {
+            value(ROTATION_DISTANCE_VALUE).map(rotation).unwrap_or_default()
+        }
         StepId::Shaper => ["x", "y"]
             .iter()
             .filter_map(|axis| {
@@ -477,6 +516,11 @@ fn result_text(step: StepId, result: &StepResult) -> String {
             })
             .collect::<Vec<_>>()
             .join(" · "),
+        StepId::EncoderResolution => value(ENCODER_VALUE).map(str::to_owned).unwrap_or_default(),
+        StepId::FilamentMove | StepId::LaneLength | StepId::BowdenLength | StepId::Td1Length => {
+            let length = result.values.first().and_then(|(_, value)| number(Some(value)));
+            length.map(format::path_distance).unwrap_or_default()
+        }
         StepId::Endstops => endstops_text(result),
         StepId::ProbeCheck => value(PROBE_VALUE).map(state_text).unwrap_or_default(),
         StepId::ProbeOffset => match xy_offset(result) {
@@ -559,6 +603,9 @@ fn computed_item(name: &str, value: &str, setup: &Setup, target: &str) -> SetupV
         MARK_VALUE => ("Mark", parsed.map(format::path_distance)),
         LENGTH_VALUE => ("Length", parsed.map(format::path_distance)),
         EXTRUDED_VALUE => ("Extruded", parsed.map(format::path_distance)),
+        BOWDEN_VALUE | LANE_VALUE | HUB_BOWDEN_VALUE | TD1_VALUE => ("Length", parsed.map(format::path_distance)),
+        BEFORE_VALUE => ("Before", parsed.map(format::path_distance)),
+        ENCODER_VALUE => ("Resolution", None),
         MAX_ACCEL_VALUE => (name, parsed.map(format::acceleration)),
         // The probe's offsets go into the config as Klipper writes them: name and number as they are.
         X_OFFSET_VALUE | Y_OFFSET_VALUE => (name, None),
@@ -578,9 +625,14 @@ fn computed_item(name: &str, value: &str, setup: &Setup, target: &str) -> SetupV
     };
     SetupValueItem {
         name: shown_name.into(),
-        result: shown
-            .unwrap_or_else(|| if name == ROTATION_DISTANCE_VALUE { rotation(value) } else { value.to_owned() })
-            .into(),
+        result: match shown {
+            Some(shown) => shown,
+            // Only the changer's values may be missing.
+            None if value.is_empty() => NOT_CALIBRATED.to_owned(),
+            None if name == ROTATION_DISTANCE_VALUE => rotation(value),
+            None => value.to_owned(),
+        }
+        .into(),
         active: SharedString::new(),
         config: config.unwrap_or_default().into(),
     }
@@ -1316,5 +1368,27 @@ mod tests {
         assert_eq!(state("heaters"), "1 heater");
         assert_eq!(state("bed_mesh"), "No mesh loaded");
         assert_eq!(state("z_height"), "12:43");
+    }
+
+    #[test]
+    fn changer_values_have_units_and_say_when_they_are_missing() {
+        let shown = |name: &str, value: &str| {
+            let item = computed_item(name, value, &Setup::default(), "0");
+            (item.name.to_string(), item.result.to_string())
+        };
+        assert_eq!(shown(BOWDEN_VALUE, "700.5"), ("Length".into(), format::path_distance(700.5)));
+        assert_eq!(shown(BEFORE_VALUE, "80"), ("Before".into(), format::path_distance(80.0)));
+        assert_eq!(shown(ENCODER_VALUE, "0.9000"), ("Resolution".into(), "0.9000".into()));
+        assert_eq!(shown(LANE_VALUE, "").1, NOT_CALIBRATED);
+        assert_eq!(shown(ROTATION_DISTANCE_VALUE, "").1, NOT_CALIBRATED);
+    }
+
+    #[test]
+    fn changer_results_are_short_lines() {
+        let line = |step, name: &str, value: &str| result_text(step, &result(0, &[(name, value), (BEFORE_VALUE, "1")]));
+        assert_eq!(line(StepId::FilamentMove, LENGTH_VALUE, "100"), format::path_distance(100.0));
+        assert_eq!(line(StepId::Td1Length, TD1_VALUE, "900.5"), format::path_distance(900.5));
+        assert_eq!(line(StepId::GearDistance, ROTATION_DISTANCE_VALUE, "22.1625"), rotation("22.1625"));
+        assert_eq!(line(StepId::EncoderResolution, ENCODER_VALUE, "0.9000"), "0.9000");
     }
 }

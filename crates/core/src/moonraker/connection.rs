@@ -38,6 +38,8 @@ pub enum ConnectionState {
     /// The `https://` server presented a certificate nobody trusts yet; waits for
     /// [`PrinterService::trust_certificate`] or another address.
     UntrustedCertificate,
+    /// Moonraker answers, but not under this address: its `allowed_hosts` does not list the host.
+    AddressRefused,
 }
 
 #[derive(Debug, Clone, Copy)]

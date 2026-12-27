@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use super::Switch;
 use crate::sourced::Sourced;
-use crate::sources::happy_hare::{ORIGIN_SYNC_FEEDBACK, ORIGIN_SYNC_FEEDBACK_CALIBRATED};
+use crate::sources::happy_hare::{ORIGIN_SYNC_FEEDBACK, ORIGIN_SYNC_FEEDBACK_CALIBRATED, read_progress};
 use crate::sources::objects::ObjectStore;
 
 pub const SWITCHES: &[Switch] = &[
@@ -52,6 +52,14 @@ pub const SWITCHES: &[Switch] = &[
         date: "2026-11-23",
         first_tag: Some("v4.3.0"),
         upstream: "PR #1559",
+    },
+    Switch {
+        project: "Happy Hare",
+        name: "bowden_progress counts down on an unload without encoder",
+        commit: "ed7bf4e46a94",
+        date: "2026-12-27",
+        first_tag: Some("v4.3.1"),
+        upstream: "PR #1745",
     },
 ];
 
@@ -105,6 +113,19 @@ pub fn read_live_filament_position(mmu: &Value) -> f64 {
     field("filament_position_live").or_else(|| field("filament_position")).unwrap_or_default()
 }
 
+/// Where the filament is in the bowden, 0 at the gate to 1 at the extruder. Before 4.3.1 (PR #1745) an unload without
+/// encoder counted up from 0 instead of down from 100, so that value is left out. `extruder_progress` came with the fix
+/// and tells the versions apart.
+pub fn read_bowden_progress(mmu: &Value) -> Option<f64> {
+    let is_fixed = mmu.get("extruder_progress").is_some();
+    let has_encoder = mmu.get("encoder").is_some_and(Value::is_object);
+    let unloads = mmu.get("filament_direction").and_then(Value::as_i64) == Some(-1);
+    if unloads && !has_encoder && !is_fixed {
+        return None;
+    }
+    read_progress(mmu, "bowden_progress")
+}
+
 /// The query for gate map fields an older Happy Hare changed in place, if the update may hide them.
 pub fn extra_queries_after(store: &ObjectStore, changes: &Value) -> Option<Value> {
     let version = store.object("mmu_machine").and_then(|machine| machine.get("happy_hare_version"));
@@ -120,6 +141,22 @@ mod tests {
         assert!(is_supported("4.1.0") && is_supported("v4.10") && !is_supported("4.0.9") && !is_supported(""));
         assert!(gate_takes_first_of_multi_colour("4.3.0") && !gate_takes_first_of_multi_colour("4.2.1"));
         assert!(standalone_bypass_uses_first_unit("4.3.0") && !standalone_bypass_uses_first_unit("unknown"));
+    }
+
+    #[test]
+    fn a_bowden_unload_without_encoder_has_no_progress_before_4_3_1() {
+        use serde_json::json;
+        let unload = json!({ "bowden_progress": 20, "filament_direction": -1, "encoder": null });
+        let with = |name: &str, value: Value| {
+            let mut mmu = unload.clone();
+            mmu[name] = value;
+            read_bowden_progress(&mmu)
+        };
+
+        assert_eq!(read_bowden_progress(&unload), None);
+        assert_eq!(with("filament_direction", json!(1)), Some(0.2));
+        assert_eq!(with("encoder", json!({ "enabled": true })), Some(0.2));
+        assert_eq!(with("extruder_progress", json!(-1)), Some(0.2));
     }
 
     #[test]

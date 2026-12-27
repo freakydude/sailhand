@@ -9,18 +9,18 @@ use duration::{MINUTE, SECOND, duration_in};
 use quantity::{Fit, LENGTH, WEIGHT, fixed, quantity, quantity_pair};
 use sailhand_core::domain::temperature_limits::BarReading;
 
-/// Print times and estimates to the second: `45 s`, `12 min 05 s`, `2 h 07 min`, `1 d 03 h`.
+/// Print times and estimates to the second: `45 s`, `12 m 05 s`, `2 h 07 m`, `1 d 03 h`.
 pub fn duration(seconds: f64) -> String {
     duration_in(seconds, &SECOND)
 }
 
 /// Time left of the running print, on the print page and in the status bar, and until a timer of a pause runs out:
-/// `45 s`, `12 min`, `2 h 07 min`, `1 d 03 h`; seconds only in the last minute (Frank, 2026-11-27).
+/// `45 s`, `12 m`, `2 h 07 m`, `1 d 03 h`; seconds only in the last minute (Frank, 2026-11-27).
 pub fn countdown(seconds: f64) -> String {
     duration::countdown(seconds)
 }
 
-/// Whole minutes, for the time axis of a chart (`5 min`, `1 h 30 min`).
+/// Whole minutes, for the time axis of a chart (`5 m`, `1 h 30 m`).
 pub fn duration_minutes(seconds: f64) -> String {
     duration_in(seconds, &MINUTE)
 }
@@ -276,8 +276,8 @@ mod tests {
 
     #[test]
     fn durations_to_the_second_or_minute() {
-        assert_eq!(duration(725.0), "12 min 05 s");
-        assert_eq!(duration_minutes(1_800.0), "30 min");
+        assert_eq!(duration(725.0), "12 m 05 s");
+        assert_eq!(duration_minutes(1_800.0), "30 m");
     }
 
     #[test]

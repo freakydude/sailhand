@@ -5,8 +5,8 @@ use crate::items::replace_rows;
 use crate::status_log::layout;
 use crate::{AppWindow, MessageItem, Place, Printer, Severity, format, view};
 use sailhand_core::clock;
-use sailhand_core::domain::faults::{self, Fault, FaultLevel};
-use sailhand_core::domain::incidents::{Category, Incident, IncidentLog, Target};
+use sailhand_core::domain::faults::{self, Fault};
+use sailhand_core::domain::incidents::{Incident, IncidentLog, Level, Target};
 use sailhand_core::domain::routines::Routine;
 use sailhand_core::sources::moonraker_server::gcode_store::ConsoleLine;
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
@@ -42,7 +42,7 @@ impl StatusView {
             .rows
             .iter()
             .map(|placed| MessageItem {
-                id: i32::try_from(placed.incident.id).unwrap_or(i32::MAX),
+                id: row_id(placed.incident.id),
                 text: incident_text(placed.incident).into(),
                 time: format::unix_clock(placed.incident.time).into(),
                 severity: severity(placed.incident),
@@ -64,9 +64,11 @@ impl StatusView {
         printer.set_messages_has_earlier(layout.headings.earlier.is_some());
         printer.set_messages_earlier_top(layout.headings.earlier.unwrap_or_default());
         let unread = log.unread();
-        printer.set_unread_count(i32::try_from(unread.total()).unwrap_or(i32::MAX));
-        printer.set_unread_severity(if unread.errors > 0 { Severity::Error } else { Severity::Info });
+        printer.set_unread_count(unread.map_or(0, |unread| i32::try_from(unread.count).unwrap_or(i32::MAX)));
+        printer.set_unread_severity(unread.map_or(Severity::Info, |unread| level_severity(unread.level)));
+        printer.set_unread_message_id(unread.map_or(NO_MESSAGE, |unread| row_id(unread.newest)));
         let event = log.event();
+        printer.set_status_message_id(event.map_or(NO_MESSAGE, |event| row_id(event.id)));
         printer.set_status_message(event.map(headline).unwrap_or_default());
         printer.set_status_message_severity(event.map_or(Severity::Info, severity));
         printer.set_status_message_visible(event.is_some());
@@ -183,6 +185,13 @@ impl StatusView {
         self.refresh();
     }
 
+    /// Somebody uses the display and so has seen what stands in the status bar.
+    pub fn see_standing(&self) {
+        if self.log.borrow_mut().see_standing() {
+            self.refresh();
+        }
+    }
+
     pub fn clear(&self) {
         self.log.borrow_mut().clear();
         self.refresh();
@@ -207,13 +216,21 @@ impl StatusView {
     }
 }
 
+/// Stands for "no message" where the UI expects the id of a row.
+const NO_MESSAGE: i32 = -1;
+
+fn row_id(id: u64) -> i32 {
+    i32::try_from(id).unwrap_or(i32::MAX)
+}
+
 /// The chip of the most important standing fault and how many more there are.
 fn show_fault(printer: &Printer, log: &IncidentLog) {
-    let mut standing = log.standing().filter_map(Incident::fault);
-    let first = standing.next();
+    let mut standing = log.standing();
+    let incident = standing.next();
+    let first = incident.and_then(Incident::fault);
     printer.set_fault_visible(first.is_some());
     printer.set_fault_label(first.map(view::fault_label).unwrap_or_default().into());
-    printer.set_fault_severity(first.map_or(Severity::Error, |fault| fault_severity(fault.level())));
+    printer.set_fault_severity(incident.map_or(Severity::Error, severity));
     printer.set_fault_is_state(first.is_some_and(Fault::is_machine_state));
     printer.set_fault_more(i32::try_from(standing.count()).unwrap_or(i32::MAX));
 }
@@ -233,17 +250,14 @@ fn headline(incident: &Incident) -> SharedString {
 }
 
 fn severity(incident: &Incident) -> Severity {
-    match incident.category {
-        Category::Fault => incident.fault().map_or(Severity::Error, |fault| fault_severity(fault.level())),
-        Category::Error => Severity::Error,
-        Category::Info => Severity::Info,
-    }
+    level_severity(incident.level())
 }
 
-fn fault_severity(level: FaultLevel) -> Severity {
+fn level_severity(level: Level) -> Severity {
     match level {
-        FaultLevel::Attention => Severity::Attention,
-        FaultLevel::Error => Severity::Error,
+        Level::Info => Severity::Info,
+        Level::Attention => Severity::Attention,
+        Level::Error => Severity::Error,
     }
 }
 

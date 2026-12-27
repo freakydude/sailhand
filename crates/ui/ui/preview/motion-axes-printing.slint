@@ -1,0 +1,16 @@
+// Preview: Motion > Axes while a print runs: buttons disabled, only the position is live. Open in the Slint preview or render with scripts/ui-preview.sh.
+
+import { AppWindow } from "../app.slint";
+import { Navigation, Page, Printer } from "../state.slint";
+import { Sample } from "sample.slint";
+
+export component MotionAxesPrintingPreview inherits AppWindow {
+    init => {
+        Sample.printing();
+        Printer.position-x = 128.4;
+        Printer.position-y = 171.9;
+        Printer.position-z = 14.8;
+        Navigation.watch-axes = true;
+        Navigation.page = Page.motion;
+    }
+}

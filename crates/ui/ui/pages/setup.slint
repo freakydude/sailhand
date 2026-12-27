@@ -14,6 +14,7 @@ import { Highlight } from "../components/jump.slint";
 import { ButtonKind, IconButton, ScrollList, TextWithValue } from "../components/controls.slint";
 import { Dialog, DialogHeader } from "../components/dialog.slint";
 import { NumberEntryDialog } from "../components/entry-dialogs.slint";
+import { Arrange, MainArea, SideArea, SplitPane } from "../components/layout.slint";
 import { Actions } from "../actions.slint";
 import { StepPanel } from "setup-steps.slint";
 
@@ -287,14 +288,15 @@ component HelperView inherits VerticalLayout {
         }
     }
 
-    HorizontalLayout {
+    SplitPane {
         padding: Theme.padding;
         padding-top: 0px;
-        spacing: Theme.spacing;
         vertical-stretch: 1;
 
-        Rectangle {
-            width: root.list-width;
+        SideArea {
+            row: Arrange.pane-row(0);
+            col: Arrange.pane-col(0);
+            size: root.list-width;
             background: Theme.surface;
             border-radius: Theme.radius;
             VerticalLayout {
@@ -314,8 +316,9 @@ component HelperView inherits VerticalLayout {
         }
 
         // The step shown: the chosen one, the first while Rust has not chosen yet.
-        Rectangle {
-            horizontal-stretch: 1;
+        MainArea {
+            row: Arrange.pane-row(1);
+            col: Arrange.pane-col(1);
             for step[index] in Printer.setup-steps: Rectangle {
                 if step.key == SetupNav.step || (SetupNav.step == "" && index == 0): StepPanel {
                     step: step;

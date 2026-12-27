@@ -334,6 +334,22 @@ The credentials are kept per address in `~/.config/sailhand/credentials.json` (W
 }
 ```
 
+Newer Moonraker versions also check the host name in the address:
+
+- A trusted display stays trusted under an IP address of the printer, `localhost`, `<hostname>` and `<hostname>.local`.
+  Under another name, e.g. `voron.fritz.box`, the screen asks for a login and shows "Unauthorized Host domain". Use one
+  of the addresses above or allow the name in `moonraker.conf`.
+- Once `allowed_hosts` is set, Moonraker answers only under the names listed there, otherwise the screen shows
+  "Moonraker refuses this address". List every name and IP address in use, also `127.0.0.1` for a display on the
+  printer host:
+
+  ```ini
+  [authorization]
+  allowed_hosts:
+    127.0.0.1:7125
+    voron.fritz.box:7125
+  ```
+
 ## Encrypted connection (HTTPS)
 
 An `https://` address connects with TLS, e.g. `https://printer.local:7130`. Moonraker serves TLS on `ssl_port` (7130

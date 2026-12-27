@@ -5,6 +5,7 @@
 //! and an answer a reader did not understand, the step shows as Klipper wrote it.
 
 use super::INPUT_SHAPER_SECTION;
+use super::changer::{gate_result, lane_result};
 use super::endstop_phase::phase_result;
 use super::extruder::rotation_result;
 use super::hardware::{endstops_result, probe_query_result};
@@ -12,6 +13,8 @@ use super::probe::{accuracy_result, nozzle_result, probe_point_result};
 use super::resonance::shaper_result;
 use super::results::{ResultKey, SetupResults, StepResult};
 use crate::domain::macro_runs::{MacroRun, RunOutcome};
+use crate::sources::afc;
+use crate::sources::happy_hare::commands as mmu;
 use crate::sources::klipper::command_status;
 use crate::sources::klipper::commands::{
     ENDSTOP_PHASE_CALIBRATE, GET_POSITION, PROBE, PROBE_ACCURACY, QUERY_ENDSTOPS, QUERY_PROBE, ROTATION_DISTANCE,
@@ -41,6 +44,12 @@ pub fn run_result(run: &MacroRun, results: &SetupResults, now: i64) -> Option<(R
         }
         ROTATION_DISTANCE => rotation_result(&run.script, &lines, now),
         ENDSTOP_PHASE_CALIBRATE => phase_result(&run.script, &lines, now),
+        command @ (mmu::TEST_MOVE
+        | mmu::CALIBRATE_GEAR
+        | mmu::CALIBRATE_ENCODER
+        | mmu::CALIBRATE_GATE
+        | mmu::CALIBRATE_BOWDEN) => gate_result(command, &run.script, status?, now),
+        afc::CALIBRATE => lane_result(&run.script, &lines, now),
         _ => None,
     }
 }

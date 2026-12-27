@@ -10,6 +10,8 @@ heaters, sensors, fans, LEDs, LED effects and filament sensors.
   paused, error).
 - Every entry comes back to the tab and selection shown last, until Sailhand restarts.
 - The status bar shows state, current job, temperatures, light and emergency stop. A tap opens the messages.
+- A pause or an error stands with its reason in the status bar on every page; the print page adds only what is not there:
+  since when, what to do and what runs out.
 - Every message leads to where it is dealt with: a fault to its page, a macro run or calibration to its routine,
   anything else to its line in the console.
 - The light symbol opens the light panel: the main light as switch, every LED (`neopixel`, `led`, `dotstar`, …) on,
@@ -48,10 +50,12 @@ heaters, sensors, fans, LEDs, LED effects and filament sensors.
 - Jog X, Y and Z with selectable [steps](configuration.md#step_choices); home all, XY or Z; motors off; Quad Gantry
   Level or Z-Tilt when configured.
 - A tap on a position opens a number pad to move there; the range Klipper accepts is shown.
-- **Live** shows two joystick pads instead of buttons: drag to move, faster the further you drag, stop about half a
-  second after release. The pads keep to the axis range; Z stops at 0, during a pause at the print height.
 - Moves keep the G-code offset, bed mesh and positioning mode (G90/G91) of whoever moved before.
-- During a print the tab is greyed out and the page shows Tune.
+
+**Pads** tab: two joystick pads instead of the buttons. Drag to move, faster the further you drag; the head stops about
+half a second after release. The pads keep to the axis range; Z stops at 0, during a pause at the print height.
+
+During a print the page opens on Tune; Axes and Pads only show the position.
 
 **Tune** tab: Z offset (babysteps, apply to probe or endstop, save), the Z shift of `z_thermal_adjust`, and the speed
 factor.
@@ -80,8 +84,8 @@ on its own, in any order. Sailhand only starts Klipper's commands.
 
 - Results: each step keeps its last result per printer (the time beside it) until it runs again. Results come from
   Klipper's status (endstops, probe, probe accuracy, toolhead position, values waiting for `SAVE_CONFIG`); only the
-  rotation distance, the suggested `max_accel` and the endstop phase report are read from Klipper's text answer. Other
-  answers (e.g. of `MEASURE_AXES_NOISE`, or `PROBE_ACCURACY` on Klipper before its `probe_accuracy` status) show as
+  rotation distance, the suggested `max_accel`, the endstop phase report and AFC's lengths are read from the text
+  answer. Other answers (e.g. of `MEASURE_AXES_NOISE`, or `PROBE_ACCURACY` on Klipper before its `probe_accuracy` status) show as
   Klipper wrote them. The step shows whether its last run is going, done or failed, with Klipper's reason, and leads
   to the run in the console. Values still waiting for `SAVE_CONFIG` show as pending, also when the console or Mainsail
   started the run.
@@ -118,6 +122,11 @@ on its own, in any order. Sailhand only starts Klipper's commands.
   active mesh, load, save and remove profiles, clear.
 - Endstop phase (`[endstop_phase]`): home several times, read the phases, keep the phase of chosen steppers, save
   config.
+- Filament changer (Happy Hare or AFC), per gate or lane. Both save what they measure themselves. Open in a pause.
+  - Happy Hare: move filament and enter what came out (`MMU_CALIBRATE_GEAR`), encoder, other gates and bowden, each
+    only where the unit has it.
+  - AFC (`CALIBRATE_AFC`): lane to hub, bowden and TD-1, with the value before. After a failure **Back to hub** pulls
+    the lane back. AFC's own dialog stays hidden for calibrations started here.
 - A step whose command a macro replaces (`rename_existing`) says "Runs your macro …".
 
 | ![Actions › Setup](screenshots/calibrate.png)                    | ![Bed mesh map](screenshots/bed-mesh.png)                   |
@@ -172,8 +181,8 @@ Needs a current Happy Hare v4. The Filament page opens on **Gates**; a strip on 
 
 - Gates and bypass: status, material, colour, the tools fed by each gate; the bypass with the filament set for it.
 - The filament path of the selected gate from gate to nozzle, with sensors, hub, encoder and buffer; during a move the
-  position follows the filament (Happy Hare 4.3).
-- During a pause the banner counts down until the nozzle heater goes off and until the idle timeout (Happy Hare 4.3).
+  position follows the filament (Happy Hare 4.3), in the extruder too (4.3.1).
+- During a pause the print page counts down until the nozzle heater goes off and until the idle timeout (Happy Hare 4.3).
 - Sync-feedback buffer and FlowGuard on one scale from tangle to clog, with a line stating what stands out.
 - Encoder headroom and flow rate (estimates marked `~`).
 - A tap on a gate: select, load, preload, check, eject, pick the spool; set material, colour and temperature when

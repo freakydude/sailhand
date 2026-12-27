@@ -1,5 +1,5 @@
 //! The setup helpers (hardware check, heaters, extruder, resonances, load cell, probe, Z height, Eddy probe, leveling,
-//! bed mesh, endstop phase): what this printer offers as steps, which of them a print locks, and the last result of
+//! bed mesh, endstop phase, filament changer): what this printer offers as steps, which of them a print locks, and the last result of
 //! each step.
 
 /// Every variant of an enum for its `ALL`. A variant missing here does not compile (the match is not exhaustive), one
@@ -15,6 +15,7 @@ macro_rules! all_variants {
 
 pub mod actions;
 pub mod catalog;
+pub mod changer;
 pub mod endstop_phase;
 pub mod extruder;
 pub mod hardware;

@@ -3,10 +3,10 @@
 import { Theme } from "../theme.slint";
 import { StateIcons } from "../state-icons.slint";
 import { Icons } from "../icons.slint";
-import { Actions, Navigation, Printer } from "../state.slint";
+import { Actions, Navigation, Place, Printer } from "../state.slint";
 import { FlyoutPanel, IconButton, ScrollList } from "controls.slint";
 import { DialogHeader } from "dialog.slint";
-import { JumpArrow } from "jump.slint";
+import { Highlight, JumpArrow } from "jump.slint";
 
 component SectionHeading inherits Text {
     overflow: elide;
@@ -94,6 +94,12 @@ export component MessagesFlyout inherits Rectangle {
                     background: row-touch.pressed ? Theme.surface-active
                         : message.tinted ? StateIcons.severity-tint(message.severity) : Theme.surface-raised;
                     border-radius: Theme.radius;
+                    init => {
+                        if (message.id == Navigation.message-target) {
+                            messages-list.show-row(message.top, message.height);
+                            Navigation.message-target = -1;
+                        }
+                    }
                     row-touch := TouchArea {
                         clicked => { Navigation.go(message.place, message.place-name); }
                     }
@@ -129,6 +135,7 @@ export component MessagesFlyout inherits Rectangle {
                             image-fit: contain;
                         }
                     }
+                    Highlight { place: Place.message; name: message.id; }
                 }
             }
         }

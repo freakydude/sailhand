@@ -227,7 +227,8 @@ fn gate_sensors(session: &mut Session) -> Result<(), String> {
     Ok(())
 }
 
-/// The filament path during a load: the fake holds the filament in the bowden, then lets it go back to the gate.
+/// The filament path during a move: the fake holds the filament in the bowden and between the toolhead sensor and the
+/// nozzle, then lets it go back to the gate.
 pub(super) fn filament_path_midway(session: &mut Session) -> Result<(), String> {
     let at = |position: i32| {
         move |snapshot: &sailhand_core::Snapshot| {
@@ -241,6 +242,9 @@ pub(super) fn filament_path_midway(session: &mut Session) -> Result<(), String> 
     session.window.global::<Actions>().invoke_lane_tapped(selected);
     session.window.global::<Navigation>().set_filament_tab(FilamentTab::Gates);
     session.show_page(Page::Filament, "filament-mmu-loading")?;
+    session.service.send(Command::RunGcode { script: "FAKE_MMU_FILAMENT POS=9 DIRECTION=-1".into() });
+    session.wait_until("filament in the extruder", at(9))?;
+    session.show_page(Page::Filament, "filament-mmu-unloading-extruder")?;
     session.service.send(Command::RunGcode { script: "FAKE_MMU_FILAMENT POS=0 DIRECTION=0".into() });
     session.wait_until("filament back in the gate", at(0))
 }

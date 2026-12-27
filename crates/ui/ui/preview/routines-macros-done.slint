@@ -21,7 +21,7 @@ export component RoutinesMacrosDonePreview inherits AppWindow {
             { name: "UNLOAD_FILAMENT", visible: true },
         ];
         Printer.macro-selected = "HEAT_SOAK";
-        Printer.macro-run = { state: MacroRunState.done, script: "HEAT_SOAK TEMP=60 MINUTES=10", started: "14:02:11", duration: "1 min 29 s", error: "" };
+        Printer.macro-run = { state: MacroRunState.done, script: "HEAT_SOAK TEMP=60 MINUTES=10", started: "14:02:11", duration: "1 m 29 s", error: "" };
         Printer.macro-run-lines = [
             { text: "Heat soak: 10 min at 60 °C", time: "14:02:11", show-time: true, is-command: false, is-error: false },
             { text: "Bed: 24.1 °C, target 60.0 °C", time: "14:02:11", show-time: false, is-command: false, is-error: false },

@@ -13,6 +13,7 @@ use tokio::sync::watch;
 
 pub struct BacklightController {
     window: slint::Weak<AppWindow>,
+    presenter: Rc<Presenter>,
     service: BacklightService,
     screen: Cell<Screen>,
     /// What the printer showed in the last snapshot; `None` before the first one.
@@ -21,9 +22,10 @@ pub struct BacklightController {
 }
 
 impl BacklightController {
-    pub fn bind(window: &AppWindow, service: BacklightService, presenter: &Presenter) -> Rc<Self> {
+    pub fn bind(window: &AppWindow, service: BacklightService, presenter: &Rc<Presenter>) -> Rc<Self> {
         let controller = Rc::new(Self {
             window: window.as_weak(),
+            presenter: presenter.clone(),
             service,
             screen: Cell::new(Screen::On),
             facts: RefCell::new(None),
@@ -72,11 +74,16 @@ impl BacklightController {
 
     /// An input event of the window. A press, touch or key restarts the idle time or wakes the screen; returns true
     /// while the screen is not fully on, so the event must not reach the UI (the touch that wakes presses nothing).
+    /// On the lit screen whoever operates it has seen the status bar, too.
     pub fn input(&self, activity: bool) -> bool {
         if activity {
             self.service.touch();
         }
-        self.screen.get() != Screen::On
+        let lit = self.screen.get() == Screen::On;
+        if activity && lit {
+            self.presenter.note_input();
+        }
+        !lit
     }
 
     fn observe_printer(&self, snapshot: &Snapshot) {

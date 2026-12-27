@@ -143,7 +143,7 @@ mod tests {
         assert_eq!(texts, ["50 °C", "100 °C", "150 °C", "200 °C"]);
         assert_eq!(grid.temperatures[3].1, 0.1, "200 °C is a tenth below the top");
         let times: Vec<&str> = grid.times.iter().map(|(text, _)| text.as_str()).collect();
-        assert_eq!(times, ["−5 min", "−10 min", "−15 min"]);
+        assert_eq!(times, ["−5 m", "−10 m", "−15 m"]);
     }
 
     #[test]
@@ -183,7 +183,7 @@ mod tests {
 
         let times: Vec<String> =
             grid(scale, 1.0, SHORT_WINDOW_SECONDS).times.into_iter().map(|(text, _)| text).collect();
-        assert_eq!(times, ["−1 min", "−2 min", "−3 min", "−4 min"]);
+        assert_eq!(times, ["−1 m", "−2 m", "−3 m", "−4 m"]);
     }
 
     #[test]

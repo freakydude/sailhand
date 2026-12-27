@@ -8,7 +8,7 @@ use super::temperature::heat_tabs;
 use crate::session::Session;
 use sailhand::{
     Actions, ChangerTab, Confirm, ConfirmAction, FilamentTab, MmuDialogs, MotionTab, Navigation, Page, Printer,
-    RoutinesTab, UpdateDialog,
+    RoutinesTab, Severity, UpdateDialog,
 };
 use sailhand_core::sources::klipper::tuning::TuningKey;
 use sailhand_core::{Command, Query};
@@ -225,6 +225,33 @@ pub(super) fn command_running(session: &mut Session) -> Result<(), String> {
     Ok(())
 }
 
+/// The counter leads to what it warns of: an error below newer informations comes into view (`messages-counter`).
+fn messages_from_the_counter(session: &mut Session) -> Result<(), String> {
+    session.service.send(Command::RunGcode { script: "SET_FAN_SPEED FAN=hidden SPEED=1".into() });
+    session.pump(Duration::from_millis(500));
+    for note in 1..=8 {
+        session.service.send(Command::RunGcode { script: format!("RESPOND TYPE=command MSG=\"Note {note}\"") });
+    }
+    session.pump(Duration::from_secs(1));
+    let printer = session.window.global::<Printer>();
+    let target = printer.get_unread_message_id();
+    let row = printer.get_messages().iter().position(|message| message.id == target);
+    if printer.get_unread_severity() != Severity::Error || row.is_none_or(|row| row < 8) {
+        return Err(format!("the counter does not stand for the error below the notes (row {row:?})"));
+    }
+    let navigation = session.window.global::<Navigation>();
+    navigation.invoke_open_messages_at(target, true);
+    session.pump(Duration::from_millis(200));
+    // The rows are created while drawing.
+    session.capture("messages-counter")?;
+    if session.window.global::<Navigation>().get_message_target() != -1 {
+        return Err("the list did not scroll to the message of the counter".into());
+    }
+    session.window.global::<Navigation>().invoke_close_messages();
+    session.pump(Duration::from_millis(200));
+    Ok(())
+}
+
 /// An error from a command the printer refuses: first an event in the field of the status bar with the counter, then
 /// the flyout, which resets the counter, and after closing it nothing is unread.
 pub(super) fn messages(session: &mut Session) -> Result<(), String> {
@@ -247,6 +274,7 @@ pub(super) fn messages(session: &mut Session) -> Result<(), String> {
     if session.window.global::<Printer>().get_messages().row_data(0).is_some_and(|message| message.tinted) {
         return Err("the messages still ask for attention after closing the list".into());
     }
+    messages_from_the_counter(session)?;
     // The scenes after it should not show this made-up error in the status bar.
     session.presenter.clear_messages();
     session.pump(Duration::from_millis(200));
@@ -281,23 +309,23 @@ fn unit_pages(session: &mut Session) -> Result<(), String> {
 const XY_PAD_CENTRE: (f32, f32) = (285.0, 254.0);
 const PAD_DRAG: f32 = 90.0;
 
-/// Motion > Axes in the Live view: the pads, then a drag to the right that must move the head in +X while held.
+/// Motion > Pads: the pads, then a drag to the right that must move the head in +X while held.
 fn live_pad(session: &mut Session) -> Result<(), String> {
-    session.window.global::<Navigation>().set_axes_live(true);
+    session.window.global::<Navigation>().set_motion_tab(MotionTab::Pads);
     session.service.send(Command::Home { x: true, y: true, z: true });
     session.wait_until("homed for the pad", |snapshot| snapshot.status.motion.homed.all())?;
-    session.capture("motion-live")?;
+    session.capture("motion-pads")?;
     if session.has_reference_layout() {
         let start = session.presenter.snapshot().status.motion.position[0];
         let (x, y) = XY_PAD_CENTRE;
         session.press(x, y);
         session.pointer_move(x + PAD_DRAG, y);
         session.pump(Duration::from_millis(600));
-        session.capture("motion-live-drag")?;
+        session.capture("motion-pads-drag")?;
         session.release(x + PAD_DRAG, y);
         session
             .wait_until("the pad moved the head in +X", |snapshot| snapshot.status.motion.position[0] > start + 5.0)?;
     }
-    session.window.global::<Navigation>().set_axes_live(false);
+    session.window.global::<Navigation>().set_motion_tab(MotionTab::Axes);
     Ok(())
 }

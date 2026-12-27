@@ -29,13 +29,14 @@ use crate::{axes_view, bed_map, format, thumbnail, view};
 use chrono::Local;
 use sailhand_core::clock;
 use sailhand_core::domain::active_spool::active_spool_mismatch;
+use sailhand_core::domain::covered_prompts::hub_reset;
 use sailhand_core::domain::faults;
 use sailhand_core::domain::filament::{self, FilamentHandling};
 use sailhand_core::domain::filament_match::{self, ToolMatch};
 use sailhand_core::domain::heads::{self, ChangerNote, HeadRow};
 use sailhand_core::domain::job_end::{self, ShownJob};
 use sailhand_core::domain::machine_tree::LaneId;
-use sailhand_core::domain::macro_runs::MacroRun;
+use sailhand_core::domain::macro_runs::{MacroRun, macro_name};
 use sailhand_core::domain::prepared_job::PreparedJob;
 use sailhand_core::domain::print_events::is_print_event;
 use sailhand_core::domain::print_hints;
@@ -46,6 +47,7 @@ use sailhand_core::domain::spools::{self, Lane};
 use sailhand_core::domain::temperature_limits::{BarReading, HeaterWatch};
 use sailhand_core::domain::{chamber, estimates, light, pause};
 use sailhand_core::sources::PrinterStatus;
+use sailhand_core::sources::afc;
 use sailhand_core::sources::klipper::commands::{MeshNameProblem, mesh_name_problem};
 use sailhand_core::sources::klipper::{Axis, BED_HEATER, KlippyState, Leveling, moves, tuning};
 use sailhand_core::sources::klipper::{ExtruderState, Heater, PrintJob, PrintState};
@@ -364,6 +366,7 @@ impl Presenter {
             Access::Open | Access::ApiKey => SharedString::new(),
         });
         printer.set_api_key(snapshot.access == Access::ApiKey);
+        printer.set_login_reason(snapshot.login_reason.as_deref().unwrap_or_default().into());
         if snapshot.connection != ConnectionState::LoginRequired {
             printer.set_login_error(SharedString::new());
         }
@@ -685,9 +688,7 @@ impl Presenter {
         printer.set_paused_since(texts.paused_since.into());
         printer.set_ended(view::ended_text(job, cache.newest_job.as_ref(), now).into());
         let notice = self.prompt.carried(status);
-        let (details, position) = interruption_details(status, &shown, &notice);
-        printer.set_interruption_text(details.into());
-        printer.set_interruption_position(position.into());
+        printer.set_interruption_rest(interruption_rest(status, &shown, &notice).into());
         let timers = view::pause_timer_texts(&pause::pause_timers(status), std::time::Instant::now());
         printer.set_pause_heater_off_in(timers.heater_off.into());
         printer.set_pause_idle_timeout_in(timers.idle_timeout.into());
@@ -744,7 +745,7 @@ impl Presenter {
                 self.show_console_jump();
                 let changed = self.prompt.show_history(&lines, &self.cache.borrow().snapshot.status);
                 if changed {
-                    // A covered prompt carries lines into the pause banner.
+                    // A covered prompt carries lines onto the print page.
                     self.refresh_job_texts();
                 }
             }
@@ -756,8 +757,11 @@ impl Presenter {
                 let on_run_card = self.macros.add_line(&line);
                 let in_setup_output = self.macros.any_running(&self.setup.output_macros());
                 self.show_setup_output();
-                let changed = self.prompt.push(&line, &self.cache.borrow().snapshot.status);
+                let changed = self
+                    .prompt
+                    .push(&line, &self.cache.borrow().snapshot.status, |prompt| self.macros.prompt_origin(prompt));
                 if changed {
+                    self.keep_hub_reset();
                     self.refresh_job_texts();
                 }
                 if line.kind == ConsoleKind::Response {
@@ -798,6 +802,9 @@ impl Presenter {
                 self.show_running_command();
             }
             Event::MacroRunStarted { id, script, time } => {
+                if macro_name(&script).eq_ignore_ascii_case(afc::CALIBRATE) {
+                    self.setup.set_hub_reset(None);
+                }
                 if let Some(window) = self.window.upgrade() {
                     self.macros.run_started(&window.global::<Printer>(), id, &script, time);
                 }
@@ -807,8 +814,25 @@ impl Presenter {
                 let Some(window) = self.window.upgrade() else { return };
                 if let Some(run) = self.macros.run_ended(&window.global::<Printer>(), id, error, time, status) {
                     self.note_console_result(&run);
+                    self.end_calibration_prompt(&run);
                 }
             }
+        }
+    }
+
+    /// The dialog of a failed calibration stays hidden, so the setup step offers its reset.
+    fn keep_hub_reset(&self) {
+        if let Some(reset) = self.prompt.own_calibration().as_ref().and_then(hub_reset) {
+            self.setup.set_hub_reset(Some(reset));
+            self.show_setup(&self.snapshot());
+        }
+    }
+
+    /// AFC's dialog after a calibration from here was not shown; closed once the run is over, it goes from the other
+    /// clients as well.
+    fn end_calibration_prompt(&self, run: &MacroRun) {
+        if run.name.eq_ignore_ascii_case(afc::CALIBRATE) && self.prompt.own_calibration().is_some() {
+            self.close_prompt();
         }
     }
 
@@ -964,6 +988,9 @@ impl Presenter {
         self.show_setup(&self.snapshot());
         if let Some(object) = self.window.upgrade().and_then(|window| SetupView::heater_in_view(&window)) {
             self.follow_pid(&object);
+        }
+        if self.window.upgrade().is_some_and(|window| SetupView::changer_in_view(&window)) {
+            self.service.query(Query::ChangerCalibration);
         }
     }
 
@@ -1176,6 +1203,11 @@ impl Presenter {
 
     pub fn close_messages(&self) {
         self.status.close_list();
+    }
+
+    /// A touch or key on the lit display.
+    pub fn note_input(&self) {
+        self.status.see_standing();
     }
 
     pub fn clear_messages(&self) {
@@ -1490,19 +1522,17 @@ fn job_spool<'a>(cache: &'a Cache, job: &PrintJob) -> Option<&'a Spool> {
     job_end::job_spool(job, cache.newest_job.as_ref(), &cache.files.catalog, cache.single_lane_spool.as_ref())
 }
 
-/// What the banner of a paused or failed job states and where the print stands; empty without one.
-/// `notice` holds the lines of a hidden Happy Hare dialog.
-fn interruption_details(status: &PrinterStatus, shown: &ShownJob, notice: &[String]) -> (String, String) {
-    let details = match shown.loss {
-        Some(loss) => Some(view::job_loss_text(loss)),
-        None => {
-            pause::interruption_with_notice(status, notice).map(|interruption| view::interruption_text(&interruption))
-        }
-    };
-    match details {
-        Some(details) => (details, view::interruption_position(&shown.job)),
-        None => (String::new(), String::new()),
+/// What is known about a paused or failed job and not in the status bar; empty if the bar says it all. A job Klipper
+/// lost is not in the bar, which shows the restarted Klipper. `notice` holds the lines of a hidden Happy Hare dialog.
+fn interruption_rest(status: &PrinterStatus, shown: &ShownJob, notice: &[String]) -> String {
+    if let Some(loss) = shown.loss {
+        return view::job_loss_text(loss);
     }
+    // The bar does not know the notice: its line comes from the facts without it.
+    let headline = pause::interruption(status).as_ref().map(view::interruption_headline).unwrap_or_default();
+    pause::interruption_with_notice(status, notice)
+        .map(|interruption| view::interruption_rest(&interruption, &headline))
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

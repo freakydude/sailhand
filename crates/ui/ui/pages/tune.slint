@@ -9,6 +9,7 @@ import { Actions, Confirm, Printer, TuningItem, UiSettings, Severity } from "../
 import { ButtonKind, Card, IconButton, ScrollList, StepSelector } from "../components/controls.slint";
 import { Adjuster } from "../components/adjuster.slint";
 import { SaveConfigButton } from "../components/save-config-button.slint";
+import { Arrange, MainArea, SplitPane } from "../components/layout.slint";
 
 // Names of the expert values; the core identifies them by id.
 global TuningTexts {
@@ -101,85 +102,90 @@ export component TuneBasicsTab inherits Rectangle {
         padding: Theme.padding;
         spacing: Theme.spacing;
 
-        HorizontalLayout {
-            spacing: Theme.spacing;
+        SplitPane {
             vertical-stretch: 1;
 
-            VerticalLayout {
-                horizontal-stretch: 1;
-                spacing: Theme.spacing;
-                Adjuster {
-                    title: @tr("Z offset (babystep)");
-                    icon: Icons.calibration-z-offset;
-                    value: Units.length(Printer.z-offset, 3);
-                    can-reset: Printer.z-offset != 0;
-                    decrease => { Actions.adjust-z-offset(-UiSettings.z-offset-step); }
-                    increase => { Actions.adjust-z-offset(UiSettings.z-offset-step); }
-                    reset => { Actions.reset-z-offset(); }
-                }
-                // Applied by Klipper's z_thermal_adjust on top of the babystep, so it is not part of the value above.
-                if Printer.has-thermal-z: Text {
-                    overflow: elide;
-                    text: @tr("Thermal {}", (Printer.thermal-z >= 0 ? "+" : "") + Units.length(Printer.thermal-z, 3));
-                    color: Theme.muted;
-                    font-size: Theme.font-small;
-                    horizontal-alignment: center;
-                }
-                StepSelector {
-                    values: UiSettings.z-offset-steps;
-                    selected <=> UiSettings.z-offset-step;
-                    changed => { UiSettings.steps-changed(); }
-                }
-                HorizontalLayout {
+            MainArea {
+                row: Arrange.pane-row(0);
+                col: Arrange.pane-col(0);
+                VerticalLayout {
                     spacing: Theme.spacing;
-                    height: root.action-row-height;
-                    IconButton {
-                        icon: Printer.has-probe ? Icons.calibration-probe : Icons.calibration-z-offset;
-                        text: @tr("Apply offset");
-                        enabled: Printer.can-apply-z-offset;
-                        clicked => { Actions.apply-z-offset(); }
+                    Adjuster {
+                        title: @tr("Z offset (babystep)");
+                        icon: Icons.calibration-z-offset;
+                        value: Units.length(Printer.z-offset, 3);
+                        can-reset: Printer.z-offset != 0;
+                        decrease => { Actions.adjust-z-offset(-UiSettings.z-offset-step); }
+                        increase => { Actions.adjust-z-offset(UiSettings.z-offset-step); }
+                        reset => { Actions.reset-z-offset(); }
                     }
-                    SaveConfigButton {
-                        horizontal: false;
-                        kind: Printer.save-config-pending ? ButtonKind.accent : ButtonKind.normal;
+                    // Applied by Klipper's z_thermal_adjust on top of the babystep, so it is not part of the value above.
+                    if Printer.has-thermal-z: Text {
+                        overflow: elide;
+                        text: @tr("Thermal {}", (Printer.thermal-z >= 0 ? "+" : "") + Units.length(Printer.thermal-z, 3));
+                        color: Theme.muted;
+                        font-size: Theme.font-small;
+                        horizontal-alignment: center;
                     }
+                    StepSelector {
+                        values: UiSettings.z-offset-steps;
+                        selected <=> UiSettings.z-offset-step;
+                        changed => { UiSettings.steps-changed(); }
+                    }
+                    HorizontalLayout {
+                        spacing: Theme.spacing;
+                        height: root.action-row-height;
+                        IconButton {
+                            icon: Printer.has-probe ? Icons.calibration-probe : Icons.calibration-z-offset;
+                            text: @tr("Apply offset");
+                            enabled: Printer.can-apply-z-offset;
+                            clicked => { Actions.apply-z-offset(); }
+                        }
+                        SaveConfigButton {
+                            horizontal: false;
+                            kind: Printer.save-config-pending ? ButtonKind.accent : ButtonKind.normal;
+                        }
+                    }
+                    Rectangle { vertical-stretch: 1; }
                 }
-                Rectangle { vertical-stretch: 1; }
             }
 
-            VerticalLayout {
-                horizontal-stretch: 1;
-                spacing: Theme.spacing;
-                Adjuster {
-                    title: @tr("Speed factor");
-                    icon: Icons.motion-speed;
-                    value: Units.percent(Printer.speed-factor);
-                    highlight: round(Printer.speed-factor) != 100;
-                    can-reset: round(Printer.speed-factor) != 100;
-                    decrease => { Actions.set-speed-factor(max(10, Printer.speed-factor - 5)); }
-                    increase => { Actions.set-speed-factor(Printer.speed-factor + 5); }
-                    reset => { Actions.set-speed-factor(100); }
+            MainArea {
+                row: Arrange.pane-row(1);
+                col: Arrange.pane-col(1);
+                VerticalLayout {
+                    spacing: Theme.spacing;
+                    Adjuster {
+                        title: @tr("Speed factor");
+                        icon: Icons.motion-speed;
+                        value: Units.percent(Printer.speed-factor);
+                        highlight: round(Printer.speed-factor) != 100;
+                        can-reset: round(Printer.speed-factor) != 100;
+                        decrease => { Actions.set-speed-factor(max(10, Printer.speed-factor - 5)); }
+                        increase => { Actions.set-speed-factor(Printer.speed-factor + 5); }
+                        reset => { Actions.set-speed-factor(100); }
+                    }
+                    Adjuster {
+                        title: @tr("Flow factor");
+                        icon: Icons.filament-flow;
+                        value: Printer.flow-factor.value;
+                        highlight: Printer.flow-factor.changed;
+                        can-reset: Printer.flow-factor.can-reset;
+                        decrease => { Actions.step-tuning(Printer.flow-factor.id, -1); }
+                        increase => { Actions.step-tuning(Printer.flow-factor.id, 1); }
+                        reset => { Actions.reset-tuning(Printer.flow-factor.id); }
+                    }
+                    // A quiet note: the slicer planned layer times and cooling for 100 %. Below both factors, so the flow
+                    // factor does not move while the speed is tapped.
+                    if round(Printer.speed-factor) != 100: Text {
+                        overflow: elide;
+                        text: @tr("Layer times and cooling differ from what the slicer planned.");
+                        color: Theme.muted;
+                        font-size: Theme.font-small;
+                        wrap: word-wrap;
+                    }
+                    Rectangle { vertical-stretch: 1; }
                 }
-                Adjuster {
-                    title: @tr("Flow factor");
-                    icon: Icons.filament-flow;
-                    value: Printer.flow-factor.value;
-                    highlight: Printer.flow-factor.changed;
-                    can-reset: Printer.flow-factor.can-reset;
-                    decrease => { Actions.step-tuning(Printer.flow-factor.id, -1); }
-                    increase => { Actions.step-tuning(Printer.flow-factor.id, 1); }
-                    reset => { Actions.reset-tuning(Printer.flow-factor.id); }
-                }
-                // A quiet note: the slicer planned layer times and cooling for 100 %. Below both factors, so the flow
-                // factor does not move while the speed is tapped.
-                if round(Printer.speed-factor) != 100: Text {
-                    overflow: elide;
-                    text: @tr("Layer times and cooling differ from what the slicer planned.");
-                    color: Theme.muted;
-                    font-size: Theme.font-small;
-                    wrap: word-wrap;
-                }
-                Rectangle { vertical-stretch: 1; }
             }
         }
     }

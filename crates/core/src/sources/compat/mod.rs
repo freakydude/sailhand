@@ -1,4 +1,5 @@
-//! Compatibility with older forms of the projects Sailhand talks to (Happy Hare, AFC; none for Klipper at present).
+//! Compatibility with older forms of the projects Sailhand talks to (Happy Hare, AFC, Moonraker; none for
+//! Klipper at present).
 //!
 //! The rest of the program knows only the newest form. Only the modules below compare versions or check which variant
 //! of a field or command is there; parsers, domain and app never do. Three kinds of switch:
@@ -6,7 +7,8 @@
 //! - **Data and command form**: normalised on read (a list or an old text), the command name chosen on send.
 //! - **Behaviour not visible in the data**: one answer named after the behaviour (`gate_takes_first_of_multi_colour`);
 //!   callers never ask for a version.
-//! - **Transport workaround**: [`extra_queries_after`], called by the session for every status update.
+//! - **Transport workaround**: [`extra_queries_after`], called by the session for every status update, and
+//!   [`moonraker::wrong_key_may_have_cost_the_trust`] while it introduces the display.
 //!
 //! Detection by field or command comes before a version number; a version only where the behaviour is invisible.
 //! The raw JSON in the store stays as it came.
@@ -25,6 +27,7 @@
 
 pub mod afc;
 pub mod happy_hare;
+pub mod moonraker;
 
 use serde_json::Value;
 
@@ -51,7 +54,7 @@ pub struct Switch {
 
 /// Every switch of every project.
 pub fn all_switches() -> Vec<Switch> {
-    [happy_hare::SWITCHES, afc::SWITCHES].concat()
+    [happy_hare::SWITCHES, afc::SWITCHES, moonraker::SWITCHES].concat()
 }
 
 /// Parameters for `printer.objects.query` calls to make after a `notify_status_update`, for objects the status update

@@ -1,0 +1,13 @@
+// Preview: the address is not in Moonraker's allowed_hosts. Render with scripts/ui-preview.sh.
+
+import { AppWindow } from "../app.slint";
+import { Printer } from "../state.slint";
+
+export component ConnectionAddressRefusedPreview inherits AppWindow {
+    init => {
+        Printer.connection = "address-refused";
+        Printer.klippy-state = "disconnected";
+        Printer.ready = false;
+        Printer.endpoint = "http://voron.fritz.box:7125";
+    }
+}

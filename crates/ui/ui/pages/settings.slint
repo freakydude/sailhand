@@ -8,6 +8,7 @@ import { Icons } from "../icons.slint";
 import { AccentClash, Actions, Backlight, ChoiceItem, Confirm, ConfirmAction, Navigation, Network, Page, Printer, PrinterChoice, SettingsSection, Severity, UiSettings } from "../state.slint";
 import { ButtonKind, Card, IconButton, ListRow, ScrollList, ToggleRow, TouchSlider } from "../components/controls.slint";
 import { SystemTabs } from "../components/system-tabs.slint";
+import { Arrange, MainArea, SideArea, SplitPane } from "../components/layout.slint";
 import { StateIcons } from "../state-icons.slint";
 import { NetworkSection, WifiConnectDialogs } from "network.slint";
 
@@ -23,7 +24,7 @@ component MinutesRow inherits VerticalLayout {
         spacing: Theme.spacing;
         for minutes in root.choices: IconButton {
             min-height: Theme.row-height-small;
-            text: minutes == 0 ? @tr("Never") : @tr("{} min", minutes);
+            text: minutes == 0 ? @tr("Never") : @tr("{} m", minutes);
             checked: root.current == minutes;
             clicked => { root.chosen(minutes); }
         }
@@ -331,7 +332,7 @@ component ChoiceList inherits VerticalLayout {
 // when the printer is first connected; from then on only what is chosen here (or in the settings file) counts.
 component StatusBarCard inherits Card {
     title: @tr("Status bar · {}", PrinterChoice.active-name);
-    icon: Icons.thermal-chamber;
+    icon: Icons.system-status-bar;
 
     HorizontalLayout {
         vertical-stretch: 1;
@@ -535,97 +536,106 @@ export component SettingsPage inherits Rectangle {
         spacing: Theme.spacing;
         tabs := SystemTabs { }
 
-        HorizontalLayout {
+        SplitPane {
             vertical-stretch: 1;
-            spacing: Theme.spacing;
 
             // A short window (a wide phone with a printer logged in) leaves too little height for every section: the
             // list then scrolls, and the column grows by the bar so the names keep their width.
-            Card {
-                width: root.sections-width + (root.sections-scroll ? sections.bar-room : 0);
-                sections := ScrollList {
-                    vertical-stretch: 1;
-                    content-height: root.sections-height;
-                    VerticalLayout {
-                        x: 0;
-                        y: 0;
-                        width: sections.row-width;
-                        height: sections.content-height;
-                        spacing: Theme.spacing-small;
-                        SectionRow {
-                            icon: Icons.system-brightness;
-                            text: @tr("Display");
-                            selected: !root.network-shown && root.shown == SettingsSection.display;
-                            clicked => { root.open(SettingsSection.display); }
-                        }
-                        SectionRow {
-                            icon: Icons.system-palette;
-                            text: @tr("Colours");
-                            selected: !root.network-shown && root.shown == SettingsSection.colours;
-                            clicked => { root.open(SettingsSection.colours); }
-                        }
-                        SectionRow {
-                            icon: Icons.system-network;
-                            text: @tr("Network");
-                            selected: root.network-shown;
-                            clicked => { Navigation.page = Page.network; }
-                        }
-                        if UiSettings.status-bar-choices-available: SectionRow {
-                            icon: Icons.thermal-chamber;
-                            text: @tr("Status bar");
-                            selected: !root.network-shown && root.shown == SettingsSection.status-bar;
-                            clicked => { root.open(SettingsSection.status-bar); }
-                        }
-                        if root.has-access: SectionRow {
-                            icon: Icons.ui-lock;
-                            text: @tr("Access");
-                            selected: !root.network-shown && root.shown == SettingsSection.access;
-                            clicked => { root.open(SettingsSection.access); }
-                        }
-                        if root.has-logs: SectionRow {
-                            icon: Icons.system-log;
-                            text: @tr("Logs");
-                            selected: !root.network-shown && root.shown == SettingsSection.logs;
-                            clicked => { root.open(SettingsSection.logs); }
-                        }
-                        if root.has-macros: SectionRow {
-                            icon: Icons.nav-macros;
-                            text: @tr("Macros");
-                            selected: !root.network-shown && root.shown == SettingsSection.macros;
-                            clicked => { root.open(SettingsSection.macros); }
-                        }
-                        SectionRow {
-                            icon: Icons.ui-info;
-                            text: @tr("About");
-                            attention: UiSettings.app-update-available;
-                            selected: !root.network-shown && root.shown == SettingsSection.about;
-                            clicked => { root.open(SettingsSection.about); }
+            SideArea {
+                row: Arrange.pane-row(0);
+                col: Arrange.pane-col(0);
+                size: root.sections-width + (root.sections-scroll ? sections.bar-room : 0);
+                Card {
+                    sections := ScrollList {
+                        vertical-stretch: 1;
+                        content-height: root.sections-height;
+                        VerticalLayout {
+                            x: 0;
+                            y: 0;
+                            width: sections.row-width;
+                            height: sections.content-height;
+                            spacing: Theme.spacing-small;
+                            SectionRow {
+                                icon: Icons.system-brightness;
+                                text: @tr("Display");
+                                selected: !root.network-shown && root.shown == SettingsSection.display;
+                                clicked => { root.open(SettingsSection.display); }
+                            }
+                            SectionRow {
+                                icon: Icons.system-palette;
+                                text: @tr("Colours");
+                                selected: !root.network-shown && root.shown == SettingsSection.colours;
+                                clicked => { root.open(SettingsSection.colours); }
+                            }
+                            SectionRow {
+                                icon: Icons.system-network;
+                                text: @tr("Network");
+                                selected: root.network-shown;
+                                clicked => { Navigation.page = Page.network; }
+                            }
+                            if UiSettings.status-bar-choices-available: SectionRow {
+                                icon: Icons.system-status-bar;
+                                text: @tr("Status bar");
+                                selected: !root.network-shown && root.shown == SettingsSection.status-bar;
+                                clicked => { root.open(SettingsSection.status-bar); }
+                            }
+                            if root.has-access: SectionRow {
+                                icon: Icons.ui-lock;
+                                text: @tr("Access");
+                                selected: !root.network-shown && root.shown == SettingsSection.access;
+                                clicked => { root.open(SettingsSection.access); }
+                            }
+                            if root.has-logs: SectionRow {
+                                icon: Icons.system-log;
+                                text: @tr("Logs");
+                                selected: !root.network-shown && root.shown == SettingsSection.logs;
+                                clicked => { root.open(SettingsSection.logs); }
+                            }
+                            if root.has-macros: SectionRow {
+                                icon: Icons.nav-macros;
+                                text: @tr("Macros");
+                                selected: !root.network-shown && root.shown == SettingsSection.macros;
+                                clicked => { root.open(SettingsSection.macros); }
+                            }
+                            SectionRow {
+                                icon: Icons.ui-info;
+                                text: @tr("About");
+                                attention: UiSettings.app-update-available;
+                                selected: !root.network-shown && root.shown == SettingsSection.about;
+                                clicked => { root.open(SettingsSection.about); }
+                            }
                         }
                     }
                 }
             }
 
-            if root.network-shown: NetworkSection {
-                horizontal-stretch: 1;
-                adapters-width: root.adapters-width;
-                init => {
-                    Network.refresh();
-                    Network.scan();
+            if root.network-shown: MainArea {
+                row: Arrange.pane-row(1);
+                col: Arrange.pane-col(1);
+                NetworkSection {
+                    adapters-width: root.adapters-width;
+                    init => {
+                        Network.refresh();
+                        Network.scan();
+                    }
+                    choose(network) => { wifi-connect.choose(network); }
+                    hidden-network => { wifi-connect.ask-hidden(); }
                 }
-                choose(network) => { wifi-connect.choose(network); }
-                hidden-network => { wifi-connect.ask-hidden(); }
             }
-            if !root.network-shown: VerticalLayout {
-                horizontal-stretch: 1;
-                if root.shown == SettingsSection.display: DisplayCard { vertical-stretch: 0; }
-                if root.shown == SettingsSection.colours: ColoursCard { vertical-stretch: 0; }
-                if root.shown == SettingsSection.status-bar: StatusBarCard { vertical-stretch: 1; }
-                if root.shown == SettingsSection.access: AccessCard { vertical-stretch: 0; }
-                if root.shown == SettingsSection.logs: LogsCard { vertical-stretch: 0; }
-                if root.shown == SettingsSection.macros: MacrosCard { vertical-stretch: 1; }
-                if root.shown == SettingsSection.about: AboutCard { vertical-stretch: 0; }
-                // The lists of the status bar and the macros fill the height themselves.
-                Rectangle { vertical-stretch: root.shown == SettingsSection.status-bar || root.shown == SettingsSection.macros ? 0 : 1; }
+            if !root.network-shown: MainArea {
+                row: Arrange.pane-row(1);
+                col: Arrange.pane-col(1);
+                VerticalLayout {
+                    if root.shown == SettingsSection.display: DisplayCard { vertical-stretch: 0; }
+                    if root.shown == SettingsSection.colours: ColoursCard { vertical-stretch: 0; }
+                    if root.shown == SettingsSection.status-bar: StatusBarCard { vertical-stretch: 1; }
+                    if root.shown == SettingsSection.access: AccessCard { vertical-stretch: 0; }
+                    if root.shown == SettingsSection.logs: LogsCard { vertical-stretch: 0; }
+                    if root.shown == SettingsSection.macros: MacrosCard { vertical-stretch: 1; }
+                    if root.shown == SettingsSection.about: AboutCard { vertical-stretch: 0; }
+                    // The lists of the status bar and the macros fill the height themselves.
+                    Rectangle { vertical-stretch: root.shown == SettingsSection.status-bar || root.shown == SettingsSection.macros ? 0 : 1; }
+                }
             }
         }
     }

@@ -13,6 +13,7 @@ use std::collections::VecDeque;
 /// Objects of Klipper's status as `printer.objects.query` answers them.
 pub type StatusAfter = Value;
 
+use crate::domain::setup::changer::reports_errors_as_lines;
 use crate::sources::moonraker_server::gcode_store::{ConsoleKind, ConsoleLine};
 
 /// A long run (a heat soak) keeps its newest lines; the console keeps the same number.
@@ -49,6 +50,15 @@ pub struct MacroRun {
 impl MacroRun {
     pub fn is_running(&self) -> bool {
         self.outcome == RunOutcome::Running
+    }
+
+    /// The first error line of a command that ends well although it failed ([`reports_errors_as_lines`]).
+    fn reported_error(&self) -> Option<String> {
+        if !reports_errors_as_lines(&self.name) {
+            return None;
+        }
+        let error = self.lines.iter().find(|line| line.is_error())?;
+        Some(error.text().split_whitespace().collect::<Vec<_>>().join(" "))
     }
 
     /// Seconds from sending to the answer, once there is one.
@@ -103,6 +113,7 @@ impl MacroRuns {
         let run = self.runs.iter_mut().find(|run| run.id == id)?;
         run.ended = Some(now);
         run.status_after = status;
+        let error = error.or_else(|| run.reported_error());
         run.outcome = error.map_or(RunOutcome::Done, RunOutcome::Failed);
         Some(run.name.as_str())
     }
@@ -235,5 +246,20 @@ mod tests {
         let run = runs.last("HEAT_SOAK").unwrap();
         assert_eq!(run.lines.len(), LINE_LIMIT);
         assert_eq!(run.lines.front().unwrap().message, "// 1");
+    }
+
+    #[test]
+    fn an_error_line_fails_a_command_that_only_writes_it() {
+        let finished = |script: &str| {
+            let mut runs = MacroRuns::default();
+            runs.start(1, script, 0.0);
+            runs.add_line(&response("// Calibrating"));
+            runs.add_line(&response("!! Gate 1  is empty"));
+            runs.finish(1, None, 1.0, None);
+            runs.last(macro_name(script)).unwrap().outcome.clone()
+        };
+        assert_eq!(finished("MMU_CALIBRATE_GEAR LENGTH=100"), RunOutcome::Failed("Gate 1 is empty".into()));
+        assert_eq!(finished("CALIBRATE_AFC LANE=lane1"), RunOutcome::Failed("Gate 1 is empty".into()));
+        assert_eq!(finished("PARK"), RunOutcome::Done, "a macro may write such a line and go on");
     }
 }

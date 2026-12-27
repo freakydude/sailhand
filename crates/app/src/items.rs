@@ -34,6 +34,7 @@ pub(crate) fn connection_name(state: ConnectionState) -> &'static str {
         ConnectionState::Disconnected => "disconnected",
         ConnectionState::LoginRequired => "login-required",
         ConnectionState::UntrustedCertificate => "untrusted-certificate",
+        ConnectionState::AddressRefused => "address-refused",
     }
 }
 

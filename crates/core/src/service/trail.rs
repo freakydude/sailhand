@@ -41,6 +41,7 @@ const WATCHED: &[(&str, Fields)] = &[
             "hotend_off_time",
             "sync_feedback_rd_correction",
             "bowden_progress",
+            "extruder_progress",
             "encoder",
             "flowguard",
             "sync_feedback_bias_modelled",
