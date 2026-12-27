@@ -8,7 +8,8 @@ import { Card, IconButton, ListRow, IconLabel, ScrollList, TextWithValue, Toggle
 import { TextEntryDialog } from "../components/entry-dialogs.slint";
 import { Arrange, MainArea, SideArea, SplitPane } from "../components/layout.slint";
 
-// One network: tap to connect; buttons to disconnect (active) or remove (saved).
+// One network: tap to connect. The signal at the left, name and state beside it, at the right only what can be done:
+// disconnect (active) and, always outermost, remove (saved). The state says in words what a lock or a check would repeat.
 component WifiRow inherits ListRow {
     in property <WifiItem> network;
     callback selected;
@@ -47,21 +48,6 @@ component WifiRow inherits ListRow {
                 font-size: Theme.font-small;
                 overflow: elide;
             }
-        }
-        if root.network.active: Image {
-            cross-axis-self-alignment: center;
-            source: Icons.ui-check;
-            colorize: Theme.accent;
-            width: Theme.icon-small;
-            height: Theme.icon-small;
-        }
-        // The check of the connected network takes the place of its lock: the name keeps the room.
-        if root.network.secured && root.network.in-range && !root.network.active: Image {
-            cross-axis-self-alignment: center;
-            source: Icons.ui-lock;
-            colorize: Theme.muted;
-            width: Theme.icon-compact;
-            height: Theme.icon-compact;
         }
         if root.network.active: IconButton {
             width: Theme.touch;
@@ -133,7 +119,7 @@ component AdapterRow inherits ListRow {
                     : root.unavailable ? (root.adapter.wireless
                         ? (Network.wifi-enabled ? @tr("Not available") : @tr("Switched off"))
                         : @tr("No cable"))
-                    : (root.adapter.wireless ? @tr("Not connected") : @tr("Disconnected"));
+                    : @tr("Not connected");
                 color: Theme.muted;
                 font-size: Theme.font-small;
                 overflow: elide;
@@ -144,7 +130,6 @@ component AdapterRow inherits ListRow {
 
 component AdaptersCard inherits Card {
     title: @tr("Adapters");
-    icon: Icons.network-ethernet;
 
     adapter-list := ScrollList {
         property <length> row-pitch: Theme.list-row-pitch;
@@ -178,7 +163,6 @@ component WifiCard inherits Card {
         height: Theme.touch;
         ToggleRow {
             horizontal-stretch: 1;
-            icon: Network.wifi-enabled ? Icons.system-network : Icons.network-wifi-off;
             text: @tr("Wi-Fi");
             checked: Network.wifi-enabled;
             toggled => {
@@ -275,7 +259,7 @@ component EthernetCard inherits Card {
         label-width: root.label-width;
         value: root.adapter.status == AdapterStatus.connected ? @tr("Connected")
             : root.adapter.status == AdapterStatus.connecting ? @tr("Connecting …")
-            : root.adapter.status == AdapterStatus.disconnected ? @tr("Disconnected") : @tr("No cable");
+            : root.adapter.status == AdapterStatus.disconnected ? @tr("Not connected") : @tr("No cable");
     }
     FactRow {
         label: @tr("Address");

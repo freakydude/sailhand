@@ -54,7 +54,7 @@ export component SystemPage inherits Rectangle {
                                 clicked => { Confirm.ask(@tr("Firmware restart"), @tr("Restarts Klipper and resets all MCUs, e.g. after a firmware update or an MCU error."), ConfirmAction.firmware-restart, "", false); }
                             }
                             SystemAction {
-                                icon: Icons.system-restart;
+                                icon: Icons.ui-refresh;
                                 text: @tr("Restart service");
                                 clicked => { Confirm.ask(@tr("Restart service"), @tr("Klipper"), ConfirmAction.restart-service, "klipper", false); }
                             }
@@ -82,7 +82,7 @@ export component SystemPage inherits Rectangle {
                                 clicked => { Confirm.ask(@tr("Shut down host"), @tr("The printer host powers off and must be switched on by hand."), ConfirmAction.shutdown-host, "", true); }
                             }
                             SystemAction {
-                                icon: Icons.system-restart;
+                                icon: Icons.ui-refresh;
                                 text: @tr("Moonraker");
                                 clicked => { Confirm.ask(@tr("Restart service"), @tr("Moonraker"), ConfirmAction.restart-service, "moonraker", false); }
                             }

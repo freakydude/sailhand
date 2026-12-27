@@ -332,7 +332,7 @@ component ChoiceList inherits VerticalLayout {
 // when the printer is first connected; from then on only what is chosen here (or in the settings file) counts.
 component StatusBarCard inherits Card {
     title: @tr("Status bar · {}", PrinterChoice.active-name);
-    icon: Icons.thermal-chamber;
+    icon: Icons.system-status-bar;
 
     HorizontalLayout {
         vertical-stretch: 1;
@@ -574,7 +574,7 @@ export component SettingsPage inherits Rectangle {
                                 clicked => { Navigation.page = Page.network; }
                             }
                             if UiSettings.status-bar-choices-available: SectionRow {
-                                icon: Icons.thermal-chamber;
+                                icon: Icons.system-status-bar;
                                 text: @tr("Status bar");
                                 selected: !root.network-shown && root.shown == SettingsSection.status-bar;
                                 clicked => { root.open(SettingsSection.status-bar); }
