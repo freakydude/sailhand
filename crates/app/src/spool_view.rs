@@ -34,14 +34,14 @@ impl SpoolView {
         printer.set_spoolman_pending(spoolman.pending_reports as i32);
         printer.set_has_spool(active.is_some());
         printer.set_spool_id(id_or_none(active.map(|spool| spool.id)));
-        printer.set_spool_title(active.map(Spool::title).unwrap_or_default().into());
-        printer.set_spool_material(active.map(|spool| spool.material.as_str()).unwrap_or_default().into());
-        printer.set_spool_weight(active.map(view::spool_remaining).unwrap_or_default().into());
-        printer.set_spool_colors(active.map(spool_colors).unwrap_or_default());
+        printer.set_spool_title(active.map_or_default(Spool::title).into());
+        printer.set_spool_material(active.map_or_default(|spool| spool.material.as_str()).into());
+        printer.set_spool_weight(active.map_or_default(view::spool_remaining).into());
+        printer.set_spool_colors(active.map_or_default(spool_colors));
         printer.set_spool_low(active.is_some_and(Spool::is_low));
         let preset = active.zip(nozzle);
         printer.set_has_spool_preset(preset.is_some());
-        printer.set_spool_preset_material(preset.map(|(spool, _)| spool.material.as_str()).unwrap_or_default().into());
+        printer.set_spool_preset_material(preset.map_or_default(|(spool, _)| spool.material.as_str()).into());
         let temperatures = preset.map(|(spool, nozzle)| view::spool_preset_temperatures(spool, nozzle));
         printer.set_spool_preset_temperatures(temperatures.unwrap_or_default().into());
     }

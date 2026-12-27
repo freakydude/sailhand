@@ -90,6 +90,9 @@ export global Printer {
     in property <string> layer-pause-planned;
     in property <image> job-thumbnail;
     in property <bool> has-job-thumbnail;
+    // Drawn from the G-code of the file on the page (live print picture); it goes before the slicer's.
+    in property <image> print-picture;
+    in property <bool> has-print-picture;
 
     // Motion
     in property <float> position-x;
@@ -527,6 +530,8 @@ export global UiSettings {
     in property <string> log-export-result;
     // The console leaves out Klipper's temperature reports while it waits for a heater.
     in-out property <bool> hide-temperature-reports: true;
+    // The print page draws the print from its G-code.
+    in-out property <bool> live-print-picture: true;
     // The step sizes on offer (`[step_choices]` of the settings file); Rust sets them, the defaults are for previews.
     in property <[float]> move-steps: [0.1, 1, 10, 50, 100];
     in property <[float]> z-offset-steps: [0.005, 0.01, 0.025, 0.05, 0.1];
@@ -582,6 +587,7 @@ export global UiSettings {
     callback keep-screen-on-toggled(bool);
     callback log-export-clicked();
     callback hide-temperature-reports-toggled(bool);
+    callback live-print-picture-toggled(bool);
 }
 
 // Brightness and standby of a display whose backlight can be controlled; without one nothing of it is shown.

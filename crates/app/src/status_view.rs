@@ -69,7 +69,7 @@ impl StatusView {
         printer.set_unread_message_id(unread.map_or(NO_MESSAGE, |unread| row_id(unread.newest)));
         let event = log.event();
         printer.set_status_message_id(event.map_or(NO_MESSAGE, |event| row_id(event.id)));
-        printer.set_status_message(event.map(headline).unwrap_or_default());
+        printer.set_status_message(event.map_or_default(headline));
         printer.set_status_message_severity(event.map_or(Severity::Info, severity));
         printer.set_status_message_visible(event.is_some());
         show_fault(&printer, &log);
@@ -229,7 +229,7 @@ fn show_fault(printer: &Printer, log: &IncidentLog) {
     let incident = standing.next();
     let first = incident.and_then(Incident::fault);
     printer.set_fault_visible(first.is_some());
-    printer.set_fault_label(first.map(view::fault_label).unwrap_or_default().into());
+    printer.set_fault_label(first.map_or_default(view::fault_label).into());
     printer.set_fault_severity(incident.map_or(Severity::Error, severity));
     printer.set_fault_is_state(first.is_some_and(Fault::is_machine_state));
     printer.set_fault_more(i32::try_from(standing.count()).unwrap_or(i32::MAX));

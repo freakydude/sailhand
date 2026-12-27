@@ -277,7 +277,7 @@ pub fn input_item(input: &StepInput) -> SetupInputItem {
         key: input.id.key().into(),
         label: label.into(),
         value: input.value.unwrap_or_default() as f32,
-        shown: input.value.map(shown).unwrap_or_default().into(),
+        shown: input.value.map_or_default(shown).into(),
         unit: unit.into(),
         min: input.min.unwrap_or_default() as f32,
         max: input.max.unwrap_or_default() as f32,

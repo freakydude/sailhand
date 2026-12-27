@@ -171,6 +171,7 @@ mod tests {
     use super::*;
     use crate::sources::afc::AfcLane;
     use crate::sources::happy_hare::MmuStatus;
+    use std::assert_matches;
 
     fn happy_hare(enabled: bool, version: &str) -> MmuStatus {
         MmuStatus { enabled, version: version.into(), ..MmuStatus::default() }
@@ -208,7 +209,7 @@ mod tests {
             Sources { filament_macros: Some(FilamentMacros { load: true, unload: true }), ..Sources::default() };
 
         for mmu in [happy_hare(false, "4.1.0"), happy_hare(true, "4.0.2")] {
-            assert!(matches!(handling(&macros, &status_with(Some(mmu))), FilamentHandling::Macros(_)));
+            assert_matches!(handling(&macros, &status_with(Some(mmu))), FilamentHandling::Macros(_));
         }
     }
 

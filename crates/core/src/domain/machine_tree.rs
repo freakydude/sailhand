@@ -165,7 +165,7 @@ impl MachineTree {
     /// alone without lanes). Lanes on an extruder that no head of the tool changer has stay on a fixed head of their
     /// own, so none goes missing.
     pub fn build(status: &PrinterStatus) -> Self {
-        let mut fed = status.happy_hare().map(gate_lanes).unwrap_or_default();
+        let mut fed = status.happy_hare().map_or_default(gate_lanes);
         fed.extend(status.afc.iter().flat_map(afc_lanes));
         let tool_heads = match (&status.toolchanger, &status.afc) {
             (Some(toolchanger), _) if !toolchanger.heads.is_empty() => toolchanger.heads.clone(),

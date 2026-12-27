@@ -55,8 +55,7 @@ fn direct_feed(session: &mut Session) -> Result<(), String> {
         .global::<Printer>()
         .get_mmu_gates()
         .row_data(row as usize)
-        .map(|item| item.docked_extruder.to_string())
-        .unwrap_or_default();
+        .map_or_default(|item| item.docked_extruder.to_string());
     session.show_page(Page::Filament, "docked-lanes")?;
     open_dialog(session, row);
     session.capture("docked-direct-feed-cold")?;

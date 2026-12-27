@@ -78,6 +78,7 @@ pub fn int_param(line: &str, name: &str, text: &str, min: i64) -> Result<i64, Co
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     fn parsed(line: &str) -> Command {
         parse_line(line).unwrap()
@@ -95,10 +96,10 @@ mod tests {
         );
         assert_eq!(parsed("M119"), Command::Setup(SetupCommand::QueryEndstops));
         assert_eq!(parsed("query_probe"), Command::Setup(SetupCommand::QueryProbe));
-        assert!(matches!(
+        assert_matches!(
             parsed("SHAPER_CALIBRATE AXIS=Y NAME=a1"),
             Command::Setup(SetupCommand::ShaperCalibrate { axis: Some(axis), name: Some(_), chips: None, .. }) if axis == "Y"
-        ));
+        );
     }
 
     #[test]

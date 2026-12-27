@@ -228,7 +228,7 @@ fn has_virtual_bypass(store: &ObjectStore, settings: &Value) -> bool {
 pub(super) fn read_afc(store: &ObjectStore) -> Option<AfcStatus> {
     let afc = store.object(AFC_OBJECT)?;
     let settings = store.object("configfile").and_then(|configfile| configfile.get("settings")).unwrap_or(&Value::Null);
-    let names = afc.get("lanes").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let names = afc.get("lanes").and_then(Value::as_array).map_or_default(Vec::as_slice);
     let material_temps = read_material_temps(settings);
     let lanes: Vec<AfcLane> = names
         .iter()

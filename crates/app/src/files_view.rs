@@ -119,7 +119,7 @@ impl FilesView {
             _ => None,
         };
         printer.set_marked_file_path(single.as_deref().unwrap_or_default().into());
-        printer.set_marked_file_name(single.as_deref().map(format::job_name).unwrap_or_default().into());
+        printer.set_marked_file_name(single.as_deref().map_or_default(format::job_name).into());
         replace_rows(&self.marked_names, state.marked.iter().map(|path| format::job_name(path).into()).collect());
     }
 }

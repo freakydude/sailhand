@@ -140,7 +140,7 @@ fn section_steps(setup: &Setup, status: &PrinterStatus, section: &str, options: 
         steps.push(step(HelperId::BedMesh, StepId::AxisTwist, others));
     } else if let Some(profile) = section.strip_prefix(MESH_PREFIX) {
         let shown = mesh_values(status).filter(|(active, _)| *active == profile);
-        let shown = shown.map(|(_, values)| values).unwrap_or_default();
+        let shown = shown.map_or_default(|(_, values)| values);
         steps.push(step(HelperId::BedMesh, StepId::MeasureMesh, others).showing(shown));
     } else if section == BED_TILT_SECTION {
         steps.push(step(HelperId::Leveling, StepId::BedTilt, others));

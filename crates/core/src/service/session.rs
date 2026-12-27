@@ -2,7 +2,9 @@
 
 use super::Snapshot;
 use super::dispatch::{RunAnswer, console_line};
+use super::downloads::Downloads;
 use super::flow_record::{FlowRecorder, FlowRecording, HeaderFacts};
+use super::print_picture::{FileAccess, PictureFeed};
 use super::queries::{SessionQueries, update_status_events};
 use super::retry::RetryDelay;
 use super::trail;
@@ -14,6 +16,7 @@ use crate::clock;
 use crate::commands::CommandError;
 use crate::credentials::{Credential, CredentialStore};
 use crate::domain::machine_tree::MachineTree;
+use crate::domain::print_picture::PrintMoment;
 use crate::moonraker::access::{self, AccessError};
 use crate::moonraker::{
     CallError, CertificateFingerprint, Connection, ConnectionState, Endpoint, Notification, Tls, UntrustedCertificate,
@@ -48,7 +51,7 @@ pub(super) async fn run(
     // The last failure of connecting or of the handshake, logged once (`report_once`).
     let mut reported_failure: Option<String> = None;
     let mut retry_delay = RetryDelay::default();
-    let mut watches = PrintWatches::default();
+    let mut watches = PrintWatches::new(PictureFeed::new(outputs.pictures.clone()));
     loop {
         publish_connection(&outputs, &endpoint, ConnectionState::Connecting);
         let end = match open(&endpoint, &credentials).await {
@@ -88,27 +91,44 @@ pub(super) async fn run(
                 SessionEnd::ConnectionLost
             }
         };
+        watches.pictures.disconnect();
         let retry = match end {
             SessionEnd::Shutdown => return,
             SessionEnd::SwitchTo(next) => Retry::SwitchTo(next),
             SessionEnd::ConnectionLost => {
                 publish_connection(&outputs, &endpoint, ConnectionState::Disconnected);
-                wait_for_retry(retry_delay.take(), &mut requests, &outputs, &endpoint, &credentials).await
+                wait_for_retry(
+                    retry_delay.take(),
+                    &mut requests,
+                    &outputs,
+                    &endpoint,
+                    &credentials,
+                    &mut watches.pictures,
+                )
+                .await
             }
             SessionEnd::AddressRefused => {
                 publish_connection(&outputs, &endpoint, ConnectionState::AddressRefused);
-                wait_for_retry(retry_delay.take(), &mut requests, &outputs, &endpoint, &credentials).await
+                wait_for_retry(
+                    retry_delay.take(),
+                    &mut requests,
+                    &outputs,
+                    &endpoint,
+                    &credentials,
+                    &mut watches.pictures,
+                )
+                .await
             }
             SessionEnd::Untrusted(certificate) => {
                 publish_untrusted(&outputs, &endpoint, certificate);
-                wait_for_trust(&mut requests, &outputs, &endpoint, &credentials).await
+                wait_for_trust(&mut requests, &outputs, &endpoint, &credentials, &mut watches.pictures).await
             }
         };
         match retry {
             Retry::Same => {}
             Retry::SwitchTo(next) => {
                 if next != endpoint {
-                    watches = PrintWatches::default();
+                    watches.start_over();
                     retry_delay.reset();
                 }
                 endpoint = next;
@@ -202,14 +222,18 @@ async fn wait_for_retry(
     outputs: &Outputs,
     endpoint: &Endpoint,
     credentials: &CredentialStore,
+    pictures: &mut PictureFeed,
 ) -> Retry {
     let delay = tokio::time::sleep(delay);
     tokio::pin!(delay);
     loop {
         tokio::select! {
             () = &mut delay => return Retry::Same,
-            request = requests.recv() => if let Some(retry) = answer_offline(request, outputs, endpoint, credentials) {
-                return retry;
+            request = requests.recv() => {
+                let retry = answer_offline(request, outputs, endpoint, credentials, pictures);
+                if let Some(retry) = retry {
+                    return retry;
+                }
             }
         }
     }
@@ -221,9 +245,10 @@ async fn wait_for_trust(
     outputs: &Outputs,
     endpoint: &Endpoint,
     credentials: &CredentialStore,
+    pictures: &mut PictureFeed,
 ) -> Retry {
     loop {
-        if let Some(retry) = answer_offline(requests.recv().await, outputs, endpoint, credentials) {
+        if let Some(retry) = answer_offline(requests.recv().await, outputs, endpoint, credentials, pictures) {
             return retry;
         }
     }
@@ -235,6 +260,7 @@ fn answer_offline(
     outputs: &Outputs,
     endpoint: &Endpoint,
     credentials: &CredentialStore,
+    pictures: &mut PictureFeed,
 ) -> Option<Retry> {
     let Some(request) = request else { return Some(Retry::Shutdown) };
     match request {
@@ -248,6 +274,7 @@ fn answer_offline(
         Request::LogIn { .. } => outputs.event(Event::LoginFailed("not connected to Moonraker".to_owned())),
         // Moonraker is not reachable to end the login there; the display forgets it anyway.
         Request::LogOut => forget_credential(credentials, endpoint),
+        Request::PrintPicture(order) => pictures.order(order),
         Request::Query(_) => {}
     }
     None
@@ -383,11 +410,24 @@ pub(super) struct Session<'a> {
 }
 
 /// What the session learns about a print over time and must keep across reconnects to the same printer: the height a
-/// paused print reached (the floor of the live pad, which Klipper reports nowhere) and the last job.
-#[derive(Debug, Default)]
+/// paused print reached (the floor of the live pad, which Klipper reports nowhere), the last job and the picture.
 pub(super) struct PrintWatches {
     height: HeightWatch,
     job: JobWatch,
+    pictures: PictureFeed,
+}
+
+impl PrintWatches {
+    fn new(pictures: PictureFeed) -> Self {
+        Self { height: HeightWatch::default(), job: JobWatch::default(), pictures }
+    }
+
+    /// For another printer.
+    fn start_over(&mut self) {
+        self.height = HeightWatch::default();
+        self.job = JobWatch::default();
+        self.pictures.start_over();
+    }
 }
 
 impl<'a> Session<'a> {
@@ -501,6 +541,7 @@ impl<'a> Session<'a> {
                     Some(Request::Command(command)) => self.execute(command),
                     Some(Request::Query(Query::ChangerCalibration)) => self.refresh_changer_calibration().await,
                     Some(Request::Query(query)) => self.answer(query),
+                    Some(Request::PrintPicture(order)) => self.watches.pictures.order(order),
                     Some(Request::LogIn { .. }) => log::debug!("login ignored: Moonraker already answers"),
                     Some(Request::LogOut) => return self.log_out().await,
                     Some(Request::TrustCertificate(_)) => log::debug!("trust ignored: the certificate was accepted"),
@@ -617,6 +658,7 @@ impl<'a> Session<'a> {
                         error: CommandError::LoginRequired,
                     }),
                     Some(Request::LogOut) => forget_credential(self.credentials, &self.endpoint),
+                    Some(Request::PrintPicture(order)) => self.watches.pictures.order(order),
                     Some(Request::Connect(_) | Request::Query(_) | Request::TrustCertificate(_)) => {}
                 },
             }
@@ -678,8 +720,7 @@ impl<'a> Session<'a> {
         let available: Vec<String> = listing
             .get("objects")
             .and_then(Value::as_array)
-            .map(|names| names.iter().filter_map(Value::as_str).map(str::to_owned).collect())
-            .unwrap_or_default();
+            .map_or_default(|names| names.iter().filter_map(Value::as_str).map(str::to_owned).collect());
         let mut sources = Sources::detect(&available, self.components.clone());
         let heaters = self.connection.call("printer.objects.query", Some(Sources::heaters_query())).await?;
         sources.apply_heaters(heaters.pointer("/status/heaters"));
@@ -699,11 +740,26 @@ impl<'a> Session<'a> {
         // After a restart the configuration or the hardware may have changed: what was learned about the fans is gone.
         self.fan_watch = FanWatch::default();
         self.klippy_ready = true;
+        self.watches.pictures.connect(self.file_access());
         self.publish();
         // The print page offers the newest files while there is no job.
         self.answer(Query::Files);
         self.answer(Query::PrintHistory);
         Ok(())
+    }
+
+    pub(super) fn downloads(&self) -> Downloads {
+        Downloads {
+            connection: self.connection.clone(),
+            http: self.http.clone(),
+            endpoint: self.endpoint.clone(),
+            is_authorized: self.access.is_authorized(),
+        }
+    }
+
+    fn file_access(&self) -> FileAccess {
+        let filament_diameter = self.sources.klipper.filament_diameter.unwrap_or(USUAL_FILAMENT_DIAMETER);
+        FileAccess { downloads: self.downloads(), filament_diameter: filament_diameter as f32 }
     }
 
     /// Notes the versions and the detected sources for the log, which a bug report needs.
@@ -816,13 +872,10 @@ impl<'a> Session<'a> {
                     .map(|update| update.version);
             }
         }
-        let spool_ids: Vec<u32> = self
-            .store
-            .object("mmu")
-            .and_then(|mmu| mmu.get("gate_spool_id"))
-            .and_then(Value::as_array)
-            .map(|ids| ids.iter().filter_map(Value::as_u64).filter_map(|id| u32::try_from(id).ok()).collect())
-            .unwrap_or_default();
+        let spool_ids: Vec<u32> =
+            self.store.object("mmu").and_then(|mmu| mmu.get("gate_spool_id")).and_then(Value::as_array).map_or_default(
+                |ids| ids.iter().filter_map(Value::as_u64).filter_map(|id| u32::try_from(id).ok()).collect(),
+            );
         if self.components.spoolman
             && !spool_ids.is_empty()
             && let Ok(state) = spoolman::fetch_state(&self.connection, &spool_ids).await
@@ -875,7 +928,12 @@ impl<'a> Session<'a> {
                 }
             }
             // Files added, removed or renamed, from here or another client.
-            "notify_filelist_changed" => self.answer(Query::Files),
+            "notify_filelist_changed" => {
+                self.answer(Query::Files);
+                if files::is_gcode_change(&notification.params) {
+                    self.watches.pictures.files_changed();
+                }
+            }
             "notify_power_changed" => self.answer(Query::PowerDevices),
             // Moonraker may record the end of a job after the state change was published.
             "notify_history_changed" => self.answer(Query::PrintHistory),
@@ -937,6 +995,10 @@ impl<'a> Session<'a> {
                 self.answer(Query::PrintHistory);
             }
         }
+        // Until Klipper is ready the status may be empty, which is no news about the print.
+        if self.klippy_ready {
+            self.watches.pictures.follow(PrintMoment::of(&status));
+        }
         let tree = MachineTree::build(&status);
         if self.components.spoolman {
             let lane_spools = tree.own_spool_ids();
@@ -986,6 +1048,9 @@ async fn fetch_wled_strips(connection: &Connection) -> Vec<WledStrip> {
         }
     }
 }
+
+/// In mm, where Klipper's configuration does not say it.
+const USUAL_FILAMENT_DIAMETER: f64 = 1.75;
 
 /// The section `[update_manager happy-hare]` of the installer (`installer/moonraker_update.txt`, v4.2.0 and v4.3.0).
 const HAPPY_HARE_UPDATE_NAME: &str = "happy-hare";

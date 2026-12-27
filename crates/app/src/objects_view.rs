@@ -55,10 +55,8 @@ impl ObjectsView {
 
     fn build_map(&self, printer: &Printer, objects: &[PrintObject], bed: Option<Bed>) {
         let map = bed.filter(|_| bed_map::shows_map(objects, bed));
-        *self.outlines.borrow_mut() = objects
-            .iter()
-            .map(|object| map.map(|bed| bed_map::outline(object, bed)).unwrap_or_default().into())
-            .collect();
+        *self.outlines.borrow_mut() =
+            objects.iter().map(|object| map.map_or_default(|bed| bed_map::outline(object, bed)).into()).collect();
         printer.set_bed_map(match map {
             Some(bed) => BedMapItem {
                 shown: true,

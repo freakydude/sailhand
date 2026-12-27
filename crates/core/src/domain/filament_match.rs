@@ -135,15 +135,20 @@ pub fn tool_requests(metadata: &FileMetadata) -> Vec<ToolRequest> {
         .collect()
 }
 
-/// The tools the print uses: what the G-code calls (`referenced_tools`, written by Happy Hare's preprocessor), else
-/// the filaments with a planned weight, else tool 0.
+/// The tools the print uses, tool 0 if the metadata does not say.
 fn used_tools(metadata: &FileMetadata) -> Vec<usize> {
+    tools_named_as_used(metadata).unwrap_or_else(|| vec![0])
+}
+
+/// The tools the print uses as far as the metadata says: what the G-code calls (`referenced_tools`, written by Happy
+/// Hare's preprocessor), else the filaments with a planned weight.
+pub fn tools_named_as_used(metadata: &FileMetadata) -> Option<Vec<usize>> {
     if !metadata.referenced_tools.is_empty() {
-        return metadata.referenced_tools.clone();
+        return Some(metadata.referenced_tools.clone());
     }
     let weighed: Vec<usize> =
         (0..metadata.filament_weights.len()).filter(|tool| metadata.filament_weights[*tool] > 0.0).collect();
-    if weighed.is_empty() { vec![0] } else { weighed }
+    Some(weighed).filter(|tools| !tools.is_empty())
 }
 
 /// The entry of a tool in a list per filament; a single entry stands for every tool.
@@ -154,7 +159,7 @@ fn per_tool(list: &[String], tool: usize) -> Option<&str> {
 
 /// Compares every tool the file uses with the filament it would print with; `klipper` tells which tool commands exist.
 pub fn match_tools(metadata: &FileMetadata, status: &PrinterStatus, lanes: &[Lane], klipper: &Setup) -> Vec<ToolMatch> {
-    let tool_to_gate = status.happy_hare().map(|mmu| mmu.tool_to_gate.as_slice()).unwrap_or_default();
+    let tool_to_gate = status.happy_hare().map_or_default(|mmu| mmu.tool_to_gate.as_slice());
     match_requests(tool_requests(metadata), tool_to_gate, status, lanes, klipper)
 }
 
@@ -367,7 +372,7 @@ fn supply_of(tool: usize, gate: Option<usize>, status: &PrinterStatus, lanes: &[
 
 /// What gate `gate` of Happy Hare holds (see [`lane_filament`]).
 pub fn gate_supply(gate: usize, status: &PrinterStatus, lanes: &[Lane]) -> LaneFilament {
-    lanes.iter().find(|lane| lane.gate == Some(gate)).map(|lane| lane_filament(lane, status)).unwrap_or_default()
+    lanes.iter().find(|lane| lane.gate == Some(gate)).map_or_default(|lane| lane_filament(lane, status))
 }
 
 fn compare(request: &ToolRequest, needed: Option<f64>, reserve: Option<f64>, supply: &LaneFilament) -> Verdict {
@@ -427,6 +432,7 @@ mod tests {
     use crate::sources::spoolman::test_spool;
     use crate::sources::spoolman::{Spool, SpoolmanState};
     use serde_json::json;
+    use std::assert_matches;
 
     /// The metadata Moonraker reported for the sliced test files (OrcaSlicer 2.5, Voron with Happy Hare 4.2.0).
     fn fixture(name: &str) -> FileMetadata {
@@ -709,7 +715,7 @@ mod tests {
         let found = match_tools(&metadata, &status, &lanes(&status, &spools), &Setup::with_tool_commands(&[0, 1]));
 
         assert_eq!(found[0].verdict, Verdict::Fits);
-        assert!(matches!(&found[1].verdict, Verdict::Differs(differences) if differences.len() == 1));
+        assert_matches!(&found[1].verdict, Verdict::Differs(differences) if differences.len() == 1);
     }
 
     #[test]

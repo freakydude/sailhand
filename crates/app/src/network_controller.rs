@@ -107,7 +107,7 @@ impl NetworkController {
         });
         network.set_wifi_enabled(state.wifi_enabled);
         let selected = state.adapters.iter().find(|adapter| Some(&adapter.interface) == state.selected.as_ref());
-        network.set_selected(selected.map(adapter_item).unwrap_or_default());
+        network.set_selected(selected.map_or_default(adapter_item));
         network.set_busy(state.busy.as_deref().unwrap_or_default().into());
         replace_rows(&self.networks, state.networks.iter().map(wifi_item).collect());
         replace_rows(&self.adapters, state.adapters.iter().map(adapter_item).collect());
@@ -211,7 +211,7 @@ fn adapter_item(adapter: &Adapter) -> AdapterItem {
         },
         ssid: text(&adapter.ssid),
         address: text(&adapter.address),
-        prefix: adapter.prefix.map(i32::from).unwrap_or_default(),
+        prefix: adapter.prefix.map_or_default(i32::from),
         gateway: text(&adapter.gateway),
         speed: adapter.speed_mbit.and_then(|speed| i32::try_from(speed).ok()).unwrap_or_default(),
         mac: text(&adapter.mac),

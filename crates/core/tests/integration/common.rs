@@ -2,7 +2,7 @@
 
 use fake_moonraker::access::AccessConfig;
 use fake_moonraker::machine::MachineProfile;
-use fake_moonraker::server::{ServerConfig, serve};
+use fake_moonraker::server::{Fake, ServerConfig};
 use sailhand_core::Endpoint;
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -18,9 +18,14 @@ pub fn fast_config() -> ServerConfig {
 
 /// Serves the fake on a free local port and returns its address.
 pub async fn serve_on_free_port(config: ServerConfig) -> SocketAddr {
+    serve_fake(&Fake::new(config)).await
+}
+
+/// Serves a fake that the test goes on acting on.
+pub async fn serve_fake(fake: &Fake) -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    tokio::spawn(serve(listener, config));
+    tokio::spawn(fake.clone().serve(listener));
     address
 }
 

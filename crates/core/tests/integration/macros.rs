@@ -74,7 +74,7 @@ fn parse_config(text: &str) -> Vec<(String, Options)> {
 }
 
 fn section_name(line: &str) -> Option<String> {
-    line.strip_prefix('[')?.strip_suffix(']').map(str::to_owned)
+    line.strip_circumfix('[', ']').map(str::to_owned)
 }
 
 /// What the service has after the first subscription answer: the objects of the macros (names as written in the file)

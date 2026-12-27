@@ -1,10 +1,13 @@
-//! Virtual G-code files with metadata and thumbnail.
+//! Virtual G-code files with their text, metadata and thumbnail.
 
+use crate::gcode_text::{self, BOAT_LAYERS, CUBE_LAYERS, LONG_JOB_LAYERS, PrintText, UNREAD_LAYERS};
 use crate::print_objects::Definitions;
 use serde_json::{Value, json};
 use std::borrow::Cow;
 
 const PLACEHOLDER_SIZE: u32 = 300;
+/// Seconds between a file and its next version; any value will do.
+const REWRITTEN_AFTER: f64 = 60.0;
 /// Layer height of every fake file; the first layer is as high.
 pub const LAYER_HEIGHT: f64 = 0.2;
 /// The nozzle of the fake printer (`nozzle_diameter` of its extruders, mm) and what most files are sliced for.
@@ -61,6 +64,8 @@ struct Thumbnail {
 #[derive(Debug, Clone)]
 pub struct GcodeFile {
     pub path: String,
+    /// The demo file whose text and properties it has; another one after [`Catalog::rewrite`].
+    content: String,
     pub modified: f64,
     pub estimated_time: f64,
     /// Print duration of the last completed print; `None` if the file was never printed.
@@ -78,6 +83,7 @@ impl GcodeFile {
     fn sample(path: &str, modified: f64, estimated_time: f64, layer_count: u32) -> Self {
         Self {
             path: path.to_owned(),
+            content: path.to_owned(),
             modified,
             estimated_time,
             last_print_duration: None,
@@ -111,21 +117,21 @@ impl GcodeFile {
     /// Weight per filament; the long job is printed in two materials.
     fn filament_weights(&self) -> Vec<f64> {
         let total = self.filament_total() * 0.003;
-        if self.path == "long_job.gcode" { vec![total * 0.4, 55.0] } else { vec![total] }
+        if self.content == "long_job.gcode" { vec![total * 0.4, 55.0] } else { vec![total] }
     }
 
     fn filament_temps(&self) -> Vec<u32> {
-        if self.path == "long_job.gcode" { vec![210, 235] } else { vec![210] }
+        if self.content == "long_job.gcode" { vec![210, 235] } else { vec![210] }
     }
 
     fn filament_colors(&self) -> Vec<&'static str> {
-        if self.path == "long_job.gcode" { vec!["#E6261F", "#2E7D32"] } else { vec!["#E6261F"] }
+        if self.content == "long_job.gcode" { vec!["#E6261F", "#2E7D32"] } else { vec!["#E6261F"] }
     }
 
     /// What the slicer defined for `exclude_object`: the cube was sliced with label objects off, the long job by a
     /// slicer that only names them.
     pub fn object_definitions(&self) -> Definitions {
-        match self.path.as_str() {
+        match self.content.as_str() {
             "calibration_cube.gcode" => Definitions::None,
             "long_job.gcode" => Definitions::NamesOnly,
             _ => Definitions::Located,
@@ -136,18 +142,32 @@ impl GcodeFile {
         self.estimated_time * 2.5
     }
 
+    /// The G-code as `GET /server/files/gcodes/<file>` serves it.
+    pub fn text(&self) -> &'static str {
+        &self.print_text().text
+    }
+
+    pub fn print_text(&self) -> &'static PrintText {
+        gcode_text::of(&self.content)
+    }
+
     fn size(&self) -> u64 {
-        (self.estimated_time * 800.0) as u64
+        self.text().len() as u64
+    }
+
+    /// As Moonraker names it (`metadata.py`); it says how the comments of the text are meant.
+    fn slicer(&self) -> &'static str {
+        if self.content == "calibration_cube.gcode" { "Cura" } else { "OrcaSlicer" }
     }
 
     fn stem(&self) -> &str {
-        self.path.strip_suffix(".gcode").unwrap_or(&self.path)
+        self.path.trim_suffix(".gcode")
     }
 
     /// The benchy has real slicer thumbnails, the cube was sliced without any (the screen shows its own placeholder),
     /// the long job has an SVG with its name.
     fn thumbnail_images(&self) -> Vec<Thumbnail> {
-        match self.path.as_str() {
+        match self.content.as_str() {
             "benchy.gcode" => BENCHY_THUMBNAILS
                 .iter()
                 .map(|&(width, height, png)| Thumbnail { width, height, image: ThumbnailImage::Png(png) })
@@ -186,7 +206,7 @@ impl GcodeFile {
         )
     }
 
-    fn list_entry(&self) -> Value {
+    pub fn list_entry(&self) -> Value {
         json!({ "path": self.path, "modified": self.modified, "size": self.size(), "permissions": "rw" })
     }
 
@@ -208,7 +228,7 @@ impl GcodeFile {
             "filename": self.path,
             "size": self.size(),
             "modified": self.modified,
-            "slicer": "FakeSlicer",
+            "slicer": self.slicer(),
             "slicer_version": "1.0.0",
             "estimated_time": self.estimated_time,
             "layer_count": self.layer_count,
@@ -217,8 +237,8 @@ impl GcodeFile {
             "object_height": f64::from(self.layer_count) * LAYER_HEIGHT,
             "nozzle_diameter": self.nozzle_diameter,
             // Moonraker reports several filaments as a JSON list in text, one as the plain value.
-            "filament_name": if self.path == "long_job.gcode" { r#"["Fake PLA", "Fake PETG"]"# } else { "Fake PLA" },
-            "filament_type": if self.path == "long_job.gcode" { r#"["PLA", "PETG"]"# } else { "PLA" },
+            "filament_name": if self.content == "long_job.gcode" { r#"["Fake PLA", "Fake PETG"]"# } else { "Fake PLA" },
+            "filament_type": if self.content == "long_job.gcode" { r#"["PLA", "PETG"]"# } else { "PLA" },
             "filament_total": self.filament_total(),
             "filament_weight_total": self.filament_weights().iter().sum::<f64>(),
             "filament_weights": self.filament_weights(),
@@ -246,10 +266,11 @@ impl Catalog {
     pub fn demo() -> Self {
         Self {
             files: vec![
-                GcodeFile::sample("calibration_cube.gcode", 1_700_000_000.0, 1_500.0, 100).printed(1_380.0),
-                GcodeFile::sample("benchy.gcode", 1_700_200_000.0, 7_200.0, 250).printed(7_650.0),
-                GcodeFile::sample("long_job.gcode", 1_700_100_000.0, 36_000.0, 600).sliced_beyond_the_printer(),
-                GcodeFile::sample("unread.gcode", 1_700_300_000.0, 600.0, 30).without_metadata(),
+                GcodeFile::sample("calibration_cube.gcode", 1_700_000_000.0, 1_500.0, CUBE_LAYERS).printed(1_380.0),
+                GcodeFile::sample("benchy.gcode", 1_700_200_000.0, 7_200.0, BOAT_LAYERS).printed(7_650.0),
+                GcodeFile::sample("long_job.gcode", 1_700_100_000.0, 36_000.0, LONG_JOB_LAYERS)
+                    .sliced_beyond_the_printer(),
+                GcodeFile::sample("unread.gcode", 1_700_300_000.0, 600.0, UNREAD_LAYERS).without_metadata(),
             ],
         }
     }
@@ -263,6 +284,15 @@ impl Catalog {
         let before = self.files.len();
         self.files.retain(|file| file.path != path);
         self.files.len() != before
+    }
+
+    /// The file `path` as if uploaded again, or changed by one of Moonraker's file processors: it gets the text and the
+    /// metadata of the demo file `like` and a later time. `None` if one of them does not exist.
+    pub fn rewrite(&mut self, path: &str, like: &str) -> Option<&GcodeFile> {
+        let like = self.find(like)?.clone();
+        let file = self.files.iter_mut().find(|file| file.path == path)?;
+        *file = GcodeFile { path: file.path.clone(), modified: file.modified + REWRITTEN_AFTER, ..like };
+        Some(file)
     }
 
     pub fn list(&self) -> Value {
@@ -326,6 +356,7 @@ impl Catalog {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     #[test]
     fn removed_files_are_no_longer_listed() {
@@ -334,6 +365,22 @@ mod tests {
         assert!(catalog.remove("benchy.gcode"));
         assert!(!catalog.remove("benchy.gcode"));
         assert!(catalog.find("benchy.gcode").is_none());
+    }
+
+    #[test]
+    fn a_rewritten_file_keeps_its_name_and_has_another_size_and_time() {
+        let mut catalog = Catalog::demo();
+        let before = catalog.find("unread.gcode").unwrap().list_entry();
+
+        catalog.rewrite("unread.gcode", "calibration_cube.gcode").unwrap();
+
+        let metadata = catalog.find("unread.gcode").unwrap().metadata().expect("read by now");
+        let cube = catalog.find("calibration_cube.gcode").unwrap().metadata().unwrap();
+        assert_eq!(metadata["filename"], "unread.gcode");
+        assert_eq!((&metadata["size"], &metadata["slicer"]), (&cube["size"], &cube["slicer"]));
+        assert_ne!(metadata["size"], before["size"]);
+        assert!(metadata["modified"].as_f64() > before["modified"].as_f64());
+        assert!(catalog.rewrite("missing.gcode", "benchy.gcode").is_none());
     }
 
     #[test]
@@ -352,10 +399,11 @@ mod tests {
             catalog.thumbnail(metadata["thumbnails"][index]["relative_path"].as_str().unwrap())
         };
 
-        assert!(
-            matches!(thumbnail_of("benchy.gcode", 1), Some(ThumbnailImage::Png(png)) if png.starts_with(b"\x89PNG"))
+        assert_matches!(
+            thumbnail_of("benchy.gcode", 1),
+            Some(ThumbnailImage::Png(png)) if png.starts_with(b"\x89PNG")
         );
-        assert!(matches!(thumbnail_of("long_job.gcode", 0), Some(ThumbnailImage::Svg(_))));
+        assert_matches!(thumbnail_of("long_job.gcode", 0), Some(ThumbnailImage::Svg(_)));
         assert_eq!(catalog.find("calibration_cube.gcode").unwrap().metadata().unwrap()["thumbnails"], json!([]));
     }
 

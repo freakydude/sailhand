@@ -101,24 +101,20 @@ pub fn history_call() -> Call {
 }
 
 pub fn parse_gcode_store(result: &Value) -> Vec<ConsoleLine> {
-    result
-        .get("gcode_store")
-        .and_then(Value::as_array)
-        .map(|entries| {
-            entries
-                .iter()
-                .map(|entry| ConsoleLine {
-                    kind: if entry.get("type").and_then(Value::as_str) == Some("command") {
-                        ConsoleKind::Command
-                    } else {
-                        ConsoleKind::Response
-                    },
-                    message: entry.get("message").and_then(Value::as_str).unwrap_or_default().to_owned(),
-                    time: entry.get("time").and_then(Value::as_f64).unwrap_or_default(),
-                })
-                .collect()
-        })
-        .unwrap_or_default()
+    result.get("gcode_store").and_then(Value::as_array).map_or_default(|entries| {
+        entries
+            .iter()
+            .map(|entry| ConsoleLine {
+                kind: if entry.get("type").and_then(Value::as_str) == Some("command") {
+                    ConsoleKind::Command
+                } else {
+                    ConsoleKind::Response
+                },
+                message: entry.get("message").and_then(Value::as_str).unwrap_or_default().to_owned(),
+                time: entry.get("time").and_then(Value::as_f64).unwrap_or_default(),
+            })
+            .collect()
+    })
 }
 
 #[cfg(test)]

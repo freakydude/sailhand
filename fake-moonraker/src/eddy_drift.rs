@@ -220,7 +220,7 @@ impl DriftProbe {
         self.total_expansion = 0.0;
         self.last_zero_pos = None;
         let mut outcome = Outcome::default();
-        let samples = run.map(|run| run.samples).unwrap_or_default();
+        let samples = run.map_or_default(|run| run.samples);
         let mut message = message;
         let mut success = success;
         if success {
@@ -502,7 +502,7 @@ mod tests {
         for temperature in 0..=120 {
             let x = f64::from(temperature);
             let heights: Vec<f64> = coefficients.iter().map(|c| c[0] + c[1] * x + c[2] * x * x).collect();
-            assert!(heights.windows(2).all(|pair| pair[1] < pair[0]), "{temperature}");
+            assert!(heights.array_windows().all(|[before, after]| after < before), "{temperature}");
         }
     }
 }

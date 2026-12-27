@@ -102,7 +102,7 @@ fn heights(job: &PrintJob, metadata: Option<&FileMetadata>) -> String {
 /// The height a layer ahead will have, for example `~10.00 mm`; empty if it cannot be told.
 pub fn height_at_layer(job: &PrintJob, metadata: Option<&FileMetadata>, layer: u32) -> String {
     let metadata = metadata.filter(|metadata| metadata.filename == job.filename);
-    estimates::height_at_layer(job, metadata, layer).map(|height| show(height, format::height)).unwrap_or_default()
+    estimates::height_at_layer(job, metadata, layer).map_or_default(|height| show(height, format::height))
 }
 
 /// The notice after planning a pause at `layer`, named as the dialog's button names it.
@@ -243,7 +243,7 @@ pub fn fault_text(fault: &Fault) -> String {
 /// The first line of the first fact of a pause or an error for the status bar, without where the print stands; empty
 /// if none is stated. Happy Hare's `reason_for_pause` can span several lines; the bar has room for one.
 pub fn interruption_headline(interruption: &Interruption) -> String {
-    let first_fact = interruption.facts.first().map(fact_text).unwrap_or_default();
+    let first_fact = interruption.facts.first().map_or_default(fact_text);
     first_fact.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default().to_owned()
 }
 
@@ -276,7 +276,7 @@ pub fn lane_remaining(left: Option<Remaining>) -> String {
 
 /// What is left of a spool, for example `613 g`; empty without a weight.
 pub fn spool_remaining(spool: &Spool) -> String {
-    spool.remaining_weight.map(format::filament_weight).unwrap_or_default()
+    spool.remaining_weight.map_or_default(format::filament_weight)
 }
 
 /// The temperatures of the spool preset on the temperature page, for example `240/120`.
@@ -470,7 +470,7 @@ pub fn mmu_sensor_label(name: &str) -> String {
     if !known.is_empty() {
         return known.to_owned();
     }
-    format::service_name(&name.strip_prefix("mmu_").unwrap_or(name).replace('_', " "))
+    format::service_name(&name.trim_prefix("mmu_").replace('_', " "))
 }
 
 /// The tools of a gate as the tile shows them, e.g. `T0 T3`; empty without one.
@@ -599,7 +599,7 @@ pub fn fan_kind(kind: FanKind) -> &'static str {
 
 /// Measured fan speed, empty without a tachometer.
 pub fn fan_rpm(rpm: Option<f64>) -> String {
-    rpm.map(|rpm| format!("{rpm:.0} rpm")).unwrap_or_default()
+    rpm.map_or_default(|rpm| format!("{rpm:.0} rpm"))
 }
 
 /// A value of the expert tab with its unit, e.g. `5000 mm/s²` or `0.040`.

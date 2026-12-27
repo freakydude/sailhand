@@ -582,7 +582,7 @@ impl Printer {
 
     /// The commands of the tool changer plugin beside the tool macros; empty without one.
     pub(crate) fn toolchanger_commands(&self) -> Vec<&'static str> {
-        self.toolchanger.as_ref().map(Toolchanger::plugin_commands).unwrap_or_default()
+        self.toolchanger.as_ref().map_or_default(Toolchanger::plugin_commands)
     }
 
     /// `T<n>` of the tool changer; `None` if the printer has none.

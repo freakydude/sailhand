@@ -17,7 +17,7 @@ version = "0.0.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/freakydude/sailhand"
-rust-version = "1.95"
+rust-version = "1.101"
 
 [workspace.dependencies]
 sailhand-core = { path = "crates/core" }
@@ -32,6 +32,7 @@ image = { version = "0.25.10", default-features = false, features = [
     "png",
     "jpeg",
 ] }
+libc = "0.2.192"
 log = "0.4.35"
 serde = { version = "1.0.229", features = ["derive"] }
 # The certificate fingerprints; the same library rustls uses for TLS.

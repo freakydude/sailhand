@@ -108,10 +108,10 @@ impl MacroView {
     fn show_run(&self, printer: &Printer) {
         let runs = self.runs.borrow();
         let run = runs.last(&self.selected.borrow());
-        printer.set_macro_run(run.map(run_item).unwrap_or_default());
+        printer.set_macro_run(run.map_or_default(run_item));
         let mut clock = ClockRows::default();
         let lines: Vec<ConsoleItem> =
-            run.map(|run| run.lines.iter().flat_map(|line| clock.rows(line)).collect()).unwrap_or_default();
+            run.map_or_default(|run| run.lines.iter().flat_map(|line| clock.rows(line)).collect());
         self.run_lines.set_vec(lines);
         *self.run_clock.borrow_mut() = clock;
     }
@@ -242,7 +242,7 @@ pub(crate) fn run_item(run: &MacroRun) -> MacroRunItem {
         state,
         script: SharedString::from(run.script.as_str()),
         started: format::unix_clock(run.started).into(),
-        duration: run.duration().map(format::duration).unwrap_or_default().into(),
+        duration: run.duration().map_or_default(format::duration).into(),
         error: SharedString::from(error),
     }
 }

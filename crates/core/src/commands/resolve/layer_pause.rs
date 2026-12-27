@@ -18,7 +18,7 @@ pub(super) fn pause_at(sources: &Sources, status: &PrinterStatus, layer: u32) ->
 
 /// Takes back a pause, whichever macro planned it.
 pub(super) fn clear(sources: &Sources) -> Result<Vec<Command>, CommandError> {
-    let scripts = sources.layer_pause.map(|macros| macros.clear()).unwrap_or_default();
+    let scripts = sources.layer_pause.map_or_default(|macros| macros.clear());
     if scripts.is_empty() {
         return Err(CommandError::NoLayerPause);
     }

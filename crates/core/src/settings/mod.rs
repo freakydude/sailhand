@@ -51,6 +51,8 @@ pub struct Settings {
     pub rotation: u16,
     /// Records the flow of each print in its own file (`record_flow`); only ever read from the file, written when set.
     pub record_flow: bool,
+    /// The print page shows a picture drawn from the G-code (`live_print_picture`), on unless switched off.
+    pub live_print_picture: bool,
     /// Brightness and standby of this display; only used where a backlight can be controlled.
     pub backlight: BacklightSettings,
     /// Which releases the update check offers where Moonraker does not update Sailhand; `None` until the first start
@@ -154,7 +156,7 @@ impl Settings {
 
     /// The hidden macros of this printer; none for a printer that is not saved (an address from the command line).
     pub fn hidden_macros(&self, address: &str) -> Vec<String> {
-        self.printer(address).map(|printer| printer.hidden_macros.clone()).unwrap_or_default()
+        self.printer(address).map_or_default(|printer| printer.hidden_macros.clone())
     }
 
     /// The name without what a section header cannot hold, else the host; with ` 2`, ` 3` … when it is taken.
@@ -247,6 +249,7 @@ impl Default for Settings {
             verbose_log: false,
             rotation: 0,
             record_flow: false,
+            live_print_picture: true,
             backlight: BacklightSettings::default(),
             update_channel: None,
         }

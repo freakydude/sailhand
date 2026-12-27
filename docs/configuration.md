@@ -144,6 +144,10 @@ General settings.
 #hide_temperature_reports: True
 #   Hide the temperature reports Klipper sends while waiting for a
 #   heater from the console.
+#live_print_picture: True
+#   Draw the picture of the print page from the G-code (Settings →
+#   Display). Off: the file is not downloaded and the slicer's
+#   thumbnail shows.
 #verbose_log: False
 #   Write the verbose log, see "Log" below.
 #rotation: 0

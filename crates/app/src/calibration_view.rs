@@ -40,7 +40,7 @@ impl CalibrationView {
         });
 
         let mesh = calibration.bed_mesh.as_ref();
-        printer.set_bed_mesh_active(mesh.map(|mesh| mesh.active.as_str()).unwrap_or_default().into());
+        printer.set_bed_mesh_active(mesh.map_or_default(|mesh| mesh.active.as_str()).into());
         let profiles = mesh.map(|mesh| mesh.profiles.iter().map(std::convert::Into::into).collect());
         replace_rows(&self.profiles, profiles.unwrap_or_default());
         self.show_mesh(printer, mesh.and_then(|mesh| mesh.mesh.as_ref()));
@@ -66,7 +66,7 @@ impl CalibrationView {
 }
 
 fn show_mode(printer: &Printer, mode: Option<&CalibrationMode>) {
-    let height = |z: Option<f64>| z.map(|z| format!("{z:.3}")).unwrap_or_default().into();
+    let height = |z: Option<f64>| z.map_or_default(|z| format!("{z:.3}")).into();
     match mode {
         Some(CalibrationMode::ManualProbe { z, lower, upper }) => {
             printer.set_calibration_mode("manual-probe".into());

@@ -117,7 +117,7 @@ impl SetupView {
             ),
             None => Default::default(),
         };
-        let detail = open.map(|helper| self.detail(helper, &choice, setup, status, results)).unwrap_or_default();
+        let detail = open.map_or_default(|helper| self.detail(helper, &choice, setup, status, results));
         // What the core worked out is the step's answer; the measured values behind it follow.
         let computed = detail.computed.iter().map(|(name, value)| computed_item(name, value, setup, &choice.target));
         let values: Vec<SetupValueItem> = computed.chain(values).collect();
@@ -221,8 +221,7 @@ impl SetupView {
             .steps
             .iter()
             .find(|step| step.id.key() == choice.step)
-            .map(|step| step_detail(setup, status, helper, step, &choice.target, &inputs, results))
-            .unwrap_or_default();
+            .map_or_default(|step| step_detail(setup, status, helper, step, &choice.target, &inputs, results));
         let reset = self.hub_reset.borrow();
         let reset =
             reset.as_ref().filter(|reset| helper.id == HelperId::FilamentChanger && reset.lane == choice.target);
@@ -273,7 +272,7 @@ fn corrected(helpers: &[Helper], mut choice: Choice) -> Choice {
         return Choice::default();
     };
     if !helper.steps.iter().any(|step| step.id.key() == choice.step) {
-        choice.step = helper.steps.first().map(|step| step.id.key().to_owned()).unwrap_or_default();
+        choice.step = helper.steps.first().map_or_default(|step| step.id.key().to_owned());
     }
     if !helper.targets.contains(&choice.target) {
         choice.target = helper.targets.first().cloned().unwrap_or_default();
@@ -356,7 +355,7 @@ where
             _ if mesh_profile_not_loaded(status) => "Profile not loaded".to_owned(),
             _ => "No mesh loaded".to_owned(),
         },
-        other => results.latest_of(other).map(|result| format::short_moment(now, result.at)).unwrap_or_default(),
+        other => results.latest_of(other).map_or_default(|result| format::short_moment(now, result.at)),
     }
 }
 
@@ -434,12 +433,11 @@ where
                 .into(),
                 time: stored
                     .filter(|_| !unnoticed)
-                    .map(|result| format::short_moment(context.now, result.at))
-                    .unwrap_or_default()
+                    .map_or_default(|result| format::short_moment(context.now, result.at))
                     .into(),
                 available: step.availability == Availability::Ready,
                 lock: lock_text(step).into(),
-                hint: step.macro_hint.as_ref().map(|name| format!("Runs your macro {name}")).unwrap_or_default().into(),
+                hint: step.macro_hint.as_ref().map_or_default(|name| format!("Runs your macro {name}")).into(),
             }
         })
         .collect()
@@ -456,7 +454,7 @@ fn live_babystep_item<Tz: TimeZone>(index: usize, step: &Step, context: &Context
         time: SharedString::new(),
         available: step.availability == Availability::Ready,
         lock: lock_text(step).into(),
-        hint: step.macro_hint.as_ref().map(|name| format!("Runs your macro {name}")).unwrap_or_default().into(),
+        hint: step.macro_hint.as_ref().map_or_default(|name| format!("Runs your macro {name}")).into(),
     }
 }
 
@@ -480,23 +478,20 @@ fn result_text(step: StepId, result: &StepResult) -> String {
         result.values.iter().find(|(key, _)| key.eq_ignore_ascii_case(name)).map(|(_, value)| value.as_str())
     };
     match step {
-        StepId::Tune => value("pid_kp").map(|kp| format!("Kp {kp}")).unwrap_or_default(),
+        StepId::Tune => value("pid_kp").map_or_default(|kp| format!("Kp {kp}")),
         StepId::MeasureMesh => match (value("profile"), value("range")) {
             (Some(profile), Some(range)) => format!("{profile} · {range} mm"),
             _ => String::new(),
         },
         StepId::MeasureScrews => format!("{} screws", result.values.len()),
         // The span of the heights alone: the point count beside it does not fit the list.
-        StepId::ZHeights => value(TABLE_RANGE).map(height_span).unwrap_or_default(),
+        StepId::ZHeights => value(TABLE_RANGE).map_or_default(height_span),
         // The long option names do not fit the list: the step's title or one word stands for them.
-        StepId::DriveCurrent => value(DRIVE_CURRENT).map(str::to_owned).unwrap_or_default(),
-        StepId::TapThreshold => {
-            value(TAP_THRESHOLD).map(|threshold| format!("Threshold {threshold}")).unwrap_or_default()
-        }
+        StepId::DriveCurrent => value(DRIVE_CURRENT).map_or_default(str::to_owned),
+        StepId::TapThreshold => value(TAP_THRESHOLD).map_or_default(|threshold| format!("Threshold {threshold}")),
         StepId::Drift => value(DRIFT_MIN_TEMP)
             .and_then(|celsius| celsius.parse::<f64>().ok())
-            .map(|celsius| format!("from {}", format::temperature(celsius, 1)))
-            .unwrap_or_default(),
+            .map_or_default(|celsius| format!("from {}", format::temperature(celsius, 1))),
         StepId::AxisTwist => twist_text(value("z_compensations"), "X")
             .or_else(|| twist_text(value("zy_compensations"), "Y"))
             .unwrap_or_default(),
@@ -506,7 +501,7 @@ fn result_text(step: StepId, result: &StepResult) -> String {
             _ => String::new(),
         },
         StepId::RotationDistance | StepId::GearDistance | StepId::OtherGates => {
-            value(ROTATION_DISTANCE_VALUE).map(rotation).unwrap_or_default()
+            value(ROTATION_DISTANCE_VALUE).map_or_default(rotation)
         }
         StepId::Shaper => ["x", "y"]
             .iter()
@@ -516,13 +511,13 @@ fn result_text(step: StepId, result: &StepResult) -> String {
             })
             .collect::<Vec<_>>()
             .join(" · "),
-        StepId::EncoderResolution => value(ENCODER_VALUE).map(str::to_owned).unwrap_or_default(),
+        StepId::EncoderResolution => value(ENCODER_VALUE).map_or_default(str::to_owned),
         StepId::FilamentMove | StepId::LaneLength | StepId::BowdenLength | StepId::Td1Length => {
             let length = result.values.first().and_then(|(_, value)| number(Some(value)));
-            length.map(format::path_distance).unwrap_or_default()
+            length.map_or_default(format::path_distance)
         }
         StepId::Endstops => endstops_text(result),
-        StepId::ProbeCheck => value(PROBE_VALUE).map(state_text).unwrap_or_default(),
+        StepId::ProbeCheck => value(PROBE_VALUE).map_or_default(state_text),
         StepId::ProbeOffset => match xy_offset(result) {
             // The long names do not fit the list: X and Y stand for `x_offset` and `y_offset`, the table has them.
             Some(offsets) => offsets
@@ -535,7 +530,7 @@ fn result_text(step: StepId, result: &StepResult) -> String {
             None => String::new(),
         },
         // The span of the samples alone: the table has the rest.
-        StepId::ProbeAccuracy => number(value(RANGE_VALUE)).map(format::probe_height).unwrap_or_default(),
+        StepId::ProbeAccuracy => number(value(RANGE_VALUE)).map_or_default(format::probe_height),
         StepId::PhaseReport => match result.values.iter().filter(|(name, _)| !name.ends_with(RANGE_SUFFIX)).count() {
             0 => "No phases yet".to_owned(),
             steppers => counted(steppers as f64, "stepper"),
@@ -550,7 +545,7 @@ fn result_text(step: StepId, result: &StepResult) -> String {
             .map(|(stepper, phase)| format!("{} {phase}", klipper_label(stepper)))
             .collect::<Vec<_>>()
             .join(" · "),
-        _ => result.values.first().map(|(name, value)| format!("{name} {value}")).unwrap_or_default(),
+        _ => result.values.first().map_or_default(|(name, value)| format!("{name} {value}")),
     }
 }
 
@@ -671,7 +666,7 @@ fn config_value(setup: &Setup, status: &PrinterStatus, name: &str) -> String {
         TAP_Z_OFFSET => status.calibration.eddy.as_ref().and_then(|eddy| eddy.tap_z_offset),
         _ => None,
     };
-    value.map(|value| format!("{value:.3}")).unwrap_or_default()
+    value.map_or_default(|value| format!("{value:.3}"))
 }
 
 /// The configured value a step of Z height compares with before it has a result; none for an Eddy table, which no
@@ -729,7 +724,7 @@ where
     let mut values = waiting_values(&context.pending, context.results, &key);
     if values.is_empty() {
         let stored = context.results.get(&key);
-        values = stored.map(|result| result.values.clone()).unwrap_or_default();
+        values = stored.map_or_default(|result| result.values.clone());
     }
     if values.is_empty() && matches!(step.id, StepId::PaperTest | StepId::ApplyOffset) {
         // Nothing found yet: the configured value stands alone.
@@ -847,15 +842,14 @@ where
     let kept = |name: &str| {
         stored
             .and_then(|result| result.values.iter().find(|(key, _)| key.eq_ignore_ascii_case(name)))
-            .map(|(_, value)| value.clone())
-            .unwrap_or_default()
+            .map_or_default(|(_, value)| value.clone())
     };
     let pending = tuning.and_then(|tuning| tuning.pending);
     let row = |name: &str, key: &str, found: Option<f64>, config: Option<f64>| SetupValueItem {
         name: name.into(),
         result: found.map_or_else(|| kept(key), |value| format!("{value:.3}")).into(),
         active: SharedString::new(),
-        config: config.map(|value| format!("{value:.3}")).unwrap_or_default().into(),
+        config: config.map_or_default(|value| format!("{value:.3}")).into(),
     };
     vec![
         row("Kp", "pid_kp", pending.map(|values| values.kp), current.map(|values| values.kp)),

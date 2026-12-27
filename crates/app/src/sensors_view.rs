@@ -34,7 +34,7 @@ impl PathSensorsView {
             (SensorPlace::Lanes, &self.lanes),
         ];
         for (place, model) in places {
-            let rows = groups.iter().find(|group| group.place == place).map(path_sensor_rows).unwrap_or_default();
+            let rows = groups.iter().find(|group| group.place == place).map_or_default(path_sensor_rows);
             replace_rows(model, rows);
         }
     }

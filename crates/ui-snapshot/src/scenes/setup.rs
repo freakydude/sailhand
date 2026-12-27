@@ -20,7 +20,7 @@ const HOMINGS: usize = 5;
 /// A known weight on the load cell (g), within Klipper's 50 to 25000 g (`load_cell.py` l.239).
 const CALIBRATION_WEIGHT_G: f64 = 500.0;
 /// The slow extrusion and a sweep of one axis take a while even sped up.
-const RESULT_LIMIT: Duration = Duration::from_secs(120);
+const RESULT_LIMIT: Duration = Duration::from_mins(2);
 
 pub(super) fn setup(session: &mut Session) -> Result<(), String> {
     let klipper = session.presenter.snapshot().sources.klipper;

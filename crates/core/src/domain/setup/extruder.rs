@@ -158,7 +158,7 @@ fn measured_detail(
             detail.notes.push(StepNote::RotationMeasureAgain);
         }
     }
-    let script = set_script(&extruder.name, new_value.map(|(_, value)| value).unwrap_or_default());
+    let script = set_script(&extruder.name, new_value.map_or_default(|(_, value)| value));
     // A new value would change the rest of a paused print.
     let mut set = action(ActionId::SetRotation, script, SetupEffect::Heats, true, status);
     if new_value.is_none() && set.availability == Availability::Ready {

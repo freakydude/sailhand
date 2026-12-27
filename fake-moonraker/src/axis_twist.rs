@@ -58,6 +58,7 @@ pub struct Run {
 }
 
 /// What the wizard does after a point was accepted.
+#[derive(Debug)]
 pub enum Step {
     /// The next point starts: console lines.
     Next(Vec<String>),
@@ -136,10 +137,9 @@ pub fn settings(saved: Option<&Compensation>) -> Value {
 
 /// The raw file text of the section once the result is saved (lists as the file writes them).
 pub fn raw(saved: Option<&Compensation>) -> Value {
-    let mut section: Map<String, Value> = settings(None)
-        .as_object()
-        .map(|options| options.iter().map(|(name, value)| (name.clone(), json!(value.to_string()))).collect())
-        .unwrap_or_default();
+    let mut section: Map<String, Value> = settings(None).as_object().map_or_default(|options| {
+        options.iter().map(|(name, value)| (name.clone(), json!(value.to_string()))).collect()
+    });
     if let Some(saved) = saved {
         section.extend(saved.options());
     }
@@ -149,6 +149,7 @@ pub fn raw(saved: Option<&Compensation>) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     #[test]
     fn axes_and_sample_counts_are_checked_like_the_source() {
@@ -162,7 +163,7 @@ mod tests {
     fn the_offsets_are_taken_relative_to_their_mean() {
         let run = Run::start("X", 2).unwrap();
         let (run, step) = run.accept(2.0, 1.9);
-        assert!(matches!(step, Step::Next(_)));
+        assert_matches!(step, Step::Next(_));
         let (finished, step) = run.unwrap().accept(2.0, 1.7);
         assert!(finished.is_none());
         let Step::Done(lines, compensation) = step else { panic!("the last point finishes") };

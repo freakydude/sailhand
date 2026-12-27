@@ -59,7 +59,7 @@ pub(crate) fn spool_rows(spools: &[Spool], lanes: &[Lane]) -> Vec<SpoolItem> {
         .iter()
         .map(|spool| {
             let lane = lanes.iter().find(|lane| lane.spool_id == Some(spool.id));
-            let place = lane.map(spool_place).unwrap_or_default();
+            let place = lane.map_or_default(spool_place);
             SpoolItem {
                 id: spool.id as i32,
                 title: spool.title().into(),
@@ -100,7 +100,7 @@ pub(crate) fn spool_target(lane: &Lane) -> String {
 
 /// The place of the spool in use for the picker title, see [`spool_target`].
 pub(crate) fn spool_in_use_target(lanes: &[Lane]) -> String {
-    lanes.iter().find(|lane| lane.active).map(spool_target).unwrap_or_default()
+    lanes.iter().find(|lane| lane.active).map_or_default(spool_target)
 }
 
 /// The nozzle heaters of the swappable heads as `(label, extruder)`, in head order; empty without heads.
@@ -161,11 +161,11 @@ pub(crate) fn head_item(row: &HeadRow, status: &PrinterStatus, active: &ActiveSp
         pick_up: pick_up.into(),
         pick_up_macro: pick_up_macro.into(),
         has_spool: spool.is_some(),
-        spool_title: spool.map(Spool::title).unwrap_or_default().into(),
-        spool_material: spool.map(|spool| spool.material.as_str()).unwrap_or_default().into(),
-        spool_weight: spool.map(view::spool_remaining).unwrap_or_default().into(),
+        spool_title: spool.map_or_default(Spool::title).into(),
+        spool_material: spool.map_or_default(|spool| spool.material.as_str()).into(),
+        spool_weight: spool.map_or_default(view::spool_remaining).into(),
         spool_low: spool.is_some_and(Spool::is_low),
-        spool_colors: spool.map(spool_colors).unwrap_or_default(),
+        spool_colors: spool.map_or_default(spool_colors),
         spool_id: id_or_none(spool.map(|spool| spool.id)),
         spool_tool: match holder {
             Some(SpoolHolder::Tool(tool)) => i32::try_from(tool).unwrap_or(-1),
@@ -176,7 +176,7 @@ pub(crate) fn head_item(row: &HeadRow, status: &PrinterStatus, active: &ActiveSp
         active_spool_title: if mounted_note { active.title.clone() } else { SharedString::new() },
         active_spool_colors: if mounted_note { active.colors.clone() } else { BarColors::default() },
         path: row.extruder.as_deref().map_or_else(no_path_item, |extruder| {
-            let colors = row.lane.as_ref().map(|lane| lane_colors(status, lane)).unwrap_or_default();
+            let colors = row.lane.as_ref().map_or_default(|lane| lane_colors(status, lane));
             load_path_item(&load_path::head_path(status, extruder), PathScope::HeadOnly, "", &colors)
         }),
     }
@@ -366,11 +366,7 @@ pub(crate) fn tuning_item(value: &TuningValue) -> TuningItem {
     TuningItem {
         id: value.key.id().into(),
         value: view::tuning_value(value.current, &range).into(),
-        configured: value
-            .configured
-            .map(|configured| view::tuning_value(configured, &range))
-            .unwrap_or_default()
-            .into(),
+        configured: value.configured.map_or_default(|configured| view::tuning_value(configured, &range)).into(),
         changed: value.is_changed(),
         can_reset: value.is_changed(),
     }
@@ -393,7 +389,7 @@ pub(crate) fn load_path_item(
     FilamentPathItem {
         parts: ModelRc::new(VecModel::from(parts)),
         direction: path.direction,
-        distance: path.distance.map(format::path_distance).unwrap_or_default().into(),
+        distance: path.distance.map_or_default(format::path_distance).into(),
         gate_label: label.into(),
         colors: bar_colors(colors),
     }
@@ -431,7 +427,7 @@ pub(crate) fn path_sensor_rows(group: &SensorGroup) -> Vec<PathSensorRow> {
             let (first, second) = (row.first()?, row.get(1));
             Some(PathSensorRow {
                 first: filament_sensor_item(first),
-                second: second.map(|sensor| filament_sensor_item(sensor)).unwrap_or_default(),
+                second: second.map_or_default(|sensor| filament_sensor_item(sensor)),
                 has_second: second.is_some(),
             })
         })
@@ -508,7 +504,7 @@ pub(crate) fn active_spool_note(mismatch: Option<ActiveSpoolMismatch>, state: &S
     ActiveSpoolNote {
         differs: true,
         title: spool.map_or_else(|| format!("#{id}"), Spool::title).into(),
-        colors: spool.map(spool_colors).unwrap_or_default(),
+        colors: spool.map_or_default(spool_colors),
     }
 }
 
@@ -538,13 +534,11 @@ pub(crate) fn tool_match_item(tool: usize, gate: Option<usize>, matches: &[ToolM
     item.wanted_colors =
         bar_colors(&FilamentColors { colors: request.color.into_iter().collect(), longitudinal: false });
     item.wanted_material = request.material.clone().unwrap_or_default().into();
-    item.wanted_weight = request.grams.map(view::planned_weight).unwrap_or_default().into();
+    item.wanted_weight = request.grams.map_or_default(view::planned_weight).into();
     item.wanted_profile = request.profile.clone().unwrap_or_default().into();
-    item.needed_weight = found.needed.map(view::planned_weight).unwrap_or_default().into();
-    item.shared_tools = gate
-        .map(|gate| view::shared_tools_text(&filament_match::tools_of_gate(matches, gate)))
-        .unwrap_or_default()
-        .into();
+    item.needed_weight = found.needed.map_or_default(view::planned_weight).into();
+    item.shared_tools =
+        gate.map_or_default(|gate| view::shared_tools_text(&filament_match::tools_of_gate(matches, gate))).into();
     item.verdict = view::verdict_key(&found.verdict).into();
     item.material_differs = view::material_difference(found).is_some();
     item.material_line = view::material_line(found).into();
@@ -586,7 +580,7 @@ pub(crate) fn spool_tool(lanes: &[Lane]) -> i32 {
 /// Which spool a tool without gate can be assigned: the spool of its tool macro or the spool in use; none otherwise.
 fn fill_spool_pick(item: &mut ToolMatchItem, lanes: &[Lane]) {
     let lane = usize::try_from(item.tool).ok().and_then(|tool| spools::tool_lane(lanes, tool));
-    item.spool_target = lane.map(spool_target).unwrap_or_default().into();
+    item.spool_target = lane.map_or_default(spool_target).into();
     (item.spool_pick, item.spool_id) = match lane.and_then(Lane::spool_holder) {
         Some(SpoolHolder::Tool(tool)) => (id_or_none(Some(tool)), id_or_none(lane.and_then(|lane| lane.spool_id))),
         Some(SpoolHolder::ActiveSpool) => (SPOOL_PICK_ACTIVE, id_or_none(lane.and_then(|lane| lane.spool_id))),
@@ -610,11 +604,9 @@ pub(crate) fn fill_loaded(item: &mut ToolMatchItem, supply: &LaneFilament, reser
     item.endless_weight = supply
         .grams_left()
         .zip(reserve)
-        .map(|(left, reserve)| format!("∞ {}", format::filament_weight(left + reserve)))
-        .unwrap_or_default()
+        .map_or_default(|(left, reserve)| format!("∞ {}", format::filament_weight(left + reserve)))
         .into();
-    item.reserve_weight =
-        reserve.map(|grams| format!("+{}", format::filament_weight(grams))).unwrap_or_default().into();
+    item.reserve_weight = reserve.map_or_default(|grams| format!("+{}", format::filament_weight(grams))).into();
 }
 
 /// The flags as a model, the old one while they are unchanged: a new model counts as a changed row and would rebuild

@@ -29,6 +29,7 @@ mod key {
     pub(super) const VERBOSE_LOG: &str = "verbose_log";
     pub(super) const ROTATION: &str = "rotation";
     pub(super) const RECORD_FLOW: &str = "record_flow";
+    pub(super) const LIVE_PRINT_PICTURE: &str = "live_print_picture";
     pub(super) const UPDATE_CHANNEL: &str = "update_channel";
     pub(super) const MOONRAKER: &str = "moonraker";
     pub(super) const HIDDEN_MACROS: &str = "hidden_macros";
@@ -52,7 +53,7 @@ mod key {
     pub(super) const KNOWN_MACROS: &str = "known_macros";
 }
 
-const GENERAL_KEYS: [&str; 8] = [
+const GENERAL_KEYS: [&str; 9] = [
     key::FULLSCREEN,
     key::KEEP_SCREEN_ON,
     key::ACCENT,
@@ -60,6 +61,7 @@ const GENERAL_KEYS: [&str; 8] = [
     key::VERBOSE_LOG,
     key::ROTATION,
     key::RECORD_FLOW,
+    key::LIVE_PRINT_PICTURE,
     key::UPDATE_CHANNEL,
 ];
 const ROTATIONS: [u16; 4] = [0, 90, 180, 270];
@@ -251,6 +253,7 @@ fn read_general(section: &Section, settings: &mut Settings) -> Result<(), String
     settings.verbose_log = flag(key::VERBOSE_LOG).read(section)?.unwrap_or(defaults.verbose_log);
     settings.rotation = rotation(key::ROTATION).read(section)?.unwrap_or(defaults.rotation);
     settings.record_flow = flag(key::RECORD_FLOW).read(section)?.unwrap_or(defaults.record_flow);
+    settings.live_print_picture = flag(key::LIVE_PRINT_PICTURE).read(section)?.unwrap_or(defaults.live_print_picture);
     settings.update_channel = update_channel(key::UPDATE_CHANNEL).read(section)?;
     Ok(())
 }
@@ -264,16 +267,18 @@ fn write_general(before: Option<&Settings>, after: &Settings, body: &mut Documen
     ];
     let changed: Vec<_> =
         options.into_iter().filter(|(_, value)| before.is_none_or(|before| value(before) != value(after))).collect();
-    // Accent, rotation, the flow recording and the update channel: written when set, never as a
+    // Accent, rotation, the flow recording, the live print picture and the update channel: written when set, never as a
     // hint in a new file.
     let accent_before = before.map_or(Settings::default().accent, |before| before.accent);
     let rotation_before = before.map_or(Settings::default().rotation, |before| before.rotation);
     let record_before = before.map_or(Settings::default().record_flow, |before| before.record_flow);
+    let picture_before = before.map_or(Settings::default().live_print_picture, |before| before.live_print_picture);
     let channel_before = before.and_then(|before| before.update_channel);
     if changed.is_empty()
         && accent_before == after.accent
         && rotation_before == after.rotation
         && record_before == after.record_flow
+        && picture_before == after.live_print_picture
         && channel_before == after.update_channel
     {
         return;
@@ -285,6 +290,8 @@ fn write_general(before: Option<&Settings>, after: &Settings, body: &mut Documen
     write_if_changed(section, accent(key::ACCENT), Some(&accent_before), Some(&after.accent));
     write_if_changed(section, rotation(key::ROTATION), Some(&rotation_before), Some(&after.rotation));
     write_if_changed(section, flag(key::RECORD_FLOW), Some(&record_before), Some(&after.record_flow));
+    let picture = flag(key::LIVE_PRINT_PICTURE);
+    write_if_changed(section, picture, Some(&picture_before), Some(&after.live_print_picture));
     let channel = update_channel(key::UPDATE_CHANNEL);
     write_if_changed(section, channel, channel_before.as_ref(), after.update_channel.as_ref());
 }

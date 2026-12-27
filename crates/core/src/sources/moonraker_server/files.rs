@@ -1,6 +1,6 @@
 //! Moonraker's file manager: G-code files, their metadata and thumbnails.
 
-use crate::moonraker::{Call, RpcError};
+use crate::moonraker::{Call, CallError, Connection, RpcError};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -114,8 +114,13 @@ impl FileMetadata {
         } else {
             format!("{directory}/{}", thumbnail.relative_path)
         };
-        Some(format!("server/files/gcodes/{relative}"))
+        Some(download_path(&relative))
     }
+}
+
+/// HTTP path of a file below the G-code root, not yet encoded (`Endpoint::download_url`).
+pub fn download_path(relative: &str) -> String {
+    format!("server/files/gcodes/{relative}")
 }
 
 /// Moonraker reports some lists per filament as text: a JSON list (`["PLA", "PETG"]`) for several filaments, the plain
@@ -147,9 +152,17 @@ pub fn delete_file(path: &str) -> Call {
     Call::with("server.files.delete_file", json!({ "path": format!("gcodes/{path}") }))
 }
 
+/// Whether `notify_filelist_changed` is about the G-code files. For a new or changed file Moonraker sends it after
+/// reading its metadata (`file_manager.py`, `InotifyObserver._finish_gcode_create_from_move`, `_finish_gcode_move`).
+pub fn is_gcode_change(params: &Value) -> bool {
+    ["/0/item/root", "/0/source_item/root"]
+        .iter()
+        .any(|path| params.pointer(path).and_then(Value::as_str) == Some(GCODE_ROOT))
+}
+
 /// `server.files.list` for the G-code files.
 pub fn list_call() -> Call {
-    Call::with("server.files.list", json!({ "root": "gcodes" }))
+    Call::with("server.files.list", json!({ "root": GCODE_ROOT }))
 }
 
 /// `server.files.metadata`.
@@ -157,13 +170,27 @@ pub fn metadata_call(filename: &str) -> Call {
     Call::with("server.files.metadata", json!({ "filename": filename }))
 }
 
+/// What Moonraker read from a G-code file; `None` if it has not read the file (yet) or the file is gone.
+pub async fn fetch_metadata(connection: &Connection, filename: &str) -> Result<Option<FileMetadata>, String> {
+    let call = metadata_call(filename);
+    match connection.call(call.method, call.params).await {
+        Ok(result) => {
+            let metadata = parse_metadata(&result).ok_or("unreadable metadata")?;
+            Ok(Some(FileMetadata { filename: filename.to_owned(), ..metadata }))
+        }
+        Err(CallError::Rpc(error)) if is_missing_metadata(&error) => Ok(None),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
 /// Moonraker's 404 "Metadata not available for <file>" arrives as -32601 (file_manager.py
 /// `_handle_metadata_request`, common.py `JsonRPC.execute_method`: `if code == 404: code = -32601`). That code is also
 /// "Method not found", so only the message tells the two apart.
-pub fn is_missing_metadata(error: &RpcError) -> bool {
+fn is_missing_metadata(error: &RpcError) -> bool {
     error.code == METHOD_NOT_FOUND && error.message.starts_with(METADATA_MISSING)
 }
 
+const GCODE_ROOT: &str = "gcodes";
 const METHOD_NOT_FOUND: i64 = -32601;
 const METADATA_MISSING: &str = "Metadata not available";
 
@@ -185,6 +212,7 @@ pub fn parse_metadata(result: &Value) -> Option<FileMetadata> {
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::assert_matches;
 
     #[test]
     fn only_the_message_tells_missing_metadata_from_a_missing_method() {
@@ -194,6 +222,17 @@ mod tests {
         assert!(!is_missing_metadata(&error("Method not found")));
         assert!(!is_missing_metadata(&error("Method not found for transport HTTP")));
         assert!(!is_missing_metadata(&RpcError { code: 404, message: "Metadata not available for <a>".to_owned() }));
+    }
+
+    #[test]
+    fn changes_in_other_folders_are_not_about_gcode() {
+        let change = |root: &str, source: &str| json!([{ "action": "move_file", "item": { "root": root, "path": "a" }, "source_item": { "root": source } }]);
+
+        assert!(is_gcode_change(&change("gcodes", "gcodes")));
+        assert!(is_gcode_change(&change("timelapse", "gcodes")));
+        assert!(is_gcode_change(&json!([{ "action": "delete_file", "item": { "root": "gcodes", "path": "a" } }])));
+        assert!(!is_gcode_change(&json!([{ "action": "create_file", "item": { "root": "timelapse", "path": "a" } }])));
+        assert!(!is_gcode_change(&Value::Null));
     }
 
     #[test]
@@ -211,12 +250,12 @@ mod tests {
             .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
             .unwrap();
 
-        assert!(matches!(
+        assert_matches!(
             ThumbnailImage::decode(&png),
             Some(ThumbnailImage::Rgba { width: 2, height: 3, ref pixels }) if pixels.len() == 2 * 3 * 4
-        ));
-        assert!(matches!(ThumbnailImage::decode(b"  <svg xmlns='x'/>"), Some(ThumbnailImage::Svg(_))));
-        assert!(matches!(ThumbnailImage::decode(b"<?xml version='1.0'?><svg/>"), Some(ThumbnailImage::Svg(_))));
+        );
+        assert_matches!(ThumbnailImage::decode(b"  <svg xmlns='x'/>"), Some(ThumbnailImage::Svg(_)));
+        assert_matches!(ThumbnailImage::decode(b"<?xml version='1.0'?><svg/>"), Some(ThumbnailImage::Svg(_)));
         assert_eq!(ThumbnailImage::decode(b"\x89PNG broken"), None);
     }
 

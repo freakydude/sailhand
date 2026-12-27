@@ -48,7 +48,7 @@ cargo build -q -p fake-moonraker -p ui-snapshot
 
 # Neighbouring scenes in their fixed order (`Scene::DEFAULT`), split so that the groups take about equally long.
 # `z-height` stays with `calibrate`: it shows "Apply to tap" only when a tap has been calibrated on the same fake.
-groups=(pages spools,toolchanger,lanes,network,taps,typing macros,calibrate,setup,setup-steps,z-height printing,shutdown)
+groups=(pages spools,toolchanger,lanes,network,taps,typing macros,calibrate,setup,setup-steps,z-height printing,shutdown print-picture)
 if [[ -n $scenes ]]; then
     groups=("$scenes")
 fi

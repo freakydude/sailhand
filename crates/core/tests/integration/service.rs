@@ -26,6 +26,7 @@ use sailhand_core::{
     Snapshot,
 };
 use serde_json::{Value, json};
+use std::assert_matches;
 use std::time::Duration;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::timeout;
@@ -336,8 +337,11 @@ async fn intents_the_printer_cannot_carry_out_are_reported() {
     service.send(Command::Level);
     let refused = next_event(&mut channels, |event| matches!(event, Event::CommandFailed { .. })).await;
 
-    assert!(matches!(refused, Event::CommandFailed { command: Command::Level, error }
-        if error.to_string().contains("neither quad gantry level nor Z tilt")));
+    assert_matches!(
+        refused,
+        Event::CommandFailed { command: Command::Level, error }
+            if error.to_string().contains("neither quad gantry level nor Z tilt")
+    );
 }
 
 /// The responses of a macro run up to its end, in the order the events came.
@@ -466,7 +470,7 @@ async fn a_printer_without_spoolman_has_no_spoolman_component() {
     assert!(!snapshot.sources.moonraker.spoolman);
     // The first event is that of the power devices: nothing was asked of a Spoolman that is not there.
     let first = next_event(&mut channels, |event| matches!(event, Event::Spoolman(_) | Event::PowerDevices(_))).await;
-    assert!(matches!(first, Event::PowerDevices(_)));
+    assert_matches!(first, Event::PowerDevices(_));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -483,7 +487,7 @@ async fn a_moonraker_without_history_is_not_asked_for_it() {
     // No history event comes before (or instead of) that of the power devices, and the service keeps answering.
     let first =
         next_event(&mut channels, |event| matches!(event, Event::PrintHistory(_) | Event::PowerDevices(_))).await;
-    assert!(matches!(first, Event::PowerDevices(_)));
+    assert_matches!(first, Event::PowerDevices(_));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -613,16 +617,16 @@ async fn runs_print_job_and_loads_file_details() {
     )
     .await;
     let thumbnail = next_event(&mut channels, |event| matches!(event, Event::Thumbnail { .. })).await;
-    assert!(matches!(metadata, Event::FileMetadata(meta) if meta.estimated_time == Some(7200.0)));
+    assert_matches!(metadata, Event::FileMetadata(meta) if meta.estimated_time == Some(7200.0));
     // Of 32x32, 300x300 and 400x300 the square one fills the slot best.
-    assert!(matches!(thumbnail, Event::Thumbnail { image: ThumbnailImage::Rgba { width: 300, height: 300, .. }, .. }));
+    assert_matches!(thumbnail, Event::Thumbnail { image: ThumbnailImage::Rgba { width: 300, height: 300, .. }, .. });
 
     service.send(Command::RestartService { service: "klipper".into() });
     let refused = next_event(&mut channels, |event| matches!(event, Event::CommandFailed { .. })).await;
-    assert!(matches!(refused, Event::CommandFailed { error, .. } if error.to_string().contains("print is running")));
+    assert_matches!(refused, Event::CommandFailed { error, .. } if error.to_string().contains("print is running"));
     service.send(Command::Jog { axis: Axis::X, distance: 10.0 });
     let refused = next_event(&mut channels, |event| matches!(event, Event::CommandFailed { .. })).await;
-    assert!(matches!(refused, Event::CommandFailed { error, .. } if error.to_string().contains("moving the machine")));
+    assert_matches!(refused, Event::CommandFailed { error, .. } if error.to_string().contains("moving the machine"));
 
     service.send(Command::CancelPrint);
     wait_for(&mut channels, |snapshot| snapshot.status.job.state == PrintState::Cancelled).await;
@@ -642,8 +646,9 @@ async fn a_layer_pause_pauses_and_the_history_tells_when_the_job_ended() {
     let refused =
         next_event(&mut channels, |event| matches!(event, Event::CommandFailed { command: Command::Home { .. }, .. }))
             .await;
-    assert!(
-        matches!(refused, Event::CommandFailed { error, .. } if error.to_string().contains("resume from a wrong position"))
+    assert_matches!(
+        refused,
+        Event::CommandFailed { error, .. } if error.to_string().contains("resume from a wrong position")
     );
 
     service.send(Command::CancelPrint);
@@ -711,7 +716,7 @@ async fn reports_errors_and_recovers_from_emergency_stop() {
 
     service.send(Command::RunGcode { script: "G1 X10".into() });
     let failure = next_event(&mut channels, |event| matches!(event, Event::CommandFailed { .. })).await;
-    assert!(matches!(failure, Event::CommandFailed { error, .. } if error.to_string() == "Must home axis first"));
+    assert_matches!(failure, Event::CommandFailed { error, .. } if error.to_string() == "Must home axis first");
 
     service.send(Command::EmergencyStop);
     let snapshot = wait_for(&mut channels, |snapshot| snapshot.status.klippy_state == KlippyState::Shutdown).await;
@@ -1007,8 +1012,9 @@ async fn logs_in_keeps_the_login_and_logs_out() {
     service.log_in("test", "secret");
     let snapshot = wait_for(&mut channels, ready).await;
     assert_eq!(snapshot.access, Access::User("test".to_owned()));
-    assert!(
-        matches!(credentials.credential(&endpoint), Some(Credential::Login { username, .. }) if username == "test")
+    assert_matches!(
+        credentials.credential(&endpoint),
+        Some(Credential::Login { username, .. }) if username == "test"
     );
 
     // A new start gets in with the stored refresh token, without the password.
@@ -1044,7 +1050,7 @@ async fn an_api_key_opens_the_connection_and_the_thumbnails() {
     assert_eq!(snapshot.access, Access::ApiKey);
     service.query(Query::FileDetails { filename: "benchy.gcode".into() });
     let thumbnail = next_event(&mut channels, |event| matches!(event, Event::Thumbnail { .. })).await;
-    assert!(matches!(thumbnail, Event::Thumbnail { image: ThumbnailImage::Rgba { .. }, .. }));
+    assert_matches!(thumbnail, Event::Thumbnail { image: ThumbnailImage::Rgba { .. }, .. });
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1345,7 +1351,7 @@ async fn in_pull_a_gate_gets_its_spool_through_spoolman_and_keeps_its_values() {
 
     service.send(Command::SetLaneFilament { lane: LaneId::Gate(3), material: Some("PETG".into()), color: None });
     let refused = next_event(&mut channels, |event| matches!(event, Event::CommandFailed { .. })).await;
-    assert!(matches!(refused, Event::CommandFailed { error: CommandError::GateValuesFromSpoolman, .. }));
+    assert_matches!(refused, Event::CommandFailed { error: CommandError::GateValuesFromSpoolman, .. });
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1357,7 +1363,7 @@ async fn in_off_the_gates_keep_no_spools_and_the_gate_in_use_holds_the_active_sp
 
     service.send(Command::AssignLaneSpool { lane: LaneId::Gate(0), spool_id: Some(4) });
     let refused = next_event(&mut channels, |event| matches!(event, Event::CommandFailed { .. })).await;
-    assert!(matches!(refused, Event::CommandFailed { error: CommandError::NoGateSpools, .. }));
+    assert_matches!(refused, Event::CommandFailed { error: CommandError::NoGateSpools, .. });
 
     service.send(Command::MmuHome);
     service.send(Command::MmuSelectGate { gate: 2 });

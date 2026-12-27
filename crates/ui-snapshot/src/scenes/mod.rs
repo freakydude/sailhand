@@ -18,6 +18,7 @@ mod macros;
 mod mmu;
 mod network;
 mod pages;
+mod print_picture;
 mod printing;
 mod prompt;
 mod sensors;
@@ -39,6 +40,7 @@ use login::{log_in, logged_in};
 use macros::macros;
 use network::network;
 use pages::pages;
+use print_picture::print_picture;
 use printing::printing;
 use setup::setup;
 use setup_steps::setup_steps;
@@ -86,6 +88,8 @@ pub enum Scene {
     Printing,
     /// Emergency stop and firmware restart.
     Shutdown,
+    /// The print page's own picture before, during and after a print, and its setting.
+    PrintPicture,
     /// Idle timeout; slow, therefore not part of the default selection.
     Idle,
     /// Moonraker wants a login: refused, accepted, logged in on the settings, logged out. Needs a fake started with
@@ -94,7 +98,7 @@ pub enum Scene {
 }
 
 impl Scene {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Pages,
         Self::Spools,
         Self::Toolchanger,
@@ -111,10 +115,11 @@ impl Scene {
         Self::BedMeshDense,
         Self::Printing,
         Self::Shutdown,
+        Self::PrintPicture,
         Self::Idle,
         Self::Login,
     ];
-    pub const DEFAULT: [Self; 14] = [
+    pub const DEFAULT: [Self; 15] = [
         Self::Pages,
         Self::Spools,
         Self::Toolchanger,
@@ -129,6 +134,7 @@ impl Scene {
         Self::ZHeight,
         Self::Printing,
         Self::Shutdown,
+        Self::PrintPicture,
     ];
 
     /// Parses `pages,network` or `all` (every scene that runs against a fake without login).
@@ -142,8 +148,8 @@ impl Scene {
     fn parse(name: &str) -> Result<Self, String> {
         Self::ALL.into_iter().find(|scene| scene.name() == name).ok_or_else(|| {
             format!(
-                "unknown scene '{name}' (pages, spools, toolchanger, lanes, docked, network, taps, typing, macros, calibrate, setup, setup-steps, z-height, bed-mesh-dense, printing, shutdown, idle, \
-                 login, all)"
+                "unknown scene '{name}' (pages, spools, toolchanger, lanes, docked, network, taps, typing, macros, calibrate, setup, setup-steps, z-height, bed-mesh-dense, printing, shutdown, print-picture, \
+                 idle, login, all)"
             )
         })
     }
@@ -166,6 +172,7 @@ impl Scene {
             Self::BedMeshDense => "bed-mesh-dense",
             Self::Printing => "printing",
             Self::Shutdown => "shutdown",
+            Self::PrintPicture => "print-picture",
             Self::Idle => "idle",
             Self::Login => "login",
         }
@@ -189,6 +196,7 @@ impl Scene {
             Self::BedMeshDense => bed_mesh_dense(session),
             Self::Printing => printing(session),
             Self::Shutdown => shutdown(session),
+            Self::PrintPicture => print_picture(session),
             Self::Idle => idle(session),
             Self::Login => logged_in(session),
         }

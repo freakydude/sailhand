@@ -107,13 +107,10 @@ pub(super) fn probe_point_result((x, y): (f64, f64), now: i64) -> (ResultKey, St
 /// After `GET_POSITION` with the nozzle over the mark: X and Y of `toolhead.position`, kept beside the probe's point.
 pub(super) fn nozzle_result((x, y): (f64, f64), results: &SetupResults, now: i64) -> (ResultKey, StepResult) {
     let key = offset_key();
-    let mut values: Vec<(String, String)> = results
-        .get(&key)
-        .map(|result| {
-            let probed = |name: &str| [PROBE_X_VALUE, PROBE_Y_VALUE].contains(&name);
-            result.values.iter().filter(|(name, _)| probed(name)).cloned().collect()
-        })
-        .unwrap_or_default();
+    let mut values: Vec<(String, String)> = results.get(&key).map_or_default(|result| {
+        let probed = |name: &str| [PROBE_X_VALUE, PROBE_Y_VALUE].contains(&name);
+        result.values.iter().filter(|(name, _)| probed(name)).cloned().collect()
+    });
     values.extend([(NOZZLE_X_VALUE.to_owned(), position(x)), (NOZZLE_Y_VALUE.to_owned(), position(y))]);
     (key, StepResult { at: now, section: None, values })
 }

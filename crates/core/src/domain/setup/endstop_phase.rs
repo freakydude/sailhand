@@ -34,7 +34,7 @@ pub(super) fn phase_detail(
         }
         StepId::PhaseCalibrate => {
             // Only what SAVE_CONFIG will keep; Klipper checks that it has statistics (l.176-179).
-            for stepper in report.map(reported_steppers).unwrap_or_default() {
+            for stepper in report.map_or_default(reported_steppers) {
                 let script = format!("{ENDSTOP_PHASE_CALIBRATE} {STEPPER_PARAMETER}{}", parameter_value(stepper));
                 detail.actions.push(subject_action(
                     ActionId::PhaseCalibrate,

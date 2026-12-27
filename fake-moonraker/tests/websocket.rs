@@ -85,7 +85,7 @@ async fn http_get(address: SocketAddr, path: &str) -> String {
     stream.write_all(request.as_bytes()).await.unwrap();
     let mut response = Vec::new();
     stream.read_to_end(&mut response).await.unwrap();
-    String::from_utf8_lossy(&response).into_owned()
+    String::from_utf8_lossy_owned(response)
 }
 
 #[tokio::test]

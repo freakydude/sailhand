@@ -103,14 +103,11 @@ pub fn is_shown_by_mmu(object: &str) -> bool {
 }
 
 pub(super) fn read_sensors(mmu: &Value) -> Vec<MmuSensor> {
-    mmu.get("sensors")
-        .and_then(Value::as_object)
-        .map(|sensors| {
-            sensors
-                .iter()
-                .filter(|(name, _)| !LEGACY_SENSOR_NAMES.contains(&name.as_str()))
-                .map(|(name, state)| MmuSensor { name: name.clone(), triggered: state.as_bool() })
-                .collect()
-        })
-        .unwrap_or_default()
+    mmu.get("sensors").and_then(Value::as_object).map_or_default(|sensors| {
+        sensors
+            .iter()
+            .filter(|(name, _)| !LEGACY_SENSOR_NAMES.contains(&name.as_str()))
+            .map(|(name, state)| MmuSensor { name: name.clone(), triggered: state.as_bool() })
+            .collect()
+    })
 }

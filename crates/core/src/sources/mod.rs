@@ -8,6 +8,7 @@
 pub mod afc;
 pub mod compat;
 mod fields;
+pub mod gcode_file;
 pub mod happy_hare;
 pub mod klipper;
 pub mod led_effect;

@@ -536,6 +536,7 @@ mod tests {
     use super::*;
     use crate::sources::afc::{AfcBuffer, AfcExtruder, AfcHub, AfcLane};
     use crate::sources::happy_hare::{MmuGate, SyncFeedback};
+    use std::assert_matches;
 
     fn switch(name: &str, detected: bool) -> FilamentSensor {
         FilamentSensor {
@@ -885,7 +886,7 @@ mod tests {
         let parts = path.parts(PathScope::HeadOnly);
 
         assert_eq!(parts.first(), Some(&PathPart::Sensor { triggered: true, enabled: true }));
-        assert!(matches!(parts.get(1), Some(PathPart::Tube { stretch: Stretch::ExtruderEntry, .. })));
+        assert_matches!(parts.get(1), Some(PathPart::Tube { stretch: Stretch::ExtruderEntry, .. }));
         assert_eq!(parts.get(2), Some(&PathPart::Gears { reached: true }));
         assert!(!parts.iter().any(|part| matches!(part, PathPart::Tube { stretch: Stretch::Bowden, .. })));
     }
@@ -905,10 +906,10 @@ mod tests {
         assert_eq!(tubes, [Stretch::Lane, Stretch::Bowden, Stretch::GearsToNozzle]);
         assert_eq!(fill_of(&path, Stretch::GearsToNozzle), Fill::Stage(Stage::Early));
         assert_eq!(fill_of(&path_at(LOADED), Stretch::GearsToNozzle), Fill::Full);
-        assert!(matches!(
+        assert_matches!(
             path.parts(PathScope::HeadOnly).first(),
             Some(PathPart::Tube { stretch: Stretch::ExtruderEntry, .. })
-        ));
+        );
     }
 
     #[test]

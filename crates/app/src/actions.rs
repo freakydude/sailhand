@@ -354,6 +354,8 @@ fn bind_files_and_print(actions: &Actions, service: &PrinterService, presenter: 
     }));
     actions.on_clear_file_marks(run_presenter(presenter, Presenter::clear_file_marks));
     actions.on_prepare_file(with_presenter(presenter, |presenter, path: SharedString| presenter.prepare_file(&path)));
+    let place_presenter = Rc::clone(presenter);
+    actions.on_picture_place(move |width, height| place_presenter.set_picture_place(width, height));
     let (delete_presenter, delete_service) = (Rc::clone(presenter), service.clone());
     actions.on_delete_marked_files(move || {
         for path in delete_presenter.take_marked_files() {
@@ -451,7 +453,7 @@ fn bind_console_and_macros(
         }
     });
     actions.on_macro_param_refusal(|value| {
-        MacroForm::value_problem(&value).map(|problem| problem.to_string()).unwrap_or_default().into()
+        MacroForm::value_problem(&value).map_or_default(|problem| problem.to_string()).into()
     });
     actions.on_macro_form_script(run_presenter(presenter, |presenter| presenter.macro_form_script().into()));
 }

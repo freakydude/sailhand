@@ -298,6 +298,7 @@ async fn sleep_until(deadline: Option<tokio::time::Instant>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     async fn available(states: &mut watch::Receiver<BacklightState>) -> BacklightState {
         states.wait_for(|state| state.availability != Availability::Checking).await.unwrap().clone()
@@ -307,7 +308,7 @@ mod tests {
     async fn without_control_nothing_is_offered() {
         let (service, mut states) =
             BacklightService::start(&tokio::runtime::Handle::current(), BacklightBackend::None, &Default::default());
-        assert!(matches!(available(&mut states).await.availability, Availability::Unavailable(_)));
+        assert_matches!(available(&mut states).await.availability, Availability::Unavailable(_));
         service.sleep();
     }
 

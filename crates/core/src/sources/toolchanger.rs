@@ -88,7 +88,7 @@ pub(super) fn subscribe(subscription: &mut Subscription) {
 /// `None` without a tool changer; the heads in the order of `tool_names` (sorted by number).
 pub(super) fn read_toolchanger(store: &ObjectStore) -> Option<ToolchangerStatus> {
     let toolchanger = store.object(TOOLCHANGER_OBJECT)?;
-    let names = toolchanger.get("tool_names").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let names = toolchanger.get("tool_names").and_then(Value::as_array).map_or_default(Vec::as_slice);
     let heads = names.iter().filter_map(Value::as_str).filter_map(|object| read_head(store, object)).collect();
     let has_detection = flag(toolchanger, "has_detection");
     Some(ToolchangerStatus {
@@ -118,7 +118,7 @@ fn read_head(store: &ObjectStore, object: &str) -> Option<ToolHead> {
     let tool = store.object(object)?;
     let extruder = text(tool, "extruder");
     Some(ToolHead {
-        name: object.strip_prefix(TOOL_PREFIX).unwrap_or(object).to_owned(),
+        name: object.trim_prefix(TOOL_PREFIX).to_owned(),
         number: count(tool, "tool_number"),
         extruder: (!extruder.is_empty()).then(|| extruder.to_owned()),
         fan: fan_object(store, text(tool, "fan")),

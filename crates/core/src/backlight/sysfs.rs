@@ -30,7 +30,7 @@ impl Sysfs {
         // Everything there is, so a report shows which device would have been the right one.
         log::info!("backlight devices in {}: {}", root.display(), describe_devices(root));
         let dir = choose_device(root, wanted)?;
-        let name = dir.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        let name = dir.file_name().map_or_default(|name| name.to_string_lossy().into_owned());
         let max = read_number(&dir.join("max_brightness")).map_err(|error| device_error(&name, &error))?;
         if max == 0 {
             return Err(BacklightError::Device { name, message: "max_brightness is 0".to_owned() });
@@ -149,7 +149,7 @@ fn describe_devices(root: &Path) -> String {
         .filter(|dir| is_device(dir))
         .map(|dir| {
             let read = |file: &str| fs::read_to_string(dir.join(file)).unwrap_or_default().trim().to_owned();
-            let name = dir.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+            let name = dir.file_name().map_or_default(|name| name.to_string_lossy().into_owned());
             let power = if dir.join("bl_power").is_file() { ", bl_power" } else { "" };
             let access = if check_writable(&dir.join("brightness")).is_ok() { "writable" } else { "read-only" };
             format!("{name} ({}, {}/{}{power}, {access})", read("type"), read("brightness"), read("max_brightness"))
@@ -192,6 +192,7 @@ fn device_error(name: &str, error: &io::Error) -> BacklightError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     /// A device directory like the kernel's.
     fn add_device(root: &Path, name: &str, kind: &str, max: u32, brightness: u32, power: bool) -> PathBuf {
@@ -235,8 +236,8 @@ mod tests {
     #[test]
     fn empty_or_missing_class_has_no_device() {
         let root = tempfile::tempdir().unwrap();
-        assert!(matches!(Sysfs::open(root.path(), None), Err(BacklightError::NoDevice(_))));
-        assert!(matches!(Sysfs::open(&root.path().join("missing"), None), Err(BacklightError::NoDevice(_))));
+        assert_matches!(Sysfs::open(root.path(), None), Err(BacklightError::NoDevice(_)));
+        assert_matches!(Sysfs::open(&root.path().join("missing"), None), Err(BacklightError::NoDevice(_)));
     }
 
     #[test]
@@ -290,7 +291,7 @@ mod tests {
     fn zero_max_brightness_is_an_error() {
         let root = tempfile::tempdir().unwrap();
         add_device(root.path(), "broken", "raw", 0, 0, true);
-        assert!(matches!(Sysfs::open(root.path(), None), Err(BacklightError::Device { .. })));
+        assert_matches!(Sysfs::open(root.path(), None), Err(BacklightError::Device { .. }));
     }
 
     #[cfg(unix)]

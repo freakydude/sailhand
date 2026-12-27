@@ -9,7 +9,7 @@ use slint::ComponentHandle;
 use std::time::Duration;
 
 /// The fake's idle timeout passes after about 30 s at time scale 20.
-const IDLE_WAIT_LIMIT: Duration = Duration::from_secs(60);
+const IDLE_WAIT_LIMIT: Duration = Duration::from_mins(1);
 
 /// A confirmation that is open when Klipper shuts down closes like a cancel. The print it stops is gone from Klipper
 /// after the restart; the print page shows it from the history as failed.
@@ -36,7 +36,9 @@ pub(super) fn shutdown(session: &mut Session) -> Result<(), String> {
 fn lost_job_shows(session: &mut Session) -> Result<(), String> {
     for _ in 0..40 {
         let printer = session.window.global::<Printer>();
-        if printer.get_job_state() == "error" && printer.get_filename() == "benchy.gcode" {
+        // Where it stopped is unknown, so the own picture goes and the slicer's shows.
+        let is_lost = printer.get_job_state() == "error" && printer.get_filename() == "benchy.gcode";
+        if is_lost && !printer.get_has_print_picture() {
             return Ok(());
         }
         session.pump(Duration::from_millis(100));

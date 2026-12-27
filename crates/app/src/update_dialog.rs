@@ -74,7 +74,7 @@ fn hint_text(hint: &UpdateHint) -> String {
 
 fn change_row(commit: &Commit) -> ChangeRow {
     let short_sha: String = commit.sha.chars().take(SHORT_SHA_LEN).collect();
-    let date = commit.timestamp.map(|seconds| format::unix_date(seconds as f64)).unwrap_or_default();
+    let date = commit.timestamp.map_or_default(|seconds| format::unix_date(seconds as f64));
     let parts = [commit.author.clone(), date, short_sha];
     ChangeRow {
         subject: commit.subject.clone(),

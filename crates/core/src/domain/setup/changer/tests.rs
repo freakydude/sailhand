@@ -3,6 +3,7 @@ use crate::domain::setup::{Helper, StepDetail, catalog, step_detail};
 use crate::sources::afc::{AfcHub, AfcLane};
 use crate::sources::klipper::{KlippyState, PrintState};
 use serde_json::json;
+use std::assert_matches;
 
 fn unit(name: &str, first_gate: usize, encoder: bool) -> UnitCalibration {
     UnitCalibration {
@@ -61,7 +62,7 @@ fn helper(status: &PrinterStatus) -> Option<Helper> {
 }
 
 fn step_ids(status: &PrinterStatus) -> Vec<StepId> {
-    helper(status).map(|helper| helper.steps.iter().map(|step| step.id).collect()).unwrap_or_default()
+    helper(status).map_or_default(|helper| helper.steps.iter().map(|step| step.id).collect())
 }
 
 struct Shown {
@@ -127,7 +128,7 @@ fn without_a_changer_there_is_no_helper() {
 fn another_selected_gate_leaves_only_its_selection() {
     let detail = Shown::new().detail(&happy_hare(1, vec![unit("T", 0, false)]), StepId::FilamentMove, "0");
     assert_eq!(detail.actions.len(), 1);
-    assert!(matches!(detail.actions[0].command, Command::MmuSelectGate { gate: 0 }));
+    assert_matches!(detail.actions[0].command, Command::MmuSelectGate { gate: 0 });
     assert_eq!(detail.notes, [StepNote::GateNotSelected]);
 }
 
@@ -197,7 +198,7 @@ fn a_print_locks_the_changer_and_a_pause_does_not() {
     let mut status = happy_hare(0, vec![unit("T", 0, false)]);
     status.job.state = PrintState::Printing;
     let detail = Shown::new().detail(&status, StepId::FilamentMove, "0");
-    assert!(matches!(detail.actions[0].availability, Availability::Locked(_)));
+    assert_matches!(detail.actions[0].availability, Availability::Locked(_));
     status.job.state = PrintState::Paused;
     assert_eq!(ready(&Shown::new().detail(&status, StepId::FilamentMove, "0")).len(), 1);
 }

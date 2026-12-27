@@ -49,8 +49,7 @@ pub fn parse_temperature_store(result: &Value) -> HashMap<String, TemperatureSer
         value
             .get(field)
             .and_then(Value::as_array)
-            .map(|values| values.iter().filter_map(Value::as_f64).collect())
-            .unwrap_or_default()
+            .map_or_default(|values| values.iter().filter_map(Value::as_f64).collect())
     };
     objects
         .iter()

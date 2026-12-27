@@ -123,7 +123,7 @@ impl HistoryView {
         printer.set_history_pid_available(tuning.is_some());
         let Some(tuning) = tuning else { return };
         printer.set_history_pid_target(tuning.default_target.unwrap_or_default() as f32);
-        printer.set_history_pid_range(status.heater(&shown.object).map(items::target_range).unwrap_or_default());
+        printer.set_history_pid_range(status.heater(&shown.object).map_or_default(items::target_range));
     }
 
     pub fn close(&self) {

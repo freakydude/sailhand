@@ -6,15 +6,18 @@ use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 
 pub fn to_image(thumbnail: &ThumbnailImage) -> Option<Image> {
     match thumbnail {
-        ThumbnailImage::Rgba { width, height, pixels } => {
-            let expected = usize::try_from(u64::from(*width) * u64::from(*height) * 4).ok()?;
-            if pixels.len() != expected {
-                return None;
-            }
-            Some(Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(pixels, *width, *height)))
-        }
+        ThumbnailImage::Rgba { width, height, pixels } => rgba_image(*width, *height, pixels),
         ThumbnailImage::Svg(data) => Image::load_from_svg_data(data).ok(),
     }
+}
+
+/// `None` if `pixels` (RGBA, row by row) do not fill that size.
+pub fn rgba_image(width: u32, height: u32, pixels: &[u8]) -> Option<Image> {
+    let expected = usize::try_from(u64::from(width) * u64::from(height) * 4).ok()?;
+    if pixels.len() != expected {
+        return None;
+    }
+    Some(Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(pixels, width, height)))
 }
 
 #[cfg(test)]

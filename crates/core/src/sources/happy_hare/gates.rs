@@ -124,12 +124,11 @@ const COLOR_CHANNEL_MAX: f64 = 255.0;
 pub(super) fn read_tool_to_gate(mmu: &Value) -> Vec<usize> {
     mmu.get("ttg_map")
         .and_then(Value::as_array)
-        .map(|map| map.iter().filter_map(|gate| gate.as_u64().map(|gate| gate as usize)).collect())
-        .unwrap_or_default()
+        .map_or_default(|map| map.iter().filter_map(|gate| gate.as_u64().map(|gate| gate as usize)).collect())
 }
 
 pub(super) fn read_gates(mmu: &Value, num_gates: usize, tool_to_gate: &[usize]) -> Vec<MmuGate> {
-    let list = |field: &str| mmu.get(field).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let list = |field: &str| mmu.get(field).and_then(Value::as_array).map_or_default(Vec::as_slice);
     let (status, names, materials, colors, rgb, groups, spool_ids, temperatures) = (
         list("gate_status"),
         list("gate_filament_name"),

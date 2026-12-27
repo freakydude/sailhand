@@ -60,7 +60,7 @@ pub fn load_icons(directory: &Path) -> io::Result<Vec<Icon>> {
             .collect();
         files.sort();
         for file in files {
-            let name = file.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+            let name = file.file_stem().map_or_default(|stem| stem.to_string_lossy().into_owned());
             let svg = fs::read_to_string(&file)?.replace("\r\n", "\n");
             icons.push(Icon { category: category.clone(), name, svg });
         }
@@ -141,7 +141,7 @@ pub fn overview_html(icons: &[Icon]) -> String {
                 r#"<section style="color:{foreground};background:{background}"><h2>{category}</h2><div class="grid">"#
             );
             for icon in icons.iter().filter(|icon| icon.category == category) {
-                let short = icon.name.strip_prefix(&format!("{category}-")).unwrap_or(&icon.name);
+                let short = icon.name.trim_prefix(&format!("{category}-"));
                 let _ = write!(
                     sections,
                     r#"<figure><div class="icon">{}</div><figcaption>{short}</figcaption></figure>"#,
@@ -177,7 +177,7 @@ figcaption{{font-size:11px;opacity:.8;word-break:break-all}}
 }
 
 fn file_name(path: &Path) -> String {
-    path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
+    path.file_name().map_or_default(|name| name.to_string_lossy().into_owned())
 }
 
 #[cfg(test)]
