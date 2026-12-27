@@ -473,7 +473,7 @@ export struct PrintObjectItem {
     outline: string,
 }
 
-// The live pad of Motion > Axes: the reachable area in the displayed coordinates (those of `Printer.position-*`), Z
+// The area of Motion > Pads: the reachable area in the displayed coordinates (those of `Printer.position-*`), Z
 // from the lowest height the pad drives to (`z-floor`) up to the axis maximum. `floor-is-print`: the floor is the
 // height of the paused print, not Z 0. `known`: Klipper reported axis limits.
 export struct AxesAreaItem {
@@ -585,7 +585,8 @@ export struct ConsoleItem {
 // Where a person deals with an incident; a message jumps there (`Navigation.go(place, name)`). The name tells which
 // one: the heater of `heater`, the macro of `routine-macro`, the message of `console` (its id), the setup helper
 // of `routine-setup` ("<helper>/<step>/<target>", empty parts allowed).
-export enum Place { none, connection, print, afc-service, changer-service, changer-heads, spools, heater, console, macro-settings, routine-macro, routine-setup }
+// `message`: a row of the message list itself, where the counter of the status bar leads.
+export enum Place { none, message, connection, print, afc-service, changer-service, changer-heads, spools, heater, console, macro-settings, routine-macro, routine-setup }
 
 export struct MessageItem {
     id: int,

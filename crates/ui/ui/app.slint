@@ -74,7 +74,7 @@ export component AppWindow inherits Window {
     }
     changed printers-visible => { PrinterChoice.watch(self.printers-visible); }
     // A print that starts (here or elsewhere) must not get the moves of an open dialog or confirmation: they close. The
-    // Filament page stays with its moves locked, the Motion page shows Tune only, the Routines page Macros.
+    // Filament page stays with its moves locked, the Motion page only shows the axes, the Routines page Macros.
     changed motion-locked => {
         if (self.motion-locked && (Navigation.page == Page.filament || Navigation.page == Page.motion || Navigation.page == Page.routines)) {
             Dialogs.dismiss();

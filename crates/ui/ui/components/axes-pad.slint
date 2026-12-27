@@ -1,7 +1,7 @@
-// The live view of Motion > Axes: a joystick pad for X/Y and one for Z, the switch between buttons and pad, and the
-// number entry "Move X to". The pads show where the head is (rulers at the edges, so the finger does not cover the
-// values) and send the finger's deflection from where it touched down as `Actions.drive`, every
-// `UiSettings.drive-interval` while held; nothing on release, the timer stops with the touch.
+// The pads of Motion > Pads, a joystick for X/Y and one for Z, and the number entry "Move X to". The pads show where the
+// head is (rulers at the edges, so the finger does not cover the values) and send the finger's deflection from where it
+// touched down as `Actions.drive`, every `UiSettings.drive-interval` while held; nothing on release, the timer stops
+// with the touch.
 
 import { Theme } from "../theme.slint";
 import { Units } from "../units.slint";
@@ -9,49 +9,6 @@ import { Icons } from "../icons.slint";
 import { Actions, AxisEntryItem, Printer, UiSettings } from "../state.slint";
 import { NumberEntryDialog } from "entry-dialogs.slint";
 import { WrapText } from "controls.slint";
-
-// Two chips like those of the StepSelector: Buttons | Live.
-export component ModeSwitch inherits HorizontalLayout {
-    in-out property <bool> live;
-
-    spacing: Theme.spacing-small;
-    for label[i] in [@tr("Buttons"), @tr("Live")]: Rectangle {
-        // As wide as icon and word, never squeezed below: the row is full with six steps beside it.
-        min-width: chip-content.preferred-width;
-        height: Theme.row-height-small;
-        border-radius: Theme.radius;
-        background: (i == 1) == root.live || chip-touch.pressed ? Theme.surface-active : Theme.surface-raised;
-        border-width: (i == 1) == root.live ? 2px : 0px;
-        border-color: Theme.accent;
-        accessible-role: button;
-        accessible-label: label;
-        chip-touch := TouchArea {
-            clicked => { root.live = i == 1; }
-        }
-
-        chip-content := HorizontalLayout {
-            padding-left: Theme.spacing-medium;
-            padding-right: Theme.spacing-medium;
-            spacing: Theme.spacing-small;
-            alignment: center;
-            Image {
-                source: i == 0 ? Icons.nav-move : Icons.motion-speed;
-                colorize: Theme.foreground;
-                width: Theme.icon-small;
-                height: Theme.icon-small;
-                cross-axis-self-alignment: center;
-            }
-            Text {
-                overflow: elide;
-                text: label;
-                color: Theme.foreground;
-                font-size: Theme.font-small;
-                font-weight: 600;
-                vertical-alignment: center;
-            }
-        }
-    }
-}
 
 // Marker triangles of the rulers, pointing at the head.
 component RulerMarker inherits Path {
@@ -159,6 +116,8 @@ component XyPad inherits Rectangle {
     property <float> grid-step: 50;
 
     property <bool> enabled: Printer.homed-x && Printer.homed-y && Printer.axes-area.known;
+    // While printing the pad only shows where the head is.
+    property <bool> can-drive: root.enabled && !Printer.motion-locked;
     property <float> span-x: max(Printer.axes-area.x-max - Printer.axes-area.x-min, 1);
     property <float> span-y: max(Printer.axes-area.y-max - Printer.axes-area.y-min, 1);
     property <length> available-width: root.width - root.y-ruler-width;
@@ -178,7 +137,7 @@ component XyPad inherits Rectangle {
 
     Timer {
         interval: UiSettings.drive-interval;
-        running: pad.pressed && root.enabled;
+        running: pad.pressed && root.can-drive;
         triggered => { Actions.drive(root.deflection-x, root.deflection-y, 0); }
     }
 
@@ -187,7 +146,7 @@ component XyPad inherits Rectangle {
         y: 0;
         width: root.pad-width;
         height: root.pad-height;
-        enabled: root.enabled;
+        enabled: root.can-drive;
 
         // Grid every 50 mm, centred on the middle of the bed: one line through it, then outwards in both directions.
         for k in 21: Rectangle {
@@ -212,7 +171,7 @@ component XyPad inherits Rectangle {
             y: root.head-y - self.height / 2;
         }
 
-        if root.enabled && !pad.pressed: Text {
+        if root.can-drive && !pad.pressed: Text {
             overflow: elide;
             y: parent.height - self.height - Theme.padding;
             width: parent.width;
@@ -294,6 +253,7 @@ component ZPad inherits Rectangle {
     property <length> floor-mark-width: 14px;
 
     property <bool> enabled: Printer.homed-z && Printer.axes-area.known;
+    property <bool> can-drive: root.enabled && !Printer.motion-locked;
     property <float> span: max(Printer.axes-area.z-max - Printer.axes-area.z-floor, 1);
     property <length> pad-height: root.height - PadStyle.x-ruler-height;
     property <length> head-z: root.pad-height * (1 - clamp((Printer.position-z - Printer.axes-area.z-floor) / root.span, 0, 1));
@@ -308,7 +268,7 @@ component ZPad inherits Rectangle {
 
     Timer {
         interval: UiSettings.drive-interval;
-        running: pad.pressed && root.enabled;
+        running: pad.pressed && root.can-drive;
         triggered => { Actions.drive(0, 0, root.deflection); }
     }
 
@@ -317,11 +277,11 @@ component ZPad inherits Rectangle {
         y: 0;
         width: root.pad-width;
         height: root.pad-height;
-        enabled: root.enabled;
+        enabled: root.can-drive;
 
         Image {
             source: Icons.motion-z-plus;
-            colorize: Theme.muted;
+            colorize: root.can-drive ? Theme.muted : Theme.disabled-foreground;
             width: Theme.icon;
             height: Theme.icon;
             x: (parent.width - self.width) / 2;
@@ -329,7 +289,7 @@ component ZPad inherits Rectangle {
         }
         Image {
             source: Icons.motion-z-minus;
-            colorize: Theme.muted;
+            colorize: root.can-drive ? Theme.muted : Theme.disabled-foreground;
             width: Theme.icon;
             height: Theme.icon;
             x: (parent.width - self.width) / 2;
@@ -341,7 +301,7 @@ component ZPad inherits Rectangle {
             x: (parent.width - self.width) / 2;
             y: root.head-z - self.height / 2;
         }
-        if root.enabled && !pad.pressed: Text {
+        if root.can-drive && !pad.pressed: Text {
             overflow: elide;
             width: parent.width;
             height: parent.height;

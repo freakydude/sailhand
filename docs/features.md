@@ -50,10 +50,12 @@ heaters, sensors, fans, LEDs, LED effects and filament sensors.
 - Jog X, Y and Z with selectable [steps](configuration.md#step_choices); home all, XY or Z; motors off; Quad Gantry
   Level or Z-Tilt when configured.
 - A tap on a position opens a number pad to move there; the range Klipper accepts is shown.
-- **Live** shows two joystick pads instead of buttons: drag to move, faster the further you drag, stop about half a
-  second after release. The pads keep to the axis range; Z stops at 0, during a pause at the print height.
 - Moves keep the G-code offset, bed mesh and positioning mode (G90/G91) of whoever moved before.
-- During a print the tab is greyed out and the page shows Tune.
+
+**Pads** tab: two joystick pads instead of the buttons. Drag to move, faster the further you drag; the head stops about
+half a second after release. The pads keep to the axis range; Z stops at 0, during a pause at the print height.
+
+During a print the page opens on Tune; Axes and Pads only show the position.
 
 **Tune** tab: Z offset (babysteps, apply to probe or endstop, save), the Z shift of `z_thermal_adjust`, and the speed
 factor.

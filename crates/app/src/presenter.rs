@@ -1205,6 +1205,11 @@ impl Presenter {
         self.status.close_list();
     }
 
+    /// A touch or key on the lit display.
+    pub fn note_input(&self) {
+        self.status.see_standing();
+    }
+
     pub fn clear_messages(&self) {
         self.status.clear();
     }

@@ -239,6 +239,26 @@ component SpeedTile inherits ValueTile {
     value: Units.speed(Printer.live-velocity);
 }
 
+// Changing the filament in a pause with the printer's own macros, as on the Filament page.
+component FilamentChangeRow inherits HorizontalLayout {
+    spacing: Theme.spacing;
+    height: Theme.row-height-small;
+    if Printer.has-unload-macro: IconButton {
+        icon: Icons.filament-unload;
+        text: @tr("Unload");
+        horizontal: true;
+        min-height: Theme.row-height-small;
+        clicked => { Actions.unload-filament(); }
+    }
+    if Printer.has-load-macro: IconButton {
+        icon: Icons.filament-load;
+        text: @tr("Load");
+        horizontal: true;
+        min-height: Theme.row-height-small;
+        clicked => { Actions.load-filament(); }
+    }
+}
+
 // The printer's job, running or ended: preview, name, progress and the figures of the print in the upper block; below
 // it over the full width what holds the print up and the filament in use.
 component JobView inherits VerticalLayout {
@@ -246,9 +266,10 @@ component JobView inherits VerticalLayout {
     callback plan-layer-pause();
     // With Happy Hare the lower band needs the room of its strip (recover buttons under a pause); otherwise the preview
     // takes more of it.
-    property <length> strip-top-height: 220px;
-    property <length> plain-top-height: 272px;
-    property <length> top-height: Printer.has-mmu ? root.strip-top-height : root.plain-top-height;
+    // The heights are those of the column beside the preview, so both end on one line. Without the strip the preview is
+    // a little narrower than high: the time that is left needs the width.
+    property <length> top-height: Printer.has-mmu ? 217px : 277px;
+    property <length> preview-width: Printer.has-mmu ? 217px : 272px;
     property <bool> has-note: Printer.interruption-rest != "" || (Printer.job-state == "paused"
         && (Printer.paused-since != "" || Printer.pause-heater-off-in != "" || Printer.pause-idle-timeout-in != ""));
 
@@ -257,7 +278,7 @@ component JobView inherits VerticalLayout {
         height: root.top-height;
         spacing: Theme.spacing;
         Thumbnail {
-            width: root.top-height;
+            width: root.preview-width;
             source: Printer.job-thumbnail;
             available: Printer.has-job-thumbnail;
             if Printer.display-message != "": DisplayMessageCaption {
@@ -293,6 +314,8 @@ component JobView inherits VerticalLayout {
             }
             if !Printer.has-mmu: LayerTile { clicked => { root.plan-layer-pause(); } }
             if !Printer.has-mmu && Printer.job-state == "printing": SpeedTile { }
+            // In a pause the filament can be changed here, where the speed stood: nothing moves (Frank 2026-12-27).
+            if !Printer.has-mmu && Printer.job-state == "paused" && (Printer.has-load-macro || Printer.has-unload-macro): FilamentChangeRow { }
             // Free room stays under the tiles, so nothing moves when the speed tile leaves with a pause.
             Rectangle { vertical-stretch: 1; }
         }

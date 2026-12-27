@@ -4,7 +4,9 @@ use super::STATUS_BAR_LIGHT;
 use super::ask;
 use super::temperature::{nozzle_history, temperature_leads_to_heaters};
 use crate::session::Session;
-use sailhand::{Actions, ChangerTab, Confirm, ConfirmAction, MmuDialogs, Navigation, Page, Printer, RoutinesTab};
+use sailhand::{
+    Actions, ChangerTab, Confirm, ConfirmAction, MmuDialogs, MotionTab, Navigation, Page, Printer, RoutinesTab,
+};
 use sailhand_core::Command;
 use sailhand_core::domain::load_path;
 use sailhand_core::sources::klipper::PrintState;
@@ -127,8 +129,14 @@ pub(super) fn printing(session: &mut Session) -> Result<(), String> {
     flowguard_stress(session)?;
     session.show_page(Page::Temperature, "temperature-printing")?;
     session.show_page(Page::System, "system-printing")?;
-    // The axes stand still: Axes is greyed out and the page shows Tune; the Setup tab stays open with its moving steps locked.
+    // The page opens on Tune, Axes only shows the values; the Setup tab stays open with its moving steps locked.
     session.show_page(Page::Motion, "motion-printing")?;
+    session.window.global::<Navigation>().set_watch_axes(true);
+    session.capture("motion-printing-axes")?;
+    session.window.global::<Navigation>().set_motion_tab(MotionTab::Pads);
+    session.capture("motion-printing-pads")?;
+    session.window.global::<Navigation>().set_motion_tab(MotionTab::Axes);
+    session.window.global::<Navigation>().set_watch_axes(false);
     open_locked_step(session, "home");
     session.capture("routines-printing")?;
     session.window.global::<Navigation>().set_routines_tab(RoutinesTab::Macros);
@@ -146,9 +154,9 @@ pub(super) fn printing(session: &mut Session) -> Result<(), String> {
     session.capture("setup-locked")?;
     session.window.global::<Navigation>().set_routines_tab(RoutinesTab::Macros);
     // The pad stops at the height of the paused print.
-    session.window.global::<Navigation>().set_axes_live(true);
-    session.capture("motion-paused-live")?;
-    session.window.global::<Navigation>().set_axes_live(false);
+    session.window.global::<Navigation>().set_motion_tab(MotionTab::Pads);
+    session.capture("motion-paused-pads")?;
+    session.window.global::<Navigation>().set_motion_tab(MotionTab::Axes);
     session.show_page(Page::Filament, "printing-paused-filament")?;
     session.window.global::<Navigation>().set_page(Page::Print);
     exclude_object(session)?;

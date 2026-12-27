@@ -1,17 +1,21 @@
 //! Incidents: everything that happened to the printer and is worth telling a person, in one log with one life cycle.
 //!
 //! - A **fault** is a state with an end the printer reports (see [`crate::domain::faults`]): it stands as long as the
-//!   state lasts and stays in the log afterwards, so that whoever comes back to the printer sees what happened.
+//!   state lasts and stays in the log afterwards, so that whoever comes back to the printer sees what happened. Once
+//!   over it is unread until the list is opened, unless somebody used the display while it stood.
 //! - An **error** is an event, such as a `!!` response or a rejected command; it is unread until the list is opened.
 //! - An **information** is an event as well (`//` responses, notes of the app); it is unread until the list is opened
 //!   or the state it belongs to ends. Feedback on what a person just did is never unread.
+//!
+//! Three levels, the same everywhere: error, attention (only faults have it, Klipper sends no warnings) and
+//! information. What stands now is the chip of the status bar, what was missed is its counter.
 //!
 //! Only the newest incident is "the event" the status bar shows for a while; the app runs the timer.
 
 use std::collections::VecDeque;
 use std::time::Duration;
 
-use super::faults::{Fault, FaultKind, Place};
+use super::faults::{Fault, FaultKind, FaultLevel, Place};
 use super::routines::Routine;
 
 const LIMIT: usize = 50;
@@ -33,6 +37,14 @@ pub enum Category {
     Info,
 }
 
+/// How serious an incident is, in rising order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Level {
+    Info,
+    Attention,
+    Error,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Subject {
     Fault(Fault),
@@ -49,7 +61,8 @@ pub struct Incident {
     pub time: f64,
     /// When a fault's state ended; `None` while it stands, and for errors and informations.
     pub ended: Option<f64>,
-    /// Never counts as unread: feedback on an action of this display, or an information whose state is over.
+    /// Never counts as unread: feedback on an action of this display, an information whose state is over, or a fault
+    /// that stood while somebody used the display.
     settled: bool,
     /// The routine of this display it came from: a tap leads back there.
     routine: Option<Routine>,
@@ -85,6 +98,17 @@ impl Incident {
         }
     }
 
+    pub fn level(&self) -> Level {
+        match self.category {
+            Category::Fault => self.fault().map_or(Level::Error, |fault| match fault.level() {
+                FaultLevel::Attention => Level::Attention,
+                FaultLevel::Error => Level::Error,
+            }),
+            Category::Error => Level::Error,
+            Category::Info => Level::Info,
+        }
+    }
+
     /// A fault whose state has not ended yet.
     pub fn is_standing(&self) -> bool {
         self.category == Category::Fault && self.ended.is_none()
@@ -108,17 +132,12 @@ impl Incident {
     }
 }
 
-/// Unread errors and informations, counted apart: the badge shows the more serious kind.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// What the badge stands for: how many incidents nobody has seen, and the newest of the most serious level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Unread {
-    pub errors: usize,
-    pub infos: usize,
-}
-
-impl Unread {
-    pub fn total(self) -> usize {
-        self.errors + self.infos
-    }
+    pub count: usize,
+    pub level: Level,
+    pub newest: u64,
 }
 
 #[derive(Debug, Default)]
@@ -324,30 +343,33 @@ impl IncidentLog {
         incident.id >= self.boundary
     }
 
-    /// Whether it still asks to be looked at: a fault that stands, or an error or information nobody has seen yet.
-    /// Seen and past ones are plain history.
+    /// Whether it still asks to be looked at: a fault that stands, or anything nobody has seen yet. Seen and past ones
+    /// are plain history.
     pub fn needs_attention(&self, incident: &Incident) -> bool {
-        match incident.category {
-            Category::Fault => incident.is_standing(),
-            Category::Error | Category::Info => !incident.settled && self.is_new(incident),
-        }
+        incident.is_standing() || (!incident.settled && self.is_new(incident))
     }
 
-    /// Errors and informations that came since the list was closed last. None while it is open, as everything is
-    /// seen then. Faults are not counted: they stand in the status bar themselves.
-    pub fn unread(&self) -> Unread {
+    /// What came since the list was closed last and nobody has seen; `None` without such, and while the list is open,
+    /// as everything is seen then. A fault counts once it is over: while it stands it has its own chip.
+    pub fn unread(&self) -> Option<Unread> {
         if self.list_open {
-            return Unread::default();
+            return None;
         }
-        let mut unread = Unread::default();
-        for incident in self.incidents.iter().filter(|incident| self.needs_attention(incident)) {
-            match incident.category {
-                Category::Error => unread.errors += 1,
-                Category::Info => unread.infos += 1,
-                Category::Fault => {}
-            }
+        let missed =
+            || self.incidents.iter().filter(|incident| !incident.is_standing() && self.needs_attention(incident));
+        let newest = missed().max_by_key(|incident| (incident.level(), incident.id))?;
+        Some(Unread { count: missed().count(), level: newest.level(), newest: newest.id })
+    }
+
+    /// Somebody uses the display: the faults that stand are seen, as their chip is on every page. Returns whether that
+    /// is news.
+    pub fn see_standing(&mut self) -> bool {
+        let mut changed = false;
+        for incident in self.incidents.iter_mut().filter(|incident| incident.is_standing() && !incident.settled) {
+            incident.settled = true;
+            changed = true;
         }
-        unread
+        changed
     }
 
     /// The list was opened: what came since it was closed last is "New" until it closes again.
@@ -567,14 +589,49 @@ mod tests {
         assert_eq!(log.get(fault).unwrap().display_time(), Duration::from_secs(15));
     }
 
-    #[test]
-    fn errors_and_informations_count_as_unread_apart() {
-        let mut log = IncidentLog::default();
-        log.add_error("fault", 1.0);
-        log.add_info("note", 2.0);
-        log.add_error("another fault", 3.0);
+    fn count(log: &IncidentLog) -> usize {
+        log.unread().map_or(0, |unread| unread.count)
+    }
 
-        assert_eq!(log.unread(), Unread { errors: 2, infos: 1 });
+    #[test]
+    fn the_badge_stands_for_the_newest_message_of_the_most_serious_level() {
+        let mut log = IncidentLog::default();
+        assert_eq!(log.unread(), None);
+        log.add_info("first note", 1.0);
+        let newest = log.add_info("second note", 2.0);
+        assert_eq!(log.unread(), Some(Unread { count: 2, level: Level::Info, newest }));
+
+        let newest = log.sync_faults(&[Fault::SpoolmanOffline], 3.0).unwrap();
+        log.sync_faults(&[], 4.0);
+        log.add_info("third note", 5.0);
+        assert_eq!(log.unread(), Some(Unread { count: 4, level: Level::Attention, newest }));
+
+        log.add_error("first error", 6.0);
+        let newest = log.add_error("second error", 7.0);
+        log.add_info("fourth note", 8.0);
+        assert_eq!(log.unread(), Some(Unread { count: 7, level: Level::Error, newest }));
+
+        log.open_list();
+        assert_eq!(log.unread(), None);
+        log.close_list();
+        assert_eq!(log.unread(), None, "everything has been seen");
+    }
+
+    #[test]
+    fn a_fault_counts_once_it_is_over_unless_somebody_used_the_display() {
+        let mut log = IncidentLog::default();
+        log.sync_faults(&[Fault::AfcError], 1.0);
+        assert_eq!(log.unread(), None, "its chip stands in the status bar");
+        log.sync_faults(&[], 2.0);
+        assert_eq!(log.unread().map(|unread| unread.level), Some(Level::Error), "it came and went unseen");
+        log.clear();
+
+        log.sync_faults(&[paused()], 3.0);
+        assert!(log.see_standing());
+        assert!(!log.see_standing(), "seen already");
+        assert!(log.standing().all(|fault| log.needs_attention(fault)), "it stands all the same");
+        log.sync_faults(&[], 4.0);
+        assert_eq!(log.unread(), None, "whoever resumed here knows of the pause");
     }
 
     #[test]
@@ -583,7 +640,7 @@ mod tests {
         log.add_feedback("Planned pauses cleared", 1.0);
 
         assert_eq!(event_text(&log), Some("Planned pauses cleared"));
-        assert_eq!(log.unread().total(), 0);
+        assert_eq!(count(&log), 0);
     }
 
     #[test]
@@ -595,7 +652,7 @@ mod tests {
         log.settle(error);
         log.settle(info);
 
-        assert_eq!(log.unread(), Unread { errors: 0, infos: 1 });
+        assert_eq!(count(&log), 1);
         assert_eq!(log.incidents().count(), 3);
     }
 
@@ -611,11 +668,11 @@ mod tests {
 
         assert!(log.event().is_none());
         assert_eq!(log.incidents().count(), 1, "the information stays in the list");
-        assert_eq!(log.unread().infos, 0);
+        assert_eq!(count(&log), 0);
         log.add_error("Move out of range", 2.0);
         assert!(log.note_state("ready standby"));
         assert_eq!(log.event().map(|event| event.category), Some(Category::Error));
-        assert_eq!(log.unread().errors, 1);
+        assert_eq!(log.unread().map(|unread| (unread.count, unread.level)), Some((1, Level::Error)));
     }
 
     #[test]
@@ -624,13 +681,13 @@ mod tests {
         log.add_error("fault", 1.0);
 
         log.open_list();
-        assert_eq!(log.unread().total(), 0);
+        assert_eq!(count(&log), 0);
         assert!(log.incidents().all(|incident| log.is_new(incident)));
         log.close_list();
 
         assert!(log.incidents().all(|incident| !log.is_new(incident) && !log.needs_attention(incident)));
         log.add_error("after", 2.0);
-        assert_eq!(log.unread().errors, 1);
+        assert_eq!(log.unread().map(|unread| (unread.count, unread.level)), Some((1, Level::Error)));
     }
 
     #[test]
@@ -641,7 +698,7 @@ mod tests {
 
         assert_eq!(log.event().map(|event| event.id), id);
         assert_eq!(log.standing().count(), 1);
-        assert_eq!(log.unread().total(), 0, "a fault stands in the status bar, it is not counted");
+        assert_eq!(count(&log), 0, "a fault stands in the status bar, it is not counted");
 
         assert_eq!(log.sync_faults(&[paused()], 2.0), None, "the same fault does not begin again");
         log.sync_faults(&[], 3.0);
@@ -650,7 +707,7 @@ mod tests {
         assert!(log.event().is_none(), "the event of an ended fault leaves the status bar");
         let ended = log.incidents().next().unwrap();
         assert_eq!(ended.ended, Some(3.0));
-        assert!(!log.needs_attention(ended), "a past fault is history");
+        assert!(log.needs_attention(ended), "nobody was there while it stood");
     }
 
     #[test]
@@ -697,7 +754,7 @@ mod tests {
 
         assert_eq!(log.incidents().count(), 1);
         assert_eq!(log.standing().count(), 1);
-        assert_eq!(log.unread().total(), 0);
+        assert_eq!(count(&log), 0);
     }
 
     #[test]
@@ -712,7 +769,7 @@ mod tests {
 
         assert_eq!(texts(&log), ["Wrong Wi-Fi password"]);
         assert_eq!(log.standing().count(), 0);
-        assert_eq!(log.unread(), Unread { errors: 1, infos: 0 }, "nobody has read it yet");
+        assert_eq!(count(&log), 1, "nobody has read it yet");
         assert_eq!(log.event(), None, "the event was the old printer's");
         let began = log.sync_faults(&[Fault::AfcError], 4.0);
         assert!(began.is_some(), "the same fault of the new printer is its own");
@@ -741,7 +798,7 @@ mod tests {
         log.add_info_quietly("note", 2.0);
 
         assert_eq!(event_text(&log), Some("fault"));
-        assert_eq!(log.unread(), Unread { errors: 1, infos: 1 });
+        assert_eq!(log.unread().map(|unread| (unread.count, unread.level)), Some((2, Level::Error)));
     }
 
     fn target_of(log: &IncidentLog, id: u64) -> Target<'_> {

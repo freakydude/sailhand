@@ -50,8 +50,9 @@ component TemperatureReading inherits Rectangle {
     }
 }
 
-// Counter of the errors and informations not seen yet; it stays until the message list is opened. One shape for
-// both, a pale ground and the symbol in the colour of the more serious kind among them. A tap opens the list.
+// Counter of what was missed: errors, informations and faults that are over, until the message list is opened (what
+// stands now is the `FaultChip`). One shape for all, a pale ground and the symbol in the colour of the most serious
+// level among them. A tap opens the list at the newest message of that level.
 component UnreadCounter inherits Rectangle {
     in property <int> count;
     in property <Severity> severity;
@@ -381,12 +382,13 @@ export component StatusBar inherits Rectangle {
     height: Theme.status-bar-height;
     background: Theme.surface;
 
-    function toggle-messages() {
+    // Opens the list at a message (-1: at the top) or closes it.
+    function toggle-messages(id: int, mark: bool) {
         if (Navigation.messages-open) {
             Navigation.close-messages();
         } else {
             Dialogs.dismiss();
-            Navigation.open-messages();
+            Navigation.open-messages-at(id, mark);
         }
     }
 
@@ -399,14 +401,14 @@ export component StatusBar inherits Rectangle {
 
         StatusText {
             touch-reach: root.inset;
-            clicked => { root.toggle-messages(); }
+            clicked => { root.toggle-messages(Printer.status-message-id, false); }
         }
         // Right beside the field it belongs to, before the readings.
         if Printer.unread-count > 0: UnreadCounter {
             count: Printer.unread-count;
             severity: Printer.unread-severity;
             touch-reach: root.inset;
-            clicked => { root.toggle-messages(); }
+            clicked => { root.toggle-messages(Printer.unread-message-id, true); }
         }
         // Only with something in it: an empty layout would still cost its spacing.
         if root.shows-readings || root.shows-light: StatusValues {

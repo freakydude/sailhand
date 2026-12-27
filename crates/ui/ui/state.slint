@@ -457,6 +457,8 @@ export global Printer {
     in property <string> status-message;
     in property <Severity> status-message-severity;
     in property <bool> status-message-visible;
+    // The row of that message in the list; -1 without one.
+    in property <int> status-message-id: -1;
     in property <bool> fault-visible;
     in property <string> fault-label;
     in property <Severity> fault-severity;
@@ -465,8 +467,10 @@ export global Printer {
     // The fault is the state the summary names (connection, Klipper, print): the chip takes the summary's word.
     in property <bool> fault-is-state;
     in property <int> unread-count;
-    // error while an unread error is among them, else info.
+    // The most serious level among them.
     in property <Severity> unread-severity;
+    // The row the counter stands for: the newest unread message of that level; -1 without one.
+    in property <int> unread-message-id: -1;
     in property <[MessageItem]> messages;
     in property <length> messages-height;
     in property <bool> messages-has-now;
@@ -531,7 +535,7 @@ export global UiSettings {
     // Both sides of the manual probe: the minus side descending, then the plus side ascending.
     in property <[float]> manual-probe-steps: [-2, -0.2, -0.02, -0.005, 0.005, 0.02, 0.2, 2];
     in-out property <float> move-step: 10;
-    // Live pad: the speed limits on offer and the chosen one (mm/s); the pad sends `Actions.drive` at this interval
+    // Pads: the speed limits on offer and the chosen one (mm/s); the pad sends `Actions.drive` at this interval
     // while held, Rust sets it from the core.
     in property <[float]> drive-speeds: [10, 50, 150];
     in-out property <float> drive-speed: 50;
@@ -754,7 +758,7 @@ export enum FilamentTab { gates, extruder }
 export enum ChangerTab { heads, tools, service, sensors }
 
 // Tabs of the Motion page; a tab the printer has nothing for falls back, and while printing only Tune and Expert work.
-export enum MotionTab { axes, tune, expert }
+export enum MotionTab { axes, pads, tune, expert }
 
 // Tabs of the Routines page (Actions › Macros and Setup); a tab the printer has nothing for falls back to the first
 // one that has content. Setup is open during a print too; only its steps lock.
@@ -815,6 +819,8 @@ export global Navigation {
     in-out property <SettingsSection> settings-section;
     // Motion page; the page shows Tune instead while a print locks the axes, so the choice comes back afterwards.
     in-out property <MotionTab> motion-tab;
+    // While a print locks the axes: Axes or Pads was tapped, to watch the position. Stays like every last choice.
+    in-out property <bool> watch-axes;
     // Routines page.
     in-out property <RoutinesTab> routines-tab;
     // The page of the Actions entry shown last (Routines or Console), set by the pages when they open: the navigation entry
@@ -828,8 +834,6 @@ export global Navigation {
     // Set by the Routines page: the Heaters helper of its Setup tab is open, so the temperature history follows the
     // chosen heater.
     in-out property <bool> pid-shown;
-    // Motion > Axes shows the live pad instead of the buttons; back to the buttons whenever the page opens.
-    in-out property <bool> axes-live;
     in-out property <bool> history-open;
     // Width to height of the drawing area of the temperature chart; the chart's lines are drawn for this shape.
     in-out property <float> history-aspect: 2;
@@ -843,9 +847,24 @@ export global Navigation {
         Actions.messages-opened();
     }
 
+    // The message the list scrolls to when it opens; -1 stays at the top. The list clears it once it did.
+    in-out property <int> message-target: -1;
+
+    // Opens the list at the message with this id (-1: at the top); `mark` lets its row blink.
+    public function open-messages-at(id: int, mark: bool) {
+        self.message-target = id;
+        if (mark && id >= 0) {
+            self.highlight-name = id;
+            self.highlight = Place.message;
+        }
+        self.open-messages();
+    }
+
     public function close-messages() {
         if (self.messages-open) {
             self.messages-open = false;
+            self.message-target = -1;
+            if (self.highlight == Place.message) { self.highlight-done(); }
             Actions.messages-closed();
         }
     }
