@@ -64,7 +64,7 @@ export global Printer {
     in property <string> filament;
     // When a finished job ended, from the job history; empty if unknown (no history).
     in property <string> ended;
-    // Since when the print is paused ("since 14:03 · 12 min"); empty if the beginning was not seen.
+    // Since when the print is paused ("since 14:03 · 12 m"); empty if the beginning was not seen.
     in property <string> paused-since;
     // What the sources state about a pause or an error beyond the headline below, one fact per line; for a print that
     // Klipper lost all of it, as the status bar does not name that one.
@@ -72,7 +72,7 @@ export global Printer {
     // The first line of what they state, for the status bar.
     in property <string> interruption-headline;
     // While Happy Hare holds the paused print: time left until it switches the paused nozzle's heater off and until
-    // Klipper's idle timeout ends ("9 min", "45 s"); empty while the timer does not run.
+    // Klipper's idle timeout ends ("9 m", "45 s"); empty while the timer does not run.
     in property <string> pause-heater-off-in;
     in property <string> pause-idle-timeout-in;
     // What a macro shows with M117 or SET_DISPLAY_TEXT (`display_status.message`); empty when none is set or an

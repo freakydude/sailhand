@@ -39,7 +39,7 @@ pub struct JobTexts {
     /// Time from the start to the end, with heating and pauses.
     pub total: String,
     pub filament: String,
-    /// Since when the print is paused and for how long (`since 14:03 · 12 min`); empty if not paused or not seen
+    /// Since when the print is paused and for how long (`since 14:03 · 12 m`); empty if not paused or not seen
     /// beginning.
     pub paused_since: String,
     /// Source of the expected print time behind the remaining time while a job runs; for the log.
@@ -153,10 +153,10 @@ fn filament_length(job: &PrintJob, metadata: Option<&FileMetadata>) -> String {
     }
 }
 
-/// Shorter pauses show only since when: `0 min` would read odd, seconds would change the text every second.
+/// Shorter pauses show only since when: `0 m` would read odd, seconds would change the text every second.
 const PAUSE_DURATION_SHOWN_FROM_SECONDS: f64 = 60.0;
 
-/// `since 14:03 · 12 min` while paused, if the pause was seen beginning; in its first minute only `since 14:03`.
+/// `since 14:03 · 12 m` while paused, if the pause was seen beginning; in its first minute only `since 14:03`.
 fn paused_since(job: &PrintJob, now: DateTime<Local>) -> String {
     let Some(since) = job.paused_since.filter(|_| job.state == PrintState::Paused) else { return String::new() };
     let start = format!("since {}", format::unix_moment(now, since));
@@ -167,7 +167,7 @@ fn paused_since(job: &PrintJob, now: DateTime<Local>) -> String {
     format!("{start} · {}", format::duration_minutes(paused_for))
 }
 
-/// The time left of Happy Hare's pause timers for the print page (`9 min`, `45 s`).
+/// The time left of Happy Hare's pause timers for the print page (`9 m`, `45 s`).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PauseTimerTexts {
     /// Until the heater of the paused extruder goes off; empty while it does not run or once it has run out.
@@ -663,8 +663,8 @@ mod tests {
         let texts = job_texts(&job, Some(&metadata("dir/cube.gcode")), None, None, now());
 
         assert_eq!(texts.name, "cube");
-        assert_eq!(texts.elapsed, "6 min 00 s");
-        assert_eq!(texts.remaining, "54 min");
+        assert_eq!(texts.elapsed, "6 m 00 s");
+        assert_eq!(texts.remaining, "54 m");
         assert_eq!(texts.eta, "12:54");
         assert_eq!(texts.layers, "3 / ~100");
         assert_eq!(texts.filament, "1.0 / 5.0 m");
@@ -683,7 +683,7 @@ mod tests {
 
         let texts = job_texts(&job, Some(&metadata("a.gcode")), Some(&last_print), None, now());
 
-        assert_eq!(texts.remaining, "1 h 03 min");
+        assert_eq!(texts.remaining, "1 h 03 m");
         assert!(!texts.eta.starts_with('~'), "{}", texts.eta);
         assert_eq!(texts.expectation_origin, Some(estimates::ORIGIN_LAST_PRINT));
     }
@@ -700,7 +700,7 @@ mod tests {
 
         let texts = job_texts(&job, None, None, None, now());
 
-        assert_eq!(texts.remaining, "30 min");
+        assert_eq!(texts.remaining, "30 m");
         assert_eq!(texts.layers, "-");
         assert_eq!(texts.expectation_origin, Some(estimates::ORIGIN_PACE_ONLY));
     }
@@ -788,7 +788,7 @@ mod tests {
         assert_eq!(job_texts(&complete, Some(&file), None, None, now()).filament, "15 g");
         assert_eq!(job_texts(&standby, Some(&file), None, None, now()).filament, "~15 g");
         assert_eq!(job_texts(&complete, None, None, None, now()).filament, "5.0 m");
-        assert_eq!(job_texts(&cancelled, Some(&file), None, None, now()).total, "15 min 00 s");
+        assert_eq!(job_texts(&cancelled, Some(&file), None, None, now()).total, "15 m 00 s");
     }
 
     #[test]
@@ -803,7 +803,7 @@ mod tests {
         let unseen = PrintJob { paused_since: None, ..paused.clone() };
         let fresh = PrintJob { paused_since: Some(now().timestamp() as f64 - 40.0), ..paused.clone() };
 
-        assert_eq!(job_texts(&paused, None, None, None, now()).paused_since, "since 11:48 · 12 min");
+        assert_eq!(job_texts(&paused, None, None, None, now()).paused_since, "since 11:48 · 12 m");
         assert_eq!(job_texts(&fresh, None, None, None, now()).paused_since, "since 11:59");
         assert_eq!(job_texts(&unseen, None, None, None, now()).paused_since, "");
     }
@@ -935,7 +935,7 @@ mod tests {
                 material: "PLA".into(),
                 weight: "~30 g".into(),
                 nozzle: "0.4".into(),
-                time: "~1 h 00 min".into(),
+                time: "~1 h 00 m".into(),
                 extruder_temperature: "215°".into(),
                 bed_temperature: "60°".into(),
                 chamber_temperature: "45°".into(),
@@ -950,10 +950,7 @@ mod tests {
 
         let facts = facts_of(Some(&file_metadata()), Some(&last_print));
 
-        assert_eq!(
-            (facts.material.as_str(), facts.weight.as_str(), facts.time.as_str()),
-            ("PLA", "27 g", "55 min 00 s")
-        );
+        assert_eq!((facts.material.as_str(), facts.weight.as_str(), facts.time.as_str()), ("PLA", "27 g", "55 m 00 s"));
     }
 
     #[test]
@@ -1115,7 +1112,7 @@ mod tests {
         };
 
         let texts = pause_timer_texts(&timers, now);
-        assert_eq!((texts.heater_off.as_str(), texts.idle_timeout.as_str()), ("45 s", "19 h 25 min"));
+        assert_eq!((texts.heater_off.as_str(), texts.idle_timeout.as_str()), ("45 s", "19 h 25 m"));
         assert_eq!(pause_timer_texts(&timers, now + Duration::from_secs(50)).heater_off, "");
         assert_eq!(pause_timer_texts(&PauseTimers::default(), now), PauseTimerTexts::default());
     }

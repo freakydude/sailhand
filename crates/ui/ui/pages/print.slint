@@ -169,8 +169,9 @@ component ProgressCard inherits Rectangle {
                 font-size: root.complete ? Theme.font-large : Theme.font-huge;
                 font-weight: 700;
                 vertical-alignment: center;
+                // Fills the gap itself: a filler would cost a second spacing, which `100 %` beside `23 h 59 m` needs.
+                horizontal-stretch: 1;
             }
-            Rectangle { horizontal-stretch: 1; }
             // How the job ended, in a word beside its icon, unless the status bar says it (it does until Klipper restarts).
             if root.finished && root.state != Printer.print-state: Text {
                 overflow: elide;
@@ -204,7 +205,7 @@ component ProgressCard inherits Rectangle {
         }
         HorizontalLayout {
             spacing: Theme.spacing;
-            // Icons instead of words: the row has to hold durations like `12 h 34 min`, a filament pair and an ETA with date.
+            // Icons instead of words: the row has to hold durations like `12 h 34 m`, a filament pair and an ETA with date.
             // The total time of an ended job stands here unless it leads the card.
             ProgressDetail { icon: Icons.print-duration; value: Printer.elapsed; }
             Rectangle { horizontal-stretch: 1; }

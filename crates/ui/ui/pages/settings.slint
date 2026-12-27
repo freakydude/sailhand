@@ -24,7 +24,7 @@ component MinutesRow inherits VerticalLayout {
         spacing: Theme.spacing;
         for minutes in root.choices: IconButton {
             min-height: Theme.row-height-small;
-            text: minutes == 0 ? @tr("Never") : @tr("{} min", minutes);
+            text: minutes == 0 ? @tr("Never") : @tr("{} m", minutes);
             checked: root.current == minutes;
             clicked => { root.chosen(minutes); }
         }
