@@ -312,6 +312,7 @@ impl Presenter {
             size,
             prepared: cache.prepared.path().map(str::to_owned),
             tool_colours: tool_colours(metadata, status, lanes, &snapshot.sources.klipper),
+            bed: status.motion.bed(),
         }
     }
 

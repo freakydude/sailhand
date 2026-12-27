@@ -5,6 +5,7 @@
 use super::*;
 use crate::color::parse_hex;
 use crate::sources::gcode_file::{Dialect, GcodeReader, Line, LineKind, ReadOptions};
+use crate::sources::klipper::BedPoint;
 use std::fs::{self, File as DiskFile};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
@@ -47,6 +48,7 @@ impl RealFile {
             size,
             prepared: prepared.then(|| self.facts.filename.clone()),
             tool_colours: self.tool_colours.clone(),
+            bed: Some(Bed { min: BedPoint { x: 0.0, y: 0.0 }, max: BedPoint { x: 300.0, y: 300.0 } }),
         }
     }
 
@@ -88,10 +90,12 @@ struct Drawn {
     /// Without loading the blocks.
     work: Duration,
     longest_step: Duration,
+    /// Of the step that made the last picture.
+    picture_step: Duration,
 }
 
 fn run(work: &mut PictureWork, file: &RealFile) -> Drawn {
-    let (mut total, mut longest, mut newest) = (Duration::ZERO, Duration::ZERO, None);
+    let (mut total, mut longest, mut picture_step, mut newest) = (Duration::ZERO, Duration::ZERO, Duration::ZERO, None);
     loop {
         let started = Instant::now();
         let step = work.step();
@@ -106,10 +110,13 @@ fn run(work: &mut PictureWork, file: &RealFile) -> Drawn {
                 let data = read_at(&file.path, wanted.offset, wanted.length as usize);
                 work.block(&wanted, Some(data));
             }
-            Step::Show(picture) => newest = picture,
+            Step::Show(picture) => {
+                newest = picture;
+                picture_step = took;
+            }
         }
     }
-    Drawn { picture: newest.expect("a picture"), work: total, longest_step: longest }
+    Drawn { picture: newest.expect("a picture"), work: total, longest_step: longest, picture_step }
 }
 
 /// On black ground, as the page shows it.
@@ -170,6 +177,20 @@ fn the_first_layer_of_a_real_file_with_a_brim() {
     }
 }
 
+/// The hardest case for the plate.
+#[test]
+#[ignore = "needs real files"]
+fn black_filament_of_real_files() {
+    for name in ["benchy", "deer"] {
+        let file = RealFile { tool_colours: vec![ToolColour::Sliced([0, 0, 0, 0xFF])], ..RealFile::open(name) };
+        for (part, share) in [("start", 0.0), ("live", 0.6)] {
+            let drawn = live(&file, file.moment_at(share), JOB);
+            save(&format!("{name}-black-{part}"), &drawn.picture.image);
+            println!("picture {:.2} ms", drawn.picture_step.as_secs_f32() * 1000.0);
+        }
+    }
+}
+
 #[test]
 #[ignore = "needs real files"]
 fn an_excluded_object_of_a_real_file() {
@@ -201,9 +222,13 @@ fn time_and_memory_of_real_files() {
         for name in ["benchy", "eleven", "big", "vegeta"] {
             let file = RealFile::open(name);
             let drawn = whole(&file, size);
-            let [work, step] = [drawn.work, drawn.longest_step].map(|time| time.as_secs_f32() * 1000.0);
+            let [work, step, picture] =
+                [drawn.work, drawn.longest_step, drawn.picture_step].map(|time| time.as_secs_f32() * 1000.0);
             let peak = memory("VmHWM") - before;
-            println!("{name} {}: {work:.0} ms, longest step {step:.2} ms, peak so far +{peak:.1} MB", size.width);
+            println!(
+                "{name} {}: {work:.0} ms, longest step {step:.2} ms, picture {picture:.2} ms, peak so far +{peak:.1} MB",
+                size.width
+            );
         }
     }
 }

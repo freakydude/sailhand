@@ -1,10 +1,16 @@
 //! From the canvas to the finished picture: only here the ink of a pixel becomes a colour.
 
 use super::filaments::Filaments;
+use super::plate::{PLATE_COLOR, Plate, mixed};
 use super::{Canvas, Ink, OVERSAMPLING, PictureImage, Shade};
 
 /// Share of the full colour for what is still to be printed.
 const PLANNED_TONE: f32 = 0.24;
+/// The same on the plate, the rest is the colour of the plate.
+const PLANNED_SHARE: f32 = 0.3;
+/// Edge of a part that would get lost on the plate.
+const EDGE_COLOR: [f32; 3] = [190.0, 196.0, 204.0];
+const EDGE_SHARE: f32 = 0.7;
 /// The lower part of the picture in which a stack that runs out fades.
 const FADE_SHARE: f32 = 0.2;
 
@@ -26,25 +32,43 @@ pub(super) struct Accents {
     pub fades_out: bool,
     /// The nozzle, in canvas pixels.
     pub nozzle: Option<[f32; 2]>,
+    /// The bed under the print.
+    pub plate: Option<Plate>,
 }
 
-/// The canvas at half its size, clear where nothing is drawn.
+/// The canvas at half its size, on the plate; clear where neither is.
 pub(super) fn develop(canvas: &Canvas, filaments: &Filaments, accents: Accents) -> PictureImage {
     let [width, height] = [canvas.size().width, canvas.size().height].map(|side| side / OVERSAMPLING);
     let colors: Vec<[[f32; 3]; 2]> = filaments.shown().map(|pair| pair.map(|color| color.map(f32::from))).collect();
+    // Only on the plate parts get lost; on clear ground the colours are far enough from black.
+    let needs_edge: Vec<bool> = match accents.plate {
+        Some(_) => filaments.lost_on(PLATE_COLOR).collect(),
+        None => vec![false; colors.len()],
+    };
     let mut pixels = Vec::with_capacity(width as usize * height as usize * CHANNELS);
     let mut points = vec![Point::default(); width as usize];
     for y in 0..height {
         points.fill(Point::default());
         for row in 0..OVERSAMPLING {
-            let inks = canvas.row(y * OVERSAMPLING + row);
+            let row = y * OVERSAMPLING + row;
+            let inks = canvas.row(row);
             for (x, ink) in inks.enumerate().filter_map(|(x, ink)| Some((x, ink?))) {
-                let tone = tone(&ink, accents.current_layer);
-                points[x / OVERSAMPLING as usize].add(colors[usize::from(ink.filament)][usize::from(ink.dim)], tone);
+                let filament = usize::from(ink.filament);
+                let mut color = seen(&ink, colors[filament][usize::from(ink.dim)], &accents);
+                if needs_edge[filament] && ink.shade != Shade::Planned && canvas.is_edge(x, row as usize) {
+                    color = mixed(color, EDGE_COLOR, EDGE_SHARE);
+                }
+                points[x / OVERSAMPLING as usize].add(color);
             }
         }
         let opacity = if accents.fades_out { opacity_at(y, height) } else { 1.0 };
-        pixels.extend(points.iter().flat_map(|point| point.rgba(opacity)));
+        pixels.extend(points.iter().enumerate().flat_map(|(x, point)| {
+            let pixel = point.rgba(opacity);
+            match accents.plate.filter(|_| pixel[3] < u8::MAX) {
+                Some(plate) => on_plate(&plate, [x as u32, y], pixel),
+                None => pixel,
+            }
+        }));
     }
     let mut image = PictureImage { width, height, pixels };
     if let Some(nozzle) = accents.nozzle {
@@ -55,12 +79,29 @@ pub(super) fn develop(canvas: &Canvas, filaments: &Filaments, accents: Accents) 
     image
 }
 
-fn tone(ink: &Ink, current_layer: Option<u16>) -> f32 {
-    match ink.shade {
+/// The colour of the filament as this ink shows it.
+fn seen(ink: &Ink, filament: [f32; 3], accents: &Accents) -> [f32; 3] {
+    let light = match ink.shade {
+        Shade::Planned if accents.plate.is_some() => {
+            return mixed(PLATE_COLOR.map(f32::from), filament, PLANNED_SHARE);
+        }
         Shade::Planned => PLANNED_TONE,
-        Shade::Lit(_) if current_layer == Some(ink.layer) => 1.0,
+        Shade::Lit(_) if accents.current_layer == Some(ink.layer) => 1.0,
         Shade::Lit(light) => light,
+    };
+    filament.map(|channel| channel * light)
+}
+
+/// `print` over the plate at this pixel of the picture.
+fn on_plate(plate: &Plate, [x, y]: [u32; 2], print: [u8; CHANNELS]) -> [u8; CHANNELS] {
+    let (color, cover) = plate.at([x, y].map(|side| (side as f32 + 0.5) * OVERSAMPLING as f32));
+    let [red, green, blue] = color.map(to_channel);
+    let mut pixel = [red, green, blue, to_channel(cover * 255.0)];
+    let [above @ .., alpha] = print;
+    if alpha > 0 {
+        lay_over(&mut pixel, above.map(f32::from), f32::from(alpha) / 255.0);
     }
+    pixel
 }
 
 fn opacity_at(y: u32, height: u32) -> f32 {
@@ -76,9 +117,9 @@ struct Point {
 }
 
 impl Point {
-    fn add(&mut self, color: [f32; 3], tone: f32) {
+    fn add(&mut self, color: [f32; 3]) {
         for (sum, channel) in self.sum.iter_mut().zip(color) {
-            *sum += channel * tone;
+            *sum += channel;
         }
         self.covered += 1.0;
     }
@@ -126,9 +167,10 @@ fn lay_over(pixel: &mut [u8], color: [f32; 3], cover: f32) {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Palette, PixelSize, ToolColour};
+    use super::super::{FlatArea, Framing, Palette, PixelSize, ToolColour, View, flat};
     use super::*;
     use crate::color::Rgba;
+    use crate::sources::klipper::{Bed, BedPoint};
 
     const SIZE: PixelSize = PixelSize { width: 40, height: 40 };
     const ORANGE: Rgba = [0xF7, 0x67, 0x07, 0xFF];
@@ -164,6 +206,61 @@ mod tests {
         let finished = Accents { current_layer: Some(8), ..Accents::default() };
         assert_eq!(middle(Shade::Lit(0.6), finished), times(full, 0.6));
         assert_eq!(middle(Shade::Lit(0.6), Accents::default()), times(full, 0.6));
+    }
+
+    const BLACK: Rgba = [0, 0, 0, 0xFF];
+
+    /// The middle of the picture lies in the middle of a square bed with this side in mm, away from grid lines.
+    fn on_bed(side: f64) -> Accents {
+        let area = FlatArea::around([[1.0, 1.0], [4.0, 4.0]].map(flat)).unwrap();
+        let view = View::fit(area, 1.0, Framing::Fixed, SIZE);
+        let point = |offset: f64| BedPoint { x: 2.5 + offset, y: 2.5 + offset };
+        let bed = Bed { min: point(-side / 2.0), max: point(side / 2.0) };
+        Accents { plate: Some(Plate::new(bed, view, 0)), ..Accents::default() }
+    }
+
+    /// A canvas with one line across the middle, 20 canvas pixels high.
+    fn with_line(shade: Shade) -> Canvas {
+        let mut canvas = Canvas::new(SIZE);
+        canvas.line([-50.0, 40.0], [130.0, 40.0], 10.0, 1.0, Ink { layer: 7, filament: 0, dim: false, shade });
+        canvas
+    }
+
+    #[test]
+    fn the_ground_is_the_plate_and_beside_the_bed_clear() {
+        let empty = Canvas::new(SIZE);
+        let [red, green, blue] = PLATE_COLOR;
+        let small = develop(&empty, &filaments(), on_bed(1.5));
+        assert_eq!(pixel(&small, 20, 20), [red, green, blue, 255]);
+        assert_eq!(pixel(&small, 0, 0), [0; 4]);
+        let large = develop(&empty, &filaments(), on_bed(300.0));
+        assert!(large.pixels.chunks(4).all(|pixel| pixel[3] == 255));
+    }
+
+    #[test]
+    fn only_a_filament_like_the_plate_gets_an_edge() {
+        let columns = |color: Rgba, accents| {
+            let filaments = Filaments::new(&[ToolColour::Loaded(color)]);
+            let image = develop(&with_line(Shade::Lit(0.6)), &filaments, accents);
+            [15, 20].map(|y| pixel(&image, 20, y))
+        };
+        let [edge, inside] = columns(BLACK, on_bed(300.0));
+        assert_eq!(inside, times(Palette::new(&[BLACK]).full(0), 0.6));
+        assert!(edge[0] > 2 * inside[0], "{edge:?} beside {inside:?}");
+
+        let [edge, inside] = columns(ORANGE, on_bed(300.0));
+        assert_eq!(edge, inside);
+        let [edge, inside] = columns(BLACK, Accents::default());
+        assert_eq!(edge, inside, "on black the lifted colour is enough");
+    }
+
+    #[test]
+    fn planned_lines_are_pale_on_the_plate_without_an_edge() {
+        let filaments = Filaments::new(&[ToolColour::Loaded(BLACK)]);
+        let image = develop(&with_line(Shade::Planned), &filaments, on_bed(300.0));
+        let full = Palette::new(&[BLACK]).full(0).map(f32::from);
+        let [red, green, blue] = mixed(PLATE_COLOR.map(f32::from), full, 0.3).map(|channel| channel.round() as u8);
+        assert_eq!([15, 20].map(|y| pixel(&image, 20, y)), [[red, green, blue, 255]; 2]);
     }
 
     #[test]

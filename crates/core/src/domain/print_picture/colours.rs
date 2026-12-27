@@ -1,7 +1,8 @@
-//! The filament colours as the picture shows them on its black ground: dark ones lifted, similar ones moved apart. Only
-//! the lightness moves, in OKLab (Björn Ottosson, <https://bottosson.github.io/posts/oklab/>), where equal steps look
+//! The filament colours as the picture shows them: dark ones lifted from the ground, similar ones moved apart. Only the
+//! lightness moves, in OKLab (Björn Ottosson, <https://bottosson.github.io/posts/oklab/>), where equal steps look
 //! equally large.
 
+use super::view::MIDDLE_LIGHT;
 use crate::color::{Rgba, rgb};
 use std::collections::HashMap;
 use std::ops::RangeInclusive;
@@ -21,6 +22,9 @@ const MOST_ROUNDS: usize = 300;
 const SMALLEST_GAP: f32 = 0.0005;
 /// Steps in which [`Palette::add`] looks for a free lightness.
 const LIGHTNESS_STEPS: u16 = 100;
+
+/// Walls closer than this to the ground hardly stand out from it.
+const GROUND_DISTANCE: f32 = 0.13;
 
 const DIM_SHARE: f32 = 0.6;
 /// Below the darkest part, so that black support differs from a black part.
@@ -90,6 +94,12 @@ impl Palette {
     /// The darker colour of support, skirt and brim.
     pub fn dim(&self, index: u8) -> [u8; 3] {
         self.entries.get(usize::from(index)).map_or(rgb(UNKNOWN_FILAMENT), |entry| entry.dim)
+    }
+
+    /// Whether the walls of a part in this colour are so close to the ground that its outline gets lost.
+    pub fn is_lost_on(&self, ground: [u8; 3], index: u8) -> bool {
+        let wall = self.full(index).map(|channel| (f32::from(channel) * MIDDLE_LIGHT).round() as u8);
+        Lab::from_rgb(wall).distance(Lab::from_rgb(ground)) < GROUND_DISTANCE
     }
 
     /// `filament` with the nearest lightness that has the distance to all entries, else the one farthest from them.
@@ -228,6 +238,7 @@ fn from_linear(light: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    use super::super::plate::PLATE_COLOR;
     use super::*;
 
     /// Rounding to whole channel values moves a colour by up to this much.
@@ -368,6 +379,17 @@ mod tests {
         assert!((lightness(palette.dim(0)) - 0.32).abs() < ROUNDING);
         assert!((lightness(palette.dim(1)) - 0.95 * 0.6).abs() < ROUNDING);
         assert_ne!(palette.dim(0), palette.full(0));
+    }
+
+    #[test]
+    fn dark_and_grey_filaments_are_lost_on_the_plate_and_colourful_ones_are_not() {
+        let is_lost = |hex| Palette::new(&[opaque(hex)]).is_lost_on(PLATE_COLOR, 0);
+        for hex in [0x000000, 0x262A30, 0x5C6570, 0x636363, 0x0A1A3A] {
+            assert!(is_lost(hex), "{hex:06X}");
+        }
+        for hex in [0xF76707, 0xED1E24, 0x2EBDEF, 0xFFEB31, 0xB4B4B4, 0xFFFFFF] {
+            assert!(!is_lost(hex), "{hex:06X}");
+        }
     }
 
     #[test]

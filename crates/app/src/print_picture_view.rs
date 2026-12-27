@@ -84,7 +84,7 @@ mod tests {
 
     fn order(prepared: &str) -> Option<PictureOrder> {
         let size = PixelSize { width: 272, height: 277 };
-        Some(PictureOrder { size, prepared: Some(prepared.into()), tool_colours: Vec::new() })
+        Some(PictureOrder { size, prepared: Some(prepared.into()), tool_colours: Vec::new(), bed: None })
     }
 
     #[test]

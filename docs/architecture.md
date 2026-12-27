@@ -107,14 +107,14 @@ file is read and drawn in one worker thread of its own, so that neither the UI t
 it. The core knows no Slint and returns plain RGBA.
 
 - `sources/gcode_file/` turns the file into lines per layer.
-- `domain/print_picture/` has the view, the colours, the rasteriser, the progress within a layer and `work.rs`, a state
-  machine without network or clock that decides what to load and draw next.
+- `domain/print_picture/` has the view, the colours, the rasteriser, the bed under the print (`plate.rs`), the progress
+  within a layer and `work.rs`, a state machine without network or clock that decides what to load and draw next.
 - `service/print_picture/` connects it to the session: the file arrives in blocks of 1 MB (`Range` requests, shared
   download step in `service/downloads.rs`) and is not stored; the finished pictures reach the UI through a `watch`
   channel. On Linux and Android the thread runs under `SCHED_IDLE`, and during a print it rests three times as long as
   it works.
-- `app/src/print_picture_view.rs` orders the size and the filament colours and picks the picture of the file on the
-  page; `ui/components/print-picture.slint` is its place.
+- `app/src/print_picture_view.rs` orders the size, the filament colours and the bed and picks the picture of the file on
+  the page; `ui/components/print-picture.slint` is its place.
 
 Without the setting there is no thread and no request.
 

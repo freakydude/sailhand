@@ -76,7 +76,7 @@ impl PictureFeed {
         self.moment = None;
         self.access = None;
         if let Some(order) = &mut self.order {
-            *order = PictureOrder { size: order.size, prepared: None, tool_colours: Vec::new() };
+            *order = PictureOrder { size: order.size, prepared: None, tool_colours: Vec::new(), bed: None };
             self.open_studio();
         }
     }
@@ -162,6 +162,7 @@ mod tests {
             size: PixelSize { width: 100, height: 100 },
             prepared: Some("a.gcode".into()),
             tool_colours: Vec::new(),
+            bed: None,
         }
     }
 

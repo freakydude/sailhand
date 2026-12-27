@@ -138,7 +138,7 @@ fn finished(session: &mut Session) -> Result<(), String> {
     session.capture("picture-finished")
 }
 
-/// Black on the black ground: the picture lightens it to a dark grey.
+/// Black on the dark grey bed: the picture lightens it and gives it a light edge.
 fn dark_filament(session: &mut Session) -> Result<(), String> {
     use_spool(session, BLACK_SPOOL)?;
     paused_print(session, "benchy.gcode")?;

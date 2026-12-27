@@ -21,6 +21,8 @@ const SMALLEST_RADIUS: f32 = 0.6;
 
 const AMBIENT_LIGHT: f32 = 0.46;
 const DIRECT_LIGHT: f32 = 0.32;
+/// Light of a wall between the darkest and the brightest.
+pub(super) const MIDDLE_LIGHT: f32 = AMBIENT_LIGHT + DIRECT_LIGHT / 2.0;
 /// Towards the light, from the left and the front, in the axes of [`flat`].
 const TO_LIGHT: [f32; 2] = [-0.75, 0.65];
 
@@ -102,6 +104,19 @@ impl View {
     pub fn place(&self, point: [f32; 2], z: f32) -> [f32; 2] {
         let [x, y] = flat(point);
         [self.origin[0] + x * self.scale, self.origin[1] + (y - z * rise_per_mm()) * self.scale]
+    }
+
+    /// The point of the bed (mm) that [`Self::place`] puts there at height 0.
+    pub fn bed_point(&self, place: [f32; 2]) -> [f32; 2] {
+        let [across, down] = [0, 1].map(|axis| (place[axis] - self.origin[axis]) / self.scale);
+        let (sin, cos) = TURN_DEGREES.to_radians().sin_cos();
+        let down = down / LOOK_DEGREES.to_radians().sin();
+        [cos * across + sin * down, sin * across - cos * down]
+    }
+
+    /// Pixels of the finished picture per mm.
+    pub fn picture_scale(&self) -> f32 {
+        self.scale / OVERSAMPLING as f32
     }
 
     /// Whole canvas rows everything has moved down while the layer at the height `z_now` is the current one; for
@@ -308,6 +323,14 @@ mod tests {
         for framing in [Framing::Travelling, Framing::Fixed] {
             let view = View::fit(point, 0.0, framing, SIZE);
             assert!(view.place([1.0, 2.0], 0.0).iter().all(|v| v.is_finite()));
+        }
+    }
+
+    #[test]
+    fn a_place_leads_back_to_its_point_on_the_bed() {
+        let view = View::fit(square([40.0, 70.0], 60.0), 20.0, Framing::Travelling, SIZE);
+        for point in [[0.0, 0.0], [40.0, 130.0], [-12.0, 300.0]] {
+            assert_close(view.bed_point(view.place(point, 0.0)), point);
         }
     }
 

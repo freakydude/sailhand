@@ -109,6 +109,7 @@ fn order(prepared: Option<&str>) -> Option<PictureOrder> {
         size: PixelSize { width: 217, height: 217 },
         prepared: prepared.map(str::to_owned),
         tool_colours: Vec::new(),
+        bed: None,
     })
 }
 

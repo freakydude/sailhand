@@ -22,9 +22,10 @@ heaters, sensors, fans, LEDs, LED effects and filament sensors.
 
 - Thumbnail, progress and remaining time; below them elapsed time, filament (in grams where known) and ETA.
 - Layer with current and object height, speed and flow.
-- **Live print picture**, drawn from the G-code in the filament colours: the whole part for a prepared file, during the
-  print the finished layers with the current one and the nozzle, afterwards what was printed. Until it is ready, or if
-  it cannot be made, the slicer's thumbnail shows. On by default,
+- **Live print picture**, drawn from the G-code in the filament colours on the bed with a grid: the whole part for a
+  prepared file, during the print the finished layers with the current one and the nozzle, afterwards what was printed.
+  Dark and grey filaments get a light edge, so they stand out from the bed. Until the picture is ready, or if it cannot
+  be made, the slicer's thumbnail shows. On by default,
   [switched off](configuration.md#sailhand) under Settings → Display.
 - Start, pause, resume and cancel; [pause at a layer](printer-setup.md#pause-at-a-layer); exclude objects, on a map
   of the bed when the slicer defines their outlines.

@@ -9,7 +9,7 @@ use super::whole::{Whole, WholePass};
 use super::{
     BlockWanted, FileFacts, Outcome, PictureImage, PictureOrder, PixelSize, PrintMoment, PrintPicture, ToolColour,
 };
-use crate::sources::klipper::PrintState;
+use crate::sources::klipper::{Bed, PrintState};
 
 /// What [`PictureWork::step`] asks for or did.
 #[derive(Debug, Clone, PartialEq)]
@@ -231,7 +231,7 @@ impl PictureWork {
             self.forget_drawings();
             return if self.shown.is_some() { self.show_none() } else { Step::Idle };
         };
-        let size = order.size;
+        let (size, bed) = (order.size, order.bed);
         if size.is_empty() {
             return Step::Idle;
         }
@@ -255,8 +255,8 @@ impl PictureWork {
             Answer::Known(facts) => facts.clone(),
         };
         match subject {
-            Subject::Print => self.step_live(facts, size),
-            _ => self.step_whole(facts, size, subject),
+            Subject::Print => self.step_live(facts, size, bed),
+            _ => self.step_whole(facts, size, bed, subject),
         }
     }
 
@@ -283,7 +283,7 @@ impl PictureWork {
         }
     }
 
-    fn step_live(&mut self, facts: FileFacts, size: PixelSize) -> Step {
+    fn step_live(&mut self, facts: FileFacts, size: PixelSize, bed: Option<Bed>) -> Step {
         self.whole.take_if(|whole| whole.size != size);
         let (Some(run), Some(file)) = (&mut self.run, &mut self.file) else { return Step::Idle };
         let filename = facts.filename.clone();
@@ -293,6 +293,7 @@ impl PictureWork {
             _ => Box::new(LivePass::new(facts, size, file.extent.as_ref())),
         };
         let Pass::Live(pass) = self.pass.insert(Pass::Live(pass)) else { return Step::Idle };
+        pass.set_bed(bed);
         match pass.step(&run.moment, &mut run.course, &mut file.extent) {
             Outcome::Ready(image) => {
                 run.is_settled |= pass.has_printed();
@@ -302,7 +303,7 @@ impl PictureWork {
         }
     }
 
-    fn step_whole(&mut self, facts: FileFacts, size: PixelSize, subject: Subject) -> Step {
+    fn step_whole(&mut self, facts: FileFacts, size: PixelSize, bed: Option<Bed>, subject: Subject) -> Step {
         let bytes = facts.size;
         let Some(file) = &mut self.file else { return Step::Idle };
         let course = match &self.run {
@@ -312,6 +313,7 @@ impl PictureWork {
         self.whole.take_if(|whole| whole.size != size || !whole.follow(course));
         if let Some(whole) = &mut self.whole {
             self.pass = None;
+            whole.set_bed(bed);
             if !whole.is_new && self.shown.as_ref().is_some_and(|shown| shown.is_whole) {
                 return Step::Idle;
             }

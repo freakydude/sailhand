@@ -8,7 +8,7 @@ use crate::color::Rgba;
 use crate::domain::spools::lanes;
 use crate::sources::PrinterStatus;
 use crate::sources::gcode_file::{Dialect, GcodeReader, Line, MAX_LAYER_LINES, ReadOptions};
-use crate::sources::klipper::Setup;
+use crate::sources::klipper::{BedPoint, Setup};
 use crate::sources::moonraker_server::files::FileMetadata;
 use crate::sources::spoolman::{SpoolmanState, test_spool};
 use std::collections::HashMap;
@@ -131,7 +131,12 @@ fn ink_at(sheet: &Sheet, point: [f32; 2], z: f32) -> Option<Ink> {
 }
 
 fn order(prepared: Option<&str>) -> PictureOrder {
-    PictureOrder { size: SIZE, prepared: prepared.map(str::to_owned), tool_colours: vec![ToolColour::Loaded(RED)] }
+    PictureOrder {
+        size: SIZE,
+        prepared: prepared.map(str::to_owned),
+        tool_colours: vec![ToolColour::Loaded(RED)],
+        bed: None,
+    }
 }
 
 /// With a spool of these colours at each tool.
@@ -1040,6 +1045,32 @@ fn a_layer_left_out_still_moves_the_reader() {
     host.run();
     assert!(host.work.whole.as_ref().unwrap().sheet().drawn.len() < 1000);
     assert_eq!(host.whole_ink([15.0, 0.0], 320.0).unwrap().layer, 1600);
+}
+
+#[test]
+fn a_bed_that_becomes_known_needs_no_reading() {
+    let bed = Bed { min: BedPoint { x: -50.0, y: -50.0 }, max: BedPoint { x: 250.0, y: 250.0 } };
+    let text = tower(10);
+    for prepared in [Some("a"), None] {
+        let mut host = Host::with(&[("a", &text)]);
+        host.work.order(Some(order(prepared)));
+        if prepared.is_none() {
+            host.work.moment(printing("a", &text, 5, 1));
+        }
+        host.run();
+        let clear = |host: &Host| {
+            let image = &host.picture.as_ref().unwrap().image;
+            image.pixels.chunks(4).filter(|pixel| pixel[3] == 0).count()
+        };
+        let clear_before = clear(&host);
+
+        let with_bed = PictureOrder { bed: Some(bed), ..order(prepared) };
+        host.work.order(Some(with_bed.clone()));
+        assert_eq!(host.run(), [show("a")]);
+        assert!(clear(&host) < clear_before);
+        host.work.order(Some(with_bed));
+        assert_eq!(host.run(), []);
+    }
 }
 
 #[test]

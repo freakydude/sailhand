@@ -7,6 +7,7 @@ mod develop;
 mod filaments;
 mod frame;
 mod live;
+mod plate;
 mod progress;
 mod sheet;
 mod source;
@@ -24,7 +25,7 @@ pub use work::{PictureWork, Step};
 
 use crate::sources::PrinterStatus;
 use crate::sources::gcode_file::Dialect;
-use crate::sources::klipper::PrintState;
+use crate::sources::klipper::{Bed, PrintState};
 
 /// Size of a finished picture in pixels of the display.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,13 +48,15 @@ impl PixelSize {
 }
 
 /// What the print page wants to see.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PictureOrder {
     pub size: PixelSize,
     /// The file prepared for a print; the picture of a running print comes first.
     pub prepared: Option<String>,
     /// See [`tool_colours`].
     pub tool_colours: Vec<ToolColour>,
+    /// Drawn under the print; without it the ground stays clear.
+    pub bed: Option<Bed>,
 }
 
 /// The state of the print as Klipper reports it.
@@ -98,7 +101,7 @@ pub struct FileFacts {
     pub filament_diameter: f32,
 }
 
-/// RGBA, row by row; clear where nothing is printed.
+/// RGBA, row by row; clear where neither the print nor the bed is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PictureImage {
     pub width: u32,

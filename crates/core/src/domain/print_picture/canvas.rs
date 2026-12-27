@@ -49,6 +49,11 @@ const PLANNED: u8 = 0;
 const HEIGHT_STEPS_PER_MM: f32 = 100.0;
 const LIGHT_STEPS: f32 = 255.0;
 
+/// In canvas pixels. An edge is this wide ...
+const EDGE_WIDTH: usize = 2;
+/// ... and has at least this much empty ground beside it; smaller holes have no edge.
+const SMALLEST_GAP: usize = 10;
+
 impl Pixel {
     fn new(z: f32, ink: Ink) -> Self {
         Self {
@@ -149,6 +154,24 @@ impl Canvas {
     /// it is now, so a [`super::View::place`] lies [`super::View::shift`] rows further down. Panics below the last row.
     pub fn row(&self, y: u32) -> impl ExactSizeIterator<Item = Option<Ink>> + '_ {
         self.pixels[self.row_range(y as usize)].iter().map(|pixel| pixel.ink())
+    }
+
+    /// Whether a drawn pixel lies at the edge of what is drawn, seen along its row and its column. The border of the canvas
+    /// is no edge. `x` and `y` count as in [`Self::row`].
+    pub fn is_edge(&self, x: usize, y: usize) -> bool {
+        const DIRECTIONS: [[isize; 2]; 4] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+        DIRECTIONS.iter().any(|[right, down]| {
+            (EDGE_WIDTH..EDGE_WIDTH + SMALLEST_GAP).all(|steps| {
+                let steps = steps as isize;
+                let place = x.checked_add_signed(right * steps).zip(y.checked_add_signed(down * steps));
+                place.is_some_and(|(x, y)| self.is_empty_at(x, y))
+            })
+        })
+    }
+
+    /// False outside of the canvas.
+    fn is_empty_at(&self, x: usize, y: usize) -> bool {
+        x < self.width && y < self.height && self.pixels[self.row_range(y)][x].cover == Cover::Empty
     }
 
     fn row_mut(&mut self, y: usize) -> &mut [Pixel] {
@@ -418,6 +441,21 @@ mod tests {
         let layers: Vec<_> = rows(&canvas).iter().map(|row| row[15].map(|ink| ink.layer)).collect();
         assert_eq!((layers[16], layers[17]), (Some(2), Some(1)));
         assert_eq!(layers.iter().flatten().count(), 2);
+    }
+
+    #[test]
+    fn an_edge_needs_open_ground_beside_it() {
+        let mut canvas = Canvas::new(PixelSize { width: 40, height: 40 });
+        // Rows 30 to 39, and after a hole of four rows 44 to 49; columns up to the right border.
+        canvas.line([30.0, 35.0], [200.0, 35.0], 5.0, 1.0, ink(1));
+        canvas.line([30.0, 47.0], [200.0, 47.0], 3.0, 1.0, ink(1));
+        for scrolled in [0, 7] {
+            canvas.scroll_to(scrolled);
+            let edges: Vec<usize> =
+                (30..40).chain(44..50).filter(|y| canvas.is_edge(60, y + scrolled as usize)).collect();
+            assert_eq!(edges, [30, 31, 48, 49], "scrolled by {scrolled}");
+        }
+        assert!(!canvas.is_edge(79, 42), "the border of the canvas is no edge");
     }
 
     #[test]

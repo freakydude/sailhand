@@ -6,11 +6,13 @@ use super::frame::{Extent, Frame};
 use super::sheet::{Sheet, Stroke};
 use super::source::{HeldLayer, Reading, Source};
 use super::{Failure, FileFacts, Outcome, PictureImage, PixelSize};
+use crate::sources::klipper::Bed;
 
 /// The finished drawing, kept so that it can be shown again after the print.
 pub(super) struct Whole {
     pub size: PixelSize,
     course: Course,
+    bed: Option<Bed>,
     sheet: Sheet,
     pub layers: u32,
     /// It looks different from the picture handed out last.
@@ -27,6 +29,12 @@ impl Whole {
         fits
     }
 
+    /// As [`super::live::LivePass::set_bed`].
+    pub fn set_bed(&mut self, bed: Option<Bed>) {
+        self.is_new |= self.bed != bed;
+        self.bed = bed;
+    }
+
     #[cfg(test)]
     pub fn sheet(&self) -> &Sheet {
         &self.sheet
@@ -34,7 +42,8 @@ impl Whole {
 
     pub fn picture(&mut self) -> PictureImage {
         self.is_new = false;
-        develop(&self.sheet.canvas, &self.course.filaments, Accents::default())
+        let plate = self.bed.map(|bed| self.sheet.plate(bed));
+        develop(&self.sheet.canvas, &self.course.filaments, Accents { plate, ..Accents::default() })
     }
 }
 
@@ -152,6 +161,7 @@ impl WholePass {
             Some(sheet) => Outcome::Ready(Whole {
                 size: self.size,
                 course: self.course.clone(),
+                bed: None,
                 sheet,
                 layers: self.source.layers(),
                 is_new: true,

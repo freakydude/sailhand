@@ -137,6 +137,12 @@ impl Filaments {
         self.spans.iter().map(|span| [self.palette.full(span.shown), self.palette.dim(span.shown)])
     }
 
+    /// Per index as in [`Self::shown`]: whether the filament needs an edge on this ground, see
+    /// [`Palette::is_lost_on`].
+    pub fn lost_on(&self, ground: [u8; 3]) -> impl Iterator<Item = bool> + '_ {
+        self.spans.iter().map(move |span| self.palette.is_lost_on(ground, span.shown))
+    }
+
     /// Gives the spans from the start on the colours of `first`. All indices stay.
     fn recolour_start(&mut self) {
         let colors: Vec<Option<Rgba>> = self.first.iter().map(|tool| tool.color()).collect();

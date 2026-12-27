@@ -7,6 +7,7 @@ use super::progress::{self, Front};
 use super::sheet::{Sheet, Stroke};
 use super::source::{HeldLayer, Reading, Source};
 use super::{Failure, FileFacts, Outcome, PictureImage, PixelSize, PrintMoment};
+use crate::sources::klipper::Bed;
 
 struct CurrentLayer {
     layer: HeldLayer,
@@ -51,6 +52,7 @@ impl CurrentLayer {
 pub(super) struct LivePass {
     facts: FileFacts,
     pub size: PixelSize,
+    bed: Option<Bed>,
     source: Source,
     /// `None` until the outline is known.
     frame: Option<Frame>,
@@ -83,6 +85,7 @@ impl LivePass {
             source: Source::new(facts.clone()),
             facts,
             size,
+            bed: None,
             frame,
             sheet: None,
             current: None,
@@ -96,6 +99,12 @@ impl LivePass {
 
     pub fn source(&mut self) -> &mut Source {
         &mut self.source
+    }
+
+    /// The bed under the next picture; another one needs a new picture, but no new drawing.
+    pub fn set_bed(&mut self, bed: Option<Bed>) {
+        self.has_changed |= self.bed != bed;
+        self.bed = bed;
     }
 
     #[cfg(test)]
@@ -201,7 +210,7 @@ impl LivePass {
     fn start_over(&mut self, frame: Option<Frame>) {
         // Its memory first, before the new one takes the same.
         self.sheet = None;
-        *self = Self::with_frame(self.facts.clone(), self.size, frame);
+        *self = Self { bed: self.bed, ..Self::with_frame(self.facts.clone(), self.size, frame) };
     }
 
     fn advance(&mut self) {
@@ -268,7 +277,12 @@ impl LivePass {
         }
         self.has_changed = false;
         self.shown_nozzle = whole_pixels;
-        let accents = Accents { current_layer: Some(current.layer.mark()), fades_out: sheet.runs_out(), nozzle };
+        let accents = Accents {
+            current_layer: Some(current.layer.mark()),
+            fades_out: sheet.runs_out(),
+            nozzle,
+            plate: self.bed.map(|bed| sheet.plate(bed)),
+        };
         Outcome::Ready(develop(&sheet.canvas, &course.filaments, accents))
     }
 }

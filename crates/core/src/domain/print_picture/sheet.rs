@@ -2,9 +2,11 @@
 
 use super::course::Course;
 use super::frame::Frame;
+use super::plate::Plate;
 use super::source::{HeldLayer, Source};
 use super::{Canvas, Ink, PixelSize, Shade, View};
 use crate::sources::gcode_file::{Line, LineKind};
+use crate::sources::klipper::Bed;
 use std::ops::Range;
 
 /// In canvas rows. A layer this close to the last drawn one would only paint over it.
@@ -97,6 +99,11 @@ impl Sheet {
     /// Whether the stack fades out at the foot of the picture.
     pub fn runs_out(&self) -> bool {
         self.view.runs_out(self.height)
+    }
+
+    /// The bed as it lies under what is drawn.
+    pub fn plate(&self, bed: Bed) -> Plate {
+        Plate::new(bed, self.view, self.view.shift(self.height))
     }
 
     /// Where a point on the bed (mm) at the height `z` appears on the canvas as it is now.
