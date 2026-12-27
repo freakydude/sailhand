@@ -8,6 +8,7 @@ import { Actions, FanItem, HeaterItem, HeatTab, Navigation, Place, Printer, Sens
 import { Highlight } from "../components/jump.slint";
 import { TemperatureScale } from "../components/temperature-scale.slint";
 import { NumberEntryDialog } from "../components/entry-dialogs.slint";
+import { ActionBar, Arrange, BarSpace, MainArea, SplitPane } from "../components/layout.slint";
 import { ButtonKind, IconButton, IconLabel, ScrollList, SliderRow, StepSelector, TabBar, TabButton } from "../components/controls.slint";
 
 component HeaterRow inherits Rectangle {
@@ -164,16 +165,17 @@ component FanRow inherits SliderRow {
 component HeatersTab inherits Rectangle {
     callback edit-target(HeaterItem);
     property <length> row-step: Theme.row-height + Theme.spacing;
-    VerticalLayout {
+    // The actions in their order: the spool preset if there is one, the presets, Cool down.
+    property <int> first-preset: Printer.has-spool-preset ? 1 : 0;
+    property <int> cool-down-tile: root.first-preset + UiSettings.presets.length;
+
+    SplitPane {
         padding: Theme.padding;
-        spacing: Theme.spacing;
 
-        HorizontalLayout {
-            spacing: Theme.spacing;
-            vertical-stretch: 1;
-
+        MainArea {
+            row: Arrange.pane-row(0);
+            col: Arrange.pane-col(0);
             VerticalLayout {
-                horizontal-stretch: 1;
                 spacing: Theme.spacing;
                 // Scrolls when the heaters do not fit (a tool changer brings one nozzle per head).
                 list := ScrollList {
@@ -197,31 +199,42 @@ component HeatersTab inherits Rectangle {
                     changed => { UiSettings.steps-changed(); }
                 }
             }
+        }
 
-            VerticalLayout {
-                width: 120px;
-                // With the spool preset there are six buttons, which only fit above the step selector with narrow gaps.
-                spacing: Printer.has-spool-preset ? 4px : Theme.spacing;
-                // The spool in use, if Spoolman knows its temperatures: heats to them.
-                if Printer.has-spool-preset: IconButton {
-                    icon: Icons.filament-spool;
-                    text: Printer.spool-preset-material;
-                    value: Printer.spool-preset-temperatures;
-                    clicked => { Actions.apply-spool-preset(); }
-                }
-                for preset[index] in UiSettings.presets: IconButton {
-                    icon: Icons.thermal-preset;
-                    text: preset.name;
-                    value: round(preset.extruder) + "/" + round(preset.bed);
-                    clicked => { Actions.apply-preset(index); }
-                }
-                IconButton {
-                    icon: Icons.thermal-cooling;
-                    text: @tr("Cool down");
-                    kind: ButtonKind.accent;
-                    clicked => { Actions.cool-down(); }
-                }
-                Rectangle { vertical-stretch: 1; }
+        ActionBar {
+            row: Arrange.pane-row(1);
+            col: Arrange.pane-col(1);
+            size: 120px;
+            // With the spool preset there are six buttons, which only fit above the step selector with narrow gaps.
+            gap: Printer.has-spool-preset ? 4px : Theme.spacing;
+            // The spool in use, if Spoolman knows its temperatures: heats to them.
+            if Printer.has-spool-preset: IconButton {
+                row: Arrange.bar-row(0);
+                col: Arrange.bar-col(0);
+                icon: Icons.filament-spool;
+                text: Printer.spool-preset-material;
+                value: Printer.spool-preset-temperatures;
+                clicked => { Actions.apply-spool-preset(); }
+            }
+            for preset[index] in UiSettings.presets: IconButton {
+                row: Arrange.bar-row(root.first-preset + index);
+                col: Arrange.bar-col(root.first-preset + index);
+                icon: Icons.thermal-preset;
+                text: preset.name;
+                value: round(preset.extruder) + "/" + round(preset.bed);
+                clicked => { Actions.apply-preset(index); }
+            }
+            IconButton {
+                row: Arrange.bar-row(root.cool-down-tile);
+                col: Arrange.bar-col(root.cool-down-tile);
+                icon: Icons.thermal-cooling;
+                text: @tr("Cool down");
+                kind: ButtonKind.accent;
+                clicked => { Actions.cool-down(); }
+            }
+            BarSpace {
+                row: Arrange.bar-row(root.cool-down-tile + 1);
+                col: Arrange.bar-col(root.cool-down-tile + 1);
             }
         }
     }

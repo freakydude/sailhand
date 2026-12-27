@@ -6,6 +6,7 @@ import { AdapterItem, AdapterStatus, Confirm, ConfirmAction, HostInterfaceItem, 
 import { StateIcons } from "../state-icons.slint";
 import { Card, IconButton, ListRow, IconLabel, ScrollList, TextWithValue, ToggleRow } from "../components/controls.slint";
 import { TextEntryDialog } from "../components/entry-dialogs.slint";
+import { Arrange, MainArea, SideArea, SplitPane } from "../components/layout.slint";
 
 // One network: tap to connect; buttons to disconnect (active) or remove (saved).
 component WifiRow inherits ListRow {
@@ -437,18 +438,25 @@ export component NetworkSection inherits Rectangle {
     callback choose(WifiItem);
     callback hidden-network;
 
-    if Network.managed: HorizontalLayout {
-        spacing: Theme.spacing;
-        AdaptersCard {
-            width: root.adapters-width;
+    if Network.managed: SplitPane {
+        SideArea {
+            row: Arrange.pane-row(0);
+            col: Arrange.pane-col(0);
+            size: root.adapters-width;
+            AdaptersCard { }
         }
-        if Network.selected.interface != "" && Network.selected.wireless: WifiCard {
-            horizontal-stretch: 1;
-            choose(network) => { root.choose(network); }
-            hidden-network => { root.hidden-network(); }
+        if Network.selected.interface != "" && Network.selected.wireless: MainArea {
+            row: Arrange.pane-row(1);
+            col: Arrange.pane-col(1);
+            WifiCard {
+                choose(network) => { root.choose(network); }
+                hidden-network => { root.hidden-network(); }
+            }
         }
-        if Network.selected.interface != "" && !Network.selected.wireless: EthernetCard {
-            horizontal-stretch: 1;
+        if Network.selected.interface != "" && !Network.selected.wireless: MainArea {
+            row: Arrange.pane-row(1);
+            col: Arrange.pane-col(1);
+            EthernetCard { }
         }
     }
 

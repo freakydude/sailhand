@@ -5,6 +5,7 @@ import { Icons } from "../icons.slint";
 import { Actions, Confirm, ConfirmAction, Navigation, Printer } from "../state.slint";
 import { ButtonKind, IconButton, IconLabel, ScrollList } from "../components/controls.slint";
 import { Thumbnail } from "../components/thumbnail.slint";
+import { ActionBar, Arrange, MainArea, SplitPane } from "../components/layout.slint";
 import { FileEvent, Severity } from "../structs.slint";
 import { StateIcons } from "../state-icons.slint";
 
@@ -139,39 +140,44 @@ export component FileBrowser inherits Rectangle {
         }
     }
 
-    HorizontalLayout {
+    SplitPane {
         padding: Theme.padding;
-        spacing: Theme.spacing;
 
-        list := ScrollList {
-            horizontal-stretch: 1;
-            content-height: Printer.files.length * root.row-step;
-            for file[index] in Printer.files: FileRow {
-                y: index * root.row-step;
-                height: root.row-height;
-                width: list.row-width;
-                name: file.name;
-                date: file.date;
-                event: file.event;
-                material: file.material;
-                weight: file.weight;
-                nozzle: file.nozzle;
-                time: file.time;
-                extruder-temperature: file.extruder-temperature;
-                bed-temperature: file.bed-temperature;
-                chamber-temperature: file.chamber-temperature;
-                thumbnail: file.thumbnail;
-                has-thumbnail: file.has-thumbnail;
-                selected: file.marked;
-                prepared: file.path == Printer.prepared-path;
-                clicked => { Actions.toggle-file-mark(file.path); }
+        MainArea {
+            row: Arrange.pane-row(0);
+            col: Arrange.pane-col(0);
+            list := ScrollList {
+                content-height: Printer.files.length * root.row-step;
+                for file[index] in Printer.files: FileRow {
+                    y: index * root.row-step;
+                    height: root.row-height;
+                    width: list.row-width;
+                    name: file.name;
+                    date: file.date;
+                    event: file.event;
+                    material: file.material;
+                    weight: file.weight;
+                    nozzle: file.nozzle;
+                    time: file.time;
+                    extruder-temperature: file.extruder-temperature;
+                    bed-temperature: file.bed-temperature;
+                    chamber-temperature: file.chamber-temperature;
+                    thumbnail: file.thumbnail;
+                    has-thumbnail: file.has-thumbnail;
+                    selected: file.marked;
+                    prepared: file.path == Printer.prepared-path;
+                    clicked => { Actions.toggle-file-mark(file.path); }
+                }
             }
         }
 
-        VerticalLayout {
-            width: 96px;
-            spacing: Theme.spacing;
+        ActionBar {
+            row: Arrange.pane-row(1);
+            col: Arrange.pane-col(1);
+            size: 96px;
             IconButton {
+                row: Arrange.bar-row(0);
+                col: Arrange.bar-col(0);
                 icon: Icons.ui-close;
                 text: @tr("Close");
                 clicked => {
@@ -181,6 +187,8 @@ export component FileBrowser inherits Rectangle {
             }
             // One marked file can be prepared or deleted, several only deleted.
             IconButton {
+                row: Arrange.bar-row(1);
+                col: Arrange.bar-col(1);
                 icon: Icons.ui-delete;
                 text: Printer.marked-file-count > 1 ? @tr("Delete {}", Printer.marked-file-count) : @tr("Delete");
                 enabled: Printer.marked-file-count > 0;
@@ -190,6 +198,8 @@ export component FileBrowser inherits Rectangle {
             }
             // Preparing changes nothing at the printer, so it asks nothing; the print page then shows the file.
             IconButton {
+                row: Arrange.bar-row(2);
+                col: Arrange.bar-col(2);
                 icon: Icons.print-prepare;
                 text: @tr("Prepare");
                 kind: ButtonKind.accent;

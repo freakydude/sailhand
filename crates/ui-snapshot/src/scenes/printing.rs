@@ -187,8 +187,9 @@ pub(super) fn pause_at_next_layer(session: &mut Session) -> Result<(), String> {
         let (x, y) = LAYER_PAUSE_BUTTON;
         session.tap(x, y);
     } else {
-        let next = u32::try_from(session.window.global::<Printer>().get_current_layer() + 1).unwrap_or_default();
-        session.service.send(Command::PauseAtLayer { layer: next });
+        // Not `PauseAtLayer` with the shown layer + 1: the print may have reached that layer meanwhile, and the core
+        // refuses it. This is the macro the core picks for the next layer; it cannot miss a layer change.
+        session.service.send(Command::RunGcode { script: "SET_PAUSE_NEXT_LAYER ENABLE=1".into() });
     }
     session.wait_until("paused at the next layer", |snapshot| snapshot.status.job.state == PrintState::Paused)?;
     session.pump(Duration::from_secs(1));

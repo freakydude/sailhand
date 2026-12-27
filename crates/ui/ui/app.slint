@@ -6,7 +6,7 @@ import "../../../assets/fonts/NotoSans-Regular.ttf";
 import "../../../assets/fonts/NotoSans-Bold.ttf";
 import { Theme } from "theme.slint";
 import { Actions, Backlight, Confirm, ConfirmAction, Dialogs, MeshDialogs, MeshMeasureDialog, MmuDialogs, Navigation, Network, Page, Printer, PrinterChoice, SetupNav, SpoolPicker, UiSettings, UpdateDialog } from "state.slint";
-import { NavRail, StatusBar } from "components/chrome.slint";
+import { PageFrame } from "components/page-frame.slint";
 import { CalibrationDialog } from "components/calibration-dialog.slint";
 import { ConfirmDialog } from "components/confirm-dialog.slint";
 import { MacroPrompt } from "components/prompt-dialog.slint";
@@ -86,54 +86,44 @@ export component AppWindow inherits Window {
         if (!self.printer-ready && !self.page-works-offline) { Dialogs.dismiss(); }
     }
 
-    // The navigation runs over the full height, its first entry (Print, with the state's symbol) in the top left
-    // corner; the status bar starts beside it (Frank 2026-11-28).
-    HorizontalLayout {
+    PageFrame {
         // Standby draws nothing but the black cover below.
         visible: !Backlight.off;
         padding-left: root.safe-area-insets.left;
         padding-top: root.safe-area-insets.top;
         padding-right: root.safe-area-insets.right;
         padding-bottom: root.safe-area-insets.bottom;
-        NavRail { }
-        VerticalLayout {
-            horizontal-stretch: 1;
-            StatusBar { }
-            Rectangle {
-                vertical-stretch: 1;
-                // The window sizes the content area, not the page in it: an element with `x` and `y` does not pass
-                // its size constraints to its parent (since edition 1.19 an `if` page would).
-                Rectangle {
-                    x: 0;
-                    y: 0;
-                    if Navigation.page == Page.print: PrintPage { }
-                    if Navigation.page == Page.motion: MotionPage { }
-                    if Navigation.page == Page.routines: RoutinesPage { }
-                    if Navigation.page == Page.temperature: TemperaturePage { }
-                    if Navigation.page == Page.filament: FilamentPage { }
-                    if Navigation.page == Page.changer: ChangerPage { }
-                    if Navigation.page == Page.console: ConsolePage { }
-                    if Navigation.page == Page.system: SystemPage { }
-                    if Navigation.page == Page.updates: UpdatesPage { }
-                    // The network is a section of the settings; one page for both keeps the section list in place.
-                    if Navigation.page == Page.settings || Navigation.page == Page.network: SettingsPage { }
-                    if Navigation.page == Page.printers: PrintersPage { }
-                    if !Printer.ready && !root.page-works-offline: ConnectionPage { }
-                }
-                // Dialogs cover only the content area: the status bar and the navigation stay usable, and a tap
-                // there cancels the dialog (`Dialogs.dismiss`).
-                HistoryDialog { }
-                if SpoolPicker.open: SpoolDialog { }
-                if UpdateDialog.open: UpdateDetailsDialog { }
-                CalibrationDialog { }
-                BedMeshDialog { }
-                BedMeshProfilesDialog { }
-                MeshMeasureDialogView { }
-                ConfirmDialog { }
-                // The printer asking: above the other dialogs, and a tap on the status bar does not close it.
-                MacroPrompt { }
-            }
+        // The window sizes the content area, not the page in it: an element with `x` and `y` does not pass
+        // its size constraints to its parent (since edition 1.19 an `if` page would).
+        Rectangle {
+            x: 0;
+            y: 0;
+            if Navigation.page == Page.print: PrintPage { }
+            if Navigation.page == Page.motion: MotionPage { }
+            if Navigation.page == Page.routines: RoutinesPage { }
+            if Navigation.page == Page.temperature: TemperaturePage { }
+            if Navigation.page == Page.filament: FilamentPage { }
+            if Navigation.page == Page.changer: ChangerPage { }
+            if Navigation.page == Page.console: ConsolePage { }
+            if Navigation.page == Page.system: SystemPage { }
+            if Navigation.page == Page.updates: UpdatesPage { }
+            // The network is a section of the settings; one page for both keeps the section list in place.
+            if Navigation.page == Page.settings || Navigation.page == Page.network: SettingsPage { }
+            if Navigation.page == Page.printers: PrintersPage { }
+            if !Printer.ready && !root.page-works-offline: ConnectionPage { }
         }
+        // Dialogs cover only the content area: the status bar and the navigation stay usable, and a tap
+        // there cancels the dialog (`Dialogs.dismiss`).
+        HistoryDialog { }
+        if SpoolPicker.open: SpoolDialog { }
+        if UpdateDialog.open: UpdateDetailsDialog { }
+        CalibrationDialog { }
+        BedMeshDialog { }
+        BedMeshProfilesDialog { }
+        MeshMeasureDialogView { }
+        ConfirmDialog { }
+        // The printer asking: above the other dialogs, and a tap on the status bar does not close it.
+        MacroPrompt { }
     }
 
     if Navigation.light-open: LightPanel {

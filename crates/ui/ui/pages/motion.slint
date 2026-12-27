@@ -8,6 +8,7 @@ import { Actions, Confirm, ConfirmAction, MotionTab, Navigation, Printer, UiSett
 import { StateIcons } from "../state-icons.slint";
 import { ButtonKind, Card, IconButton, Note, StepSelector, TabBar, TabButton } from "../components/controls.slint";
 import { AxesPad, ModeSwitch, MoveEntryDialog } from "../components/axes-pad.slint";
+import { Arrange, MainArea, SideArea, SplitPane } from "../components/layout.slint";
 import { TuneBasicsTab, TuneExpertTab } from "tune.slint";
 
 // One row of the Position card, drawn as a field while tappable; a tap on a homed axis opens the number entry for it.
@@ -64,117 +65,124 @@ component AxesTab inherits Rectangle {
     callback edit-axis(int);
 
     // The step row sits under the jog cards only, so the right column with three touch buttons gets the full height.
-    HorizontalLayout {
+    SplitPane {
         padding: Theme.padding;
-        spacing: Theme.spacing;
 
-        VerticalLayout {
-            spacing: Theme.spacing;
-
-            if Navigation.axes-live: AxesPad { vertical-stretch: 1; }
-            if !Navigation.axes-live: HorizontalLayout {
+        MainArea {
+            row: Arrange.pane-row(0);
+            col: Arrange.pane-col(0);
+            VerticalLayout {
                 spacing: Theme.spacing;
-                vertical-stretch: 1;
 
-                Card {
-                    title: @tr("X / Y");
-                    icon: Icons.motion-position;
-                    horizontal-stretch: 2;
-                    GridLayout {
-                        spacing: Theme.spacing;
-                        vertical-stretch: 1;
-                        Row {
-                            Rectangle { }
-                            IconButton { icon: Icons.motion-y-plus; text: "Y+"; enabled: Printer.homed-y; clicked => { Actions.jog("y", root.step); } }
-                            Rectangle { }
+                if Navigation.axes-live: AxesPad { vertical-stretch: 1; }
+                if !Navigation.axes-live: HorizontalLayout {
+                    spacing: Theme.spacing;
+                    vertical-stretch: 1;
+
+                    Card {
+                        title: @tr("X / Y");
+                        icon: Icons.motion-position;
+                        horizontal-stretch: 2;
+                        GridLayout {
+                            spacing: Theme.spacing;
+                            vertical-stretch: 1;
+                            Row {
+                                Rectangle { }
+                                IconButton { icon: Icons.motion-y-plus; text: "Y+"; enabled: Printer.homed-y; clicked => { Actions.jog("y", root.step); } }
+                                Rectangle { }
+                            }
+                            Row {
+                                IconButton { icon: Icons.motion-x-minus; text: "X-"; enabled: Printer.homed-x; clicked => { Actions.jog("x", -root.step); } }
+                                IconButton { icon: Icons.motion-home-xy; text: @tr("Home XY"); enabled: !Printer.position-locked; done: Printer.homed-xy; done-icon: Icons.motion-home-done; clicked => { Actions.home(true, true, false); } }
+                                IconButton { icon: Icons.motion-x-plus; text: "X+"; enabled: Printer.homed-x; clicked => { Actions.jog("x", root.step); } }
+                            }
+                            Row {
+                                Rectangle { }
+                                IconButton { icon: Icons.motion-y-minus; text: "Y-"; enabled: Printer.homed-y; clicked => { Actions.jog("y", -root.step); } }
+                                Rectangle { }
+                            }
                         }
-                        Row {
-                            IconButton { icon: Icons.motion-x-minus; text: "X-"; enabled: Printer.homed-x; clicked => { Actions.jog("x", -root.step); } }
-                            IconButton { icon: Icons.motion-home-xy; text: @tr("Home XY"); enabled: !Printer.position-locked; done: Printer.homed-xy; done-icon: Icons.motion-home-done; clicked => { Actions.home(true, true, false); } }
-                            IconButton { icon: Icons.motion-x-plus; text: "X+"; enabled: Printer.homed-x; clicked => { Actions.jog("x", root.step); } }
-                        }
-                        Row {
-                            Rectangle { }
-                            IconButton { icon: Icons.motion-y-minus; text: "Y-"; enabled: Printer.homed-y; clicked => { Actions.jog("y", -root.step); } }
-                            Rectangle { }
+                    }
+
+                    Card {
+                        title: "Z";
+                        width: 120px;
+                        VerticalLayout {
+                            spacing: Theme.spacing;
+                            vertical-stretch: 1;
+                            IconButton { icon: Icons.motion-z-plus; text: "Z+"; enabled: Printer.homed-z; clicked => { Actions.jog("z", root.step); } }
+                            IconButton { icon: Icons.motion-home-z; text: @tr("Home Z"); enabled: !Printer.position-locked; done: Printer.homed-z; done-icon: Icons.motion-home-done; clicked => { Actions.home(false, false, true); } }
+                            IconButton { icon: Icons.motion-z-minus; text: "Z-"; enabled: Printer.homed-z; clicked => { Actions.jog("z", -root.step); } }
                         }
                     }
                 }
 
-                Card {
-                    title: "Z";
-                    width: 120px;
-                    VerticalLayout {
-                        spacing: Theme.spacing;
-                        vertical-stretch: 1;
-                        IconButton { icon: Icons.motion-z-plus; text: "Z+"; enabled: Printer.homed-z; clicked => { Actions.jog("z", root.step); } }
-                        IconButton { icon: Icons.motion-home-z; text: @tr("Home Z"); enabled: !Printer.position-locked; done: Printer.homed-z; done-icon: Icons.motion-home-done; clicked => { Actions.home(false, false, true); } }
-                        IconButton { icon: Icons.motion-z-minus; text: "Z-"; enabled: Printer.homed-z; clicked => { Actions.jog("z", -root.step); } }
+                // The mode switch at the left, the step (Buttons) or the speed limit (Live) next to it.
+                // Up to six steps fill the row; space-between leaves out the spacing a filler would cost.
+                HorizontalLayout {
+                    spacing: Theme.spacing;
+                    alignment: space-between;
+                    ModeSwitch { live <=> Navigation.axes-live; }
+                    if !Navigation.axes-live: StepSelector {
+                        label: @tr("Step");
+                        values: UiSettings.move-steps;
+                        unit: Units.millimetre-symbol;
+                        selected <=> UiSettings.move-step;
+                        changed => { UiSettings.steps-changed(); }
                     }
-                }
-            }
-
-            // The mode switch at the left, the step (Buttons) or the speed limit (Live) next to it.
-            // Up to six steps fill the row; space-between leaves out the spacing a filler would cost.
-            HorizontalLayout {
-                spacing: Theme.spacing;
-                alignment: space-between;
-                ModeSwitch { live <=> Navigation.axes-live; }
-                if !Navigation.axes-live: StepSelector {
-                    label: @tr("Step");
-                    values: UiSettings.move-steps;
-                    unit: Units.millimetre-symbol;
-                    selected <=> UiSettings.move-step;
-                    changed => { UiSettings.steps-changed(); }
-                }
-                if Navigation.axes-live: StepSelector {
-                    label: @tr("Max");
-                    values: UiSettings.drive-speeds;
-                    unit: Units.speed-symbol;
-                    selected <=> UiSettings.drive-speed;
-                    changed => { UiSettings.steps-changed(); }
+                    if Navigation.axes-live: StepSelector {
+                        label: @tr("Max");
+                        values: UiSettings.drive-speeds;
+                        unit: Units.speed-symbol;
+                        selected <=> UiSettings.drive-speed;
+                        changed => { UiSettings.steps-changed(); }
+                    }
                 }
             }
         }
 
-        VerticalLayout {
-            width: 150px;
-            spacing: Theme.spacing;
-            // Live mode shows the values at the pad edges instead.
-            if !Navigation.axes-live: Card {
-                title: @tr("Position");
-                AxisValue { axis: "X"; value: Printer.position-x; homed: Printer.homed-x; tapped => { root.edit-axis(0); } }
-                AxisValue { axis: "Y"; value: Printer.position-y; homed: Printer.homed-y; tapped => { root.edit-axis(1); } }
-                AxisValue { axis: "Z"; value: Printer.position-z; homed: Printer.homed-z; tapped => { root.edit-axis(2); } }
-            }
-            // The buttons share the rest of the height like those of the Z card, with or without levelling.
-            IconButton {
-                icon: Icons.motion-home;
-                text: @tr("Home all");
-                horizontal: true;
-                align-start: true;
-                enabled: !Printer.position-locked;
-                done: Printer.homed-xy && Printer.homed-z;
-                done-icon: Icons.motion-home-done;
-                clicked => { Actions.home(true, true, true); }
-            }
-            if Printer.can-quad-gantry-level || Printer.can-z-tilt: IconButton {
-                icon: Icons.calibration-gantry-level;
-                text: Printer.can-quad-gantry-level ? @tr("QGL") : @tr("Z tilt");
-                horizontal: true;
-                align-start: true;
-                enabled: !Printer.position-locked;
-                done: Printer.leveling-state == "applied";
-                done-icon: Icons.calibration-gantry-level-done;
-                clicked => { Actions.level(); }
-            }
-            IconButton {
-                icon: Icons.motion-steppers-off;
-                text: @tr("Motors off");
-                horizontal: true;
-                align-start: true;
-                enabled: !Printer.position-locked;
-                clicked => { Confirm.ask(@tr("Motors off"), @tr("The axes lose their reference and must be homed again."), ConfirmAction.disable-motors, "", false); }
+        SideArea {
+            row: Arrange.pane-row(1);
+            col: Arrange.pane-col(1);
+            size: 150px;
+            VerticalLayout {
+                spacing: Theme.spacing;
+                // Live mode shows the values at the pad edges instead.
+                if !Navigation.axes-live: Card {
+                    title: @tr("Position");
+                    AxisValue { axis: "X"; value: Printer.position-x; homed: Printer.homed-x; tapped => { root.edit-axis(0); } }
+                    AxisValue { axis: "Y"; value: Printer.position-y; homed: Printer.homed-y; tapped => { root.edit-axis(1); } }
+                    AxisValue { axis: "Z"; value: Printer.position-z; homed: Printer.homed-z; tapped => { root.edit-axis(2); } }
+                }
+                // The buttons share the rest of the height like those of the Z card, with or without levelling.
+                IconButton {
+                    icon: Icons.motion-home;
+                    text: @tr("Home all");
+                    horizontal: true;
+                    align-start: true;
+                    enabled: !Printer.position-locked;
+                    done: Printer.homed-xy && Printer.homed-z;
+                    done-icon: Icons.motion-home-done;
+                    clicked => { Actions.home(true, true, true); }
+                }
+                if Printer.can-quad-gantry-level || Printer.can-z-tilt: IconButton {
+                    icon: Icons.calibration-gantry-level;
+                    text: Printer.can-quad-gantry-level ? @tr("QGL") : @tr("Z tilt");
+                    horizontal: true;
+                    align-start: true;
+                    enabled: !Printer.position-locked;
+                    done: Printer.leveling-state == "applied";
+                    done-icon: Icons.calibration-gantry-level-done;
+                    clicked => { Actions.level(); }
+                }
+                IconButton {
+                    icon: Icons.motion-steppers-off;
+                    text: @tr("Motors off");
+                    horizontal: true;
+                    align-start: true;
+                    enabled: !Printer.position-locked;
+                    clicked => { Confirm.ask(@tr("Motors off"), @tr("The axes lose their reference and must be homed again."), ConfirmAction.disable-motors, "", false); }
+                }
             }
         }
     }

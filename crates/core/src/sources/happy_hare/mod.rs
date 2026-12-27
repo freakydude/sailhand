@@ -221,7 +221,7 @@ fn read_toolhead_sensor_at(settings: &Value, toolhead: &str) -> Option<f64> {
     let section = section(settings, "mmu_toolhead ", toolhead)?;
     let distance = |key: &str| section.get(key).and_then(Value::as_f64);
     let (gears, sensor) = (distance("toolhead_extruder_to_nozzle")?, distance("toolhead_sensor_to_nozzle")?);
-    (0.0 < sensor && sensor < gears).then(|| 1.0 - sensor / gears)
+    (0.0 < sensor && sensor < gears).then_some(1.0 - sensor / gears)
 }
 
 /// A progress in percent as 0 to 1; `None` while Happy Hare reports -1 or lacks the field.

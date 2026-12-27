@@ -9,6 +9,7 @@ import { ButtonKind, IconButton, IconLabel, ProgressBar, ValueTile, WrapText } f
 import { ExcludeObjectsDialog, LayerPauseDialog } from "../components/print-dialogs.slint";
 import { Highlight } from "../components/jump.slint";
 import { Thumbnail } from "../components/thumbnail.slint";
+import { ActionBar, Arrange, BarSpace, MainArea, SideArea, SplitPane } from "../components/layout.slint";
 import { SpoolStrip } from "../components/spool-strip.slint";
 import { MmuStrip } from "mmu.slint";
 import { FileBrowser } from "files.slint";
@@ -416,52 +417,70 @@ export component PrintPage inherits Rectangle {
     property <bool> idle: !root.prepared && !root.has-job;
     property <bool> finished: Printer.job-state == "complete" || Printer.job-state == "cancelled" || Printer.job-state == "error";
     property <length> side-width: 220px;
+    // The thumbnail of a prepared file stands in an area of its own before the job.
+    property <int> job-pane: root.prepared ? 1 : 0;
+    property <bool> has-objects: Printer.is-printing && Printer.print-objects.length > 0;
+    // While printing, Pause or Resume leads the actions, else Files and, with a job, the button that starts it.
+    property <int> space-tile: Printer.is-printing ? (root.has-objects ? 2 : 1) : (root.prepared || root.has-job ? 2 : 1);
 
-    HorizontalLayout {
+    SplitPane {
         padding: Theme.padding;
-        spacing: Theme.spacing;
 
-        if !root.prepared && root.has-job: JobView {
-            horizontal-stretch: 1;
-            finished: root.finished;
-            plan-layer-pause => { layer-pause-dialog.open(); }
-        }
-
-        if root.prepared: VerticalLayout {
-            width: root.side-width;
-            Thumbnail {
-                height: root.side-width;
-                source: Printer.prepared.thumbnail;
-                available: Printer.prepared.has-thumbnail;
+        if !root.prepared && root.has-job: MainArea {
+            row: Arrange.pane-row(root.job-pane);
+            col: Arrange.pane-col(root.job-pane);
+            JobView {
+                finished: root.finished;
+                plan-layer-pause => { layer-pause-dialog.open(); }
             }
-            Rectangle { vertical-stretch: 1; }
         }
 
-        if root.prepared || root.idle: VerticalLayout {
-            horizontal-stretch: 1;
-            spacing: Theme.spacing;
-            // Long names have no spaces and keep what matters at the end (a version): break anywhere, two lines at
-            // most.
-            WrapText {
-                max-lines: 2;
-                height: Theme.name-height;
-                text: root.prepared ? Printer.prepared.name : Printer.recent-files.length > 0 ? @tr("Recent files") : @tr("No print loaded");
-                color: root.idle ? Theme.muted : Theme.foreground;
-                font-size: Theme.font-normal;
-                font-weight: 600;
-                wrap: char-wrap;
+        if root.prepared: SideArea {
+            row: Arrange.pane-row(0);
+            col: Arrange.pane-col(0);
+            size: root.side-width;
+            portrait-size: root.side-width;
+            VerticalLayout {
+                Thumbnail {
+                    height: root.side-width;
+                    source: Printer.prepared.thumbnail;
+                    available: Printer.prepared.has-thumbnail;
+                }
+                Rectangle { vertical-stretch: 1; }
             }
-            if root.prepared: PreparedJob { }
-            if root.idle: RecentFiles { }
-            // Free room stays at the bottom; it must sit outside the conditional blocks, which would cap the column's
-            // height otherwise.
-            Rectangle { vertical-stretch: 1; }
         }
 
-        VerticalLayout {
-            width: 104px;
-            spacing: Theme.spacing;
+        if root.prepared || root.idle: MainArea {
+            row: Arrange.pane-row(root.job-pane);
+            col: Arrange.pane-col(root.job-pane);
+            VerticalLayout {
+                spacing: Theme.spacing;
+                // Long names have no spaces and keep what matters at the end (a version): break anywhere, two lines at
+                // most.
+                WrapText {
+                    max-lines: 2;
+                    height: Theme.name-height;
+                    text: root.prepared ? Printer.prepared.name : Printer.recent-files.length > 0 ? @tr("Recent files") : @tr("No print loaded");
+                    color: root.idle ? Theme.muted : Theme.foreground;
+                    font-size: Theme.font-normal;
+                    font-weight: 600;
+                    wrap: char-wrap;
+                }
+                if root.prepared: PreparedJob { }
+                if root.idle: RecentFiles { }
+                // Free room stays at the bottom; it must sit outside the conditional blocks, which would cap the column's
+                // height otherwise.
+                Rectangle { vertical-stretch: 1; }
+            }
+        }
+
+        ActionBar {
+            row: Arrange.pane-row(root.job-pane + 1);
+            col: Arrange.pane-col(root.job-pane + 1);
+            size: 104px;
             if !Printer.is-printing: ActionTile {
+                row: Arrange.bar-row(0);
+                col: Arrange.bar-col(0);
                 icon: Icons.file-folder;
                 text: @tr("Files");
                 kind: !root.prepared && !root.has-job ? ButtonKind.accent : ButtonKind.normal;
@@ -471,36 +490,51 @@ export component PrintPage inherits Rectangle {
                 }
             }
             if root.prepared: ActionTile {
+                row: Arrange.bar-row(1);
+                col: Arrange.bar-col(1);
                 icon: Icons.print-start;
                 text: @tr("Print");
                 kind: ButtonKind.accent;
                 clicked => { Confirm.ask-to-start(Printer.prepared.name, Printer.prepared-path, Actions.start-tools(Printer.prepared-path)); }
             }
             if !Printer.is-printing && !root.prepared && root.has-job: ActionTile {
+                row: Arrange.bar-row(1);
+                col: Arrange.bar-col(1);
                 icon: root.finished ? Icons.print-repeat : Icons.print-start;
                 text: root.finished ? @tr("Reprint") : @tr("Print");
                 kind: ButtonKind.accent;
                 clicked => { Confirm.ask-to-start(Printer.job-name, Printer.filename, Actions.start-tools(Printer.filename)); }
             }
             if Printer.print-state == "printing": ActionTile {
+                row: Arrange.bar-row(0);
+                col: Arrange.bar-col(0);
                 icon: Icons.print-pause;
                 text: @tr("Pause");
                 clicked => { Actions.pause-print(); }
             }
             if Printer.print-state == "paused": ActionTile {
+                row: Arrange.bar-row(0);
+                col: Arrange.bar-col(0);
                 icon: Icons.print-resume;
                 text: @tr("Resume");
                 kind: ButtonKind.accent;
                 clicked => { Actions.resume-print(); }
             }
-            if Printer.is-printing && Printer.print-objects.length > 0: ActionTile {
+            if root.has-objects: ActionTile {
+                row: Arrange.bar-row(1);
+                col: Arrange.bar-col(1);
                 icon: Icons.print-exclude-object;
                 text: @tr("Objects");
                 clicked => { objects-dialog.open = true; }
             }
-            Rectangle { vertical-stretch: 1; }
+            BarSpace {
+                row: Arrange.bar-row(root.space-tile);
+                col: Arrange.bar-col(root.space-tile);
+            }
             // Rarely needed and asked back: at the bottom, away from Pause.
             if Printer.is-printing: ActionTile {
+                row: Arrange.bar-row(root.space-tile + 1);
+                col: Arrange.bar-col(root.space-tile + 1);
                 icon: Icons.print-cancel;
                 text: @tr("Cancel");
                 kind: ButtonKind.danger;

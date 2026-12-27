@@ -7,6 +7,7 @@ import { StateIcons } from "../state-icons.slint";
 import { ButtonKind, IconButton } from "../components/controls.slint";
 import { Highlight } from "../components/jump.slint";
 import { TextEntryDialog } from "../components/entry-dialogs.slint";
+import { Arrange, MainArea, SideArea, SplitPane } from "../components/layout.slint";
 
 export component ConnectionPage inherits Rectangle {
     property <bool> connected: Printer.is-connected;
@@ -20,139 +21,146 @@ export component ConnectionPage inherits Rectangle {
 
     TouchArea { }
 
-    HorizontalLayout {
+    SplitPane {
         padding: 2 * Theme.spacing-large;
         spacing: 2 * Theme.spacing-large;
 
-        VerticalLayout {
-            horizontal-stretch: 1;
-            alignment: center;
-            spacing: Theme.spacing-large;
-            // Wrapped, so the fixed width of the symbol does not limit the width of the texts below it.
-            HorizontalLayout {
-                alignment: start;
-                Image {
-                    source: StateIcons.klippy-state(Printer.connection, Printer.klippy-state);
-                    colorize: StateIcons.severity-color(root.connected && Printer.klippy-state == "startup" ? Severity.info : root.connected && (Printer.klippy-state == "shutdown" || Printer.klippy-state == "error") ? Severity.error : Severity.attention);
-                    width: 72px;
-                    height: 72px;
+        MainArea {
+            row: Arrange.pane-row(0);
+            col: Arrange.pane-col(0);
+            VerticalLayout {
+                alignment: center;
+                spacing: Theme.spacing-large;
+                // Wrapped, so the fixed width of the symbol does not limit the width of the texts below it.
+                HorizontalLayout {
+                    alignment: start;
+                    Image {
+                        source: StateIcons.klippy-state(Printer.connection, Printer.klippy-state);
+                        colorize: StateIcons.severity-color(root.connected && Printer.klippy-state == "startup" ? Severity.info : root.connected && (Printer.klippy-state == "shutdown" || Printer.klippy-state == "error") ? Severity.error : Severity.attention);
+                        width: 72px;
+                        height: 72px;
+                    }
                 }
-            }
-            Text {
-                overflow: elide;
-                text: root.login-required ? @tr("Moonraker wants a login")
-                    : root.untrusted ? (root.changed ? @tr("Certificate has changed") : @tr("Certificate not trusted"))
-                    : Printer.connection == "address-refused" ? @tr("Moonraker refuses this address")
-                    : !root.connected
-                    ? (Printer.connection == "connecting" ? @tr("Connecting to Moonraker …") : @tr("Moonraker not reachable"))
-                    : Printer.klippy-state == "startup" ? @tr("Klipper is starting …")
-                    : Printer.klippy-state == "shutdown" ? @tr("Klipper is shut down")
-                    : Printer.klippy-state == "error" ? @tr("Klipper reports an error")
-                    : @tr("Klipper is not connected");
-                color: Theme.foreground;
-                font-size: Theme.font-large;
-                font-weight: 700;
-                wrap: word-wrap;
-            }
-            Text {
-                overflow: elide;
-                text: root.connected ? Printer.klippy-message : Printer.endpoint;
-                color: Theme.muted;
-                font-size: Theme.font-normal;
-                wrap: word-wrap;
-            }
-            if root.untrusted: Text {
-                overflow: elide;
-                text: root.changed
-                    ? @tr("The printer presents a different certificate than the one trusted before. Replace it only if the printer got a new certificate.")
-                    : @tr("Compare the SHA-256 fingerprint with the printer's certificate before you trust it.");
-                color: Theme.muted;
-                font-size: Theme.font-normal;
-                wrap: word-wrap;
-            }
-            if root.untrusted: VerticalLayout {
                 Text {
                     overflow: elide;
-                    text: "SHA-256";
+                    text: root.login-required ? @tr("Moonraker wants a login")
+                        : root.untrusted ? (root.changed ? @tr("Certificate has changed") : @tr("Certificate not trusted"))
+                        : Printer.connection == "address-refused" ? @tr("Moonraker refuses this address")
+                        : !root.connected
+                        ? (Printer.connection == "connecting" ? @tr("Connecting to Moonraker …") : @tr("Moonraker not reachable"))
+                        : Printer.klippy-state == "startup" ? @tr("Klipper is starting …")
+                        : Printer.klippy-state == "shutdown" ? @tr("Klipper is shut down")
+                        : Printer.klippy-state == "error" ? @tr("Klipper reports an error")
+                        : @tr("Klipper is not connected");
+                    color: Theme.foreground;
+                    font-size: Theme.font-large;
+                    font-weight: 700;
+                    wrap: word-wrap;
+                }
+                Text {
+                    overflow: elide;
+                    text: root.connected ? Printer.klippy-message : Printer.endpoint;
+                    color: Theme.muted;
+                    font-size: Theme.font-normal;
+                    wrap: word-wrap;
+                }
+                if root.untrusted: Text {
+                    overflow: elide;
+                    text: root.changed
+                        ? @tr("The printer presents a different certificate than the one trusted before. Replace it only if the printer got a new certificate.")
+                        : @tr("Compare the SHA-256 fingerprint with the printer's certificate before you trust it.");
+                    color: Theme.muted;
+                    font-size: Theme.font-normal;
+                    wrap: word-wrap;
+                }
+                if root.untrusted: VerticalLayout {
+                    Text {
+                        overflow: elide;
+                        text: "SHA-256";
+                        color: Theme.muted;
+                        font-size: Theme.font-small;
+                    }
+                    Text {
+                        overflow: elide;
+                        text: Printer.certificate-fingerprint-lines;
+                        color: Theme.foreground;
+                        font-size: Theme.font-normal;
+                    }
+                }
+                if root.untrusted && root.changed: Text {
+                    overflow: elide;
+                    text: @tr("Trusted before: {}", Printer.certificate-before);
                     color: Theme.muted;
                     font-size: Theme.font-small;
+                    wrap: word-wrap;
                 }
-                Text {
+                if root.login-required && Printer.login-reason != "": Text {
                     overflow: elide;
-                    text: Printer.certificate-fingerprint-lines;
-                    color: Theme.foreground;
+                    text: Printer.login-reason;
+                    color: Theme.muted;
                     font-size: Theme.font-normal;
+                    wrap: word-wrap;
                 }
-            }
-            if root.untrusted && root.changed: Text {
-                overflow: elide;
-                text: @tr("Trusted before: {}", Printer.certificate-before);
-                color: Theme.muted;
-                font-size: Theme.font-small;
-                wrap: word-wrap;
-            }
-            if root.login-required && Printer.login-reason != "": Text {
-                overflow: elide;
-                text: Printer.login-reason;
-                color: Theme.muted;
-                font-size: Theme.font-normal;
-                wrap: word-wrap;
-            }
-            if root.login-required && Printer.login-error != "": Text {
-                overflow: elide;
-                text: Printer.login-error;
-                color: StateIcons.severity-color(Severity.attention);
-                font-size: Theme.font-normal;
-                wrap: word-wrap;
+                if root.login-required && Printer.login-error != "": Text {
+                    overflow: elide;
+                    text: Printer.login-error;
+                    color: StateIcons.severity-color(Severity.attention);
+                    font-size: Theme.font-normal;
+                    wrap: word-wrap;
+                }
             }
         }
 
-        VerticalLayout {
-            width: 240px;
-            alignment: center;
-            spacing: Theme.spacing;
-            if root.login-required: IconButton {
-                icon: Icons.ui-unlock;
-                text: @tr("Log in");
-                horizontal: true;
-                align-start: true;
-                kind: ButtonKind.accent;
-                clicked => {
-                    user-entry.text = root.username;
-                    user-entry.open = true;
+        SideArea {
+            row: Arrange.pane-row(1);
+            col: Arrange.pane-col(1);
+            size: 240px;
+            VerticalLayout {
+                alignment: center;
+                spacing: Theme.spacing;
+                if root.login-required: IconButton {
+                    icon: Icons.ui-unlock;
+                    text: @tr("Log in");
+                    horizontal: true;
+                    align-start: true;
+                    kind: ButtonKind.accent;
+                    clicked => {
+                        user-entry.text = root.username;
+                        user-entry.open = true;
+                    }
                 }
-            }
-            if root.untrusted && !root.changed: IconButton {
-                icon: Icons.ui-lock;
-                text: @tr("Trust certificate");
-                horizontal: true;
-                align-start: true;
-                kind: ButtonKind.accent;
-                clicked => { Actions.trust-certificate(Printer.certificate-fingerprint); }
-            }
-            if root.untrusted && root.changed: IconButton {
-                icon: Icons.ui-lock;
-                text: @tr("Replace certificate");
-                horizontal: true;
-                align-start: true;
-                clicked => {
-                    Confirm.ask(@tr("Replace certificate"), @tr("Trust the new certificate instead of the one trusted before?"), ConfirmAction.trust-certificate, Printer.certificate-fingerprint, true);
+                if root.untrusted && !root.changed: IconButton {
+                    icon: Icons.ui-lock;
+                    text: @tr("Trust certificate");
+                    horizontal: true;
+                    align-start: true;
+                    kind: ButtonKind.accent;
+                    clicked => { Actions.trust-certificate(Printer.certificate-fingerprint); }
                 }
-            }
-            if root.connected: IconButton {
-                icon: Icons.system-klipper-restart;
-                text: @tr("Restart Klipper");
-                horizontal: true;
-                align-start: true;
-                clicked => { Confirm.ask(@tr("Restart Klipper"), @tr("Restarts Klipper and reloads the configuration; the MCUs keep running."), ConfirmAction.restart-klipper, "", false); }
-            }
-            if root.connected: IconButton {
-                icon: Icons.system-firmware-restart;
-                text: @tr("Firmware restart");
-                horizontal: true;
-                align-start: true;
-                kind: ButtonKind.accent;
-                clicked => { Confirm.ask(@tr("Firmware restart"), @tr("Restarts Klipper and resets all MCUs, e.g. after a firmware update or an MCU error."), ConfirmAction.firmware-restart, "", false); }
+                if root.untrusted && root.changed: IconButton {
+                    icon: Icons.ui-lock;
+                    text: @tr("Replace certificate");
+                    horizontal: true;
+                    align-start: true;
+                    clicked => {
+                        Confirm.ask(@tr("Replace certificate"), @tr("Trust the new certificate instead of the one trusted before?"), ConfirmAction.trust-certificate, Printer.certificate-fingerprint, true);
+                    }
+                }
+                if root.connected: IconButton {
+                    icon: Icons.system-klipper-restart;
+                    text: @tr("Restart Klipper");
+                    horizontal: true;
+                    align-start: true;
+                    clicked => { Confirm.ask(@tr("Restart Klipper"), @tr("Restarts Klipper and reloads the configuration; the MCUs keep running."), ConfirmAction.restart-klipper, "", false); }
+                }
+                if root.connected: IconButton {
+                    icon: Icons.system-firmware-restart;
+                    text: @tr("Firmware restart");
+                    horizontal: true;
+                    align-start: true;
+                    kind: ButtonKind.accent;
+                    clicked => { Confirm.ask(@tr("Firmware restart"), @tr("Restarts Klipper and resets all MCUs, e.g. after a firmware update or an MCU error."), ConfirmAction.firmware-restart, "", false); }
+                }
             }
         }
     }

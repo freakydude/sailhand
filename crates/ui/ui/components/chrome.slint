@@ -154,13 +154,218 @@ component ProgressLine inherits Rectangle {
     }
 }
 
-export component StatusBar inherits Rectangle {
+// State and messages in one field. The state rests here, a standing fault as a chip before it; an event (a
+// fault that begins, an error or an information) lies over the whole width up to the counter for a while; a
+// tap opens the message list, or closes it.
+component StatusText inherits Rectangle {
     // The one place that names what is running right now; Print in the navigation turns the wheel for it.
     property <string> activity: StateIcons.running-activity();
     property <Severity> severity: StateIcons.summary-severity();
     property <bool> shows-progress: !StateIcons.print-page-open() && Printer.ready && (Printer.print-state == "printing" || Printer.print-state == "paused");
     // A long printer name is shortened; the state beside it needs the room.
     property <length> printer-name-max-width: 160px;
+    // How far the touch area reaches below the ground.
+    in property <length> touch-reach;
+    callback clicked();
+
+    horizontal-stretch: 1;
+    accessible-role: button;
+    accessible-label: Printer.status-message-visible ? Printer.status-message : StateIcons.summary-label();
+    border-bottom-left-radius: Theme.radius;
+    border-bottom-right-radius: Theme.radius;
+    background: field-touch.pressed || Navigation.messages-open ? Theme.surface-active
+        : Printer.status-message-visible ? StateIcons.severity-tint(Printer.status-message-severity) : transparent;
+    field-touch := TouchArea {
+        height: parent.height + root.touch-reach;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.spacing-medium;
+        padding-right: Theme.spacing-medium;
+        spacing: Theme.spacing;
+
+        // Its icon of fixed height caps the row's height; centred, it does not sit at the top.
+        if Printer.status-message-visible: HorizontalLayout {
+            cross-axis-self-alignment: center;
+            horizontal-stretch: 1;
+            spacing: Theme.spacing;
+            Image {
+                cross-axis-self-alignment: center;
+                source: StateIcons.severity-icon(Printer.status-message-severity);
+                colorize: StateIcons.severity-color(Printer.status-message-severity);
+                width: Theme.icon-large;
+                height: Theme.icon-large;
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: Printer.status-message;
+                color: Theme.foreground;
+                font-size: Theme.font-normal;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        // While something runs, its name replaces the state; the wheel turns on Print beside it.
+        if !Printer.status-message-visible && root.activity != "": Text {
+            horizontal-stretch: 1;
+            text: root.activity + " …";
+            color: Theme.foreground;
+            font-size: Theme.font-normal;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        if !Printer.status-message-visible && root.activity == "": HorizontalLayout {
+            horizontal-stretch: 1;
+            spacing: Theme.spacing;
+            // The state's symbol is on Print in the navigation, beside this field. The chip hangs over the
+            // full height of the field.
+            if Printer.fault-visible: FaultChip {
+                clicked => { root.clicked(); }
+            }
+            // The progress of a print stays whole when the detail is shortened. The progress line runs below
+            // these texts, beside the chip, not under it.
+            Rectangle {
+                horizontal-stretch: 1;
+                min-width: state-texts.min-width;
+                preferred-width: state-texts.preferred-width;
+                state-texts := HorizontalLayout {
+                    spacing: Theme.spacing;
+                    if StateIcons.summary-label() != "" && !(Printer.fault-visible && Printer.fault-is-state): Text {
+                        overflow: elide;
+                        min-width: self.preferred-width;
+                        text: StateIcons.summary-label();
+                        color: StateIcons.label-color(root.severity);
+                        font-size: Theme.font-normal;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                    if StateIcons.summary-value() != "": Text {
+                        overflow: elide;
+                        min-width: self.preferred-width;
+                        text: StateIcons.summary-value();
+                        color: Theme.foreground;
+                        font-size: Theme.font-normal;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: StateIcons.summary-detail();
+                        color: Theme.muted;
+                        font-size: Theme.font-normal;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+                if root.shows-progress: ProgressLine {
+                    x: 0;
+                    y: parent.height - root.touch-reach;
+                    width: parent.width;
+                }
+            }
+        }
+
+        // The time of day; it gives way to a message like the printer's name.
+        if !Printer.status-message-visible && Printer.clock != "": Text {
+            text: Printer.clock;
+            color: Theme.muted;
+            font-size: Theme.font-normal;
+            vertical-alignment: center;
+            // no-elide: always five characters (HH:MM)
+        }
+
+        // Which printer this is, when there is a choice; it stays while activities come and go.
+        if !Printer.status-message-visible && PrinterChoice.several-saved && PrinterChoice.active-name != "": Text {
+            max-width: root.printer-name-max-width;
+            text: PrinterChoice.active-name;
+            color: Theme.muted;
+            font-size: Theme.font-normal;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+    }
+
+    // A message or an activity covers the state: the progress line stays below it over the whole field.
+    if root.shows-progress && (Printer.status-message-visible || root.activity != ""): ProgressLine {
+        x: Theme.spacing-medium;
+        y: parent.height - root.touch-reach;
+        width: parent.width - 2 * Theme.spacing-medium;
+    }
+}
+
+// The readings beside the state: the temperatures and the light.
+component StatusValues inherits HorizontalLayout {
+    in property <bool> shows-readings;
+    in property <bool> shows-light;
+    // How far the touch areas reach below the grounds.
+    in property <length> touch-reach;
+    spacing: Theme.spacing-large;
+
+    if root.shows-readings: TemperatureReading {
+        icon: Icons.thermal-nozzle;
+        head: Printer.nozzle-head;
+        heating: Printer.nozzle-selected && Printer.nozzle-target > 0;
+        text: !Printer.nozzle-selected ? @tr("No head") : Printer.nozzle-bar-text;
+    }
+    if Printer.has-bed && root.shows-readings: TemperatureReading {
+        icon: Icons.thermal-bed;
+        heating: Printer.bed-target > 0;
+        text: Printer.bed-bar-text;
+    }
+    if Printer.has-chamber && root.shows-readings: TemperatureReading {
+        icon: Icons.thermal-chamber;
+        heating: Printer.chamber-heating;
+        text: Printer.chamber-bar-text;
+    }
+    // Opens the light panel; lit while the main light (chamber or case light) is on.
+    if root.shows-light: Rectangle {
+        width: Theme.touch;
+        border-bottom-left-radius: Theme.radius;
+        border-bottom-right-radius: Theme.radius;
+        background: light-touch.pressed ? Theme.surface-raised : transparent;
+        accessible-role: button;
+        accessible-label: @tr("Light");
+        light-touch := TouchArea {
+            height: parent.height + root.touch-reach;
+            clicked => {
+                Dialogs.dismiss();
+                Navigation.light-open = !Navigation.light-open;
+            }
+        }
+        Image {
+            source: Icons.accessory-light;
+            colorize: Printer.light-on ? Theme.accent : Theme.muted;
+            width: Theme.icon-large;
+            height: Theme.icon-large;
+        }
+    }
+}
+
+// The emergency stop; whoever places it gives it its corner.
+component StopButton inherits Rectangle {
+    border-bottom-left-radius: Theme.radius;
+    background: stop-touch.pressed ? Theme.danger-fill-pressed : Theme.danger-fill;
+    accessible-role: button;
+    accessible-label: @tr("Emergency stop");
+    stop-touch := TouchArea {
+        clicked => {
+            Dialogs.dismiss();
+            Confirm.ask(@tr("Emergency stop"), @tr("Stops all motors and heaters immediately. Klipper must be restarted afterwards."), ConfirmAction.emergency-stop, "", true);
+        }
+    }
+    Image {
+        source: Icons.system-emergency-stop;
+        colorize: Theme.foreground;
+        width: Theme.icon;
+        height: Theme.icon;
+    }
+}
+
+export component StatusBar inherits Rectangle {
     // Grounds (the field, chips, light, emergency stop) hang from the top edge of the screen, square there, and end
     // this far above the bottom edge of the bar with round corners, like the entries of the navigation at its right
     // edge (Frank 2026-11-28). The touch areas reach down to the edge.
@@ -168,6 +373,10 @@ export component StatusBar inherits Rectangle {
     // The emergency stop fills the top right corner of the screen: full height, flush with the right edge, round only
     // towards the bar (Frank 2026-12-05).
     property <length> stop-width: 72px;
+    // A message takes the room of the readings while it is shown; they come back when it leaves.
+    property <bool> shows-readings: Printer.ready && !Printer.status-message-visible;
+    // A controllable backlight of the display is reason enough, also without a ready printer.
+    property <bool> shows-light: (Printer.leds.length > 0 && Printer.ready) || Backlight.available;
 
     height: Theme.status-bar-height;
     background: Theme.surface;
@@ -188,139 +397,10 @@ export component StatusBar inherits Rectangle {
         padding-bottom: root.inset;
         spacing: Theme.spacing-large;
 
-        // State and messages in one field. The state rests here, a standing fault as a chip before it; an event (a
-        // fault that begins, an error or an information) lies over the whole width up to the counter for a while; a
-        // tap opens the message list, or closes it.
-        field := Rectangle {
-            horizontal-stretch: 1;
-            accessible-role: button;
-            accessible-label: Printer.status-message-visible ? Printer.status-message : StateIcons.summary-label();
-            border-bottom-left-radius: Theme.radius;
-            border-bottom-right-radius: Theme.radius;
-            background: field-touch.pressed || Navigation.messages-open ? Theme.surface-active
-                : Printer.status-message-visible ? StateIcons.severity-tint(Printer.status-message-severity) : transparent;
-            field-touch := TouchArea {
-                height: parent.height + root.inset;
-                clicked => { root.toggle-messages(); }
-            }
-
-            HorizontalLayout {
-                padding-left: Theme.spacing-medium;
-                padding-right: Theme.spacing-medium;
-                spacing: Theme.spacing;
-
-                // Its icon of fixed height caps the row's height; centred, it does not sit at the top.
-                if Printer.status-message-visible: HorizontalLayout {
-                    cross-axis-self-alignment: center;
-                    horizontal-stretch: 1;
-                    spacing: Theme.spacing;
-                    Image {
-                        cross-axis-self-alignment: center;
-                        source: StateIcons.severity-icon(Printer.status-message-severity);
-                        colorize: StateIcons.severity-color(Printer.status-message-severity);
-                        width: Theme.icon-large;
-                        height: Theme.icon-large;
-                    }
-                    Text {
-                        horizontal-stretch: 1;
-                        text: Printer.status-message;
-                        color: Theme.foreground;
-                        font-size: Theme.font-normal;
-                        vertical-alignment: center;
-                        overflow: elide;
-                    }
-                }
-
-                // While something runs, its name replaces the state; the wheel turns on Print beside it.
-                if !Printer.status-message-visible && root.activity != "": Text {
-                    horizontal-stretch: 1;
-                    text: root.activity + " …";
-                    color: Theme.foreground;
-                    font-size: Theme.font-normal;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
-
-                if !Printer.status-message-visible && root.activity == "": HorizontalLayout {
-                    horizontal-stretch: 1;
-                    spacing: Theme.spacing;
-                    // The state's symbol is on Print in the navigation, beside this field. The chip hangs over the
-                    // full height of the field.
-                    if Printer.fault-visible: FaultChip {
-                        clicked => { root.toggle-messages(); }
-                    }
-                    // The progress of a print stays whole when the detail is shortened. The progress line runs below
-                    // these texts, beside the chip, not under it.
-                    Rectangle {
-                        horizontal-stretch: 1;
-                        min-width: state-texts.min-width;
-                        preferred-width: state-texts.preferred-width;
-                        state-texts := HorizontalLayout {
-                            spacing: Theme.spacing;
-                            if StateIcons.summary-label() != "" && !(Printer.fault-visible && Printer.fault-is-state): Text {
-                                overflow: elide;
-                                min-width: self.preferred-width;
-                                text: StateIcons.summary-label();
-                                color: StateIcons.label-color(root.severity);
-                                font-size: Theme.font-normal;
-                                font-weight: 600;
-                                vertical-alignment: center;
-                            }
-                            if StateIcons.summary-value() != "": Text {
-                                overflow: elide;
-                                min-width: self.preferred-width;
-                                text: StateIcons.summary-value();
-                                color: Theme.foreground;
-                                font-size: Theme.font-normal;
-                                font-weight: 600;
-                                vertical-alignment: center;
-                            }
-                            Text {
-                                horizontal-stretch: 1;
-                                text: StateIcons.summary-detail();
-                                color: Theme.muted;
-                                font-size: Theme.font-normal;
-                                vertical-alignment: center;
-                                overflow: elide;
-                            }
-                        }
-                        if root.shows-progress: ProgressLine {
-                            x: 0;
-                            y: parent.height - root.inset;
-                            width: parent.width;
-                        }
-                    }
-                }
-
-                // The time of day; it gives way to a message like the printer's name.
-                if !Printer.status-message-visible && Printer.clock != "": Text {
-                    text: Printer.clock;
-                    color: Theme.muted;
-                    font-size: Theme.font-normal;
-                    vertical-alignment: center;
-                    // no-elide: always five characters (HH:MM)
-                }
-
-                // Which printer this is, when there is a choice; it stays while activities come and go.
-                if !Printer.status-message-visible && PrinterChoice.several-saved && PrinterChoice.active-name != "": Text {
-                    max-width: root.printer-name-max-width;
-                    text: PrinterChoice.active-name;
-                    color: Theme.muted;
-                    font-size: Theme.font-normal;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
-
-            }
-
-            // A message or an activity covers the state: the progress line stays below it over the whole field.
-            if root.shows-progress && (Printer.status-message-visible || root.activity != ""): ProgressLine {
-                x: Theme.spacing-medium;
-                y: parent.height - root.inset;
-                width: parent.width - 2 * Theme.spacing-medium;
-            }
+        StatusText {
+            touch-reach: root.inset;
+            clicked => { root.toggle-messages(); }
         }
-
         // Right beside the field it belongs to, before the readings.
         if Printer.unread-count > 0: UnreadCounter {
             count: Printer.unread-count;
@@ -328,69 +408,19 @@ export component StatusBar inherits Rectangle {
             touch-reach: root.inset;
             clicked => { root.toggle-messages(); }
         }
-        // A message takes the room of the readings while it is shown; they come back when it leaves.
-        if Printer.ready && !Printer.status-message-visible: TemperatureReading {
-            icon: Icons.thermal-nozzle;
-            head: Printer.nozzle-head;
-            heating: Printer.nozzle-selected && Printer.nozzle-target > 0;
-            text: !Printer.nozzle-selected ? @tr("No head") : Printer.nozzle-bar-text;
-        }
-        if Printer.has-bed && Printer.ready && !Printer.status-message-visible: TemperatureReading {
-            icon: Icons.thermal-bed;
-            heating: Printer.bed-target > 0;
-            text: Printer.bed-bar-text;
-        }
-        if Printer.has-chamber && Printer.ready && !Printer.status-message-visible: TemperatureReading {
-            icon: Icons.thermal-chamber;
-            heating: Printer.chamber-heating;
-            text: Printer.chamber-bar-text;
-        }
-        // Opens the light panel; lit while the main light (chamber or case light) is on. A controllable backlight
-        // of the display is reason enough, also without a ready printer.
-        if (Printer.leds.length > 0 && Printer.ready) || Backlight.available: Rectangle {
-            width: Theme.touch;
-            border-bottom-left-radius: Theme.radius;
-            border-bottom-right-radius: Theme.radius;
-            background: light-touch.pressed ? Theme.surface-raised : transparent;
-            accessible-role: button;
-            accessible-label: @tr("Light");
-            light-touch := TouchArea {
-                height: parent.height + root.inset;
-                clicked => {
-                    Dialogs.dismiss();
-                    Navigation.light-open = !Navigation.light-open;
-                }
-            }
-            Image {
-                source: Icons.accessory-light;
-                colorize: Printer.light-on ? Theme.accent : Theme.muted;
-                width: Theme.icon-large;
-                height: Theme.icon-large;
-            }
+        // Only with something in it: an empty layout would still cost its spacing.
+        if root.shows-readings || root.shows-light: StatusValues {
+            shows-readings: root.shows-readings;
+            shows-light: root.shows-light;
+            touch-reach: root.inset;
         }
     }
 
-    Rectangle {
+    StopButton {
         x: root.width - self.width;
         y: 0;
         width: root.stop-width;
         height: root.height;
-        border-bottom-left-radius: Theme.radius;
-        background: stop-touch.pressed ? Theme.danger-fill-pressed : Theme.danger-fill;
-        accessible-role: button;
-        accessible-label: @tr("Emergency stop");
-        stop-touch := TouchArea {
-            clicked => {
-                Dialogs.dismiss();
-                Confirm.ask(@tr("Emergency stop"), @tr("Stops all motors and heaters immediately. Klipper must be restarted afterwards."), ConfirmAction.emergency-stop, "", true);
-            }
-        }
-        Image {
-            source: Icons.system-emergency-stop;
-            colorize: Theme.foreground;
-            width: Theme.icon;
-            height: Theme.icon;
-        }
     }
 }
 

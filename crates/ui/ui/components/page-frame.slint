@@ -1,0 +1,19 @@
+// The frame around every page: the only place that knows where navigation, status and content lie.
+
+import { Theme } from "../theme.slint";
+import { NavRail, StatusBar } from "chrome.slint";
+
+export component PageFrame inherits HorizontalLayout {
+    // The navigation runs over the full height, its first entry (Print, with the state's symbol) in the top left
+    // corner; the status bar starts beside it (Frank 2026-11-28).
+    NavRail { }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        StatusBar { }
+        // The content area: the page and the dialogs over it.
+        Rectangle {
+            vertical-stretch: 1;
+            @children
+        }
+    }
+}

@@ -170,8 +170,9 @@ history, and the job Klipper lost in a shutdown or restart, which the print page
   ScrollList, TouchSlider, SliderRow, Note, TextWithValue, IconLabel), `filament-swatch.slint` (FilamentSwatch and FilamentText, how every filament looks), `dialog.slint` (the look all dialogs
   share), `confirm-dialog.slint`, `messages-flyout.slint`, `keyboard.slint` (on-screen keyboard and keypad),
   `entry-dialogs.slint` (text and number entry), `macro-form.slint`, `print-dialogs.slint` (exclude objects, layer
-  pause), `calibration-dialog.slint`, `spool-dialog.slint`, `mmu-tiles.slint`, `thumbnail.slint`, `chrome.slint` (status bar with what is running and the
-  newest message, navigation), `system-tabs.slint`, `commands-tabs.slint`, `history.slint` (temperature chart), `light.slint` (light panel),
+  pause), `calibration-dialog.slint`, `spool-dialog.slint`, `mmu-tiles.slint`, `thumbnail.slint`, `chrome.slint` (navigation; status bar from
+  `StatusText` with what is running and the newest message, `StatusValues` and `StopButton`), `page-frame.slint`
+  (where navigation, status bar and content lie), `layout.slint` (the containers of a page), `system-tabs.slint`, `commands-tabs.slint`, `history.slint` (temperature chart), `light.slint` (light panel),
   `bed-map.slint` (objects on the bed), `bed-mesh.slint` (mesh map and profiles), `filament-path.slint`,
   `spool-strip.slint`, `busy-wheel.slint`. Messages (errors and informations) are kept in `status_log.rs`, pure logic
   that `status_view.rs` shows. Colours of filament are one struct, `BarColors` (up to six colours and whether they
@@ -183,6 +184,11 @@ history, and the job Klipper lost in a shutdown or restart, which the print page
   (machine), updates, printers, settings (sections Display, Colours, Network in `network.slint`, Status bar, Access,
   Logs, Macros, About); connection replaces the printer pages while
   Moonraker or Klipper is not ready or wants a login.
+- Only `PageFrame` and the containers in `layout.slint` know how things are arranged. A page puts its areas into a
+  `SplitPane` (`MainArea`, `SideArea` with a fixed size, `ActionBar` for the page's actions) and places them with
+  `Arrange`; columns inside a card, a row or a dialog are its own. `Arrange` holds the form in one place. The
+  containers are grids, as Slint's `FlexboxLayout` does not share out free room; the indices run without gaps, since
+  an empty grid row still costs its spacing.
 - `preview/`: small components with sample data (`sample.slint`) for `scripts/ui-preview.sh`, never imported by the app.
 - Pages only read globals and only call `Actions`/`Confirm`; printer-related logic belongs in the core.
 - Touch rules: controls at least 56 px (`Theme.touch`), confirmation for cancel, emergency stop and host actions;
@@ -203,8 +209,9 @@ history, and the job Klipper lost in a shutdown or restart, which the print page
 - The layout is made for 800x480. `display.rs` scales the window so that this size just fits into the real one
   (`min(width / 800, height / 480)`); the window is then as large as the design size on one axis and larger on the
   other. The scale of the system is not used, and `SLINT_SCALE_FACTOR` switches the fitting off. The fitting lives in
-  the one winit event filter (`app::watch_window_events`): Slint keeps only one per window. Responsive layouts for
-  7" and 4.3" displays are planned.
+  the one winit event filter (`app::watch_window_events`): Slint keeps only one per window. There is one
+  form, landscape, for every display size; portrait is planned as a second form with a design size of its own, scaled
+  in the same way, not as a layout that adapts step by step.
 - No mouse pointer in the kiosk (`--fullscreen`, as both services start it): `kiosk_pointer.rs` writes a cursor theme
   of transparent pointers to `$XDG_RUNTIME_DIR/sailhand-cursors` and sets `XCURSOR_PATH`/`XCURSOR_THEME` before the
   window exists. Hiding the pointer through the window does not last, because Slint shows it again with every change
