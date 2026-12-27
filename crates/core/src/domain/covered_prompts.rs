@@ -64,8 +64,8 @@ mod happy_hare {
     //! paragraph] [lines of `MMU_ERROR_DIALOG MSG=`] ["Fix: <pause_hint>", maybe led by "UNLOCK to restore heating,
     //! then", else `DIALOG_RESUME_HINT` without `MSG=` lines]. Footer: `ABORT|CANCEL_PRINT|error` (with `ABORT=1`),
     //! `RESUME|RESUME|warning`, `UNLOCK|MMU_UNLOCK|primary`; since 4.3.0 (`mmu_dialog.py` L116) the buttons of
-    //! `MMU_ERROR_DIALOG BUTTONS=` before them. Sailhand shows the reason and hint in the pause banner (from
-    //! `reason_for_pause`/`pause_hint`), Resume and Cancel on the print page and Unlock in the MMU strip.
+    //! `MMU_ERROR_DIALOG BUTTONS=` before them. Sailhand shows the reason in the status bar and the hint on the print
+    //! page (from `reason_for_pause`/`pause_hint`), Resume and Cancel on the print page and Unlock in the MMU strip.
 
     use super::{Coverage, PromptOrigin};
     use crate::sources::PrinterStatus;
@@ -78,7 +78,7 @@ mod happy_hare {
         "After fixing, press RESUME to continue printing (UNLOCK restores the nozzle temperature first)";
     const FIX_PREFIX: &str = "Fix:";
 
-    /// Hidden while only the standard buttons are in it; the lines not stated by the reason go to the banner.
+    /// Hidden while only the standard buttons are in it; the lines not stated by the reason go to the print page.
     pub(super) fn pause_notice(prompt: &Prompt, status: &PrinterStatus, _: PromptOrigin) -> Option<Coverage> {
         let mmu = status.happy_hare()?;
         if prompt.title != TITLE {

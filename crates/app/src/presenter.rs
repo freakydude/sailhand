@@ -688,9 +688,7 @@ impl Presenter {
         printer.set_paused_since(texts.paused_since.into());
         printer.set_ended(view::ended_text(job, cache.newest_job.as_ref(), now).into());
         let notice = self.prompt.carried(status);
-        let (details, position) = interruption_details(status, &shown, &notice);
-        printer.set_interruption_text(details.into());
-        printer.set_interruption_position(position.into());
+        printer.set_interruption_rest(interruption_rest(status, &shown, &notice).into());
         let timers = view::pause_timer_texts(&pause::pause_timers(status), std::time::Instant::now());
         printer.set_pause_heater_off_in(timers.heater_off.into());
         printer.set_pause_idle_timeout_in(timers.idle_timeout.into());
@@ -747,7 +745,7 @@ impl Presenter {
                 self.show_console_jump();
                 let changed = self.prompt.show_history(&lines, &self.cache.borrow().snapshot.status);
                 if changed {
-                    // A covered prompt carries lines into the pause banner.
+                    // A covered prompt carries lines onto the print page.
                     self.refresh_job_texts();
                 }
             }
@@ -1519,19 +1517,17 @@ fn job_spool<'a>(cache: &'a Cache, job: &PrintJob) -> Option<&'a Spool> {
     job_end::job_spool(job, cache.newest_job.as_ref(), &cache.files.catalog, cache.single_lane_spool.as_ref())
 }
 
-/// What the banner of a paused or failed job states and where the print stands; empty without one.
-/// `notice` holds the lines of a hidden Happy Hare dialog.
-fn interruption_details(status: &PrinterStatus, shown: &ShownJob, notice: &[String]) -> (String, String) {
-    let details = match shown.loss {
-        Some(loss) => Some(view::job_loss_text(loss)),
-        None => {
-            pause::interruption_with_notice(status, notice).map(|interruption| view::interruption_text(&interruption))
-        }
-    };
-    match details {
-        Some(details) => (details, view::interruption_position(&shown.job)),
-        None => (String::new(), String::new()),
+/// What is known about a paused or failed job and not in the status bar; empty if the bar says it all. A job Klipper
+/// lost is not in the bar, which shows the restarted Klipper. `notice` holds the lines of a hidden Happy Hare dialog.
+fn interruption_rest(status: &PrinterStatus, shown: &ShownJob, notice: &[String]) -> String {
+    if let Some(loss) = shown.loss {
+        return view::job_loss_text(loss);
     }
+    // The bar does not know the notice: its line comes from the facts without it.
+    let headline = pause::interruption(status).as_ref().map(view::interruption_headline).unwrap_or_default();
+    pause::interruption_with_notice(status, notice)
+        .map(|interruption| view::interruption_rest(&interruption, &headline))
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

@@ -66,11 +66,10 @@ export global Printer {
     in property <string> ended;
     // Since when the print is paused ("since 14:03 · 12 min"); empty if the beginning was not seen.
     in property <string> paused-since;
-    // What the sources state about a pause or an error, one fact per line; empty if nothing is stated.
-    in property <string> interruption-text;
-    // Where the print stands at a pause or an error ("Layer 50 · 10.00 mm"); empty if unknown (`mmu-has-extreme-threshold` false).
-    in property <string> interruption-position;
-    // The first fact of it alone, for the status bar.
+    // What the sources state about a pause or an error beyond the headline below, one fact per line; for a print that
+    // Klipper lost all of it, as the status bar does not name that one.
+    in property <string> interruption-rest;
+    // The first line of what they state, for the status bar.
     in property <string> interruption-headline;
     // While Happy Hare holds the paused print: time left until it switches the paused nozzle's heater off and until
     // Klipper's idle timeout ends ("9 min", "45 s"); empty while the timer does not run.

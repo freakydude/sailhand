@@ -69,7 +69,7 @@ impl PromptView {
         self.tracker.borrow().current().filter(|_| own).cloned()
     }
 
-    /// The lines of a covered prompt that belong in Sailhand's own view (the pause banner).
+    /// The lines of a covered prompt that belong in Sailhand's own view (the note on the print page).
     pub fn carried(&self, status: &PrinterStatus) -> Vec<String> {
         self.tracker
             .borrow()

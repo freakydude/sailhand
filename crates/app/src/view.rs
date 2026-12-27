@@ -153,7 +153,7 @@ fn filament_length(job: &PrintJob, metadata: Option<&FileMetadata>) -> String {
     }
 }
 
-/// Shorter pauses show only since when: `0 min` would read odd, seconds would change the banner every second.
+/// Shorter pauses show only since when: `0 min` would read odd, seconds would change the text every second.
 const PAUSE_DURATION_SHOWN_FROM_SECONDS: f64 = 60.0;
 
 /// `since 14:03 · 12 min` while paused, if the pause was seen beginning; in its first minute only `since 14:03`.
@@ -167,7 +167,7 @@ fn paused_since(job: &PrintJob, now: DateTime<Local>) -> String {
     format!("{start} · {}", format::duration_minutes(paused_for))
 }
 
-/// The time left of Happy Hare's pause timers for the pause banner (`9 min`, `45 s`).
+/// The time left of Happy Hare's pause timers for the print page (`9 min`, `45 s`).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PauseTimerTexts {
     /// Until the heater of the paused extruder goes off; empty while it does not run or once it has run out.
@@ -202,19 +202,17 @@ pub fn job_loss_text(loss: JobLoss) -> String {
     }
 }
 
-/// What the sources state about a pause or an error, one fact per line; empty if nothing is stated.
-pub fn interruption_text(interruption: &Interruption) -> String {
-    interruption.facts.iter().map(fact_text).collect::<Vec<_>>().join("\n")
+/// What the sources state about a pause or an error beyond `headline`, the line the status bar shows; one fact per
+/// line, empty if that line is all.
+pub fn interruption_rest(interruption: &Interruption, headline: &str) -> String {
+    let text = interruption.facts.iter().map(fact_text).collect::<Vec<_>>().join("\n");
+    let mut lines: Vec<&str> = text.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
+    if let Some(shown) = lines.iter().position(|line| *line == headline) {
+        lines.remove(shown);
+    }
+    lines.join("\n")
 }
 
-/// Where the print stands at a pause or an error (`Layer 50 · 10.00 mm`, or the part that is known); empty if unknown.
-/// Kept apart from the facts, so the banner can show it beside its title and long facts have the room.
-pub fn interruption_position(job: &PrintJob) -> String {
-    stands_at(job).unwrap_or_default()
-}
-
-/// The first line of the first fact of a pause or an error for the status bar, without where the print stands; empty
-/// if none is stated. Happy Hare's `reason_for_pause` can span several lines; the bar has room for one.
 /// The short name of a fault, as the chip of the status bar shows it. For the states the summary names it is the
 /// summary's own word, as the chip takes its place.
 pub fn fault_label(fault: &Fault) -> String {
@@ -242,6 +240,8 @@ pub fn fault_text(fault: &Fault) -> String {
     if detail.is_empty() { label } else { format!("{label} · {detail}") }
 }
 
+/// The first line of the first fact of a pause or an error for the status bar, without where the print stands; empty
+/// if none is stated. Happy Hare's `reason_for_pause` can span several lines; the bar has room for one.
 pub fn interruption_headline(interruption: &Interruption) -> String {
     let first_fact = interruption.facts.first().map(fact_text).unwrap_or_default();
     first_fact.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default().to_owned()
@@ -263,14 +263,6 @@ fn fact_text(fact: &InterruptionFact) -> String {
             }
         }
     }
-}
-
-/// `Layer 50 · 10.00 mm`, or the part that is known.
-fn stands_at(job: &PrintJob) -> Option<String> {
-    let layer = job.current_layer.map(|layer| format!("Layer {layer}"));
-    let height = job.height.map(format::height);
-    let parts: Vec<String> = layer.into_iter().chain(height).collect();
-    (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
 /// The grams left in a lane: as Spoolman books them, or with `~` where the source counts them down itself (AFC).
@@ -854,19 +846,17 @@ mod tests {
     }
 
     #[test]
-    fn every_stated_fact_of_an_interruption_is_a_line() {
-        let interruption = Interruption {
-            failed: false,
-            facts: vec![
-                InterruptionFact::KlipperMessage("Filament runout".into()),
-                InterruptionFact::SensorEmpty { label: "Toolhead Runout".into() },
-            ],
-        };
+    fn the_print_page_leaves_out_the_line_the_status_bar_shows() {
+        let reason = InterruptionFact::MmuReason("Runout on gate 1\nSelector is blocked".into());
+        let hint = InterruptionFact::MmuHint("Load a new spool, then RESUME".into());
+        let with_hint = Interruption { failed: false, facts: vec![reason, hint.clone()] };
 
-        assert_eq!(interruption_text(&interruption), "Filament runout\nToolhead Runout: no filament");
-        let job = PrintJob { current_layer: Some(50), height: Some(10.0), ..PrintJob::default() };
-        assert_eq!(interruption_position(&job), "Layer 50 · 10.00 mm");
-        assert_eq!(interruption_position(&PrintJob::default()), "");
+        let rest = interruption_rest(&with_hint, &interruption_headline(&with_hint));
+        assert_eq!(rest, "Selector is blocked\nLoad a new spool, then RESUME");
+
+        let hint_only = Interruption { failed: false, facts: vec![hint] };
+        assert_eq!(interruption_rest(&hint_only, &interruption_headline(&hint_only)), "");
+        assert_eq!(interruption_rest(&hint_only, ""), "Load a new spool, then RESUME");
     }
 
     fn cold_nozzle(target: i32) -> InterruptionFact {

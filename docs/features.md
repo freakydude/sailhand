@@ -10,6 +10,8 @@ heaters, sensors, fans, LEDs, LED effects and filament sensors.
   paused, error).
 - Every entry comes back to the tab and selection shown last, until Sailhand restarts.
 - The status bar shows state, current job, temperatures, light and emergency stop. A tap opens the messages.
+- A pause or an error stands with its reason in the status bar on every page; the print page adds only what is not there:
+  since when, what to do and what runs out.
 - Every message leads to where it is dealt with: a fault to its page, a macro run or calibration to its routine,
   anything else to its line in the console.
 - The light symbol opens the light panel: the main light as switch, every LED (`neopixel`, `led`, `dotstar`, …) on,
@@ -178,7 +180,7 @@ Needs a current Happy Hare v4. The Filament page opens on **Gates**; a strip on 
 - Gates and bypass: status, material, colour, the tools fed by each gate; the bypass with the filament set for it.
 - The filament path of the selected gate from gate to nozzle, with sensors, hub, encoder and buffer; during a move the
   position follows the filament (Happy Hare 4.3), in the extruder too (4.3.1).
-- During a pause the banner counts down until the nozzle heater goes off and until the idle timeout (Happy Hare 4.3).
+- During a pause the print page counts down until the nozzle heater goes off and until the idle timeout (Happy Hare 4.3).
 - Sync-feedback buffer and FlowGuard on one scale from tangle to clog, with a line stating what stands out.
 - Encoder headroom and flow rate (estimates marked `~`).
 - A tap on a gate: select, load, preload, check, eject, pick the spool; set material, colour and temperature when

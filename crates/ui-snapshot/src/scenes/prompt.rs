@@ -55,7 +55,7 @@ fn expect_open(session: &mut Session, open: bool, after: &str) -> Result<(), Str
 }
 
 /// Happy Hare's pause dialog (the fake's `FAKE_MMU_PAUSE`): with only its standard buttons it stays out, and its
-/// extra line stands in the pause banner (`print-mmu-notice`); with a button of its own it shows as a dialog
+/// extra line stands on the print page (`print-mmu-notice`); with a button of its own it shows as a dialog
 /// (`prompt-dialog-happy-hare-buttons`). Skipped without Happy Hare; leaves the print running.
 pub(super) fn happy_hare_pause_notice(session: &mut Session) -> Result<(), String> {
     if session.presenter.snapshot().status.happy_hare().is_none() {
@@ -64,12 +64,12 @@ pub(super) fn happy_hare_pause_notice(session: &mut Session) -> Result<(), Strin
     session.window.global::<Navigation>().set_page(Page::Print);
     mmu_pause(session, "FAKE_MMU_PAUSE MSG=1")?;
     expect_open(session, false, "Happy Hare's notice with its standard buttons")?;
-    if !session.window.global::<Printer>().get_interruption_text().contains("Spare spools are in the drawer") {
-        return Err("the pause banner lacks the line of Happy Hare's notice".into());
+    if !session.window.global::<Printer>().get_interruption_rest().contains("Spare spools are in the drawer") {
+        return Err("the print page lacks the line of Happy Hare's notice".into());
     }
     // Happy Hare 4.3 counts down to the heater going off; the idle timeout follows once Klipper's is `Ready`.
     if session.window.global::<Printer>().get_pause_heater_off_in().is_empty() {
-        return Err("the pause banner lacks the time until the nozzle goes off".into());
+        return Err("the print page lacks the time until the nozzle goes off".into());
     }
     session.capture("print-mmu-notice")?;
     resume(session)?;
@@ -84,7 +84,7 @@ pub(super) fn happy_hare_pause_notice(session: &mut Session) -> Result<(), Strin
 fn mmu_pause(session: &mut Session, script: &str) -> Result<(), String> {
     session.service.send(Command::RunGcode { script: script.into() });
     session.wait_until("paused by Happy Hare", |snapshot| snapshot.status.job.state == PrintState::Paused)?;
-    // The clock refreshes the banner every second.
+    // The clock refreshes the note every second.
     session.pump(Duration::from_millis(1200));
     Ok(())
 }
