@@ -60,7 +60,7 @@ impl PidRun {
         }
         self.seconds_since_switch = 0.0;
         self.switches += 1;
-        self.heating = !self.heating;
+        self.heating.toggle();
         if self.switches >= SWITCHES {
             return Step::Done;
         }

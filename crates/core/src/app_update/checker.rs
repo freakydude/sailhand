@@ -266,6 +266,7 @@ async fn github_json<T: DeserializeOwned>(client: &reqwest::Client, url: &str) -
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -353,7 +354,7 @@ mod tests {
         let (calls, fetch) = github(true);
         let (_check, mut statuses) = UpdateCheck::start_with(&tokio::runtime::Handle::current(), config, fetch);
 
-        assert!(matches!(settled(&mut statuses).await, UpdateStatus::UpToDate { .. }));
+        assert_matches!(settled(&mut statuses).await, UpdateStatus::UpToDate { .. });
         pass(CHECK_INTERVAL - 2 * HOUR).await;
         assert_eq!(calls.load(Ordering::SeqCst), 0);
 
@@ -372,7 +373,7 @@ mod tests {
         );
 
         pass(START_DELAY).await;
-        assert!(matches!(settled(&mut statuses).await, UpdateStatus::Failed { .. }));
+        assert_matches!(settled(&mut statuses).await, UpdateStatus::Failed { .. });
         pass(CHECK_INTERVAL - HOUR).await;
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         pass(HOUR).await;
@@ -397,7 +398,7 @@ mod tests {
         check.set_channel(UpdateChannel::Stable);
         pass(Duration::ZERO).await;
         assert_eq!(calls.load(Ordering::SeqCst), 1);
-        assert!(matches!(settled(&mut statuses).await, UpdateStatus::UpToDate { .. }));
+        assert_matches!(settled(&mut statuses).await, UpdateStatus::UpToDate { .. });
 
         check.check_now();
         pass(Duration::ZERO).await;
@@ -412,9 +413,9 @@ mod tests {
 
         let failed = checked(&found, UpdateChannel::Beta, &config, Err("offline".to_owned()));
 
-        assert!(matches!(failed.status(UpdateChannel::Beta, config.current), UpdateStatus::Available { .. }));
+        assert_matches!(failed.status(UpdateChannel::Beta, config.current), UpdateStatus::Available { .. });
         let other_channel = checked(&found, UpdateChannel::Stable, &config, Err("offline".to_owned()));
-        assert!(matches!(other_channel.status(UpdateChannel::Stable, config.current), UpdateStatus::Failed { .. }));
+        assert_matches!(other_channel.status(UpdateChannel::Stable, config.current), UpdateStatus::Failed { .. });
     }
 
     #[test]
@@ -433,7 +434,7 @@ mod tests {
 
         let installed = ReleaseVersion::parse("0.8.4").unwrap();
 
-        assert!(matches!(record.status(UpdateChannel::Beta, installed), UpdateStatus::UpToDate { .. }));
+        assert_matches!(record.status(UpdateChannel::Beta, installed), UpdateStatus::UpToDate { .. });
         assert_eq!(record.status(UpdateChannel::Stable, installed), UpdateStatus::NotChecked);
     }
 

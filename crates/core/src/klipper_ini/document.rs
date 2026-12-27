@@ -343,8 +343,7 @@ impl Parser {
     fn header(&mut self, number: usize, line: &str, trimmed: &str) -> Result<(), ParseError> {
         let (header, _) = split_inline_comment(trimmed);
         let inner = header
-            .strip_prefix('[')
-            .and_then(|rest| rest.strip_suffix(']'))
+            .strip_circumfix('[', ']')
             .ok_or_else(|| ParseError::new(number, "a section header ends with `]`"))?
             .trim();
         let (kind, name) = match inner.split_once(char::is_whitespace) {

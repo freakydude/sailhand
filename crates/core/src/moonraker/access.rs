@@ -119,6 +119,7 @@ fn text_field(answer: &Value, name: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     #[test]
     fn reads_the_login_answer() {
@@ -156,8 +157,8 @@ mod tests {
         let refused = AccessError::from(CallError::Rpc(RpcError { code: REFUSED, message: "Unauthorized".to_owned() }));
         let failed = AccessError::from(CallError::Rpc(RpcError { code: 400, message: "Invalid".to_owned() }));
 
-        assert!(matches!(refused, AccessError::Refused(message) if message == "Unauthorized"));
-        assert!(matches!(failed, AccessError::Call(_)));
-        assert!(matches!(AccessError::from(CallError::Closed), AccessError::Call(CallError::Closed)));
+        assert_matches!(refused, AccessError::Refused(message) if message == "Unauthorized");
+        assert_matches!(failed, AccessError::Call(_));
+        assert_matches!(AccessError::from(CallError::Closed), AccessError::Call(CallError::Closed));
     }
 }

@@ -89,7 +89,7 @@ impl Run {
             text.push_str(
                 "First: reset lane, Second: review messages and take necessary action and re-run calibration.",
             );
-            let distance = distance.map(|distance| format!(" DISTANCE={distance}")).unwrap_or_default();
+            let distance = distance.map_or_default(|distance| format!(" DISTANCE={distance}"));
             buttons.push(("Reset lane", format!("AFC_LANE_RESET LANE={lane}{distance}"), "primary"));
         }
         if !message.is_empty() {

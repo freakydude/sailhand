@@ -185,7 +185,7 @@ impl PictureWork {
                 run.end(moment.state);
             }
             _ => {
-                let colours = self.order.as_ref().map(|order| order.tool_colours.as_slice()).unwrap_or_default();
+                let colours = self.order.as_ref().map_or_default(|order| order.tool_colours.as_slice());
                 let is_job = !moment.filename.is_empty() && moment.state != PrintState::Standby;
                 self.run = is_job.then(|| Run::new(moment, colours));
                 // That of another run; the one of a prepared file goes on.

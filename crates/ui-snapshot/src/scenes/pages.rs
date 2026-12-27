@@ -90,8 +90,7 @@ pub(super) fn pages(session: &mut Session) -> Result<(), String> {
     session.capture("print-files")?;
     // Two marked files: the delete button is enabled and the prepare button waits for a single one.
     for row in 0..2 {
-        let path =
-            session.window.global::<Printer>().get_files().row_data(row).map(|file| file.path).unwrap_or_default();
+        let path = session.window.global::<Printer>().get_files().row_data(row).map_or_default(|file| file.path);
         session.window.global::<Actions>().invoke_toggle_file_mark(path);
     }
     session.capture("print-files-marked")?;

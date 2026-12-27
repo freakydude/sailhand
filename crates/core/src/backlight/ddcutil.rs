@@ -43,7 +43,7 @@ impl Runner for Program {
                 _ => RunError::Failed(error.to_string()),
             },
         )?;
-        let text = String::from_utf8_lossy(&output.stdout).into_owned();
+        let text = String::from_utf8_lossy_owned(output.stdout);
         if output.status.success() {
             return Ok(text);
         }

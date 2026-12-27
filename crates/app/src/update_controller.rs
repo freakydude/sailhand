@@ -121,7 +121,7 @@ impl UpdateController {
         let status = self.status.borrow();
         let update = self.update_of(&status);
         ui.set_app_update_available(update.is_some());
-        ui.set_app_update_version(update.map(|update| update.version.as_str()).unwrap_or_default().into());
+        ui.set_app_update_version(update.map_or_default(|update| update.version.as_str()).into());
         ui.set_app_update_prerelease(update.is_some_and(|update| update.prerelease));
         ui.set_app_update_checking(*status == UpdateStatus::Checking);
         ui.set_app_update_status(status_text(&status, Local::now()).into());

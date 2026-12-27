@@ -374,7 +374,7 @@ impl NetworkManager {
     async fn access_point(&self, path: &OwnedObjectPath) -> Result<AccessPoint, NetworkError> {
         let point = at!(ApProxy, &self.connection, path);
         Ok(AccessPoint {
-            ssid: String::from_utf8_lossy(&point.ssid().await?).into_owned(),
+            ssid: String::from_utf8_lossy_owned(point.ssid().await?),
             signal: point.strength().await?,
             security: Security::from_flags(point.flags().await?, point.wpa_flags().await?, point.rsn_flags().await?),
         })
@@ -458,7 +458,7 @@ impl NetworkManager {
                 == Some(WIFI_TYPE.to_owned());
             let ssid = values.get(WIFI_TYPE).and_then(|section| section.get("ssid")).map(bytes);
             if let (true, Some(ssid)) = (is_wifi, ssid) {
-                saved.push(SavedWifi { ssid: String::from_utf8_lossy(&ssid).into_owned(), path });
+                saved.push(SavedWifi { ssid: String::from_utf8_lossy_owned(ssid), path });
             }
         }
         Ok(saved)

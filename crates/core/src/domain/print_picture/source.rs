@@ -8,6 +8,7 @@ const BLOCK_BYTES: u32 = 1 << 20;
 /// Read in one go; on a Raspberry Pi a few milliseconds.
 const PORTION_BYTES: usize = 64 * 1024;
 
+#[derive(Debug)]
 pub(super) enum Reading {
     Layer(HeldLayer),
     Load(BlockWanted),
@@ -19,6 +20,7 @@ pub(super) enum Reading {
 }
 
 /// A layer taken out of the reader. Together with the one being read there are never more than two.
+#[derive(Debug)]
 pub(super) struct HeldLayer {
     layer: Layer,
     /// Height of its highest line in mm.
@@ -181,19 +183,20 @@ pub(super) mod count {
         static MOST: Cell<usize> = const { Cell::new(0) };
     }
 
+    #[derive(Debug)]
     pub struct Alive;
 
     impl Alive {
         pub fn new() -> Self {
-            ALIVE.set(ALIVE.get() + 1);
-            MOST.set(MOST.get().max(ALIVE.get()));
+            ALIVE.update(|alive| alive + 1);
+            MOST.update(|most| most.max(ALIVE.get()));
             Self
         }
     }
 
     impl Drop for Alive {
         fn drop(&mut self) {
-            ALIVE.set(ALIVE.get() - 1);
+            ALIVE.update(|alive| alive - 1);
         }
     }
 
@@ -206,6 +209,7 @@ pub(super) mod count {
 mod tests {
     use super::*;
     use crate::sources::gcode_file::Dialect;
+    use std::assert_matches;
 
     fn facts(size: u64) -> FileFacts {
         FileFacts {
@@ -235,11 +239,11 @@ mod tests {
         let size = u64::from(BLOCK_BYTES) + 10;
         let mut source = Source::new(facts(size));
         assert_eq!(offset(source.read()), Some((0, BLOCK_BYTES)));
-        assert!(matches!(source.read(), Ok(Reading::Waiting)));
+        assert_matches!(source.read(), Ok(Reading::Waiting));
 
         source.take(&wanted(&source), Some(vec![b'\n'; BLOCK_BYTES as usize]));
         for _ in 0..BLOCK_BYTES as usize / PORTION_BYTES {
-            assert!(matches!(source.read(), Ok(Reading::Worked)));
+            assert_matches!(source.read(), Ok(Reading::Worked));
         }
         assert_eq!(offset(source.read()), Some((u64::from(BLOCK_BYTES), 10)));
     }
@@ -252,7 +256,7 @@ mod tests {
         assert_eq!(offset(source.read()), Some((0, 100)));
 
         source.take(&wanted(&source), Some(vec![b'\n'; 40]));
-        assert!(matches!(source.read(), Ok(Reading::Worked)));
+        assert_matches!(source.read(), Ok(Reading::Worked));
         assert_eq!(offset(source.read()), Some((40, 60)));
     }
 
@@ -262,7 +266,7 @@ mod tests {
         assert_eq!(offset(source.read()), Some((0, 100)));
         let other = BlockWanted { modified: 2.0, ..wanted(&source) };
         source.take(&other, Some(vec![b'\n'; 100]));
-        assert!(matches!(source.read(), Ok(Reading::Waiting)));
+        assert_matches!(source.read(), Ok(Reading::Waiting));
     }
 
     #[test]
@@ -270,7 +274,7 @@ mod tests {
         let mut source = Source::new(facts(100));
         assert!(offset(source.read()).is_some());
         source.take(&wanted(&source), Some(Vec::new()));
-        assert!(matches!(source.read(), Ok(Reading::Worked)));
-        assert!(matches!(source.read(), Ok(Reading::End)));
+        assert_matches!(source.read(), Ok(Reading::Worked));
+        assert_matches!(source.read(), Ok(Reading::End));
     }
 }

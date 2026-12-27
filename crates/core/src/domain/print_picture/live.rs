@@ -136,7 +136,7 @@ impl LivePass {
         }
         let Some(current) = &mut self.current else { return Outcome::Idle };
         if !current.is_finished {
-            let next = self.next.as_ref().map(HeldLayer::lines).unwrap_or_default();
+            let next = self.next.as_ref().map_or_default(HeldLayer::lines);
             match progress::front(current.layer.lines(), next, moment.file_position, moment.nozzle, current.printed) {
                 Front::Current(printed) => current.printed = printed,
                 Front::Next => current.is_finished = true,

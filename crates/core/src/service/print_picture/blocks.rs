@@ -166,6 +166,7 @@ impl Body {
 mod tests {
     use super::*;
     use reqwest::header::HeaderValue;
+    use std::assert_matches;
 
     #[tokio::test(start_paused = true)]
     async fn a_silent_server_is_given_up_after_twenty_seconds() {
@@ -173,7 +174,7 @@ mod tests {
 
         let answer = within_limit(std::future::pending::<reqwest::Result<()>>()).await;
 
-        assert!(matches!(answer, Err(LoadError::Failed(_))));
+        assert_matches!(answer, Err(LoadError::Failed(_)));
         assert_eq!(since.elapsed().as_secs(), 20);
     }
 

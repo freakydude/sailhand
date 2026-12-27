@@ -324,11 +324,9 @@ impl Printer {
     /// Happy Hare after a load and at the start of an unload, AFC after a load into and an unload from the toolhead,
     /// the macros of the tool changer on a tool change.
     pub fn take_active_spool_events(&mut self) -> Vec<Option<u32>> {
-        let mut events = self.mmu.as_mut().map(HappyHare::take_active_spool_events).unwrap_or_default();
-        events.extend(self.afc.as_mut().map(Afc::take_active_spool_events).unwrap_or_default());
-        events.extend(
-            self.toolchanger.as_mut().map(toolchanger::Toolchanger::take_active_spool_events).unwrap_or_default(),
-        );
+        let mut events = self.mmu.as_mut().map_or_default(HappyHare::take_active_spool_events);
+        events.extend(self.afc.as_mut().map_or_default(Afc::take_active_spool_events));
+        events.extend(self.toolchanger.as_mut().map_or_default(toolchanger::Toolchanger::take_active_spool_events));
         events
     }
 
@@ -336,15 +334,15 @@ impl Printer {
     pub fn take_console(&mut self) -> Vec<String> {
         let mut lines = std::mem::take(&mut self.responses);
         lines.extend(self.calibration.take_console());
-        lines.extend(self.mmu.as_mut().map(HappyHare::take_console).unwrap_or_default());
-        lines.extend(self.afc.as_mut().map(Afc::take_console).unwrap_or_default());
+        lines.extend(self.mmu.as_mut().map_or_default(HappyHare::take_console));
+        lines.extend(self.afc.as_mut().map_or_default(Afc::take_console));
         lines
     }
 
     /// What long calibrations write after their run, and how long that takes in real time.
     pub fn take_deferred(&mut self) -> (Vec<String>, Duration) {
-        let mut deferred = self.mmu.as_mut().map(HappyHare::take_deferred).unwrap_or_default();
-        deferred.append(self.afc.as_mut().map(Afc::take_deferred).unwrap_or_default());
+        let mut deferred = self.mmu.as_mut().map_or_default(HappyHare::take_deferred);
+        deferred.append(self.afc.as_mut().map_or_default(Afc::take_deferred));
         (deferred.lines, Duration::from_secs_f64(deferred.seconds / self.time_scale))
     }
 

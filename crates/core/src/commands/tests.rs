@@ -3,6 +3,7 @@ use crate::sources::klipper::tuning::TuningKey;
 use crate::sources::klipper::{Axis, CalibrationMode, CentreOf, EddyTap, Motion, PrintJob, WhiteChannel};
 use crate::sources::{PrinterStatus, Sources};
 use serde_json::json;
+use std::assert_matches;
 
 fn motion_at(position: [f64; 4]) -> Motion {
     Motion {
@@ -287,8 +288,8 @@ fn pid_tuning_needs_a_known_heater_and_a_target_it_takes() {
         |heater: &str, target| Command::PidCalibrate { heater: heater.into(), target }.resolve(&printer(&[]), &status);
 
     assert_eq!(tune("extruder", 230.0), Ok(vec![Command::PidCalibrate { heater: "extruder".into(), target: 230.0 }]));
-    assert!(matches!(tune("extruder", 310.0), Err(CommandError::TargetOutsideRange(..))));
-    assert!(matches!(tune("extruder", 0.0), Err(CommandError::TargetOutsideRange(..))), "off is no target");
+    assert_matches!(tune("extruder", 310.0), Err(CommandError::TargetOutsideRange(..)));
+    assert_matches!(tune("extruder", 0.0), Err(CommandError::TargetOutsideRange(..)), "off is no target");
     assert_eq!(tune("heater_bed", 70.0), Err(CommandError::UnknownHeater("heater_bed".into())));
     assert_eq!(
         tune("temperature_fan case", 40.0),

@@ -161,7 +161,7 @@ impl GcodeFile {
     }
 
     fn stem(&self) -> &str {
-        self.path.strip_suffix(".gcode").unwrap_or(&self.path)
+        self.path.trim_suffix(".gcode")
     }
 
     /// The benchy has real slicer thumbnails, the cube was sliced without any (the screen shows its own placeholder),
@@ -356,6 +356,7 @@ impl Catalog {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     #[test]
     fn removed_files_are_no_longer_listed() {
@@ -398,10 +399,11 @@ mod tests {
             catalog.thumbnail(metadata["thumbnails"][index]["relative_path"].as_str().unwrap())
         };
 
-        assert!(
-            matches!(thumbnail_of("benchy.gcode", 1), Some(ThumbnailImage::Png(png)) if png.starts_with(b"\x89PNG"))
+        assert_matches!(
+            thumbnail_of("benchy.gcode", 1),
+            Some(ThumbnailImage::Png(png)) if png.starts_with(b"\x89PNG")
         );
-        assert!(matches!(thumbnail_of("long_job.gcode", 0), Some(ThumbnailImage::Svg(_))));
+        assert_matches!(thumbnail_of("long_job.gcode", 0), Some(ThumbnailImage::Svg(_)));
         assert_eq!(catalog.find("calibration_cube.gcode").unwrap().metadata().unwrap()["thumbnails"], json!([]));
     }
 

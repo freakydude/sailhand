@@ -33,17 +33,13 @@ pub fn parse_host_network(result: &Value) -> Vec<HostInterface> {
         .map(|(name, interface)| HostInterface {
             name: name.clone(),
             mac_address: interface.get("mac_address").and_then(Value::as_str).unwrap_or_default().to_owned(),
-            addresses: interface
-                .get("ip_addresses")
-                .and_then(Value::as_array)
-                .map(|addresses| {
-                    addresses
-                        .iter()
-                        .filter(|address| !address.get("is_link_local").and_then(Value::as_bool).unwrap_or(false))
-                        .filter_map(|address| address.get("address").and_then(Value::as_str).map(str::to_owned))
-                        .collect()
-                })
-                .unwrap_or_default(),
+            addresses: interface.get("ip_addresses").and_then(Value::as_array).map_or_default(|addresses| {
+                addresses
+                    .iter()
+                    .filter(|address| !address.get("is_link_local").and_then(Value::as_bool).unwrap_or(false))
+                    .filter_map(|address| address.get("address").and_then(Value::as_str).map(str::to_owned))
+                    .collect()
+            }),
         })
         .collect();
     interfaces.sort_by(|left, right| left.name.cmp(&right.name));

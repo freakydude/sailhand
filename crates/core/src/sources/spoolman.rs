@@ -205,7 +205,7 @@ pub async fn fetch_state(connection: &Connection, lane_spools: &[u32]) -> Result
 }
 
 fn parse_spool_list(value: &Value) -> Vec<Spool> {
-    value.as_array().map(|spools| spools.iter().filter_map(Spool::from_json).collect()).unwrap_or_default()
+    value.as_array().map_or_default(|spools| spools.iter().filter_map(Spool::from_json).collect())
 }
 
 /// The spool Moonraker tracks the filament use of; `None` for none.

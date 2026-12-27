@@ -109,8 +109,7 @@ fn history_objects(store: &ObjectStore) -> Vec<&str> {
         .object("heaters")
         .and_then(|heaters| heaters.get("available_sensors"))
         .and_then(Value::as_array)
-        .map(|names| names.iter().filter_map(Value::as_str).collect())
-        .unwrap_or_default()
+        .map_or_default(|names| names.iter().filter_map(Value::as_str).collect())
 }
 
 /// Extruder first, then bed, then additional heaters in object order.
@@ -126,7 +125,7 @@ pub(super) fn read_heaters(store: &ObjectStore) -> Vec<Heater> {
         .into_iter()
         .filter_map(|name| store.object(name).map(|value| heater(name, value)))
         .collect();
-    let extra = store.object("heaters").map(listed_extra_heaters).unwrap_or_default();
+    let extra = store.object("heaters").map_or_default(listed_extra_heaters);
     heaters.extend(extra.into_iter().filter_map(|name| store.object(name).map(|value| heater(name, value))));
     heaters
 }

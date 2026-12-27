@@ -28,7 +28,7 @@ pub fn read_current(now: NaiveDateTime) -> io::Result<LogExport> {
 fn read(current: &Path, now: NaiveDateTime) -> io::Result<LogExport> {
     let mut parts = Vec::new();
     for path in files_oldest_first(current) {
-        let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        let name = path.file_name().map_or_default(|name| name.to_string_lossy().into_owned());
         // The export is attached to public issues: addresses, uuids, MAC addresses and user names in home paths go.
         let content = redact::text(&String::from_utf8_lossy(&fs::read(&path)?)).into_bytes();
         parts.push((name, content));

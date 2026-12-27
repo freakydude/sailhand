@@ -278,10 +278,12 @@ mod tests {
     #[cfg(not(target_os = "linux"))]
     #[tokio::test]
     async fn system_backend_is_unavailable_outside_linux() {
+        use std::assert_matches;
+
         let (_service, mut channels) =
             NetworkService::start(&tokio::runtime::Handle::current(), NetworkBackend::System);
         let state =
             channels.states.wait_for(|state| state.availability != Availability::Checking).await.unwrap().clone();
-        assert!(matches!(state.availability, Availability::Unavailable(_)));
+        assert_matches!(state.availability, Availability::Unavailable(_));
     }
 }

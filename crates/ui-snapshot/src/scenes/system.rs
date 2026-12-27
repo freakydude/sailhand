@@ -9,7 +9,7 @@ use slint::ComponentHandle;
 use std::time::Duration;
 
 /// The fake's idle timeout passes after about 30 s at time scale 20.
-const IDLE_WAIT_LIMIT: Duration = Duration::from_secs(60);
+const IDLE_WAIT_LIMIT: Duration = Duration::from_mins(1);
 
 /// A confirmation that is open when Klipper shuts down closes like a cancel. The print it stops is gone from Klipper
 /// after the restart; the print page shows it from the history as failed.

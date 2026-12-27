@@ -79,7 +79,7 @@ impl ConfigFile {
         let mut stripped = Vec::with_capacity(lines.len());
         for (index, line) in lines.iter().enumerate() {
             match line.strip_prefix(SAVE_CONFIG_PREFIX) {
-                Some(rest) => stripped.push(rest.strip_prefix(' ').unwrap_or(rest)),
+                Some(rest) => stripped.push(rest.trim_prefix(' ')),
                 None if line.trim().is_empty() => stripped.push(""),
                 None => {
                     return Err(ParseError::new(

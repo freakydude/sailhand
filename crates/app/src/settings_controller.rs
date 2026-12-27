@@ -403,8 +403,7 @@ impl SettingsController {
     /// Hands the last setup results of the printer in use to the presenter.
     fn apply_setup_results(&self) {
         let active = self.active_address();
-        let results =
-            self.settings.borrow().printer(&active).map(|printer| printer.setup_results.clone()).unwrap_or_default();
+        let results = self.settings.borrow().printer(&active).map_or_default(|printer| printer.setup_results.clone());
         self.presenter.set_setup_results(&active, results);
     }
 
@@ -422,12 +421,10 @@ impl SettingsController {
 
     /// Hands the choices of the printer in use to the presenter and the settings; returns whether they changed.
     fn apply_display_choices(&self) -> bool {
-        let choices = self
-            .settings
-            .borrow()
-            .printer(&self.active.borrow())
-            .map(|printer| DisplayChoices { light: printer.light.clone(), chamber: printer.chamber.clone() })
-            .unwrap_or_default();
+        let choices = self.settings.borrow().printer(&self.active.borrow()).map_or_default(|printer| DisplayChoices {
+            light: printer.light.clone(),
+            chamber: printer.chamber.clone(),
+        });
         if let Some(window) = self.window.upgrade() {
             let ui = window.global::<UiSettings>();
             ui.set_light_choice(choices.light.clone().unwrap_or_default().into());

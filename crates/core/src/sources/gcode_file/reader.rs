@@ -930,7 +930,7 @@ G1 Y0 E0.3742
     fn an_arc_becomes_several_lines_of_the_same_command() {
         let lines = lines_of("G1 X10\nG3 X0 Y10 I-10 E3");
         assert_eq!(lines.len(), 15);
-        assert!(lines.windows(2).all(|pair| pair[0].to == pair[1].from && pair[0].end == pair[1].end));
+        assert!(lines.array_windows().all(|[line, next]| line.to == next.from && line.end == next.end));
         assert_eq!(lines[14].to, [0.0, 10.0]);
         assert!(lines.iter().all(|line| (line.width - lines[0].width).abs() < 0.001));
     }
@@ -1118,8 +1118,8 @@ G1 Y0 E0.3742
         }
         let layers = layers_of(text);
         assert_eq!(layers.len(), 201);
-        for pair in layers.windows(2) {
-            assert!(pair[1].lines[0].z - pair[0].lines[0].z > 0.0999);
+        for [below, above] in layers.array_windows() {
+            assert!(above.lines[0].z - below.lines[0].z > 0.0999);
         }
         assert!(layers.iter().flat_map(|layer| &layer.lines).all(|line| (line.width - 0.45).abs() < 0.002));
     }

@@ -131,11 +131,9 @@ impl MmuView {
         printer.set_mmu_endless_spool_auto_groups(mmu.endless_spool_auto_groups);
         // The pause shows the selected gate (or the bypass), whatever tile was tapped.
         let colors = match usize::try_from(mmu.gate) {
-            Ok(index) => lanes
-                .iter()
-                .find(|lane| lane.gate == Some(index))
-                .map(|lane| lane_colors(status, lane))
-                .unwrap_or_default(),
+            Ok(index) => {
+                lanes.iter().find(|lane| lane.gate == Some(index)).map_or_default(|lane| lane_colors(status, lane))
+            }
             Err(_) => bypass_colors(mmu),
         };
         let selected_lane = match mmu.gate {
@@ -230,17 +228,15 @@ impl MmuView {
                 lanes
                     .iter()
                     .find(|candidate| candidate.gate == Some(*gate))
-                    .map(|candidate| lane_colors(status, candidate))
-                    .unwrap_or_default(),
+                    .map_or_default(|candidate| lane_colors(status, candidate)),
             ),
-            LaneId::Bypass => (BYPASS_LABEL.to_owned(), status.happy_hare().map(bypass_colors).unwrap_or_default()),
+            LaneId::Bypass => (BYPASS_LABEL.to_owned(), status.happy_hare().map_or_default(bypass_colors)),
             LaneId::Afc(name) => (
                 name.clone(),
                 lanes
                     .iter()
                     .find(|candidate| candidate.name.as_ref() == Some(name))
-                    .map(|candidate| lane_colors(status, candidate))
-                    .unwrap_or_default(),
+                    .map_or_default(|candidate| lane_colors(status, candidate)),
             ),
             // The direct feed of a head has no path of its own, so this is not reached.
             LaneId::Head(name) => (name.clone(), FilamentColors::default()),
@@ -493,8 +489,7 @@ fn tile_items(
                 (Some(gate), _) => status
                     .happy_hare()
                     .and_then(|mmu| mmu.gates.iter().find(|state| state.index == gate).map(|state| (mmu, state)))
-                    .map(|(mmu, state)| gate_item(status, mmu, state, file.matches))
-                    .unwrap_or_default(),
+                    .map_or_default(|(mmu, state)| gate_item(status, mmu, state, file.matches)),
                 (None, Some(name)) => lane_item(status, lane, name),
                 (None, None) => direct_item(lane, heads),
             };
@@ -508,7 +503,7 @@ fn tile_items(
 /// The lane feeds a head that waits in its dock: the tile says which, and where the head is picked up.
 /// The label of the head `lane` feeds where there are several heads, else "".
 fn head_label(heads: &[HeadRow], lane: Option<&Lane>) -> SharedString {
-    lane.and_then(|lane| heads::lane_head(heads, lane)).map(|row| row.label.as_str().into()).unwrap_or_default()
+    lane.and_then(|lane| heads::lane_head(heads, lane)).map_or_default(|row| row.label.as_str().into())
 }
 
 fn fill_docked_head(item: &mut MmuGateItem, lane: &Lane, heads: &[HeadRow], status: &PrinterStatus, klipper: &Setup) {
@@ -616,7 +611,7 @@ fn fill_lane_filament(item: &mut MmuGateItem, lane: &Lane, status: &PrinterStatu
     item.can_refresh_spool = rules.refreshes;
     item.spool_differs = !filament.spool_differences.is_empty();
     if item.spool_differs {
-        item.spool_colors = own_spool.map(crate::items::spool_colors).unwrap_or_default();
+        item.spool_colors = own_spool.map_or_default(crate::items::spool_colors);
     }
     for difference in &filament.spool_differences {
         match difference {
@@ -680,7 +675,7 @@ fn show_state(printer: &Printer, mmu: &MmuStatus) {
     printer.set_mmu_has_flow_rate(mmu.flow_rate.is_some());
     printer.set_mmu_flow_rate(mmu.flow_rate.map_or(0.0, |rate| rate.value as f32));
     printer.set_mmu_flow_measured(mmu.flow_rate.is_some_and(|rate| rate.is_measured()));
-    printer.set_mmu_encoder_headroom(mmu.encoder_headroom.map(view::encoder_headroom).unwrap_or_default().into());
+    printer.set_mmu_encoder_headroom(mmu.encoder_headroom.map_or_default(view::encoder_headroom).into());
 }
 
 #[cfg(test)]

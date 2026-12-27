@@ -14,7 +14,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::Instant;
 
 /// The longest pause after a failed request.
-const LONGEST_RETRY_DELAY: Duration = Duration::from_secs(60);
+const LONGEST_RETRY_DELAY: Duration = Duration::from_mins(1);
 
 /// The way to the files while Moonraker and Klipper are there.
 #[derive(Clone)]

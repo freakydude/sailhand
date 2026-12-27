@@ -193,6 +193,7 @@ mod tests {
     use crate::domain::setup::stored;
     use crate::moonraker::Endpoint;
     use crate::settings::{Accent, AccentPreset, DEFAULT_MOONRAKER, SavedPrinter, Steps};
+    use std::assert_matches;
 
     /// The example of `docs/configuration.md`: three printers, the first in use.
     const THREE_PRINTERS: &str = "# Sailhand settings
@@ -489,7 +490,7 @@ off_when_idle_minutes: 5
         let old = "moonraker = \"http://192.168.40.6:7125\"\n\n[[temperature_presets]]\nname = \"PLA\"\n";
         let (_dir, store) = store_with(old);
 
-        assert!(matches!(store.load(), Err(SettingsError::Format { .. })));
+        assert_matches!(store.load(), Err(SettingsError::Format { .. }));
         assert_eq!(store.load_or_create().unwrap(), Settings::default());
 
         let aside = store.path().with_file_name("settings.conf.old");
@@ -528,10 +529,10 @@ off_when_idle_minutes: 5
 
         assert!(error.contains("[sailhand] fullscreen (line 2)"), "{error}");
         let changed = Settings { fullscreen: true, ..Settings::default() };
-        assert!(matches!(store.save_changes(&Settings::default(), &changed), Err(SettingsError::Format { .. })));
+        assert_matches!(store.save_changes(&Settings::default(), &changed), Err(SettingsError::Format { .. }));
         assert_eq!(file_text(&store), "[sailhand]\nfullscreen: tru\n");
         let (_dir, store) = store_with("[sailhand\n");
-        assert!(matches!(store.save_changes(&Settings::default(), &changed), Err(SettingsError::Format { .. })));
+        assert_matches!(store.save_changes(&Settings::default(), &changed), Err(SettingsError::Format { .. }));
         assert_eq!(file_text(&store), "[sailhand\n");
     }
 
@@ -554,7 +555,7 @@ off_when_idle_minutes: 5
         let (_dir, store) = store_with("[sailhand]\nfullscreen: True\n");
         assert_eq!(store.load().unwrap().rotation, 0);
         let (_dir, store) = store_with("[sailhand]\nrotation: 45\n");
-        assert!(matches!(store.load(), Err(SettingsError::Format { .. })));
+        assert_matches!(store.load(), Err(SettingsError::Format { .. }));
     }
 
     #[test]
@@ -565,7 +566,7 @@ off_when_idle_minutes: 5
         assert!(!file_text(&store).contains("record_flow"));
 
         let mut changed = created.clone();
-        changed.fullscreen = !changed.fullscreen;
+        changed.fullscreen.toggle();
         store.save_changes(&created, &changed).unwrap();
         assert!(!file_text(&store).contains("record_flow"));
 
@@ -573,7 +574,7 @@ off_when_idle_minutes: 5
         let on = store.load().unwrap();
         assert!(on.record_flow);
         let mut changed = on.clone();
-        changed.fullscreen = !changed.fullscreen;
+        changed.fullscreen.toggle();
         store.save_changes(&on, &changed).unwrap();
         assert!(store.load().unwrap().record_flow);
     }
@@ -586,7 +587,7 @@ off_when_idle_minutes: 5
         assert!(!file_text(&store).contains("live_print_picture"));
 
         let mut changed = created.clone();
-        changed.fullscreen = !changed.fullscreen;
+        changed.fullscreen.toggle();
         store.save_changes(&created, &changed).unwrap();
         assert!(!file_text(&store).contains("live_print_picture"));
 
@@ -615,7 +616,7 @@ off_when_idle_minutes: 5
         assert_eq!(store.load().unwrap().update_channel, Some(UpdateChannel::Beta));
 
         let (_dir, store) = store_with("[sailhand]\nupdate_channel: nightly\n");
-        assert!(matches!(store.load(), Err(SettingsError::Format { .. })));
+        assert_matches!(store.load(), Err(SettingsError::Format { .. }));
     }
 
     #[test]
@@ -637,14 +638,14 @@ off_when_idle_minutes: 5
         assert_eq!(store.load().unwrap().accent, Accent::Hue(285));
 
         let (_dir, store) = store_with("[sailhand]\naccent: 400\n");
-        assert!(matches!(store.load(), Err(SettingsError::Format { .. })));
+        assert_matches!(store.load(), Err(SettingsError::Format { .. }));
     }
 
     #[test]
     fn a_printer_or_preset_without_what_it_needs_is_an_error() {
         for text in ["[printer voron]\n", "[printer]\nmoonraker: x\n", "[preset PLA]\nbed: 60\n"] {
             let (_dir, store) = store_with(text);
-            assert!(matches!(store.load(), Err(SettingsError::Format { .. })), "{text}");
+            assert_matches!(store.load(), Err(SettingsError::Format { .. }), "{text}");
         }
     }
 

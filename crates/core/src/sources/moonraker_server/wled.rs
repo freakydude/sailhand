@@ -51,7 +51,7 @@ pub fn strips_call() -> Call {
 
 /// The strips of `machine.wled.strips`.
 pub fn parse_strip_list(result: &Value) -> Vec<WledStrip> {
-    result.get("strips").and_then(Value::as_object).map(parse_strips).unwrap_or_default()
+    result.get("strips").and_then(Value::as_object).map_or_default(parse_strips)
 }
 
 /// The strips of an answer keyed by strip name, as `machine.wled.strips` and `machine.wled.post_strip` give it.

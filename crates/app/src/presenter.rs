@@ -464,16 +464,16 @@ impl Presenter {
     /// The certificate to decide on while Moonraker waits for it, and the one that is trusted while connected.
     fn show_certificate(&self, printer: &Printer, snapshot: &Snapshot) {
         let untrusted = snapshot.untrusted_certificate.as_ref();
-        let fingerprint = untrusted.map(|certificate| certificate.fingerprint.to_string()).unwrap_or_default();
+        let fingerprint = untrusted.map_or_default(|certificate| certificate.fingerprint.to_string());
         printer.set_certificate_fingerprint(fingerprint.as_str().into());
         printer.set_certificate_fingerprint_lines(format::fingerprint_lines(&fingerprint).into());
         let before = untrusted.and_then(|certificate| certificate.trusted_before.as_ref());
         printer.set_certificate_before(
-            before.map(|known| format::fingerprint_short(&known.to_string())).unwrap_or_default().into(),
+            before.map_or_default(|known| format::fingerprint_short(&known.to_string())).into(),
         );
         let trusted = snapshot.trusted_certificate.as_ref();
         printer.set_trusted_certificate(
-            trusted.map(|known| format::fingerprint_short(&known.to_string())).unwrap_or_default().into(),
+            trusted.map_or_default(|known| format::fingerprint_short(&known.to_string())).into(),
         );
     }
 
@@ -484,9 +484,7 @@ impl Presenter {
         printer.set_print_state(status.job.state.as_str().into());
         printer.set_activity(status.activity.as_str().into());
         let interruption = pause::interruption(status);
-        printer.set_interruption_headline(
-            interruption.as_ref().map(view::interruption_headline).unwrap_or_default().into(),
-        );
+        printer.set_interruption_headline(interruption.as_ref().map_or_default(view::interruption_headline).into());
         let layer_pause = pause::layer_pause_offer(&snapshot.sources, status);
         printer.set_layer_pause_next(layer_pause.is_some_and(|offer| offer.next_layer));
         printer.set_layer_pause_at(layer_pause.is_some_and(|offer| offer.at_layer));
@@ -532,14 +530,14 @@ impl Presenter {
         let status = &snapshot.status;
         let main_led = light::main_led(&snapshot.sources, self.display_choices.borrow().light.as_deref(), &status.leds);
         printer.set_has_light(main_led.is_some());
-        printer.set_light_name(main_led.map(|led| led.label.as_str()).unwrap_or_default().into());
+        printer.set_light_name(main_led.map_or_default(|led| led.label.as_str()).into());
         printer.set_light_on(main_led.is_some_and(|led| led.on));
         replace_rows(&self.fans, fans_part_fan_first(&snapshot.tree, &status.fans).into_iter().map(fan_item).collect());
         replace_rows(&self.leds, status.leds.iter().map(led_item).collect());
         replace_rows(&self.led_effects, status.led_effects.iter().map(led_effect_item).collect());
         let tuning = tuning::values(status, &snapshot.sources.klipper.tuning);
         let (flow_factor, expert) = split_tuning(&tuning);
-        printer.set_flow_factor(flow_factor.map(tuning_item).unwrap_or_default());
+        printer.set_flow_factor(flow_factor.map_or_default(tuning_item));
         replace_rows(&self.tuning, expert.into_iter().map(tuning_item).collect());
         printer.set_save_config_pending(status.save_config_pending);
         printer.set_leveling_state(match status.leveling_applied {
@@ -558,7 +556,7 @@ impl Presenter {
         bed: Option<&Heater>,
     ) {
         let text = |heater: Option<&Heater>| {
-            heater.map(|heater| format::bar_temperature(&BarReading::of_heater(heater))).unwrap_or_default()
+            heater.map_or_default(|heater| format::bar_temperature(&BarReading::of_heater(heater)))
         };
         printer.set_nozzle_bar_text(text(nozzle).into());
         printer.set_bed_bar_text(text(bed).into());
@@ -567,8 +565,7 @@ impl Presenter {
             .and_then(|object| chamber::reading(&snapshot.status, object));
         printer.set_has_chamber(chamber.is_some());
         printer.set_chamber_heating(chamber.is_some_and(|reading| reading.regulating));
-        printer
-            .set_chamber_bar_text(chamber.map(|reading| format::bar_temperature(&reading)).unwrap_or_default().into());
+        printer.set_chamber_bar_text(chamber.map_or_default(|reading| format::bar_temperature(&reading)).into());
     }
 
     /// Nozzle and bed, the heaters with the hint of the spools, and the sensors.
@@ -921,7 +918,7 @@ impl Presenter {
     /// The status bar shows the newest command that is still waiting for its answer.
     fn show_running_command(&self) {
         let Some(window) = self.window.upgrade() else { return };
-        let newest = self.running_commands.borrow().last().map(|(_, _, label)| label.clone()).unwrap_or_default();
+        let newest = self.running_commands.borrow().last().map_or_default(|(_, _, label)| label.clone());
         window.global::<Printer>().set_running_command(newest.into());
         self.show_pid_runs();
     }
@@ -1134,8 +1131,7 @@ impl Presenter {
             .prepared
             .job_file(&status.job)
             .and_then(|file| cache.files.catalog.metadata(file))
-            .map(|metadata| filament_match::match_tools(metadata, status, lanes, &snapshot.sources.klipper))
-            .unwrap_or_default()
+            .map_or_default(|metadata| filament_match::match_tools(metadata, status, lanes, &snapshot.sources.klipper))
     }
 
     /// The file of the print page's job: the prepared one, else the printer's; empty for none.
@@ -1618,10 +1614,9 @@ fn interruption_rest(status: &PrinterStatus, shown: &ShownJob, notice: &[String]
         return view::job_loss_text(loss);
     }
     // The bar does not know the notice: its line comes from the facts without it.
-    let headline = pause::interruption(status).as_ref().map(view::interruption_headline).unwrap_or_default();
+    let headline = pause::interruption(status).as_ref().map_or_default(view::interruption_headline);
     pause::interruption_with_notice(status, notice)
-        .map(|interruption| view::interruption_rest(&interruption, &headline))
-        .unwrap_or_default()
+        .map_or_default(|interruption| view::interruption_rest(&interruption, &headline))
 }
 
 #[cfg(test)]

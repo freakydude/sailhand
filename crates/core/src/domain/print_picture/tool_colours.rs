@@ -51,8 +51,8 @@ pub fn tool_colours(
     lanes: &[Lane],
     klipper: &Setup,
 ) -> Vec<ToolColour> {
-    let file_colors = metadata.map(|metadata| metadata.filament_colors.clone()).unwrap_or_default();
-    let called = metadata.map(|metadata| metadata.referenced_tools.as_slice()).unwrap_or_default();
+    let file_colors = metadata.map_or_default(|metadata| metadata.filament_colors.clone());
+    let called = metadata.map_or_default(|metadata| metadata.referenced_tools.as_slice());
     let mapped = lanes.iter().flat_map(|lane| &lane.tools);
     let highest = called.iter().chain(mapped).copied().filter(|tool| *tool <= HIGHEST_TOOL).max();
     let count = highest.map_or(0, |tool| tool + 1).max(file_colors.len());

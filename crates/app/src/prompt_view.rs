@@ -40,7 +40,7 @@ impl PromptView {
     ) -> bool {
         let changed = self.tracker.borrow_mut().feed(line);
         if changed {
-            self.origin.set(self.tracker.borrow().current().map(origin_of).unwrap_or_default());
+            self.origin.set(self.tracker.borrow().current().map_or_default(origin_of));
             self.show(status);
         }
         changed
@@ -74,8 +74,7 @@ impl PromptView {
         self.tracker
             .borrow()
             .current()
-            .map(|prompt| covered_prompts::coverage(prompt, status, self.origin.get()).carried())
-            .unwrap_or_default()
+            .map_or_default(|prompt| covered_prompts::coverage(prompt, status, self.origin.get()).carried())
     }
 
     /// The prompt to show as a dialog: the open one unless it is covered.

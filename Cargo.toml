@@ -17,7 +17,7 @@ version = "0.0.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/freakydude/sailhand"
-rust-version = "1.95"
+rust-version = "1.101"
 
 [workspace.dependencies]
 sailhand-core = { path = "crates/core" }

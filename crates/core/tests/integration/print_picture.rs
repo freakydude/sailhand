@@ -21,7 +21,7 @@ const BLOCK: u64 = 1 << 20;
 /// More bytes than any block has: the answer stays whole.
 const UNCUT: usize = usize::MAX;
 /// Longer than in the other tests: the pictures come from a thread that only computes when no other one wants to.
-const WAIT_LIMIT: Duration = Duration::from_secs(60);
+const WAIT_LIMIT: Duration = Duration::from_mins(1);
 /// The first pause after a failed request.
 const FIRST_PAUSE: Duration = Duration::from_secs(2);
 /// Long enough for a picture that must not come.

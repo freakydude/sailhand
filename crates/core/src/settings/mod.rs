@@ -156,7 +156,7 @@ impl Settings {
 
     /// The hidden macros of this printer; none for a printer that is not saved (an address from the command line).
     pub fn hidden_macros(&self, address: &str) -> Vec<String> {
-        self.printer(address).map(|printer| printer.hidden_macros.clone()).unwrap_or_default()
+        self.printer(address).map_or_default(|printer| printer.hidden_macros.clone())
     }
 
     /// The name without what a section header cannot hold, else the host; with ` 2`, ` 3` … when it is taken.

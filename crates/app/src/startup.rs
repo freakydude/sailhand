@@ -53,10 +53,10 @@ pub struct Cli {
 
 impl Cli {
     fn framebuffer(&self) -> bool {
-        #[cfg(target_os = "linux")]
-        return self.framebuffer;
-        #[cfg(not(target_os = "linux"))]
-        false
+        cfg_select! {
+            target_os = "linux" => self.framebuffer,
+            _ => false,
+        }
     }
 
     fn network_backend(&self) -> NetworkBackend {

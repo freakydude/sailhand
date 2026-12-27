@@ -88,6 +88,7 @@ mod tests {
     use crate::commands::Command;
     use crate::domain::setup::find_action;
     use crate::sources::klipper::{KlippyState, PrintState};
+    use std::assert_matches;
 
     fn detail(status: &PrinterStatus, step: StepId, target: &str, inputs: &StepInputs) -> StepDetail {
         let mut detail = StepDetail::default();
@@ -136,10 +137,10 @@ mod tests {
         status.job.state = PrintState::Printing;
         status.calibration.load_cell_calibrating = true;
         let waiting = detail(&status, StepId::Calibrate, "load_cell", &StepInputs::default());
-        assert!(matches!(find_action(&waiting, "load_cell_tare").unwrap().availability, Availability::Locked(_)));
+        assert_matches!(find_action(&waiting, "load_cell_tare").unwrap().availability, Availability::Locked(_));
         assert_eq!(find_action(&waiting, "load_cell_abort").unwrap().availability, Availability::Ready);
         let diagnose = detail(&status, StepId::Diagnose, "load_cell", &StepInputs::default());
-        assert!(matches!(diagnose.actions[0].availability, Availability::Locked(_)), "it holds G-code for 10 s");
+        assert_matches!(diagnose.actions[0].availability, Availability::Locked(_), "it holds G-code for 10 s");
     }
 
     #[test]

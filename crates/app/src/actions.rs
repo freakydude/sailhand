@@ -453,7 +453,7 @@ fn bind_console_and_macros(
         }
     });
     actions.on_macro_param_refusal(|value| {
-        MacroForm::value_problem(&value).map(|problem| problem.to_string()).unwrap_or_default().into()
+        MacroForm::value_problem(&value).map_or_default(|problem| problem.to_string()).into()
     });
     actions.on_macro_form_script(run_presenter(presenter, |presenter| presenter.macro_form_script().into()));
 }

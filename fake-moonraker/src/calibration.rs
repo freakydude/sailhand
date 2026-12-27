@@ -396,7 +396,7 @@ impl Calibration {
             }
             CalibrationCommand::DriftComplete if self.drift_running() => {
                 self.verify_no_manual_probe()?;
-                let outcome = self.drift.as_mut().map(DriftProbe::complete).unwrap_or_default();
+                let outcome = self.drift.as_mut().map_or_default(DriftProbe::complete);
                 self.apply_drift_outcome(outcome);
             }
             CalibrationCommand::EddyTap(step) if self.eddy.is_some() => {
@@ -420,7 +420,7 @@ impl Calibration {
                 if self.drift_running()
                     && aborted.as_ref().is_none_or(|probe| probe.purpose == ProbePurpose::DriftSample)
                 {
-                    let outcome = self.drift.as_mut().map(DriftProbe::abort).unwrap_or_default();
+                    let outcome = self.drift.as_mut().map_or_default(DriftProbe::abort);
                     self.apply_drift_outcome(outcome);
                 }
                 if self.twist_run.take().is_some() {
@@ -731,7 +731,7 @@ impl Calibration {
             self.save_eddy_heights();
         }
         if probe.purpose == ProbePurpose::DriftSample {
-            let outcome = self.drift.as_mut().map(|drift| drift.take_sample(probe.z)).unwrap_or_default();
+            let outcome = self.drift.as_mut().map_or_default(|drift| drift.take_sample(probe.z));
             self.apply_drift_outcome(outcome);
         }
         if probe.purpose == ProbePurpose::AxisTwist {

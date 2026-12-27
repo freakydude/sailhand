@@ -139,14 +139,14 @@ pub async fn collect(
     let moonraker = Asker(&connection);
 
     let server = moonraker.ask("server.info", None).await;
-    let components = server.as_ref().map(|info| server_info::parse_server_info(info).components).unwrap_or_default();
+    let components = server.as_ref().map_or_default(|info| server_info::parse_server_info(info).components);
     let spoolman = if components.iter().any(|name| name == "spoolman") {
         shown(moonraker.ask("server.spoolman.status", None).await, Value::clone)
     } else {
         json!("no spoolman component")
     };
     let objects = moonraker.ask("printer.objects.list", None).await;
-    let names = objects.as_ref().map(object_names).unwrap_or_default();
+    let names = objects.as_ref().map_or_default(object_names);
     let status = if names.is_empty() {
         Err("no objects: Klipper is not ready".to_owned())
     } else {
@@ -288,8 +288,7 @@ fn object_names(listing: &Value) -> Vec<String> {
     listing
         .get("objects")
         .and_then(Value::as_array)
-        .map(|names| names.iter().filter_map(Value::as_str).map(str::to_owned).collect())
-        .unwrap_or_default()
+        .map_or_default(|names| names.iter().filter_map(Value::as_str).map(str::to_owned).collect())
 }
 
 /// Parameters of `printer.objects.query` for every field of every object.
@@ -363,11 +362,10 @@ fn system_info(answer: &Value) -> Value {
 
 /// The installed versions of everything the update manager knows (Klipper, Moonraker, Happy Hare, AFC, …).
 fn update_status(answer: &Value) -> Value {
-    let versions: Map<String, Value> = answer
-        .get("version_info")
-        .and_then(Value::as_object)
-        .map(|entries| entries.iter().map(|(name, entry)| (name.clone(), keep(entry, UPDATE_FIELDS))).collect())
-        .unwrap_or_default();
+    let versions: Map<String, Value> =
+        answer.get("version_info").and_then(Value::as_object).map_or_default(|entries| {
+            entries.iter().map(|(name, entry)| (name.clone(), keep(entry, UPDATE_FIELDS))).collect()
+        });
     Value::Object(versions)
 }
 

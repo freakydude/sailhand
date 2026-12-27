@@ -88,7 +88,7 @@ pub(super) fn read_calibration(
             let reported = reported_unit(machine, unit)?;
             let encoders = encoder_names(settings, unit);
             let parameters = section(settings, "mmu_unit_parameters ", &unit.name);
-            let endstop = parameters.map(|values| text(values, "extruder_homing_endstop")).unwrap_or_default();
+            let endstop = parameters.map_or_default(|values| text(values, "extruder_homing_endstop"));
             Some(UnitCalibration {
                 unit: unit.name.clone(),
                 first_gate: unit.first_gate,

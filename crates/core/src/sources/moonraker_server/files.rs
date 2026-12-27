@@ -212,6 +212,7 @@ pub fn parse_metadata(result: &Value) -> Option<FileMetadata> {
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::assert_matches;
 
     #[test]
     fn only_the_message_tells_missing_metadata_from_a_missing_method() {
@@ -249,12 +250,12 @@ mod tests {
             .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
             .unwrap();
 
-        assert!(matches!(
+        assert_matches!(
             ThumbnailImage::decode(&png),
             Some(ThumbnailImage::Rgba { width: 2, height: 3, ref pixels }) if pixels.len() == 2 * 3 * 4
-        ));
-        assert!(matches!(ThumbnailImage::decode(b"  <svg xmlns='x'/>"), Some(ThumbnailImage::Svg(_))));
-        assert!(matches!(ThumbnailImage::decode(b"<?xml version='1.0'?><svg/>"), Some(ThumbnailImage::Svg(_))));
+        );
+        assert_matches!(ThumbnailImage::decode(b"  <svg xmlns='x'/>"), Some(ThumbnailImage::Svg(_)));
+        assert_matches!(ThumbnailImage::decode(b"<?xml version='1.0'?><svg/>"), Some(ThumbnailImage::Svg(_)));
         assert_eq!(ThumbnailImage::decode(b"\x89PNG broken"), None);
     }
 

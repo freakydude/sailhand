@@ -84,8 +84,7 @@ pub(super) fn read_print_objects(exclude_object: &Value) -> Vec<PrintObject> {
     let excluded: Vec<&str> = exclude_object
         .get("excluded_objects")
         .and_then(Value::as_array)
-        .map(|names| names.iter().filter_map(Value::as_str).collect())
-        .unwrap_or_default();
+        .map_or_default(|names| names.iter().filter_map(Value::as_str).collect());
     let current = exclude_object.get("current_object").and_then(Value::as_str);
     let objects = exclude_object.get("objects").and_then(Value::as_array);
     objects
@@ -100,8 +99,7 @@ pub(super) fn read_print_objects(exclude_object: &Value) -> Vec<PrintObject> {
                 outline: object
                     .get("polygon")
                     .and_then(Value::as_array)
-                    .map(|points| points.iter().filter_map(point).collect())
-                    .unwrap_or_default(),
+                    .map_or_default(|points| points.iter().filter_map(point).collect()),
                 center: object.get("center").and_then(point),
             })
         })

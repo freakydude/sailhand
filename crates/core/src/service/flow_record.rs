@@ -275,7 +275,7 @@ fn header(
     let settings = store.object("configfile").and_then(|configfile| configfile.get("settings"));
     let extruder = settings.and_then(|settings| settings.get("extruder"));
     for key in ["filament_diameter", "nozzle_diameter", "rotation_distance", "pressure_advance"] {
-        line(&format!("extruder_{key}"), &extruder.and_then(|section| section.get(key)).map(plain).unwrap_or_default());
+        line(&format!("extruder_{key}"), &extruder.and_then(|section| section.get(key)).map_or_default(plain));
     }
     if let Some(mmu) = store.object("mmu") {
         line("happy_hare_version", facts.happy_hare_version.as_deref().unwrap_or_default());
@@ -300,7 +300,7 @@ fn gate_lines(mmu: &Value, facts: &HeaderFacts, line: &mut impl FnMut(&str, &str
     let list = |name: &str| mmu.get(name).and_then(Value::as_array).cloned().unwrap_or_default();
     let (materials, colors, spool_ids) = (list("gate_material"), list("gate_color"), list("gate_spool_id"));
     for gate in 0..materials.len().max(colors.len()).max(spool_ids.len()) {
-        let at = |values: &[Value]| values.get(gate).map(plain).unwrap_or_default();
+        let at = |values: &[Value]| values.get(gate).map_or_default(plain);
         let spool_id = spool_ids.get(gate).and_then(Value::as_u64).and_then(|id| u32::try_from(id).ok());
         let filament = spool_id.and_then(|id| facts.spools.get(&id)).map_or_else(String::new, |spool| {
             format!("{} {} {}", spool.vendor, spool.filament_name, spool.material).trim().to_owned()
@@ -318,7 +318,7 @@ fn gate_lines(mmu: &Value, facts: &HeaderFacts, line: &mut impl FnMut(&str, &str
 }
 
 fn optional(value: Option<f64>) -> String {
-    value.map(|number| number.to_string()).unwrap_or_default()
+    value.map_or_default(|number| number.to_string())
 }
 
 /// A JSON value without quotes; `null` is empty.
@@ -335,7 +335,7 @@ fn field(store: &ObjectStore, object: &str, path: &[&str]) -> String {
     for key in path {
         value = value.and_then(|value| value.get(key));
     }
-    value.map(plain).unwrap_or_default()
+    value.map_or_default(plain)
 }
 
 fn seen(store: &ObjectStore, status: &PrinterStatus) -> Seen {
@@ -379,8 +379,7 @@ fn events(before: &Seen, now: &Seen) -> Vec<(&'static str, String)> {
 
 fn flow_origin(status: &PrinterStatus) -> String {
     let flow = status.mmu.as_ref().and_then(|mmu| mmu.flow_rate);
-    flow.map(|flow| format!("{} {}", if flow.is_measured() { "measured" } else { "estimated" }, flow.origin))
-        .unwrap_or_default()
+    flow.map_or_default(|flow| format!("{} {}", if flow.is_measured() { "measured" } else { "estimated" }, flow.origin))
 }
 
 fn state_name(state: PrintState) -> &'static str {
@@ -411,7 +410,7 @@ fn row(t_ms: u64, store: &ObjectStore, status: &PrinterStatus) -> String {
         "row".to_owned(),
         field(store, "motion_report", &["live_extruder_velocity"]),
         field(store, "motion_report", &["live_velocity"]),
-        flow.map(|flow| flow.value.to_string()).unwrap_or_default(),
+        flow.map_or_default(|flow| flow.value.to_string()),
         field(store, "mmu", &["sync_feedback_flow_rate"]),
         field(store, "mmu", &["sync_feedback_flow_rate_calibrated"]),
         field(store, "mmu", &["encoder", "flow_rate"]),

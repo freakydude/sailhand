@@ -42,7 +42,7 @@ const QUERY_TIMEOUT: Duration = Duration::from_secs(15);
 /// File details (metadata and thumbnail) fetched at the same time; the file list asks for up to 40 at once.
 const PARALLEL_FILE_DETAILS: usize = 4;
 /// Moonraker reports the active spool and the connection itself; the weights of the spools it does not, so they are read again now and then.
-const SPOOLMAN_POLL_INTERVAL: Duration = Duration::from_secs(60);
+const SPOOLMAN_POLL_INTERVAL: Duration = Duration::from_mins(1);
 /// Moonraker does not report WLED changes, and Mainsail or a macro may switch a strip too.
 const WLED_POLL_INTERVAL: Duration = Duration::from_secs(5);
 const CLIENT_NAME: &str = "sailhand";

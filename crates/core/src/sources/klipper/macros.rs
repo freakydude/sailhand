@@ -113,20 +113,18 @@ pub struct MacroForm {
 impl MacroForm {
     /// Empty fields for the parameters of the macro; without `details` the form has no fields.
     pub fn open(name: &str, details: Option<&MacroDetails>) -> Self {
-        let fields = details
-            .map(|details| {
-                details
-                    .params
-                    .iter()
-                    .map(|param| MacroField {
-                        name: param.name.clone(),
-                        placeholder: param.default.clone().unwrap_or_default(),
-                        value: String::new(),
-                        numeric: param.default.as_deref().is_some_and(|default| default.parse::<f64>().is_ok()),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let fields = details.map_or_default(|details| {
+            details
+                .params
+                .iter()
+                .map(|param| MacroField {
+                    name: param.name.clone(),
+                    placeholder: param.default.clone().unwrap_or_default(),
+                    value: String::new(),
+                    numeric: param.default.as_deref().is_some_and(|default| default.parse::<f64>().is_ok()),
+                })
+                .collect()
+        });
         Self { name: name.to_owned(), fields }
     }
 

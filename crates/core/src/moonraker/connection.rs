@@ -193,6 +193,7 @@ fn lock(pending: &Pending) -> std::sync::MutexGuard<'_, Option<Replies>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
     use tokio::net::TcpListener;
 
     const SHORT: Keepalive = Keepalive {
@@ -217,7 +218,7 @@ mod tests {
         let ended = tokio::time::timeout(Duration::from_secs(2), notifications.recv()).await;
 
         assert_eq!(ended.expect("connection loss not detected"), None);
-        assert!(matches!(connection.call("server.info", None).await, Err(CallError::Closed)));
+        assert_matches!(connection.call("server.info", None).await, Err(CallError::Closed));
         server.abort();
     }
 
@@ -235,7 +236,7 @@ mod tests {
         let (connection, _notifications) = Connection::open_with(&url, &Tls::new(None), SHORT).await.unwrap();
         let answer = connection.call_within("printer.objects.list", None, Duration::from_millis(200)).await;
 
-        assert!(matches!(answer, Err(CallError::TimedOut)));
+        assert_matches!(answer, Err(CallError::TimedOut));
         assert!(!connection.is_closed());
         server.abort();
     }

@@ -276,7 +276,7 @@ mod tests {
             .map(|percent| remaining(Some(3600.0), f64::from(percent) / 100.0, 50.0 * f64::from(percent)).unwrap())
             .collect();
 
-        assert!(steps.windows(2).all(|pair| (pair[0] - pair[1]).abs() < 200.0));
+        assert!(steps.array_windows().all(|[a, b]| (a - b).abs() < 200.0));
     }
 
     #[test]

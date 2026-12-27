@@ -17,7 +17,7 @@ fn embed_windows_icon() {
     let out_dir = std::env::var("OUT_DIR").expect("cargo sets OUT_DIR");
     let resource = Path::new(&out_dir).join("sailhand.rc");
     let icon_path = icon.to_string_lossy().replace('\\', "/");
-    let icon_path = icon_path.strip_prefix("//?/").unwrap_or(&icon_path);
+    let icon_path = icon_path.trim_prefix("//?/");
     std::fs::write(&resource, format!("1 ICON \"{icon_path}\"\n")).expect("OUT_DIR must be writable");
 
     embed_resource::compile(&resource, embed_resource::NONE)

@@ -18,8 +18,7 @@ pub fn parse_server_info(result: &Value) -> ServerInfo {
         components: result
             .get("components")
             .and_then(Value::as_array)
-            .map(|items| items.iter().filter_map(Value::as_str).map(str::to_owned).collect())
-            .unwrap_or_default(),
+            .map_or_default(|items| items.iter().filter_map(Value::as_str).map(str::to_owned).collect()),
         moonraker_version: text("moonraker_version"),
     }
 }

@@ -11,6 +11,7 @@ use crate::sources::gcode_file::{Dialect, GcodeReader, Line, MAX_LAYER_LINES, Re
 use crate::sources::klipper::{BedPoint, Setup};
 use crate::sources::moonraker_server::files::FileMetadata;
 use crate::sources::spoolman::{SpoolmanState, test_spool};
+use std::assert_matches;
 use std::collections::HashMap;
 use std::fmt::Write;
 
@@ -321,7 +322,7 @@ fn a_block_of_a_file_nobody_wants_any_more_is_not_waited_for() {
     host.work.order(Some(order(Some("a.gcode"))));
     host.work.step();
     host.work.facts("a.gcode", Some(facts_of("a.gcode", &text, 1.0)));
-    assert!(matches!(host.work.step(), Step::Load(_)));
+    assert_matches!(host.work.step(), Step::Load(_));
 
     host.work.order(Some(order(None)));
     host.work.step();
@@ -470,7 +471,7 @@ fn the_live_picture_follows_the_print() {
 
     host.work.moment(printing("a", &text, 0, 0));
     assert_eq!(host.shows(), [show("a")]);
-    assert!(matches!(host.live_ink([15.0, 0.0], 0.2).unwrap().shade, Shade::Lit(_)));
+    assert_matches!(host.live_ink([15.0, 0.0], 0.2).unwrap().shade, Shade::Lit(_));
     assert_eq!(host.live_ink([15.0, 30.0], 0.2).unwrap().shade, Shade::Planned);
 
     host.work.moment(printing("a", &text, 0, 0));
@@ -526,7 +527,7 @@ fn the_picture_goes_on_while_the_next_layer_is_loading() {
     host.work.moment(printing("a", &text, layer, 1));
     assert_eq!(host.shows(), [show("a")], "the block is still on its way");
     host.work.block(&wanted, None);
-    assert!(matches!(host.work.step(), Step::Load(again) if again == wanted));
+    assert_matches!(host.work.step(), Step::Load(again) if again == wanted);
 }
 
 #[test]
@@ -1027,7 +1028,7 @@ fn layers_nobody_would_see_are_left_out() {
     // 320 mm high and as wide as the bust of the spec, then 48 mm.
     let tall = drawn_layers(&(outline("BUST", [0.0, 0.0], 160.0) + &tower(1600)));
     assert!((350..=450).contains(&tall.len()), "{} of 1600", tall.len());
-    assert!(tall.windows(2).all(|pair| pair[1] - pair[0] <= 5));
+    assert!(tall.array_windows().all(|[before, after]| after - before <= 5));
     assert_eq!(tall.last(), Some(&1600));
     assert_eq!(drawn_layers(&tower(240)).len(), 240);
     assert_two_layers_at_most();

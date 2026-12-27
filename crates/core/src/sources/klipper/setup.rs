@@ -236,7 +236,7 @@ impl Setup {
     }
 
     pub fn white_channel(&self, led: &str) -> WhiteChannel {
-        self.led_white.iter().find(|(candidate, _)| candidate == led).map(|(_, white)| *white).unwrap_or_default()
+        self.led_white.iter().find(|(candidate, _)| candidate == led).map_or_default(|(_, white)| *white)
     }
 
     /// Channel levels `[red, green, blue, white]` for white light at `level` (0 to 1) on `led`, see
@@ -275,9 +275,9 @@ impl Setup {
     /// ([`heaters::listed_extra_heaters`], [`heaters::listed_sensors`]); asked before subscribing, as the lists decide
     /// which objects to subscribe. They change only with a restart.
     pub fn apply_heaters(&mut self, heaters: Option<&Value>) {
-        let sensors = heaters.map(heaters::listed_sensors).unwrap_or_default();
+        let sensors = heaters.map_or_default(heaters::listed_sensors);
         self.temperature_sensors = sensors.iter().map(|sensor| sensor.name.to_owned()).collect();
-        let extra_heaters = heaters.map(heaters::listed_extra_heaters).unwrap_or_default();
+        let extra_heaters = heaters.map_or_default(heaters::listed_extra_heaters);
         self.extra_heaters = extra_heaters.into_iter().map(str::to_owned).collect();
     }
 
@@ -376,7 +376,7 @@ pub fn renamed_builtins(help: &Value) -> BTreeSet<String> {
         .into_iter()
         .flat_map(|commands| commands.values())
         .filter_map(Value::as_str)
-        .filter_map(|text| text.strip_prefix(MARK)?.strip_suffix('\''))
+        .filter_map(|text| text.strip_circumfix(MARK, '\''))
         .map(str::to_ascii_uppercase)
         .collect()
 }

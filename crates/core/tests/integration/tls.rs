@@ -7,6 +7,7 @@ use sailhand_core::moonraker::CertificateFingerprint;
 use sailhand_core::{
     ConnectionState, CredentialStore, Endpoint, Event, PrinterService, Query, ServiceChannels, Snapshot,
 };
+use std::assert_matches;
 use tokio::time::timeout;
 
 /// A TLS fake on a free port; returns its address as `https://` and the certificate fingerprint.
@@ -111,5 +112,5 @@ async fn files_over_https_use_the_same_trust() {
     })
     .await
     .expect("thumbnail not received in time");
-    assert!(matches!(thumbnail, Event::Thumbnail { .. }));
+    assert_matches!(thumbnail, Event::Thumbnail { .. });
 }

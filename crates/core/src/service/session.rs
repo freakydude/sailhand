@@ -720,8 +720,7 @@ impl<'a> Session<'a> {
         let available: Vec<String> = listing
             .get("objects")
             .and_then(Value::as_array)
-            .map(|names| names.iter().filter_map(Value::as_str).map(str::to_owned).collect())
-            .unwrap_or_default();
+            .map_or_default(|names| names.iter().filter_map(Value::as_str).map(str::to_owned).collect());
         let mut sources = Sources::detect(&available, self.components.clone());
         let heaters = self.connection.call("printer.objects.query", Some(Sources::heaters_query())).await?;
         sources.apply_heaters(heaters.pointer("/status/heaters"));
@@ -873,13 +872,10 @@ impl<'a> Session<'a> {
                     .map(|update| update.version);
             }
         }
-        let spool_ids: Vec<u32> = self
-            .store
-            .object("mmu")
-            .and_then(|mmu| mmu.get("gate_spool_id"))
-            .and_then(Value::as_array)
-            .map(|ids| ids.iter().filter_map(Value::as_u64).filter_map(|id| u32::try_from(id).ok()).collect())
-            .unwrap_or_default();
+        let spool_ids: Vec<u32> =
+            self.store.object("mmu").and_then(|mmu| mmu.get("gate_spool_id")).and_then(Value::as_array).map_or_default(
+                |ids| ids.iter().filter_map(Value::as_u64).filter_map(|id| u32::try_from(id).ok()).collect(),
+            );
         if self.components.spoolman
             && !spool_ids.is_empty()
             && let Ok(state) = spoolman::fetch_state(&self.connection, &spool_ids).await

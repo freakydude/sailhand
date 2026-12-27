@@ -54,7 +54,7 @@ impl Session<'_> {
             return false;
         };
         let method = call.method;
-        log::debug!("call {method} {}", call.params.as_ref().map(trail::brief).unwrap_or_default());
+        log::debug!("call {method} {}", call.params.as_ref().map_or_default(trail::brief));
         // Every G-code script goes to the console, as Moonraker stores it in the console history: typed commands,
         // macros and the scripts behind the buttons alike.
         if let Some(script) = gcode_script(&call) {

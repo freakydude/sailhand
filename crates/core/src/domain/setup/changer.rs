@@ -68,7 +68,7 @@ pub(super) fn targets(status: &PrinterStatus) -> Vec<String> {
             })
             .collect();
     }
-    let lanes = status.afc.as_ref().map(|afc| afc.calibration.as_slice()).unwrap_or_default();
+    let lanes = status.afc.as_ref().map_or_default(|afc| afc.calibration.as_slice());
     lanes.iter().filter(|lane| !lane.unsupported).map(|lane| lane.lane.clone()).collect()
 }
 
@@ -311,7 +311,7 @@ fn lane_detail(open: &Open, afc: &AfcStatus, lane: &LaneCalibration, detail: &mu
         detail.notes = vec![refusal];
         block_all(detail);
     }
-    let unit = afc.lane(&lane.lane).map(|lane| lane.unit.as_str()).unwrap_or_default();
+    let unit = afc.lane(&lane.lane).map_or_default(|lane| lane.unit.as_str());
     let in_unit = afc.lanes.iter().filter(|lane| lane.unit == unit).count();
     if open.step == StepId::LaneLength && in_unit > 1 {
         let script = format!("{} LANE=all UNIT={}", afc::CALIBRATE, parameter_value(unit));
@@ -388,7 +388,7 @@ fn block_all(detail: &mut StepDetail) {
 
 /// A value as the step shows it; empty while it is not calibrated.
 fn shown(name: &str, value: Option<f64>, decimals: usize) -> (String, String) {
-    (name.to_owned(), value.map(|value| format!("{value:.decimals$}")).unwrap_or_default())
+    (name.to_owned(), value.map_or_default(|value| format!("{value:.decimals$}")))
 }
 
 /// The result of a finished Happy Hare command, from the values it saved for the gate it ran on.

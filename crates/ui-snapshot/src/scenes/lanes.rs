@@ -199,7 +199,7 @@ fn lane_row(session: &Session, lane: &str) -> Option<i32> {
 /// Filament page and on Service, and every lane with filament can go back to the hub; `RESET_FAILURE` ends the state.
 fn afc_error(session: &mut Session) -> Result<(), String> {
     // With lane3 of the Box Turtle (behind its hub); AFC's own changer has no hub, there the state alone.
-    let lanes = session.presenter.snapshot().status.afc.map(|afc| afc.lanes).unwrap_or_default();
+    let lanes = session.presenter.snapshot().status.afc.map_or_default(|afc| afc.lanes);
     let script =
         if lanes.iter().any(|lane| lane.name == "lane3") { "FAKE_AFC_ERROR LANE=lane3" } else { "FAKE_AFC_ERROR" };
     session.service.send(Command::RunGcode { script: script.into() });

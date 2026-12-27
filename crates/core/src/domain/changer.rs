@@ -29,7 +29,7 @@ pub fn afc_tool_map(status: &PrinterStatus) -> Vec<ToolLane> {
     if status.happy_hare().is_some() {
         return Vec::new();
     }
-    status.afc.as_ref().map(|afc| afc.tool_lanes()).unwrap_or_default()
+    status.afc.as_ref().map_or_default(|afc| afc.tool_lanes())
 }
 
 /// The service of AFC; `None` without AFC.

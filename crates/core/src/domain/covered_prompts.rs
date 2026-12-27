@@ -194,6 +194,7 @@ mod tests {
     use super::*;
     use crate::sources::happy_hare::MmuStatus;
     use crate::sources::moonraker_server::prompt::{PromptButton, PromptItem, PromptStyle};
+    use std::assert_matches;
 
     const REASON: &str = "Runout at gate 1\nwhile loading";
 
@@ -329,7 +330,7 @@ mod tests {
         for prompt in [completed("lane1"), failed("lane1")] {
             let origin = origin(&prompt, &runs);
             assert_eq!(origin, PromptOrigin::OwnCalibration);
-            assert!(matches!(coverage(&prompt, &PrinterStatus::default(), origin), Coverage::Hide { .. }));
+            assert_matches!(coverage(&prompt, &PrinterStatus::default(), origin), Coverage::Hide { .. });
         }
         assert_eq!(
             origin(&completed("lane7"), &running("CALIBRATE_AFC LANE=all UNIT=T")),

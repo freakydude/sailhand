@@ -261,7 +261,7 @@ struct RotatingFile {
 impl RotatingFile {
     /// Appends to an existing file; one from an earlier day is rotated first.
     fn open(path: PathBuf, today: NaiveDate, old_files_kept: usize) -> io::Result<Self> {
-        if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+        if let Some(parent) = path.parent().filter(|parent| !parent.is_empty()) {
             fs::create_dir_all(parent)?;
         }
         if let Some(day) = modified_day(&path).filter(|day| *day < today) {
@@ -332,7 +332,7 @@ pub(crate) fn old_files(path: &Path) -> Vec<(NaiveDate, PathBuf)> {
     let (Some(directory), Some(name)) = (path.parent(), path.file_name().and_then(|name| name.to_str())) else {
         return Vec::new();
     };
-    let directory = if directory.as_os_str().is_empty() { Path::new(".") } else { directory };
+    let directory = if directory.is_empty() { Path::new(".") } else { directory };
     let Ok(entries) = fs::read_dir(directory) else { return Vec::new() };
     entries
         .flatten()

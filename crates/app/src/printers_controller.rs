@@ -86,7 +86,7 @@ impl PrintersController {
             }
         });
         choice.on_address_refusal(|address| {
-            Endpoint::parse(&address).err().map(|error| error.to_string()).unwrap_or_default().into()
+            Endpoint::parse(&address).err().map_or_default(|error| error.to_string()).into()
         });
         let controller = Rc::downgrade(self);
         choice.on_forget(move |address| {
@@ -159,7 +159,7 @@ impl PrintersController {
             printer_list(&self.settings.saved_printers(), &self.settings.active_address(), &self.state.borrow());
         replace_rows(&self.rows, entries.iter().map(printer_item).collect());
         if let Some(window) = self.window.upgrade() {
-            let active = entries.iter().find(|entry| entry.active).map(|entry| entry.name.as_str()).unwrap_or_default();
+            let active = entries.iter().find(|entry| entry.active).map_or_default(|entry| entry.name.as_str());
             let choice = window.global::<PrinterChoice>();
             choice.set_active_name(active.into());
             choice.set_several_saved(self.settings.saved_printers().len() > 1);

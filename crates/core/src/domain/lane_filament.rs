@@ -93,7 +93,7 @@ pub fn lane_filament(lane: &Lane, status: &PrinterStatus) -> LaneFilament {
     if let Some(state) = lane.name.as_ref().and_then(|name| status.afc.as_ref()?.lane(name)) {
         return afc_filament(state, own_spool);
     }
-    let mut filament = lane.spool.as_ref().map(LaneFilament::of_spool).unwrap_or_default();
+    let mut filament = lane.spool.as_ref().map_or_default(LaneFilament::of_spool);
     filament.empty = lane.empty;
     filament
 }
