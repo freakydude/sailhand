@@ -74,6 +74,10 @@ pub struct LoadPath {
     pub distance: Option<f64>,
     /// 0 to 1 of the bowden while Happy Hare moves through it.
     pub bowden_progress: Option<f64>,
+    /// 0 to 1 between the extruder gears and the nozzle, where Happy Hare knows the filament's end there.
+    pub extruder_progress: Option<f64>,
+    /// Where the toolhead sensor divides that way, 0 to 1; `None` if the source does not tell.
+    pub toolhead_sensor_at: Option<f64>,
 }
 
 impl LoadPath {
@@ -91,6 +95,8 @@ impl LoadPath {
             direction: 0,
             distance: None,
             bowden_progress: None,
+            extruder_progress: None,
+            toolhead_sensor_at: None,
         }
     }
 
@@ -104,7 +110,7 @@ impl LoadPath {
     /// and how far the filament fills each, the buffer, the extruder gears and the nozzle.
     pub fn parts(&self, scope: PathScope) -> Vec<PathPart> {
         let position = self.position.unwrap_or(UNKNOWN);
-        let tube = |stretch: Stretch| PathPart::Tube { stretch, fill: stretch.fill(position, self.bowden_progress) };
+        let tube = |stretch: Stretch| PathPart::Tube { stretch, fill: self.fill(stretch, position) };
         let sensor = |sensor: PathSensor| match sensor {
             PathSensor::Absent => None,
             PathSensor::Off => Some(PathPart::Sensor { triggered: false, enabled: false }),
@@ -146,6 +152,21 @@ impl LoadPath {
         }
         parts.push(PathPart::Nozzle { reached: position >= LOADED });
         parts
+    }
+
+    /// Past the gears the reported progress counts; without it, or without knowing where the toolhead sensor divides
+    /// the way, the position gives a stage.
+    fn fill(&self, stretch: Stretch, position: i32) -> Fill {
+        let progress = self.extruder_progress;
+        let divided = progress.zip(self.toolhead_sensor_at);
+        let measured = match stretch {
+            Stretch::GearsToNozzle => progress,
+            Stretch::Extruder => divided.map(|(progress, sensor)| progress / sensor),
+            Stretch::Hotend => divided.map(|(progress, sensor)| (progress - sensor) / (1.0 - sensor)),
+            _ => None,
+        };
+        measured
+            .map_or_else(|| stretch.fill(position, self.bowden_progress), |share| Fill::Measured(share.clamp(0.0, 1.0)))
     }
 }
 
@@ -192,7 +213,7 @@ pub enum Fill {
     Empty,
     Full,
     Stage(Stage),
-    /// How far a move has come, 0 to 1, as Happy Hare reports it in the bowden.
+    /// How far the filament reaches, 0 to 1, as Happy Hare reports it in the bowden and in the extruder.
     Measured(f64),
 }
 
@@ -225,7 +246,7 @@ pub enum Stretch {
 
 impl Stretch {
     /// The fill at `position`: a position between two points is a stage of the stretch; in the bowden Happy Hare
-    /// reports how far a move has come.
+    /// reports where the filament is while it moves.
     fn fill(self, position: i32, bowden_progress: Option<f64>) -> Fill {
         if position < PARKED {
             return Fill::Empty;
@@ -367,6 +388,8 @@ fn gate_path(mmu: &MmuStatus, sensors: &[FilamentSensor], gate: usize) -> Option
         path.direction = mmu.filament_direction.signum();
         path.distance = Some(filament_distance(mmu));
         path.bowden_progress = mmu.bowden_progress;
+        path.extruder_progress = mmu.extruder_progress;
+        path.toolhead_sensor_at = unit.and_then(|unit| unit.toolhead_sensor_at);
         path.buffer = mmu.sync_feedback.as_ref().map(|feedback| happy_hare_side(feedback.state));
         return Some(path);
     }
@@ -385,6 +408,7 @@ fn bypass_path(mmu: &MmuStatus) -> LoadPath {
     }
     let mut path = reported_shared_path(mmu);
     path.position = Some(mmu.filament_pos);
+    path.toolhead_sensor_at = mmu.bypass_unit().and_then(|unit| mmu.units[unit].toolhead_sensor_at);
     path
 }
 
@@ -406,6 +430,7 @@ fn reported_shared_path(mmu: &MmuStatus) -> LoadPath {
     path.direction = mmu.filament_direction.signum();
     path.distance = Some(filament_distance(mmu));
     path.bowden_progress = mmu.bowden_progress;
+    path.extruder_progress = mmu.extruder_progress;
     path
 }
 
@@ -446,6 +471,8 @@ fn afc_lane_path(afc: &AfcStatus, sensors: &[FilamentSensor], name: &str) -> Opt
         direction: lane.direction(),
         distance: None,
         bowden_progress: None,
+        extruder_progress: None,
+        toolhead_sensor_at: None,
     })
 }
 
@@ -908,6 +935,24 @@ mod tests {
         path.bowden_progress = Some(0.8);
 
         assert_eq!(fill_of(&path, Stretch::Bowden), Fill::Measured(0.8));
+    }
+
+    #[test]
+    fn the_extruder_fills_as_far_as_happy_hare_reports_the_filament() {
+        let mut path = path_at(IN_GEARS);
+        path.extruder_progress = Some(0.625);
+        assert_eq!(fill_of(&path, Stretch::GearsToNozzle), Fill::Measured(0.625));
+
+        let mut path = with_head_sensors(path);
+        assert_eq!(fill_of(&path, Stretch::Extruder), Fill::Stage(Stage::Early), "the sensor's place is unknown");
+
+        path.toolhead_sensor_at = Some(0.25);
+        assert_eq!(fill_of(&path, Stretch::Extruder), Fill::Measured(1.0));
+        assert_eq!(fill_of(&path, Stretch::Hotend), Fill::Measured(0.5));
+
+        path.extruder_progress = Some(0.125);
+        assert_eq!(fill_of(&path, Stretch::Extruder), Fill::Measured(0.5));
+        assert_eq!(fill_of(&path, Stretch::Hotend), Fill::Measured(0.0));
     }
 
     #[test]

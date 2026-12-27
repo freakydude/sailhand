@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 mod calibration;
 pub(crate) use calibration::only_calibration_differs;
 
-const VERSION: &str = "4.3.0";
+const VERSION: &str = "4.3.1";
 /// The reason and hint the fake states for every pause.
 const PAUSE_REASON: &str = "Runout on gate 1";
 const PAUSE_HINT: &str = "Load a new spool into gate 1, then RESUME";
@@ -35,6 +35,10 @@ const FILAMENT_POSITION_EXTRUDER_SENSOR: i32 = 5;
 const FILAMENT_POSITION_TOOLHEAD_SENSOR: i32 = 8;
 /// Millimetres from the gate to the nozzle, for `filament_position`.
 const PATH_LENGTH: f64 = 1712.4;
+/// Distances in mm from the extruder gears and from the toolhead sensor to the nozzle, those of the A4T with Dragon HF
+/// (`installer/toolheads/Kconfig.a4t_wwbmg_dragon_hf_mze` v4.3.1).
+const TOOLHEAD_EXTRUDER_TO_NOZZLE: f64 = 66.4;
+const TOOLHEAD_SENSOR_TO_NOZZLE: f64 = 54.1;
 /// `disable_heater` and `timeout_pause` of `[mmu_parameters]`, Happy Hare's defaults in seconds
 /// (`mmu_machine_parameters.py` v4.3.0 L54, L52): an MMU pause switches the paused extruder off after the first and sets
 /// Klipper's idle timeout to the second (`mmu_controller.py` v4.3.0 L2884-2885).
@@ -578,7 +582,7 @@ impl HappyHare {
         }
         // The sections the units name: `mmu_unit.py` L463 (toolhead) and L534 (buffer).
         for toolhead in self.toolhead_names() {
-            sections.push((format!("mmu_toolhead {toolhead}"), json!({})));
+            sections.push((format!("mmu_toolhead {toolhead}"), toolhead_options()));
         }
         for buffer in self.buffer_names() {
             sections.push((format!("mmu_buffer {buffer}"), self.buffer_options()));
@@ -607,6 +611,7 @@ impl HappyHare {
             (format!("mmu_stepper {UNIT_NAME}_gear"), json!({})),
             // The section name is the user's choice (made up here); the default is listed as Klipper does.
             ("mmu_buffer buffer".to_owned(), self.buffer_options()),
+            ("mmu_toolhead default".to_owned(), toolhead_options()),
         ];
         // `encoder` is a list option (`mmu_unit.py` L517), the encoder named like its unit (`Kconfig.encoder` L95).
         if self.encoder {
@@ -824,6 +829,20 @@ impl HappyHare {
             Some(position @ 2..=4) => f64::from(position - 1) * 100.0 / 3.0,
             _ => -1.0,
         }
+    }
+
+    /// `extruder_progress` (`mmu_controller.py` v4.3.1 L1626-1661): 0 to 100 from the gears to the nozzle, 100 once
+    /// loaded, -1 where it is not known. A held position between two points stands halfway (the fake's convention).
+    fn extruder_progress(&self) -> f64 {
+        let sensor = 100.0 * (1.0 - TOOLHEAD_SENSOR_TO_NOZZLE / TOOLHEAD_EXTRUDER_TO_NOZZLE);
+        let progress = match self.filament_position() {
+            7 => sensor / 2.0,
+            FILAMENT_POSITION_TOOLHEAD_SENSOR => sensor,
+            9 => f64::midpoint(sensor, 100.0),
+            FILAMENT_POSITION_LOADED => 100.0,
+            _ => -1.0,
+        };
+        progress.round()
     }
 
     /// Follows the MMU pause (every pause of the fake is one, see `mmu_json`): its start sets the heater timer to
@@ -1151,6 +1170,7 @@ impl HappyHare {
             "filament_pos": self.filament_position(),
             "filament_direction": self.direction,
             "bowden_progress": self.bowden_progress(),
+            "extruder_progress": self.extruder_progress(),
             "filament_position": round(self.commanded_distance(), 2),
             "action": self.action(),
             // The fake states a reason for every pause; `pause_hint` is Happy Hare 4.2 and newer.
@@ -1564,6 +1584,14 @@ impl HappyHare {
 
 /// `mmu_extruder <name>` (`mmu_extruder_wrapper.py` L218-227) of an extruder that has not moved any filament yet:
 /// the values of L36-39. The same keys end up in `mmu` for the active unit.
+/// The distances of a `[mmu_toolhead <name>]` section (`unit/mmu_toolhead_wrapper.py` v4.3.1 L41-42).
+fn toolhead_options() -> Value {
+    json!({
+        "toolhead_extruder_to_nozzle": TOOLHEAD_EXTRUDER_TO_NOZZLE,
+        "toolhead_sensor_to_nozzle": TOOLHEAD_SENSOR_TO_NOZZLE,
+    })
+}
+
 fn extruder_wrapper_json(extruder: &str) -> Value {
     json!({
         "extruder_name": extruder,
@@ -2277,6 +2305,12 @@ mod tests {
             (midway["sensors"]["mmu_exit"].clone(), midway["sensors"]["extruder"].clone()),
             (json!(true), json!(false))
         );
+
+        assert_eq!(midway["extruder_progress"], -1.0);
+
+        hare.apply(MmuCommand::FakeFilament { position: 9, direction: -1 }, IDLE).unwrap();
+        let in_extruder = mmu(&hare)["extruder_progress"].as_f64().unwrap();
+        assert!((50.0..100.0).contains(&in_extruder), "{in_extruder}");
 
         hare.apply(MmuCommand::Unload, IDLE).unwrap();
         assert_eq!(

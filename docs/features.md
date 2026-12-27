@@ -177,7 +177,7 @@ Needs a current Happy Hare v4. The Filament page opens on **Gates**; a strip on 
 
 - Gates and bypass: status, material, colour, the tools fed by each gate; the bypass with the filament set for it.
 - The filament path of the selected gate from gate to nozzle, with sensors, hub, encoder and buffer; during a move the
-  position follows the filament (Happy Hare 4.3).
+  position follows the filament (Happy Hare 4.3), in the extruder too (4.3.1).
 - During a pause the banner counts down until the nozzle heater goes off and until the idle timeout (Happy Hare 4.3).
 - Sync-feedback buffer and FlowGuard on one scale from tangle to clog, with a line stating what stands out.
 - Encoder headroom and flow rate (estimates marked `~`).
