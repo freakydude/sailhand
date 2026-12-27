@@ -184,9 +184,17 @@ fn black_filament_of_real_files() {
     for name in ["benchy", "deer"] {
         let file = RealFile { tool_colours: vec![ToolColour::Sliced([0, 0, 0, 0xFF])], ..RealFile::open(name) };
         for (part, share) in [("start", 0.0), ("live", 0.6)] {
-            let drawn = live(&file, file.moment_at(share), JOB);
+            let moment = file.moment_at(share);
+            let mut work = PictureWork::new();
+            work.order(Some(file.order(false, JOB)));
+            work.moment(moment.clone());
+            let drawn = run(&mut work, &file);
             save(&format!("{name}-black-{part}"), &drawn.picture.image);
-            println!("picture {:.2} ms", drawn.picture_step.as_secs_f32() * 1000.0);
+            // The nozzle alone has moved: the bed is not drawn again.
+            work.moment(PrintMoment { nozzle: moment.nozzle.map(|side| side + 0.5), ..moment });
+            let next = run(&mut work, &file);
+            let [first, next] = [drawn, next].map(|drawn| drawn.picture_step.as_secs_f32() * 1000.0);
+            println!("{name}: first picture {first:.2} ms, next one {next:.2} ms");
         }
     }
 }

@@ -3,6 +3,7 @@
 use super::course::Course;
 use super::develop::{Accents, develop};
 use super::frame::{Extent, Frame};
+use super::plate::Backdrop;
 use super::sheet::{Sheet, Stroke};
 use super::source::{HeldLayer, Reading, Source};
 use super::{Failure, FileFacts, Outcome, PictureImage, PixelSize};
@@ -42,8 +43,12 @@ impl Whole {
 
     pub fn picture(&mut self) -> PictureImage {
         self.is_new = false;
-        let plate = self.bed.map(|bed| self.sheet.plate(bed));
-        develop(&self.sheet.canvas, &self.course.filaments, Accents { plate, ..Accents::default() })
+        let backdrop = self.bed.map(|bed| Backdrop::new(self.sheet.plate(bed), self.size));
+        develop(
+            &self.sheet.canvas,
+            &self.course.filaments,
+            Accents { backdrop: backdrop.as_ref(), ..Accents::default() },
+        )
     }
 }
 

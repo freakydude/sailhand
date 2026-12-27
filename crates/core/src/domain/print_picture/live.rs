@@ -3,6 +3,7 @@
 use super::course::Course;
 use super::develop::{Accents, develop};
 use super::frame::{Extent, Frame};
+use super::plate::Backdrop;
 use super::progress::{self, Front};
 use super::sheet::{Sheet, Stroke};
 use super::source::{HeldLayer, Reading, Source};
@@ -53,6 +54,8 @@ pub(super) struct LivePass {
     facts: FileFacts,
     pub size: PixelSize,
     bed: Option<Bed>,
+    /// Under the last picture.
+    backdrop: Option<Backdrop>,
     source: Source,
     /// `None` until the outline is known.
     frame: Option<Frame>,
@@ -86,6 +89,7 @@ impl LivePass {
             facts,
             size,
             bed: None,
+            backdrop: None,
             frame,
             sheet: None,
             current: None,
@@ -277,11 +281,15 @@ impl LivePass {
         }
         self.has_changed = false;
         self.shown_nozzle = whole_pixels;
+        let plate = self.bed.map(|bed| sheet.plate(bed));
+        if self.backdrop.as_ref().map(|backdrop| backdrop.plate) != plate {
+            self.backdrop = plate.map(|plate| Backdrop::new(plate, self.size));
+        }
         let accents = Accents {
             current_layer: Some(current.layer.mark()),
             fades_out: sheet.runs_out(),
             nozzle,
-            plate: self.bed.map(|bed| sheet.plate(bed)),
+            backdrop: self.backdrop.as_ref(),
         };
         Outcome::Ready(develop(&sheet.canvas, &course.filaments, accents))
     }

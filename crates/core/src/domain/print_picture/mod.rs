@@ -37,6 +37,14 @@ pub struct PixelSize {
 /// The canvas is this much larger than the picture in both directions; scaling it down smooths the edges.
 const OVERSAMPLING: u32 = 2;
 
+/// RGBA.
+const CHANNELS: usize = 4;
+
+fn to_channel(value: f32) -> u8 {
+    // The cast cuts off the fraction and saturates.
+    (value + 0.5) as u8
+}
+
 impl PixelSize {
     fn oversampled(self) -> Self {
         Self { width: self.width * OVERSAMPLING, height: self.height * OVERSAMPLING }

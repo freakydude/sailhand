@@ -1,6 +1,6 @@
 //! The print bed under the picture: a grey plate with a grid, seen from the same angle as the print.
 
-use super::View;
+use super::{CHANNELS, OVERSAMPLING, PixelSize, View, to_channel};
 use crate::sources::klipper::Bed;
 
 /// Dark enough to stay calm behind the print, light enough to differ from the black place around it.
@@ -27,6 +27,8 @@ pub(super) struct Plate {
     /// Pixels of the picture per mm.
     scale: f32,
     grid_step: f32,
+    /// Dividing by the step for each pixel would be slow.
+    cells_per_mm: f32,
 }
 
 impl Plate {
@@ -37,6 +39,7 @@ impl Plate {
         let way = |[x, y]: [f32; 2]| [x - corner[0], y - corner[1]];
         let scale = view.picture_scale();
         let is_wide_enough = |step: &f32| step * scale >= SMALLEST_CELL;
+        let grid_step = GRID_STEPS.into_iter().find(is_wide_enough).unwrap_or(GRID_STEPS[GRID_STEPS.len() - 1]);
         Self {
             corner,
             right: way(view.bed_point([1.0, -shift])),
@@ -44,12 +47,13 @@ impl Plate {
             min: [bed.min.x, bed.min.y].map(|side| side as f32),
             max: [bed.max.x, bed.max.y].map(|side| side as f32),
             scale,
-            grid_step: GRID_STEPS.into_iter().find(is_wide_enough).unwrap_or(GRID_STEPS[GRID_STEPS.len() - 1]),
+            grid_step,
+            cells_per_mm: 1.0 / grid_step,
         }
     }
 
     /// Colour and cover (0 to 1) at a place in canvas pixels; the cover is 0 beside the bed.
-    pub fn at(&self, [x, y]: [f32; 2]) -> ([f32; 3], f32) {
+    fn at(&self, [x, y]: [f32; 2]) -> ([f32; 3], f32) {
         let point = [0, 1].map(|axis| self.corner[axis] + x * self.right[axis] + y * self.down[axis]);
         let to_edge = |axis: usize| (point[axis] - self.min[axis]).min(self.max[axis] - point[axis]);
         // Distances in pixels, from here on.
@@ -58,17 +62,46 @@ impl Plate {
         if cover == 0.0 {
             return ([0.0; 3], 0.0);
         }
+        // Most of the plate is plain; only near a line or the border there is something to mix.
         let to_line = self.grid_line_distance(point[0]).min(self.grid_line_distance(point[1])) * self.scale;
+        if to_line >= 1.0 && inside >= BORDER_WIDTH + 0.5 {
+            return (PLATE_COLOR.map(f32::from), 1.0);
+        }
         let on_grid = mixed(PLATE_COLOR.map(f32::from), GRID_COLOR, (1.0 - to_line).max(0.0));
         (mixed(on_grid, BORDER_COLOR, (BORDER_WIDTH + 0.5 - inside).clamp(0.0, 1.0)), cover)
     }
 
     /// In mm; the lines count from Klipper's origin, as on the map of the Objects dialog.
     fn grid_line_distance(&self, coordinate: f32) -> f32 {
-        let cells = (coordinate / self.grid_step).abs();
+        let cells = (coordinate * self.cells_per_mm).abs();
         // The cast cuts off the fraction; `floor` is a slow library call on some targets.
         let past = cells - (cells as u32) as f32;
         past.min(1.0 - past) * self.grid_step
+    }
+}
+
+/// The plate as pixels of the picture, kept from one picture to the next: it only changes when the view moves on.
+pub(super) struct Backdrop {
+    pub plate: Plate,
+    /// RGBA, row by row; clear beside the bed.
+    pub pixels: Vec<u8>,
+}
+
+impl Backdrop {
+    pub fn new(plate: Plate, size: PixelSize) -> Self {
+        let centre = |side: u32| (side as f32 + 0.5) * OVERSAMPLING as f32;
+        let width = size.width as usize;
+        let mut pixels = vec![0; width * size.height as usize * CHANNELS];
+        for (y, row) in (0..size.height).zip(pixels.chunks_exact_mut((width * CHANNELS).max(1))) {
+            for (x, pixel) in (0..size.width).zip(row.as_chunks_mut::<CHANNELS>().0) {
+                let (color, cover) = plate.at([centre(x), centre(y)]);
+                if cover > 0.0 {
+                    let [red, green, blue] = color.map(to_channel);
+                    *pixel = [red, green, blue, to_channel(cover * 255.0)];
+                }
+            }
+        }
+        Self { plate, pixels }
     }
 }
 
@@ -79,7 +112,7 @@ pub(super) fn mixed(from: [f32; 3], to: [f32; 3], share: f32) -> [f32; 3] {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{FlatArea, Framing, PixelSize, flat};
+    use super::super::{FlatArea, Framing, flat};
     use super::*;
     use crate::sources::klipper::BedPoint;
 
