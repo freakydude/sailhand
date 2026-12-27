@@ -1,5 +1,6 @@
-// The picture place of the print page. With the live print picture switched on it has a black ground and a frame and
-// shows the print's own picture, else the slicer's, else the placeholder; switched off it is a plain `Thumbnail`.
+// The picture place of the print page. With the live print picture switched on it has a frame and shows the print's own
+// picture on black, else the slicer's or the placeholder on the grey of the file list, which is close to the drawn bed,
+// so the ground hardly changes when the own picture takes over. Switched off it is a plain `Thumbnail`.
 
 import { Theme } from "../theme.slint";
 import { Printer, UiSettings } from "../state.slint";
@@ -12,7 +13,7 @@ export component PrintPicture inherits Thumbnail {
 
     source: root.shows-own ? Printer.print-picture : root.slicer-picture;
     available: root.shows-own || root.has-slicer-picture;
-    background: UiSettings.live-print-picture ? Theme.picture-ground : Theme.surface-raised;
+    background: root.shows-own ? Theme.picture-ground : Theme.surface-raised;
     // Over the picture, which keeps the full size of the place and so is not scaled.
     if UiSettings.live-print-picture: Rectangle {
         border-width: 1px;
