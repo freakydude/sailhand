@@ -30,7 +30,7 @@ tokio.workspace = true
 tokio-tungstenite.workspace = true
 # Network management via NetworkManager over D-Bus (pure Rust, no libdbus).
 [target.'cfg(target_os = "linux")'.dependencies]
-zbus = { version = "6.8.0", default-features = false, features = ["proxy", "tokio"] }
+zbus = { version = "6.9.0", default-features = false, features = ["proxy", "tokio"] }
 
 [dev-dependencies]
 fake-moonraker.workspace = true

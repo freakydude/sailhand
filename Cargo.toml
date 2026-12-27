@@ -49,7 +49,7 @@ slint = { version = "1.19.1", default-features = false }
 # Keep in step with `slint`.
 slint-build = "1.19.1"
 tempfile = "3.27.0"
-thiserror = "2.0.21"
+thiserror = "2.0.24"
 # `test-util` (paused clock in tests) is on for every build, not only as a dev-dependency: a feature that only tests
 # turn on changes tokio's build hash and, through zbus and Slint's winit backend, the large generated UI code, so
 # `cargo test` and `cargo build` each compiled sailhand-ui again (about 30 s per .slint change). It adds no work at run
