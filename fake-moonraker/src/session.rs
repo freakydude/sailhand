@@ -549,12 +549,12 @@ fn find_file(backend: &Backend, params: &Value) -> Result<GcodeFile, RpcError> {
         .ok_or_else(|| RpcError::new(NOT_FOUND, format!("File does not exist: {filename}")))
 }
 
-/// A file without metadata fails with 404, which Moonraker's JSON-RPC layer sends as -32601 like an unknown method
+/// A file without metadata, also one that does not exist, fails with 404, which Moonraker's JSON-RPC layer sends as -32601 like an unknown method
 /// (file_manager.py `_handle_metadata_request`, common.py `JsonRPC.execute_method`).
 fn file_metadata(backend: &Backend, params: &Value) -> Result<Value, RpcError> {
-    let file = find_file(backend, params)?;
-    file.metadata()
-        .ok_or_else(|| RpcError::new(METHOD_NOT_FOUND, format!("Metadata not available for <{}>", file.path)))
+    let filename = required_str(params, "filename")?;
+    let metadata = backend.catalog().find(filename).and_then(GcodeFile::metadata);
+    metadata.ok_or_else(|| RpcError::new(METHOD_NOT_FOUND, format!("Metadata not available for <{filename}>")))
 }
 
 /// `path` is `gcodes/<file>`, as Moonraker takes it; the file that is being printed stays.
@@ -569,10 +569,8 @@ fn delete_file(backend: &Backend, params: &Value) -> Result<Value, RpcError> {
     if !backend.catalog().remove(relative) {
         return Err(RpcError::new(NOT_FOUND, format!("File does not exist: {path}")));
     }
-    backend.notify(
-        "notify_filelist_changed",
-        json!([{ "action": "delete_file", "item": { "root": "gcodes", "path": relative } }]),
-    );
+    let item = json!({ "root": "gcodes", "path": relative, "size": 0, "modified": 0, "permissions": "" });
+    backend.notify("notify_filelist_changed", json!([{ "action": "delete_file", "item": item }]));
     Ok(json!({ "item": { "path": relative, "root": "gcodes" }, "action": "delete_file" }))
 }
 

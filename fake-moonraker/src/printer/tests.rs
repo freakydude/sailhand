@@ -168,6 +168,39 @@ fn a_print_error_ends_the_job_with_klippers_message() {
 }
 
 #[test]
+fn a_paused_print_jumps_in_the_file_with_the_head_parked() {
+    let mut printer = printer();
+    let file = Catalog::demo().find("benchy.gcode").unwrap().clone();
+    printer.start_print(&file).unwrap();
+    printer.pause_print().unwrap();
+    let before = printer.status();
+
+    run(&mut printer, "FAKE_PRINT_PROGRESS PERCENT=40").unwrap();
+
+    let after = printer.status();
+    assert_eq!(after["print_stats"]["state"], "paused");
+    assert_eq!(after["display_status"]["progress"], 0.4);
+    let position = |status: &serde_json::Value| status["virtual_sdcard"]["file_position"].as_u64().unwrap();
+    assert!(position(&after) > position(&before));
+    // Not on a line of the file any more.
+    assert!(printer.nozzle.is_none());
+}
+
+#[test]
+fn a_print_jumped_to_its_end_is_complete() {
+    let mut printer = printer();
+    assert!(run(&mut printer, "FAKE_PRINT_PROGRESS PERCENT=40").is_err());
+    let file = Catalog::demo().find("benchy.gcode").unwrap().clone();
+    printer.start_print(&file).unwrap();
+
+    run(&mut printer, "FAKE_PRINT_PROGRESS PERCENT=100").unwrap();
+
+    let status = printer.status();
+    assert_eq!(status["print_stats"]["state"], "complete");
+    assert_eq!(status["virtual_sdcard"]["file_position"], file.text().len());
+}
+
+#[test]
 fn paused_print_does_not_progress() {
     let mut printer = printer();
     let file = Catalog::demo().find("benchy.gcode").unwrap().clone();
@@ -1677,4 +1710,109 @@ fn probe_status_follows_probe_and_query_probe() {
     assert_eq!(*text, format!("// Result: at {x:.3},{y:.3} estimate contact at z={z:.6}"));
     run(&mut printer, "QUERY_PROBE").unwrap();
     assert_eq!(printer.status()["probe"]["last_query"], json!(false));
+}
+
+/// A print of a demo file, advanced to `share` of its estimated time.
+fn printing(name: &str, share: f64) -> Printer {
+    let mut printer = printer();
+    let file = Catalog::demo().find(name).unwrap().clone();
+    printer.start_print(&file).unwrap();
+    printer.advance(Duration::from_secs_f64(share * file.estimated_time));
+    printer
+}
+
+fn number(value: &Value) -> usize {
+    value.as_u64().unwrap() as usize
+}
+
+/// `X`, `Y` and `E` of a move line.
+fn word(line: &str, letter: char) -> Option<f64> {
+    line.strip_prefix("G1 ")?.split(' ').find_map(|word| word.strip_prefix(letter)?.parse().ok())
+}
+
+/// The line that ends at `position`: from where the moves before it left the nozzle to where it goes.
+fn line_ending_at(text: &str, position: usize) -> ([f64; 2], [f64; 2]) {
+    let mut lines = text[..position].lines().rev();
+    let last = lines.next().unwrap();
+    assert!(word(last, 'E').is_some(), "not an extruding move: {last}");
+    let to = [word(last, 'X').unwrap(), word(last, 'Y').unwrap()];
+    let before = lines.find(|line| word(line, 'X').is_some()).unwrap();
+    ([word(before, 'X').unwrap(), word(before, 'Y').unwrap()], to)
+}
+
+#[test]
+fn the_file_position_lies_in_the_layer_print_stats_names_and_grows() {
+    for (name, marker) in [
+        ("benchy.gcode", ";LAYER_CHANGE\n"),
+        ("long_job.gcode", ";LAYER_CHANGE\n"),
+        ("calibration_cube.gcode", ";LAYER:"),
+    ] {
+        let text = &crate::gcode_text::of(name).text;
+        let mut printer = printing(name, 0.0);
+        let estimated = Catalog::demo().find(name).unwrap().estimated_time;
+        let mut before = 0;
+        for _ in 0..97 {
+            let status = printer.status();
+            let position = number(&status["virtual_sdcard"]["file_position"]);
+            let layer = number(&status["print_stats"]["info"]["current_layer"]);
+
+            assert_eq!(text[..position].matches(marker).count(), layer, "{name} at {position}");
+            assert!(position > before, "{name}: {position} after {before}");
+            assert_eq!(status["virtual_sdcard"]["file_size"], text.len());
+            before = position;
+            printer.advance(Duration::from_secs_f64(estimated / 100.0));
+        }
+    }
+}
+
+#[test]
+fn the_nozzle_is_on_the_line_being_printed() {
+    let text = &crate::gcode_text::of("benchy.gcode").text;
+    for share in [0.0, 0.1234, 0.5, 0.8765] {
+        let status = printing("benchy.gcode", share).status();
+        let position = number(&status["virtual_sdcard"]["file_position"]);
+        let (from, to) = line_ending_at(text, position);
+        let [x, y] = [0, 1].map(|axis| status["motion_report"]["live_position"][axis].as_f64().unwrap());
+
+        let length = (to[0] - from[0]).hypot(to[1] - from[1]);
+        let via = (x - from[0]).hypot(y - from[1]) + (to[0] - x).hypot(to[1] - y);
+        assert!(via - length < 0.01, "{x} {y} is not between {from:?} and {to:?}");
+    }
+}
+
+#[test]
+fn a_cancelled_print_has_no_file_position() {
+    let mut printer = printing("benchy.gcode", 0.5);
+    assert_eq!(printer.status()["virtual_sdcard"]["is_active"], true);
+
+    printer.cancel_print().unwrap();
+
+    assert_eq!(
+        printer.status()["virtual_sdcard"],
+        json!({ "file_path": null, "progress": 0.0, "is_active": false, "file_position": 0, "file_size": 0 })
+    );
+}
+
+#[test]
+fn a_finished_print_stays_at_the_end_of_its_file() {
+    let status = printing("benchy.gcode", 1.5).status();
+
+    let size = crate::gcode_text::of("benchy.gcode").text.len();
+    assert_eq!(status["print_stats"]["state"], "complete");
+    assert_eq!(status["virtual_sdcard"]["file_path"], Value::Null);
+    assert_eq!(number(&status["virtual_sdcard"]["file_position"]), size);
+}
+
+#[test]
+fn a_paused_print_keeps_the_nozzle_on_its_line_until_it_is_moved() {
+    let mut printer = printing("benchy.gcode", 0.5);
+    let printed = printer.status()["motion_report"]["live_position"].clone();
+
+    printer.pause_print().unwrap();
+    printer.advance(Duration::from_secs(60));
+    assert_eq!(printer.status()["motion_report"]["live_position"], printed);
+    assert_eq!(printer.status()["virtual_sdcard"]["is_active"], false);
+    run(&mut printer, "G28").unwrap();
+
+    assert_eq!(printer.status()["motion_report"]["live_position"], json!([0.0, 0.0, 0.0, 0.0]));
 }

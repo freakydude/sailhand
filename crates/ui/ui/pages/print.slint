@@ -8,6 +8,7 @@ import { StateIcons } from "../state-icons.slint";
 import { ButtonKind, IconButton, IconLabel, ProgressBar, ValueTile, WrapText } from "../components/controls.slint";
 import { ExcludeObjectsDialog, LayerPauseDialog } from "../components/print-dialogs.slint";
 import { Highlight } from "../components/jump.slint";
+import { PrintPicture } from "../components/print-picture.slint";
 import { Thumbnail } from "../components/thumbnail.slint";
 import { ActionBar, Arrange, BarSpace, MainArea, SideArea, SplitPane } from "../components/layout.slint";
 import { ActionBar, Arrange, BarSpace, MainArea, SideArea, SplitPane } from "../components/layout.slint";
@@ -265,12 +266,9 @@ component FilamentChangeRow inherits HorizontalLayout {
 component JobView inherits VerticalLayout {
     in property <bool> finished;
     callback plan-layer-pause();
-    // With Happy Hare the lower band needs the room of its strip (recover buttons under a pause); otherwise the preview
-    // takes more of it.
-    // The heights are those of the column beside the preview, so both end on one line. Without the strip the preview is
-    // a little narrower than high: the time that is left needs the width.
-    property <length> top-height: Printer.has-mmu ? 217px : 277px;
-    property <length> preview-width: Printer.has-mmu ? 217px : 272px;
+    // The size of the picture place, see `PrintPage`.
+    in property <length> preview-width;
+    in property <length> top-height;
     property <bool> has-note: Printer.interruption-rest != "" || (Printer.job-state == "paused"
         && (Printer.paused-since != "" || Printer.pause-heater-off-in != "" || Printer.pause-idle-timeout-in != ""));
 
@@ -278,10 +276,10 @@ component JobView inherits VerticalLayout {
     HorizontalLayout {
         height: root.top-height;
         spacing: Theme.spacing;
-        Thumbnail {
+        PrintPicture {
             width: root.preview-width;
-            source: Printer.job-thumbnail;
-            available: Printer.has-job-thumbnail;
+            slicer-picture: Printer.job-thumbnail;
+            has-slicer-picture: Printer.has-job-thumbnail;
             if Printer.display-message != "": DisplayMessageCaption {
                 x: 0;
                 y: 0;
@@ -397,6 +395,25 @@ export component PrintPage inherits Rectangle {
     property <bool> idle: !root.prepared && !root.has-job;
     property <bool> finished: Printer.job-state == "complete" || Printer.job-state == "cancelled" || Printer.job-state == "error";
     property <length> side-width: 220px;
+    // The picture place of the job, known here so that the print picture can be ordered before there is a job.
+    // With Happy Hare the lower band needs the room of its strip (recover buttons under a pause); otherwise the picture
+    // takes more of it. The heights are those of the column beside the picture, so both end on one line. Without the
+    // strip the picture is a little narrower than high: the time that is left needs the width.
+    property <length> picture-width: Printer.has-mmu ? 217px : 272px;
+    property <length> picture-height: Printer.has-mmu ? 217px : 277px;
+    changed picture-width => { Actions.picture-place(root.picture-width, root.picture-height); }
+    changed picture-height => { Actions.picture-place(root.picture-width, root.picture-height); }
+    // The first report comes from the event loop, not from `init`: a window shown before the app listens lays the page
+    // out at once, and a callback without a handler is lost.
+    property <bool> is-place-told;
+    Timer {
+        interval: 1ms;
+        running: !root.is-place-told;
+        triggered => {
+            root.is-place-told = true;
+            Actions.picture-place(root.picture-width, root.picture-height);
+        }
+    }
     // The thumbnail of a prepared file stands in an area of its own before the job.
     property <int> job-pane: root.prepared ? 1 : 0;
     property <bool> has-objects: Printer.is-printing && Printer.print-objects.length > 0;
@@ -410,6 +427,8 @@ export component PrintPage inherits Rectangle {
             row: Arrange.pane-row(root.job-pane);
             col: Arrange.pane-col(root.job-pane);
             JobView {
+                preview-width: root.picture-width;
+                top-height: root.picture-height;
                 finished: root.finished;
                 plan-layer-pause => { layer-pause-dialog.open(); }
             }
@@ -421,10 +440,10 @@ export component PrintPage inherits Rectangle {
             size: root.side-width;
             portrait-size: root.side-width;
             VerticalLayout {
-                Thumbnail {
+                PrintPicture {
                     height: root.side-width;
-                    source: Printer.prepared.thumbnail;
-                    available: Printer.prepared.has-thumbnail;
+                    slicer-picture: Printer.prepared.thumbnail;
+                    has-slicer-picture: Printer.prepared.has-thumbnail;
                 }
                 Rectangle { vertical-stretch: 1; }
             }

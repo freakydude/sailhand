@@ -212,6 +212,14 @@ component DisplayCard inherits Card {
                 Backlight.printing-minutes-chosen(minutes);
             }
         }
+        ToggleRow {
+            text: @tr("Live print picture");
+            checked: UiSettings.live-print-picture;
+            toggled => {
+                UiSettings.live-print-picture = !UiSettings.live-print-picture;
+                UiSettings.live-print-picture-toggled(UiSettings.live-print-picture);
+            }
+        }
     }
 }
 

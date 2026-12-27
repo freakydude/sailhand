@@ -1,10 +1,10 @@
 //! Queries the display asks Moonraker for: files, history, Spoolman, power devices and more.
 
+use super::downloads::Downloads;
 use super::session::Session;
 use super::{Event, QUERY_TIMEOUT, Query};
-use crate::moonraker::access::{self};
-use crate::moonraker::{Call, CallError, Connection, Endpoint};
-use crate::sources::moonraker_server::files::{self, FileMetadata, ThumbnailImage};
+use crate::moonraker::{Call, Connection};
+use crate::sources::moonraker_server::files::{self, ThumbnailImage};
 use crate::sources::moonraker_server::gcode_store;
 use crate::sources::moonraker_server::history;
 use crate::sources::moonraker_server::machine;
@@ -26,11 +26,7 @@ impl Session<'_> {
             return;
         }
         let connection = self.connection.clone();
-        let downloads = Downloads {
-            http: self.http.clone(),
-            endpoint: self.endpoint.clone(),
-            authorized: self.access.is_authorized(),
-        };
+        let downloads = self.downloads();
         let events = self.outputs.events.clone();
         let gate = self.queries.pass(&query);
         let lane_spools = self.spoolman_lane_spools.clone().unwrap_or_default();
@@ -140,27 +136,6 @@ fn missing_component(query: &Query, components: &ServerComponents) -> Option<&'s
     }
 }
 
-/// Files over HTTP (thumbnails); an authorized display shows a one-time token from its connection with each.
-struct Downloads {
-    http: reqwest::Client,
-    endpoint: Endpoint,
-    authorized: bool,
-}
-
-impl Downloads {
-    async fn get(&self, connection: &Connection, path: &str) -> Result<Vec<u8>, String> {
-        let token = if self.authorized {
-            Some(access::oneshot_token(connection).await.map_err(|error| error.to_string())?)
-        } else {
-            None
-        };
-        let url = self.endpoint.download_url(path, token.as_deref())?;
-        let response = self.http.get(url).send().await.map_err(|error| error.to_string())?;
-        let response = response.error_for_status().map_err(|error| error.to_string())?;
-        Ok(response.bytes().await.map_err(|error| error.to_string())?.to_vec())
-    }
-}
-
 async fn fetch(
     connection: &Connection,
     downloads: &Downloads,
@@ -172,18 +147,12 @@ async fn fetch(
     let events = match query {
         Query::Files => vec![Event::Files(files::parse_file_list(&call(files::list_call()).await?))],
         Query::FileDetails { filename } => {
-            let call = files::metadata_call(filename);
-            let result = match connection.call(call.method, call.params).await {
-                Ok(result) => result,
-                Err(CallError::Rpc(error)) if files::is_missing_metadata(&error) => {
-                    return Ok(vec![Event::FileWithoutMetadata { filename: filename.clone() }]);
-                }
-                Err(error) => return Err(error.to_string()),
+            let Some(metadata) = files::fetch_metadata(connection, filename).await? else {
+                return Ok(vec![Event::FileWithoutMetadata { filename: filename.clone() }]);
             };
-            let metadata = files::parse_metadata(&result).ok_or("unreadable metadata")?;
             let mut events = Vec::new();
             if let Some(path) = metadata.thumbnail_path() {
-                match downloads.get(connection, &path).await {
+                match downloads.get(&path).await {
                     Ok(data) => match ThumbnailImage::decode(&data) {
                         Some(image) => events.push(Event::Thumbnail { filename: filename.clone(), image }),
                         None => log::debug!("thumbnail of {filename} cannot be decoded"),
@@ -191,7 +160,7 @@ async fn fetch(
                     Err(error) => log::debug!("thumbnail of {filename} unavailable: {error}"),
                 }
             }
-            events.insert(0, Event::FileMetadata(Box::new(FileMetadata { filename: filename.clone(), ..metadata })));
+            events.insert(0, Event::FileMetadata(Box::new(metadata)));
             events
         }
         Query::PrintHistory => {

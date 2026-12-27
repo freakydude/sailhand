@@ -579,6 +579,29 @@ off_when_idle_minutes: 5
     }
 
     #[test]
+    fn the_live_print_picture_is_on_and_only_written_once_it_was_switched() {
+        let (_dir, store) = temporary_store();
+        let created = store.load_or_create().unwrap();
+        assert!(created.live_print_picture);
+        assert!(!file_text(&store).contains("live_print_picture"));
+
+        let mut changed = created.clone();
+        changed.fullscreen = !changed.fullscreen;
+        store.save_changes(&created, &changed).unwrap();
+        assert!(!file_text(&store).contains("live_print_picture"));
+
+        let mut switched_off = changed.clone();
+        switched_off.live_print_picture = false;
+        store.save_changes(&changed, &switched_off).unwrap();
+        assert!(!store.load().unwrap().live_print_picture);
+
+        let mut switched_on = switched_off.clone();
+        switched_on.live_print_picture = true;
+        store.save_changes(&switched_off, &switched_on).unwrap();
+        assert!(store.load().unwrap().live_print_picture);
+    }
+
+    #[test]
     fn the_update_channel_is_written_once_chosen_and_read_back() {
         let (_dir, store) = temporary_store();
         let created = store.load_or_create().unwrap();

@@ -1,6 +1,6 @@
 //! The objects of the simulated prints, as OrcaSlicer defines them with `EXCLUDE_OBJECT_DEFINE NAME= CENTER= POLYGON=`
 //! (Klipper upper-cases the names). The fake does not read them from the file: each demo file says how much its
-//! slicer defined, the objects themselves are the same.
+//! slicer defined, the objects themselves are the same and its text (`gcode_text.rs`) is generated from them.
 
 use serde_json::{Value, json};
 
@@ -15,14 +15,14 @@ pub enum Definitions {
     Located,
 }
 
-struct PrintObject {
-    name: &'static str,
-    center: [f64; 2],
-    polygon: &'static [[f64; 2]],
+pub struct PrintObject {
+    pub name: &'static str,
+    pub center: [f64; 2],
+    pub polygon: &'static [[f64; 2]],
 }
 
 /// Two boats side by side, a cube in front and a small spacer that is only a few pixels on the map.
-const PRINT_OBJECTS: [PrintObject; 4] = [
+pub const PRINT_OBJECTS: [PrintObject; 4] = [
     PrintObject {
         name: "BENCHY_0",
         center: [100.0, 160.0],

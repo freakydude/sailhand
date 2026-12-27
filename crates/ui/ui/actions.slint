@@ -155,6 +155,8 @@ export global Actions {
     callback delete-marked-files();
     // Makes the file the job of the print page, in the app only; an empty path drops the prepared file.
     callback prepare-file(string);
+    // The size of the print page's picture place, for the print picture drawn from the G-code.
+    callback picture-place(length, length);
     callback start-print(string);
     callback pause-print();
     callback resume-print();

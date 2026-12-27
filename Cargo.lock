@@ -4651,6 +4651,7 @@ dependencies = [
  "fake-moonraker",
  "futures-util",
  "image",
+ "libc",
  "log",
  "mdns-sd",
  "reqwest",

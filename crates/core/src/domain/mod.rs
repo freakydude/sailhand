@@ -24,6 +24,7 @@ pub mod pid_tuning;
 pub mod prepared_job;
 pub mod print_events;
 pub mod print_hints;
+pub mod print_picture;
 pub mod routines;
 pub mod screen_wake;
 pub mod setup;

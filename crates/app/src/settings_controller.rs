@@ -82,6 +82,7 @@ impl SettingsController {
             }
         });
         controller.presenter.set_hide_temperature_reports(controller.settings.borrow().hide_temperature_reports);
+        controller.presenter.set_live_print_picture(controller.settings.borrow().live_print_picture);
         let weak = Rc::downgrade(&controller);
         controller.presenter.on_macros_loaded(move |macros| {
             if let Some(controller) = weak.upgrade() {
@@ -137,6 +138,7 @@ impl SettingsController {
         show_accent(window, settings.accent);
         ui.set_log_export_available(cfg!(target_os = "android"));
         ui.set_hide_temperature_reports(settings.hide_temperature_reports);
+        ui.set_live_print_picture(settings.live_print_picture);
         ui.set_move_step(settings.steps.move_mm as f32);
         ui.set_drive_speed(settings.steps.drive_speed as f32);
         ui.set_drive_interval(DRIVE_INTERVAL.as_millis() as i64);
@@ -223,6 +225,13 @@ impl SettingsController {
             if let Some(controller) = controller.upgrade() {
                 controller.update(|settings| settings.hide_temperature_reports = hide);
                 controller.presenter.set_hide_temperature_reports(hide);
+            }
+        });
+        let controller = Rc::downgrade(self);
+        ui.on_live_print_picture_toggled(move |on| {
+            if let Some(controller) = controller.upgrade() {
+                controller.update(|settings| settings.live_print_picture = on);
+                controller.presenter.set_live_print_picture(on);
             }
         });
         let backlight = window.global::<Backlight>();

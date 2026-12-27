@@ -36,7 +36,9 @@ pub(super) fn shutdown(session: &mut Session) -> Result<(), String> {
 fn lost_job_shows(session: &mut Session) -> Result<(), String> {
     for _ in 0..40 {
         let printer = session.window.global::<Printer>();
-        if printer.get_job_state() == "error" && printer.get_filename() == "benchy.gcode" {
+        // Where it stopped is unknown, so the own picture goes and the slicer's shows.
+        let is_lost = printer.get_job_state() == "error" && printer.get_filename() == "benchy.gcode";
+        if is_lost && !printer.get_has_print_picture() {
             return Ok(());
         }
         session.pump(Duration::from_millis(100));

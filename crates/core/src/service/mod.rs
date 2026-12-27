@@ -4,7 +4,9 @@
 //! [`Snapshot`] over a `watch` channel, one-off results as [`Event`].
 
 mod dispatch;
+mod downloads;
 mod flow_record;
+mod print_picture;
 mod queries;
 mod retry;
 mod session;
@@ -16,6 +18,7 @@ pub(crate) use session::{Introduction, introduce, introduce_without_access};
 use crate::commands::{Command, CommandError};
 use crate::credentials::CredentialStore;
 use crate::domain::machine_tree::MachineTree;
+use crate::domain::print_picture::{PictureOrder, PrintPicture};
 pub use crate::moonraker::ConnectionState;
 use crate::moonraker::{CallError, CertificateFingerprint, Connection, Endpoint, PendingCall, UntrustedCertificate};
 use crate::sources::moonraker_server::files::{FileEntry, FileMetadata, ThumbnailImage};
@@ -179,6 +182,8 @@ pub enum Event {
 enum Request {
     Command(Command),
     Query(Query),
+    /// `None`: no pictures wanted.
+    PrintPicture(Option<PictureOrder>),
     Connect(Endpoint),
     /// A fresh connection to the same address, also while the current one seems alive.
     Reconnect,
@@ -234,6 +239,8 @@ impl Drop for OpenEmergencyLine {
 pub struct ServiceChannels {
     pub snapshots: watch::Receiver<Snapshot>,
     pub events: mpsc::UnboundedReceiver<Event>,
+    /// The newest picture of the print; `None` while there is no own one.
+    pub pictures: watch::Receiver<Option<PrintPicture>>,
 }
 
 impl PrinterService {
@@ -257,11 +264,12 @@ impl PrinterService {
         let (requests, requests_rx) = mpsc::unbounded_channel();
         let (snapshot_tx, snapshots) = watch::channel(Snapshot { endpoint: endpoint.display(), ..Snapshot::default() });
         let (events_tx, events) = mpsc::unbounded_channel();
-        let outputs = Outputs { snapshot: snapshot_tx, events: events_tx.clone() };
+        let (pictures_tx, pictures) = watch::channel(None);
+        let outputs = Outputs { snapshot: snapshot_tx, events: events_tx.clone(), pictures: pictures_tx };
         let emergency = EmergencyLine::default();
         runtime.spawn(session::run(endpoint, credentials, recording, requests_rx, outputs, emergency.clone()));
         let service = Self { requests, emergency, runtime: runtime.clone(), events: events_tx };
-        (service, ServiceChannels { snapshots, events })
+        (service, ServiceChannels { snapshots, events, pictures })
     }
 
     /// Sends a command to the session, which carries out one request after the other; the emergency stop goes to
@@ -298,6 +306,12 @@ impl PrinterService {
 
     pub fn query(&self, query: Query) {
         let _ = self.requests.send(Request::Query(query));
+    }
+
+    /// What the print page wants to see of the print, drawn from its G-code; the pictures arrive in
+    /// [`ServiceChannels::pictures`]. `None` stops the work at once: no request, no thread.
+    pub fn set_print_picture(&self, order: Option<PictureOrder>) {
+        let _ = self.requests.send(Request::PrintPicture(order));
     }
 
     /// Reconnects, e.g. after the address was changed in the settings.
@@ -342,6 +356,7 @@ enum SessionEnd {
 struct Outputs {
     snapshot: watch::Sender<Snapshot>,
     events: mpsc::UnboundedSender<Event>,
+    pictures: watch::Sender<Option<PrintPicture>>,
 }
 
 impl Outputs {

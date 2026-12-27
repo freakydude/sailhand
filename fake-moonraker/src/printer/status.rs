@@ -165,9 +165,10 @@ impl Printer {
                 "extrude_factor": self.extrude_factor,
             },
             "print_stats": self.print_stats_json(),
+            "virtual_sdcard": self.virtual_sdcard_json(),
             "display_status": { "progress": round(self.progress(), 4), "message": self.display_message },
             "motion_report": {
-                "live_position": self.rounded_position(),
+                "live_position": self.live_position(),
                 "live_velocity": 0.0,
                 "live_extruder_velocity": 0.0,
                 "steppers": ["stepper_x", "stepper_y", "stepper_z", "extruder"],
@@ -214,6 +215,27 @@ impl Printer {
             toolhead["extruder"] = json!(toolchanger.active_extruder_name());
         }
         toolhead
+    }
+
+    /// Klipper's `virtual_sdcard` (`klippy/extras/virtual_sdcard.py`, `get_status`). `do_cancel` sets position and
+    /// size to 0 and closes the file; `work_handler` closes it at its end and keeps both, and keeps it open after an
+    /// error.
+    fn virtual_sdcard_json(&self) -> Value {
+        let size = self.job.as_ref().map_or(0, |job| job.text.text.len());
+        let spot = self.print_spot().map_or(0, |spot| spot.file_position as usize);
+        let (is_open, position, size) = match self.print_state {
+            PrintState::Standby | PrintState::Cancelled => (false, 0, 0),
+            PrintState::Complete => (false, size, size),
+            PrintState::Printing | PrintState::Paused | PrintState::Error => (true, spot, size),
+        };
+        let progress = if size > 0 { position as f64 / size as f64 } else { 0.0 };
+        json!({
+            "file_path": is_open.then(|| format!("{GCODES_DIRECTORY}/{}", self.filename)),
+            "progress": progress,
+            "is_active": self.print_state == PrintState::Printing,
+            "file_position": position,
+            "file_size": size,
+        })
     }
 
     fn print_stats_json(&self) -> Value {

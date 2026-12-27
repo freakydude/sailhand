@@ -8,16 +8,17 @@ use sailhand::presenter::Presenter;
 use sailhand::printers_controller::{PrinterBridges, PrintersController};
 use sailhand::settings_controller::{Bridges, SettingsController};
 use sailhand::update_dialog::UpdateDialogController;
-use sailhand::{Actions, AppWindow, Navigation, Page, Place, Printer, RoutinesTab, actions};
+use sailhand::{Actions, AppWindow, Navigation, Page, Place, Printer, RoutinesTab, UiSettings, actions};
 use sailhand_core::backlight::{BacklightBackend, BacklightService, BacklightState};
 use sailhand_core::network::{NetworkBackend, NetworkChannels, NetworkService};
 use sailhand_core::printers::{DiscoveryBackend, DiscoveryService, DiscoveryState};
 use sailhand_core::settings::{Settings, SettingsFile, SettingsStore};
-use sailhand_core::{CredentialStore, Endpoint, PrinterService, ServiceChannels, Snapshot};
+use sailhand_core::sources::klipper::{KlippyState, PrintState};
+use sailhand_core::{ConnectionState, CredentialStore, Endpoint, PrinterService, ServiceChannels, Snapshot};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, WindowAdapter};
 use slint::platform::{PointerEventButton, WindowEvent};
-use slint::{ComponentHandle, LogicalPosition, Model, PhysicalSize, Rgb8Pixel};
+use slint::{ComponentHandle, Image, LogicalPosition, Model, PhysicalSize, Rgb8Pixel};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -64,6 +65,7 @@ pub struct Session {
     discovery_states: tokio::sync::watch::Receiver<DiscoveryState>,
     options: Options,
     count: usize,
+    picture_arrived: Instant,
     _runtime: tokio::runtime::Runtime,
 }
 
@@ -148,6 +150,7 @@ impl Session {
             discovery_states,
             options,
             count: 0,
+            picture_arrived: Instant::now(),
             _runtime: runtime,
         })
     }
@@ -183,6 +186,11 @@ impl Session {
         if self.channels.snapshots.has_changed().unwrap_or(false) {
             let snapshot = self.channels.snapshots.borrow_and_update().clone();
             self.presenter.apply_snapshot(&snapshot);
+        }
+        if self.channels.pictures.has_changed().unwrap_or(false) {
+            let picture = self.channels.pictures.borrow_and_update().clone();
+            self.presenter.apply_print_picture(picture.as_ref());
+            self.picture_arrived = Instant::now();
         }
         while let Ok(event) = self.channels.events.try_recv() {
             self.presenter.handle_event(event);
@@ -234,9 +242,46 @@ impl Session {
         Ok(())
     }
 
+    /// The print picture the UI shows.
+    pub fn print_picture(&self) -> Image {
+        self.window.global::<Printer>().get_print_picture()
+    }
+
+    /// Waits for an own print picture other than `before`: after a print started again the old one stays until then.
+    pub fn wait_for_new_picture(&mut self, before: &Image) -> Result<(), String> {
+        self.wait_for("a new print picture", WAIT_LIMIT, |session| {
+            session.window.global::<Printer>().get_has_print_picture() && session.print_picture() != *before
+        })
+    }
+
+    /// The print page with a prepared file or a job shows the print's own picture once that is drawn. Unless the print
+    /// goes on, it also waits until no newer one follows, so that no capture depends on how fast it is drawn.
+    fn await_print_picture(&mut self) -> Result<(), String> {
+        let navigation = self.window.global::<Navigation>();
+        let is_on_screen = navigation.get_page() == Page::Print && !navigation.get_files_open();
+        if !is_on_screen || !self.window.global::<UiSettings>().get_live_print_picture() {
+            return Ok(());
+        }
+        let snapshot = self.presenter.snapshot();
+        let is_ready =
+            snapshot.connection == ConnectionState::Connected && snapshot.status.klippy_state == KlippyState::Ready;
+        let job = &snapshot.status.job;
+        let has_job = job.state != PrintState::Standby && !job.filename.is_empty();
+        let is_prepared = !self.window.global::<Printer>().get_prepared_path().is_empty();
+        if !is_ready || !(has_job || is_prepared) {
+            return Ok(());
+        }
+        let is_printing = job.state == PrintState::Printing;
+        self.wait_for("the print picture", WAIT_LIMIT, |session| {
+            session.window.global::<Printer>().get_has_print_picture()
+                && (is_printing || session.picture_arrived.elapsed() >= QUIET_TIME)
+        })
+    }
+
     /// Renders the window into `<out>/<number>-<name>.png` and prints the path.
     pub fn capture(&mut self, name: &str) -> Result<(), String> {
         self.pump(SETTLE_TIME);
+        self.await_print_picture()?;
         // The clock of the status bar stands still, so that two runs of a scene can be compared pixel by pixel.
         self.window.global::<Printer>().set_clock(FROZEN_CLOCK.into());
         let buffer = self.render();

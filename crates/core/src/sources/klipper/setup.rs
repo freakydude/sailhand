@@ -53,6 +53,8 @@ pub struct Setup {
     pub led_white: Vec<(String, WhiteChannel)>,
     /// The configured motion and extrusion values, for the expert tab.
     pub tuning: TuningConfig,
+    /// `filament_diameter` of `[extruder]` in the configuration (mm), for the line widths of the print picture.
+    pub filament_diameter: Option<f64>,
     /// Callable macros (excluding helper macros starting with `_`), in upper case.
     pub macros: Vec<String>,
     /// Parameters of each macro by upper-case name, read once from the configuration. Shared, because every
@@ -186,6 +188,7 @@ impl Setup {
         self.probe_xy_offset =
             PROBE_SECTIONS.iter().find_map(|probe| Some([value(probe, "x_offset")?, value(probe, "y_offset")?]));
         self.z_position_endstop = value("stepper_z", "position_endstop");
+        self.filament_diameter = value("extruder", "filament_diameter");
         self.calibration.apply_settings(settings);
         if self.eddy_probe.is_none() {
             self.eddy_probe = eddy::configured_name(settings).map(str::to_owned);
@@ -284,7 +287,7 @@ impl Setup {
         subscription.add("webhooks", None);
         subscription.add("print_stats", None);
         subscription.add("display_status", Some(&["progress", "message"]));
-        subscription.add("virtual_sdcard", Some(&["progress", "is_active"]));
+        subscription.add("virtual_sdcard", Some(&["progress", "is_active", "file_position"]));
         subscription.add("idle_timeout", Some(&["state"]));
         subscription.add(
             "toolhead",
@@ -422,6 +425,25 @@ mod tests {
         let settings = serde_json::json!({ "bltouch": { "z_offset": 1.25 }, "stepper_z": { "position_endstop": 0.5 } });
         setup.apply_settings(Some(&settings));
         assert_eq!((setup.probe_z_offset, setup.z_position_endstop), (Some(1.25), Some(0.5)));
+    }
+
+    #[test]
+    fn the_filament_diameter_is_read_from_the_extruder_section() {
+        let mut setup = Setup::default();
+        setup.apply_settings(Some(&serde_json::json!({ "extruder": { "filament_diameter": 2.85 } })));
+        assert_eq!(setup.filament_diameter, Some(2.85));
+        setup.apply_settings(Some(&serde_json::json!({})));
+        assert_eq!(setup.filament_diameter, None);
+    }
+
+    #[test]
+    fn the_subscription_asks_for_the_file_position() {
+        let available = ["virtual_sdcard".to_owned()];
+        let mut subscription = Subscription::new(&available);
+        Setup::default().subscribe(&mut subscription);
+        let parameters = subscription.into_parameters();
+        let fields = parameters.pointer("/objects/virtual_sdcard").and_then(Value::as_array).unwrap();
+        assert!(fields.contains(&serde_json::json!("file_position")));
     }
 
     #[test]

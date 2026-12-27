@@ -28,6 +28,7 @@ impl Printer {
                 "minimum_cruise_ratio": limits.minimum_cruise_ratio,
             }),
         );
+        sections.insert("virtual_sdcard".to_owned(), json!({ "path": GCODES_DIRECTORY }));
         sections.insert(
             "extruder".to_owned(),
             json!({

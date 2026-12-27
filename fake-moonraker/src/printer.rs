@@ -7,6 +7,7 @@ use crate::files::{GcodeFile, LAYER_HEIGHT};
 use crate::gcode::{
     AfcCommand, Axis, Command, CommandError, DeviceCommand, MmuCommand, Move, RetractionChange, VelocityLimit,
 };
+use crate::gcode_text::{PrintText, Spot};
 use crate::happy_hare::HappyHare;
 use crate::history::{Sample, TemperatureStore};
 use crate::layer_pause::LayerPause;
@@ -115,6 +116,8 @@ const AXIS_MINIMUM: [f64; 4] = [0.0; 4];
 const AXIS_MAXIMUM: [f64; 4] = [300.0, 300.0, 300.0, 0.0];
 const ALL_AXES: [Axis; 3] = [Axis::X, Axis::Y, Axis::Z];
 const EXTRUDER_INDEX: usize = 3;
+/// `[virtual_sdcard] path` of the simulated host, assumed.
+const GCODES_DIRECTORY: &str = "/home/pi/printer_data/gcodes";
 const SHUTDOWN_MESSAGE: &str = "Shutdown due to M112 command";
 /// Klipper's default `[idle_timeout] timeout`; afterwards heaters and motors are switched off.
 const IDLE_TIMEOUT_SECONDS: f64 = 600.0;
@@ -218,6 +221,7 @@ struct PrintJob {
     filament_total: f64,
     /// Klipper keeps the objects of the last file until the next one starts.
     object_definitions: Definitions,
+    text: &'static PrintText,
 }
 
 /// `[printer]` limits, changed by `SET_VELOCITY_LIMIT` until the next restart.
@@ -265,6 +269,8 @@ pub struct Printer {
     bed: Heater,
     chamber: Option<Heater>,
     position: [f64; 4],
+    /// Where the print has the nozzle on the bed; `None` without a print and once the toolhead is moved otherwise.
+    nozzle: Option<[f64; 2]>,
     homed: [bool; 3],
     relative_positioning: bool,
     relative_extrusion: bool,
@@ -380,6 +386,7 @@ impl Printer {
             bed: Heater::cold(),
             chamber: profile.chamber_heater.then(Heater::cold),
             position: [0.0; 4],
+            nozzle: None,
             homed: [false; 3],
             relative_positioning: false,
             relative_extrusion: false,
@@ -660,6 +667,7 @@ impl Printer {
             Command::DisplayText(message) => self.display_message = message,
             Command::Respond(lines) => self.responses.extend(lines),
             Command::FakePrintError => self.fail_print()?,
+            Command::FakePrintProgress { percent } => self.jump_print(percent)?,
             Command::FakeMmuPause { message, extra_button } => self.mmu_pause(message, extra_button)?,
             // The session delays the answer of a dwell; the printer itself does nothing.
             Command::Help | Command::Dwell(_) | Command::Ignored => {}
@@ -684,8 +692,10 @@ impl Printer {
             layer_count: file.layer_count,
             filament_total: file.filament_total(),
             object_definitions: file.object_definitions(),
+            text: file.print_text(),
         });
         self.print_state = PrintState::Printing;
+        self.follow_file();
         Ok(())
     }
 
@@ -727,7 +737,24 @@ impl Printer {
         Ok(())
     }
 
+    /// A paused print jumps with its head parked, so it is on no line of the file.
+    fn jump_print(&mut self, percent: usize) -> Result<(), CommandError> {
+        let job = self.job.as_ref().filter(|_| self.print_state.is_active());
+        let estimated_time = job.ok_or_else(|| CommandError::new("No active print job"))?.estimated_time;
+        self.print_duration = estimated_time * percent.min(100) as f64 / 100.0;
+        if percent >= 100 {
+            self.print_state = PrintState::Complete;
+            self.end_job();
+        } else if self.print_state == PrintState::Printing {
+            self.follow_file();
+        } else {
+            self.nozzle = None;
+        }
+        Ok(())
+    }
+
     fn end_job(&mut self) {
+        self.nozzle = None;
         self.switch_heaters_off();
         self.layer_pause.clear();
     }
@@ -973,6 +1000,7 @@ impl Printer {
                 self.total_duration += seconds;
                 self.print_duration += seconds;
                 let filament = self.filament_used() - filament_before;
+                self.follow_file();
                 if let Some(afc) = self.afc.as_mut() {
                     afc.consume_filament(filament);
                 }
@@ -993,6 +1021,7 @@ impl Printer {
     }
 
     fn home(&mut self, axes: &[Axis]) {
+        self.nozzle = None;
         let axes = if axes.is_empty() { &ALL_AXES[..] } else { axes };
         for axis in axes {
             self.homed[axis.index()] = true;
@@ -1022,6 +1051,7 @@ impl Printer {
         for axis in clear_homed {
             self.homed[axis.index()] = false;
         }
+        self.nozzle = None;
         Ok(())
     }
 
@@ -1049,6 +1079,9 @@ impl Printer {
             };
         }
         self.position = target;
+        if movement.x.is_some() || movement.y.is_some() {
+            self.nozzle = None;
+        }
         Ok(())
     }
 
@@ -1096,6 +1129,27 @@ impl Printer {
             }
             None => (None, None),
         }
+    }
+
+    /// Where the print stands in the file and on the bed, from the share of the estimated time that has passed.
+    fn print_spot(&self) -> Option<Spot> {
+        let job = self.job.as_ref()?;
+        let layer = self.layers().0?;
+        let share = self.progress() * f64::from(job.layer_count) - f64::from(layer - 1);
+        Some(job.text.spot(layer, share))
+    }
+
+    fn follow_file(&mut self) {
+        self.nozzle = self.print_spot().map(|spot| spot.point);
+    }
+
+    /// `motion_report.live_position`: during a print the nozzle is on the line being printed.
+    fn live_position(&self) -> [f64; 4] {
+        let mut position = self.rounded_position();
+        if let Some([x, y]) = self.nozzle {
+            (position[0], position[1]) = (round(x, 3), round(y, 3));
+        }
+        position
     }
 
     fn homed_axes(&self) -> String {

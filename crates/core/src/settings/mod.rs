@@ -51,6 +51,8 @@ pub struct Settings {
     pub rotation: u16,
     /// Records the flow of each print in its own file (`record_flow`); only ever read from the file, written when set.
     pub record_flow: bool,
+    /// The print page shows a picture drawn from the G-code (`live_print_picture`), on unless switched off.
+    pub live_print_picture: bool,
     /// Brightness and standby of this display; only used where a backlight can be controlled.
     pub backlight: BacklightSettings,
     /// Which releases the update check offers where Moonraker does not update Sailhand; `None` until the first start
@@ -247,6 +249,7 @@ impl Default for Settings {
             verbose_log: false,
             rotation: 0,
             record_flow: false,
+            live_print_picture: true,
             backlight: BacklightSettings::default(),
             update_channel: None,
         }

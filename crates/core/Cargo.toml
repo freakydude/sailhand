@@ -28,6 +28,9 @@ serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tokio-tungstenite.workspace = true
+# The print picture's thread steps back behind Klipper (`service/print_picture/quiet.rs`).
+[target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
+libc.workspace = true
 # Network management via NetworkManager over D-Bus (pure Rust, no libdbus).
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = { version = "6.9.0", default-features = false, features = ["proxy", "tokio"] }

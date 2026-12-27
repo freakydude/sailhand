@@ -75,7 +75,7 @@ fn tool_compare(session: &mut Session) -> Result<(), String> {
 
 /// Happy Hare loads the tool when a print starts; the fake leaves that to its commands, so the scene loads the selected
 /// gate first. A print with the filament still in the gate is a state no printer shows.
-fn load_selected_gate(session: &mut Session) -> Result<(), String> {
+pub(super) fn load_selected_gate(session: &mut Session) -> Result<(), String> {
     let snapshot = session.presenter.snapshot();
     let Some(mmu) = snapshot.status.happy_hare() else {
         return Ok(());
@@ -117,11 +117,13 @@ fn open_locked_step(session: &mut Session, step: &str) {
 
 pub(super) fn printing(session: &mut Session) -> Result<(), String> {
     load_selected_gate(session)?;
+    let picture_before = session.print_picture();
     session.service.send(Command::StartPrint { filename: "benchy.gcode".into() });
     session.wait_until("print running", |snapshot| {
         snapshot.status.job.state == PrintState::Printing && snapshot.status.job.progress > 0.005
     })?;
     session.pump(Duration::from_secs(1));
+    session.wait_for_new_picture(&picture_before)?;
     session.show_page(Page::Print, "print-printing")?;
     tools_match_the_job(session)?;
     temperature_leads_to_heaters(session)?;
@@ -217,11 +219,13 @@ pub(super) fn wait_for_end_time(session: &mut Session) -> Result<(), String> {
 
 /// A print that Klipper stops with an error (the fake's `FAKE_PRINT_ERROR`).
 pub(super) fn print_error(session: &mut Session) -> Result<(), String> {
+    let picture_before = session.print_picture();
     session.service.send(Command::StartPrint { filename: "benchy.gcode".into() });
     session.wait_until("print running again", |snapshot| snapshot.status.job.state == PrintState::Printing)?;
     session.service.send(Command::RunGcode { script: "FAKE_PRINT_ERROR".into() });
     session.wait_until("print failed", |snapshot| snapshot.status.job.state == PrintState::Error)?;
     wait_for_end_time(session)?;
+    session.wait_for_new_picture(&picture_before)?;
     session.capture("print-error")
 }
 

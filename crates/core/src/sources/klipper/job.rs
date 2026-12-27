@@ -56,6 +56,9 @@ pub struct PrintJob {
     /// What `M117` / `SET_DISPLAY_TEXT` show (`display_status.message`); empty when none or cleared.
     pub display_message: String,
     pub progress: f64,
+    /// Byte offset in the file after the last finished command (`virtual_sdcard.file_position`); Klipper sets it to 0
+    /// on cancel (`klippy/extras/virtual_sdcard.py`, `work_handler`, `do_cancel`).
+    pub file_position: u64,
     pub print_duration: f64,
     pub total_duration: f64,
     pub filament_used: f64,
@@ -80,6 +83,7 @@ pub(super) fn read_job(print_stats: &Value, display_status: &Value, virtual_sdca
         message: text(print_stats, "message").to_owned(),
         display_message: text(display_status, "message").to_owned(),
         progress: progress.clamp(0.0, 1.0),
+        file_position: count(virtual_sdcard, "file_position").unwrap_or_default(),
         print_duration: number(print_stats, "print_duration"),
         total_duration: number(print_stats, "total_duration"),
         filament_used: number(print_stats, "filament_used"),
@@ -95,6 +99,14 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn the_file_position_is_read_from_the_virtual_sd_card() {
+        let none = json!({});
+        let printing = json!({ "file_position": 1234 });
+        assert_eq!(read_job(&none, &none, &printing).file_position, 1234);
+        assert_eq!(read_job(&none, &none, &none).file_position, 0);
+    }
 
     #[test]
     fn display_message_is_read_and_null_clears_it() {

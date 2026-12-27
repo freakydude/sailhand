@@ -142,6 +142,11 @@ pub enum Command {
     /// Ends the running print with an error, like Klipper after a move out of range (`FAKE_PRINT_ERROR`; not in
     /// Klipper).
     FakePrintError,
+    /// `FAKE_PRINT_PROGRESS PERCENT=40`: jumps the running or paused print to this share of its time, 100 completes
+    /// it (not in Klipper).
+    FakePrintProgress {
+        percent: usize,
+    },
     /// `FAKE_MMU_PAUSE [MSG=1] [BUTTONS=1]`: Happy Hare pauses the print with its pause dialog, maybe with an extra
     /// line and button (not in Happy Hare).
     FakeMmuPause {

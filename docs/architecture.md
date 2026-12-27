@@ -70,8 +70,10 @@ Sources: `klipper/` (Klipper's own objects, one module per kind: `job`, `motion`
 `setup.rs` detects what is there; plus configuration, macros, tuning values), `moonraker_server/` (files, job
 history, power, update manager, temperature and console stores, host information, WLED strips), `happy_hare/`,
 `afc.rs`, `toolchanger.rs`, `tool_macros.rs` (the macros `T<n>` with `spool_id` and `active`), `spoolman.rs`,
-`led_effect.rs`, `mainsail_config.rs` (layer pause macros) and `macro_conventions.rs` (`LOAD_FILAMENT`,
-`UNLOAD_FILAMENT`). `compat/` holds what older versions of Happy Hare, AFC and Moonraker need: only there are versions compared or
+`led_effect.rs`, `mainsail_config.rs` (layer pause macros), `macro_conventions.rs` (`LOAD_FILAMENT`,
+`UNLOAD_FILAMENT`) and `gcode_file/` (the file of a print: bytes in, the extruded lines of one layer at a time out, as
+Klipper reads the commands, with one module per slicer in `dialect/`; no network). `compat/` holds what older versions
+of Happy Hare, AFC and Moonraker need: only there are versions compared or
 variants of a field told apart, everything else knows the newest form. `Sources` (`sources/mod.rs`) holds what was detected, each optional source as `Option` or an empty
 list, its variety as data (gates, sensors, LEDs). `PrinterStatus` is the state of all printer objects, Klipper's and
 those of its plugins. Happy Hare counts only while it is enabled and at least version 4.1
@@ -95,7 +97,26 @@ time, weight, layers, flow; measured before estimated, see `sourced.rs`), `file_
 with metadata, last completed print and its spool), `filament_match.rs` (what the tools of a file ask for against the
 filament of the gates or the spool: a verdict per tool, only a hint, never a lock), `prepared_job.rs` (the file prepared
 as the job of the print page; kept only in the app and forgotten at a restart), `light.rs`, `screen_wake.rs`, `job_end.rs` (when the job Klipper shows ended, from the job
-history, and the job Klipper lost in a shutdown or restart, which the print page shows as failed).
+history, and the job Klipper lost in a shutdown or restart, which the print page shows as failed), `print_picture/`
+(the own picture of a print, see below).
+
+## Print picture
+
+The print page's picture (`live_print_picture`) is made in the core, although pixels are otherwise the app's job: the
+file is read and drawn in one worker thread of its own, so that neither the UI thread nor the async runtime waits for
+it. The core knows no Slint and returns plain RGBA.
+
+- `sources/gcode_file/` turns the file into lines per layer.
+- `domain/print_picture/` has the view, the colours, the rasteriser, the progress within a layer and `work.rs`, a state
+  machine without network or clock that decides what to load and draw next.
+- `service/print_picture/` connects it to the session: the file arrives in blocks of 1 MB (`Range` requests, shared
+  download step in `service/downloads.rs`) and is not stored; the finished pictures reach the UI through a `watch`
+  channel. On Linux and Android the thread runs under `SCHED_IDLE`, and during a print it rests three times as long as
+  it works.
+- `app/src/print_picture_view.rs` orders the size and the filament colours and picks the picture of the file on the
+  page; `ui/components/print-picture.slint` is its place.
+
+Without the setting there is no thread and no request.
 
 ## Data flow
 
@@ -262,9 +283,9 @@ history, and the job Klipper lost in a shutdown or restart, which the print page
 - `scripts/ui-snapshot.sh`, or `cargo run -p ui-snapshot`
   against a running fake, renders the pages
   as PNG without a window (the scenes live in `crates/ui-snapshot/src/scenes/`). Scenes: `pages`, `spools`, `toolchanger`, `lanes`, `network`,
-  `taps`, `typing`, `macros`, `calibrate`, `setup`, `setup-steps`, `z-height`, `printing`, `shutdown`; without a choice
-  they run in four groups side by side, each against its own fake. `idle` is slow and runs only when chosen (or with `all`), `login` only when chosen by name (the fake then
-  wants a login).
+  `taps`, `typing`, `macros`, `calibrate`, `setup`, `setup-steps`, `z-height`, `printing`, `shutdown`, `print-picture`;
+  without a choice they run in five groups side by side, each against its own fake. `idle` is slow and runs only when
+  chosen (or with `all`), `login` only when chosen by name (the fake then wants a login).
 
 ## Development mode
 

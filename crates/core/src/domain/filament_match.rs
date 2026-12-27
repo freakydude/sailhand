@@ -135,15 +135,20 @@ pub fn tool_requests(metadata: &FileMetadata) -> Vec<ToolRequest> {
         .collect()
 }
 
-/// The tools the print uses: what the G-code calls (`referenced_tools`, written by Happy Hare's preprocessor), else
-/// the filaments with a planned weight, else tool 0.
+/// The tools the print uses, tool 0 if the metadata does not say.
 fn used_tools(metadata: &FileMetadata) -> Vec<usize> {
+    tools_named_as_used(metadata).unwrap_or_else(|| vec![0])
+}
+
+/// The tools the print uses as far as the metadata says: what the G-code calls (`referenced_tools`, written by Happy
+/// Hare's preprocessor), else the filaments with a planned weight.
+pub fn tools_named_as_used(metadata: &FileMetadata) -> Option<Vec<usize>> {
     if !metadata.referenced_tools.is_empty() {
-        return metadata.referenced_tools.clone();
+        return Some(metadata.referenced_tools.clone());
     }
     let weighed: Vec<usize> =
         (0..metadata.filament_weights.len()).filter(|tool| metadata.filament_weights[*tool] > 0.0).collect();
-    if weighed.is_empty() { vec![0] } else { weighed }
+    Some(weighed).filter(|tools| !tools.is_empty())
 }
 
 /// The entry of a tool in a list per filament; a single entry stands for every tool.

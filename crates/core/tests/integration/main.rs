@@ -3,6 +3,7 @@
 mod common;
 mod fixtures;
 mod macros;
+mod print_picture;
 mod report;
 mod service;
 mod tls;

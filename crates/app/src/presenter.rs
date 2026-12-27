@@ -15,6 +15,7 @@ use crate::items::{
 use crate::macro_view::MacroView;
 use crate::mmu_view::{JobFile, MmuView, SpoolContext};
 use crate::objects_view::ObjectsView;
+use crate::print_picture_view::{self, PrintPictureView};
 use crate::prompt_view::PromptView;
 use crate::sensors_view::PathSensorsView;
 use crate::setup_view::SetupView;
@@ -40,6 +41,7 @@ use sailhand_core::domain::macro_runs::{MacroRun, macro_name};
 use sailhand_core::domain::prepared_job::PreparedJob;
 use sailhand_core::domain::print_events::is_print_event;
 use sailhand_core::domain::print_hints;
+use sailhand_core::domain::print_picture::{PictureImage, PictureOrder, PixelSize, PrintPicture, tool_colours};
 use sailhand_core::domain::routines::{Routine, routine_of};
 use sailhand_core::domain::setup;
 use sailhand_core::domain::setup::{ResultWatcher, SetupResults, run_result};
@@ -60,7 +62,7 @@ use sailhand_core::sources::spoolman::{Spool, SpoolmanState};
 use sailhand_core::sources::toolchanger::ToolchangerStatus;
 use sailhand_core::step_choices::{DEFAULT_EXTRUDE_MM, nearest_step};
 use sailhand_core::{Access, Command, ConnectionState, Event, PrinterService, Query, Snapshot};
-use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -149,6 +151,8 @@ pub struct Presenter {
     running_commands: RefCell<Vec<(u64, Command, String)>>,
     /// The printer and its print state the UI followed last; `None` while it is not ready.
     followed_print: RefCell<Option<(String, PrintState)>>,
+    /// Outside the cache: setting and picture place outlive a change of the printer.
+    print_picture: RefCell<PrintPictureView<Image>>,
     status: Rc<StatusView>,
 }
 
@@ -197,6 +201,7 @@ impl Presenter {
             host_interfaces: Rc::default(),
             running_commands: RefCell::default(),
             followed_print: RefCell::default(),
+            print_picture: RefCell::default(),
             status: StatusView::new(window),
         });
         let printer = window.global::<Printer>();
@@ -226,9 +231,9 @@ impl Presenter {
         presenter
     }
 
-    /// Connects the service's snapshots and events to the UI (asynchronously in the Slint event loop).
+    /// Connects the service's channels to the UI (asynchronously in the Slint event loop).
     pub fn follow(self: &Rc<Self>, channels: sailhand_core::ServiceChannels) -> Result<(), slint::EventLoopError> {
-        let sailhand_core::ServiceChannels { mut snapshots, mut events } = channels;
+        let sailhand_core::ServiceChannels { mut snapshots, mut events, mut pictures } = channels;
         let presenter = Rc::clone(self);
         slint::spawn_local(async move {
             loop {
@@ -245,7 +250,80 @@ impl Presenter {
                 presenter.handle_event(event);
             }
         })?;
+        let presenter = Rc::clone(self);
+        slint::spawn_local(async move {
+            while pictures.changed().await.is_ok() {
+                let picture = pictures.borrow_and_update().clone();
+                presenter.apply_print_picture(picture.as_ref());
+            }
+        })?;
         Ok(())
+    }
+
+    /// The newest picture of the print, see [`sailhand_core::ServiceChannels::pictures`].
+    pub fn apply_print_picture(&self, picture: Option<&PrintPicture>) {
+        let picture = picture.and_then(|picture| {
+            let PictureImage { width, height, pixels } = &picture.image;
+            Some((picture.filename.clone(), thumbnail::rgba_image(*width, *height, pixels)?))
+        });
+        self.print_picture.borrow_mut().store(picture);
+        if print_picture_view::shows_at_once(self.snapshot().status.job.state) {
+            self.show_print_picture();
+        }
+    }
+
+    /// The size of the print page's picture place in logical pixels.
+    pub fn set_picture_place(&self, width: f32, height: f32) {
+        self.print_picture.borrow_mut().set_place(width, height);
+        self.reorder_print_picture();
+    }
+
+    pub fn set_live_print_picture(&self, wanted: bool) {
+        self.print_picture.borrow_mut().set_wanted(wanted);
+        self.show_print_picture();
+        self.reorder_print_picture();
+    }
+
+    fn reorder_print_picture(&self) {
+        let snapshot = self.snapshot();
+        let lanes = self.lanes(&snapshot);
+        self.order_print_picture(&snapshot, &lanes);
+    }
+
+    /// Tells the core which picture the print page wants. While the printer is not ready the last order stands, as its
+    /// filaments are not to be trusted then; the core would take them for a change of filament.
+    fn order_print_picture(&self, snapshot: &Snapshot, lanes: &[Lane]) {
+        let Some(window) = self.window.upgrade() else { return };
+        let size = self.print_picture.borrow().size(window.window().scale_factor());
+        if size.is_some() && !is_ready(snapshot) {
+            return;
+        }
+        let order = size.map(|size| self.picture_order(size, snapshot, lanes));
+        if let Some(news) = self.print_picture.borrow_mut().news_for_core(order) {
+            self.service.set_print_picture(news);
+        }
+    }
+
+    fn picture_order(&self, size: PixelSize, snapshot: &Snapshot, lanes: &[Lane]) -> PictureOrder {
+        let status = &snapshot.status;
+        let cache = self.cache.borrow();
+        let metadata = cache.prepared.job_file(&status.job).and_then(|file| cache.files.catalog.metadata(file));
+        PictureOrder {
+            size,
+            prepared: cache.prepared.path().map(str::to_owned),
+            tool_colours: tool_colours(metadata, status, lanes, &snapshot.sources.klipper),
+        }
+    }
+
+    /// The own picture if it is of the file on the page: the prepared one, else the shown job's.
+    fn show_print_picture(&self) {
+        let Some(window) = self.window.upgrade() else { return };
+        let printer = window.global::<Printer>();
+        let cache = self.cache.borrow();
+        let view = self.print_picture.borrow();
+        let picture = view.picture_of(cache.prepared.path().unwrap_or(&cache.shown_filename));
+        printer.set_has_print_picture(picture.is_some());
+        printer.set_print_picture(picture.cloned().unwrap_or_default());
     }
 
     pub fn snapshot(&self) -> Snapshot {
@@ -297,7 +375,7 @@ impl Presenter {
             self.forget_printer(&printer);
         }
         let status = &snapshot.status;
-        let ready = snapshot.connection == ConnectionState::Connected && status.klippy_state == KlippyState::Ready;
+        let ready = is_ready(snapshot);
 
         self.show_connection(&printer, snapshot, ready);
         self.follow_print(&window, snapshot, ready);
@@ -350,6 +428,8 @@ impl Presenter {
         self.show_file_rows();
         self.show_spool_rows();
         self.show_job_thumbnail();
+        self.print_picture.borrow_mut().forget_printer();
+        self.show_print_picture();
     }
 
     /// The connection to Moonraker, Klipper's state and who is logged in.
@@ -702,6 +782,7 @@ impl Presenter {
         if shown_changed {
             self.cache.borrow_mut().shown_filename.clone_from(&filename);
             self.show_job_thumbnail();
+            self.show_print_picture();
             // Klipper's job has its details loaded by the service; a lost one is only in the history.
             if needs_details {
                 self.service.query(Query::FileDetails { filename });
@@ -1075,6 +1156,8 @@ impl Presenter {
             self.note_origin("MMU flow rate", mmu.flow_rate.map(|rate| rate.origin));
         }
         self.show_prepared(printer, &matches, status, lanes);
+        self.order_print_picture(snapshot, lanes);
+        self.show_print_picture();
     }
 
     /// The prepared file with its facts and how its tools fit, for the print page; all empty without one.
@@ -1516,6 +1599,11 @@ fn unix_now() -> i64 {
 /// snapshot.
 fn is_other_printer(shown: &str, arrived: &str) -> bool {
     !shown.is_empty() && shown != arrived
+}
+
+/// Moonraker and Klipper are there.
+fn is_ready(snapshot: &Snapshot) -> bool {
+    snapshot.connection == ConnectionState::Connected && snapshot.status.klippy_state == KlippyState::Ready
 }
 
 fn job_spool<'a>(cache: &'a Cache, job: &PrintJob) -> Option<&'a Spool> {
