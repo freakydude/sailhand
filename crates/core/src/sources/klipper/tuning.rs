@@ -5,6 +5,7 @@
 use super::extruder::{MAIN_EXTRUDER, is_extruder_section};
 use crate::sources::PrinterStatus;
 use serde_json::Value;
+use std::ops::{Bound, RangeBounds};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TuningKey {
@@ -22,14 +23,23 @@ pub enum TuningKey {
     UnretractSpeed,
 }
 
-/// How a value moves on the screen: one tap changes it by `step`; it stays within `minimum` and `maximum`.
+/// How a value moves on the screen: one tap changes it by `step`; taps stay within `minimum` and `maximum`. What
+/// Klipper takes is in [`TuningKey::limits`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TuningRange {
     pub step: f64,
     pub minimum: f64,
     pub maximum: f64,
+    /// The usual decimals; a finer value shows and keeps one more ([`Self::finest_decimals`]).
     pub decimals: usize,
     pub unit: &'static str,
+}
+
+impl TuningRange {
+    /// Typed and configured values may be finer than the steps, e.g. a pressure advance of 0.0425.
+    pub fn finest_decimals(&self) -> usize {
+        self.decimals + 1
+    }
 }
 
 impl TuningKey {
@@ -74,6 +84,26 @@ impl TuningKey {
         }
     }
 
+    /// What Klipper takes, from the `get_float` calls of its commands (`toolhead.py`, `kinematics/extruder.py`,
+    /// `extras/firmware_retraction.py`, `extras/gcode_move.py`); it refuses everything else.
+    pub fn limits(self) -> (Bound<f64>, Bound<f64>) {
+        use Bound::{Excluded, Included, Unbounded};
+        match self {
+            Self::FlowFactor | Self::MaxVelocity | Self::MaxAccel => (Excluded(0.0), Unbounded),
+            Self::SquareCornerVelocity | Self::PressureAdvance | Self::RetractLength | Self::UnretractExtraLength => {
+                (Included(0.0), Unbounded)
+            }
+            Self::MinimumCruiseRatio => (Included(0.0), Excluded(1.0)),
+            Self::SmoothTime => (Included(0.0), Included(0.2)),
+            Self::RetractSpeed | Self::UnretractSpeed => (Included(1.0), Unbounded),
+        }
+    }
+
+    /// Klipper takes `value`, see [`Self::limits`].
+    pub fn accepts(self, value: f64) -> bool {
+        self.limits().contains(&value)
+    }
+
     /// Section and option in Klipper's configuration that hold the configured value (`extruder` stands for each extruder
     /// section); `None` for the flow factor.
     fn config_option(self) -> Option<(&'static str, &'static str)> {
@@ -112,10 +142,10 @@ impl TuningKey {
         }
     }
 
-    /// The G-code that sets the value until the next restart.
+    /// The G-code that sets the value until the next restart. It is sent as it is: Klipper checks its limits itself.
     pub fn gcode(self, value: f64) -> String {
         let range = self.range();
-        let value = format!("{:.*}", range.decimals.max(3), value.clamp(range.minimum, range.maximum));
+        let value = format!("{value:.*}", range.finest_decimals().max(3));
         let value = value.trim_end_matches('0').trim_end_matches('.');
         match self {
             Self::FlowFactor => format!("M221 S{value}"),
@@ -132,13 +162,14 @@ impl TuningKey {
         }
     }
 
-    /// One step up (`direction` 1) or down (-1) from the current value, within the range.
+    /// One step up (`direction` 1) or down (-1) from the current value, within the range; a value already outside
+    /// it (typed or configured) does not jump into it.
     pub fn stepped(self, current: f64, direction: f64) -> f64 {
         let range = self.range();
         let stepped = current + direction.signum() * range.step;
-        // Rounded to the shown decimals, so values like 0.30000000000000004 do not creep in.
-        let factor = 10f64.powi(range.decimals as i32);
-        ((stepped * factor).round() / factor).clamp(range.minimum, range.maximum)
+        // Rounded, so values like 0.30000000000000004 do not creep in.
+        let factor = 10f64.powi(range.finest_decimals() as i32);
+        ((stepped * factor).round() / factor).clamp(range.minimum.min(current), range.maximum.max(current))
     }
 }
 
@@ -193,7 +224,7 @@ pub struct TuningValue {
 impl TuningValue {
     /// The value differs from the configuration by more than rounding.
     pub fn is_changed(&self) -> bool {
-        let tolerance = 10f64.powi(-(self.key.range().decimals as i32)) / 2.0;
+        let tolerance = 10f64.powi(-(self.key.range().finest_decimals() as i32)) / 2.0;
         self.configured.is_some_and(|configured| (configured - self.current).abs() > tolerance)
     }
 }
@@ -222,11 +253,28 @@ mod tests {
     fn gcode_uses_the_documented_commands_and_drops_trailing_zeros() {
         assert_eq!(TuningKey::MaxAccel.gcode(5000.0), "SET_VELOCITY_LIMIT ACCEL=5000");
         assert_eq!(TuningKey::MinimumCruiseRatio.gcode(0.45), "SET_VELOCITY_LIMIT MINIMUM_CRUISE_RATIO=0.45");
-        assert_eq!(TuningKey::MinimumCruiseRatio.gcode(1.0), "SET_VELOCITY_LIMIT MINIMUM_CRUISE_RATIO=0.95");
         assert_eq!(TuningKey::PressureAdvance.gcode(0.035), "SET_PRESSURE_ADVANCE ADVANCE=0.035");
         assert_eq!(TuningKey::SmoothTime.gcode(0.04), "SET_PRESSURE_ADVANCE SMOOTH_TIME=0.04");
         assert_eq!(TuningKey::RetractLength.gcode(0.4), "SET_RETRACTION RETRACT_LENGTH=0.4");
-        assert_eq!(TuningKey::UnretractSpeed.gcode(-3.0), "SET_RETRACTION UNRETRACT_SPEED=1");
+    }
+
+    #[test]
+    fn typed_values_are_sent_as_they_are() {
+        assert_eq!(TuningKey::PressureAdvance.gcode(0.0425), "SET_PRESSURE_ADVANCE ADVANCE=0.0425");
+        assert_eq!(TuningKey::MaxAccel.gcode(150_000.0), "SET_VELOCITY_LIMIT ACCEL=150000", "beyond the taps");
+        assert_eq!(TuningKey::UnretractSpeed.gcode(0.0), "SET_RETRACTION UNRETRACT_SPEED=0", "Klipper refuses it");
+    }
+
+    #[test]
+    fn limits_are_those_of_klipper() {
+        let takes = TuningKey::accepts;
+        assert!(!takes(TuningKey::MaxAccel, 0.0));
+        assert!(takes(TuningKey::MaxAccel, 150_000.0));
+        assert!(takes(TuningKey::PressureAdvance, 0.0));
+        assert!(!takes(TuningKey::MinimumCruiseRatio, 1.0));
+        assert!(takes(TuningKey::SmoothTime, 0.2));
+        assert!(!takes(TuningKey::SmoothTime, 0.21));
+        assert!(!takes(TuningKey::RetractSpeed, 0.9));
     }
 
     #[test]
@@ -234,6 +282,9 @@ mod tests {
         assert_eq!(TuningKey::RetractLength.stepped(0.2, 1.0), 0.3);
         assert_eq!(TuningKey::PressureAdvance.stepped(0.0, -1.0), 0.0);
         assert_eq!(TuningKey::MaxAccel.stepped(5000.0, 1.0), 5500.0);
+        assert_eq!(TuningKey::PressureAdvance.stepped(0.0425, 1.0), 0.0475, "a typed value keeps its last decimal");
+        assert_eq!(TuningKey::MaxAccel.stepped(150_000.0, 1.0), 150_000.0, "no jump down to the range");
+        assert_eq!(TuningKey::MaxAccel.stepped(150_000.0, -1.0), 149_500.0);
     }
 
     #[test]
@@ -246,7 +297,7 @@ mod tests {
         let mut status = PrinterStatus::default();
         status.motion.max_velocity = 600.0;
         status.motion.max_accel = 3000.0;
-        status.extruder.pressure_advance = 0.0301;
+        status.extruder.pressure_advance = 0.03001;
 
         let values = values(&status, &config);
 
@@ -254,7 +305,7 @@ mod tests {
         let of = |key| values.iter().find(|value| value.key == key).unwrap();
         assert!(!of(TuningKey::MaxVelocity).is_changed());
         assert!(of(TuningKey::MaxAccel).is_changed());
-        assert!(!of(TuningKey::PressureAdvance).is_changed(), "within rounding of three decimals");
+        assert!(!of(TuningKey::PressureAdvance).is_changed(), "within rounding");
 
         status.retraction = Some(Retraction { retract_length: 0.4, ..Retraction::default() });
         assert_eq!(super::values(&status, &config).len(), 11);

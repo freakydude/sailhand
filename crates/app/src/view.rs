@@ -16,7 +16,7 @@ use sailhand_core::sources::happy_hare::{
     BufferSides, Emphasis, EncoderHeadroom, FlowGuardState, FlowGuardStatement, GateAvailability, LoadedFilament,
     PauseTimers, ServoPosition, SyncFeedbackState,
 };
-use sailhand_core::sources::klipper::tuning::TuningRange;
+use sailhand_core::sources::klipper::tuning::{TuningKey, TuningRange, TuningValue};
 use sailhand_core::sources::klipper::{FanKind, PrintJob, PrintState, label};
 use sailhand_core::sources::mainsail_config::{self, PlannedLayerPause};
 use sailhand_core::sources::moonraker_server::files::FileMetadata;
@@ -608,7 +608,36 @@ pub fn fan_rpm(rpm: Option<f64>) -> String {
 
 /// A value of the expert tab with its unit, e.g. `5000 mm/s²` or `0.040`.
 pub fn tuning_value(value: f64, range: &TuningRange) -> String {
-    format!("{value:.*}{}", range.decimals, range.unit)
+    format!("{}{}", tuning_number(value, range), range.unit)
+}
+
+/// A value of the expert tab without its unit, for typing it: with the usual decimals, one more only if it has it
+/// (`0.040`, but `0.0425`).
+pub fn tuning_number(value: f64, range: &TuningRange) -> String {
+    let fine = format!("{value:.*}", range.finest_decimals());
+    if fine.ends_with('0') { format!("{value:.*}", range.decimals) } else { fine }
+}
+
+/// What Klipper takes for a value of the expert tab, e.g. `above 0` or `0–0.2 s`.
+pub fn tuning_limits(key: TuningKey) -> String {
+    use std::ops::Bound::{Excluded, Included, Unbounded};
+    let unit = key.range().unit;
+    match key.limits() {
+        (Excluded(low), Unbounded) => format!("above {low}{unit}"),
+        (Included(low), Unbounded) => format!("from {low}{unit}"),
+        (Included(low), Included(high)) => format!("{low}–{high}{unit}"),
+        (Included(low), Excluded(high)) => format!("from {low}, below {high}{unit}"),
+        _ => String::new(),
+    }
+}
+
+/// The note under a typed value of the expert tab: the configured value, if there is one, and what Klipper takes.
+pub fn tuning_note(value: &TuningValue) -> String {
+    let limits = format!("Klipper: {}", tuning_limits(value.key));
+    match value.configured {
+        Some(configured) => format!("Config {} · {limits}", tuning_value(configured, &value.key.range())),
+        None => limits,
+    }
 }
 
 #[cfg(test)]
@@ -1122,10 +1151,20 @@ mod tests {
         assert_eq!(fan_rpm(Some(2799.6)), "2800 rpm");
         assert_eq!(fan_rpm(None), "");
         assert_eq!(fan_kind(FanKind::Generic), "generic");
-        let accel = sailhand_core::sources::klipper::tuning::TuningKey::MaxAccel.range();
+        let accel = TuningKey::MaxAccel.range();
         assert_eq!(tuning_value(5000.0, &accel), "5000 mm/s²");
-        let advance = sailhand_core::sources::klipper::tuning::TuningKey::PressureAdvance.range();
+        let advance = TuningKey::PressureAdvance.range();
         assert_eq!(tuning_value(0.04, &advance), "0.040");
+        assert_eq!(tuning_value(0.0425, &advance), "0.0425", "a finer value is not rounded away");
+        assert_eq!(tuning_number(5000.0, &accel), "5000");
+    }
+
+    #[test]
+    fn the_note_of_a_tuning_value_names_the_configuration_and_klippers_limits() {
+        let note = |key, configured| tuning_note(&TuningValue { key, current: 0.0, configured });
+        assert_eq!(note(TuningKey::MaxAccel, Some(3000.0)), "Config 3000 mm/s² · Klipper: above 0 mm/s²");
+        assert_eq!(note(TuningKey::SmoothTime, Some(0.04)), "Config 0.040 s · Klipper: 0–0.2 s");
+        assert_eq!(note(TuningKey::MinimumCruiseRatio, None), "Klipper: from 0, below 1");
     }
 
     #[test]

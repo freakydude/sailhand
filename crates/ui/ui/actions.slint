@@ -23,8 +23,9 @@ export global Actions {
     callback set-light(string, float);
     callback toggle-light();
     callback set-led-effect(string, bool);
-    // A value of the expert tab by id: one step (direction 1 or -1), or back to the configuration.
+    // A value of the expert tab by id: one step (direction 1 or -1), a typed value, or back to the configuration.
     callback step-tuning(string, float);
+    callback set-tuning(string, float);
     callback reset-tuning(string);
     // Temperature history of a heater or sensor (Klipper object name) in an overlay.
     callback open-history(string);
@@ -213,6 +214,8 @@ export global Actions {
     pure callback heater-target-outside(string, string) -> bool;
     // Klipper would refuse the typed position of an axis ("x", "y", "z"; G-code coordinates); false while it is no number.
     pure callback move-target-outside(string, string) -> bool;
+    // Klipper would refuse the typed value of the expert tab (id, text as typed); false while it is no number.
+    pure callback tuning-outside(string, string) -> bool;
     callback open-macro-form(string);
     callback set-macro-param(int, string);
     // Why a typed parameter value cannot be taken (empty: it can); keeps the entry dialog open.

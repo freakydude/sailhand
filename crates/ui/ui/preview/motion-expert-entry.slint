@@ -1,0 +1,21 @@
+// Preview: typing a value of the Expert tab of the Motion page. Open in the Slint preview or render with
+// scripts/ui-preview.sh.
+
+import { AppWindow } from "../app.slint";
+import { MotionTab, Navigation, Page, Printer } from "../state.slint";
+import { TuningEntryDialog } from "../pages/tune.slint";
+import { ContentArea } from "content-area.slint";
+import { Sample } from "sample.slint";
+
+export component MotionExpertEntryPreview inherits AppWindow {
+    ContentArea {
+        entry := TuningEntryDialog { }
+    }
+    init => {
+        // Not printing: a print that starts closes the dialogs of this page.
+        Sample.ready-printer();
+        Navigation.page = Page.motion;
+        Navigation.motion-tab = MotionTab.expert;
+        entry.start(Printer.tuning[3]);
+    }
+}
