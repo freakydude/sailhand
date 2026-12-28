@@ -392,9 +392,11 @@ impl LayerBuilder {
         if !begins {
             return;
         }
-        // In a spiral the step to the next layer says nothing about the height of its lines, the slicer's setting does.
-        let line_height = if path.climbs() { self.sliced_height } else { self.rise_to(height) };
-        self.line_height = line_height.unwrap_or(self.line_height);
+        // In a spiral the step to the next layer says nothing about the height of its lines. Neither does a step down, as
+        // from Cura's first layer on a raft; there the slicer's setting counts.
+        if !path.climbs() {
+            self.line_height = self.rise_to(height).or(self.sliced_height).unwrap_or(self.line_height);
+        }
         self.lowest = Some(self.lowest.map_or(height, |lowest| lowest.min(height)));
         self.start = Some(height);
         self.awaits_first_line = false;
@@ -723,26 +725,58 @@ G1 X0 E.3742
         assert_eq!(kinds_and_tools(&layers), [vec![(Part, 0), (Part, 1)]]);
     }
 
-    /// `magic_spiralize`: after the bottom every move climbs (`LayerPlan::writeGCode`), here from a first layer of
-    /// 0.3 mm to layers of 0.2 mm.
+    /// `raft_airgap` and `layer_0_z_overlap`: the first layer of the part lies higher than the second. Heights of a file
+    /// of Cura 5.14.1 with layers of 0.1 mm.
     #[test]
-    fn a_cura_vase_with_one_bottom_layer_keeps_its_width() {
+    fn a_cura_layer_below_the_one_before_keeps_its_width() {
+        let text = "M83
+;LAYER:-1
+G0 X0 Y0 Z1
+;TYPE:SUPPORT
+G1 X10 E1.8711
+;LAYER:0
+G0 Z1.2
+;TYPE:WALL-OUTER
+G1 Y10 E0.3742
+;LAYER:1
+G0 Z1.15
+;TYPE:WALL-OUTER
+G1 X0 E0.1871
+;LAYER:2
+G0 Z1.25
+;TYPE:WALL-OUTER
+G1 Y0 E0.1871
+";
+        let mut reader = GcodeReader::new(ReadOptions { dialect: Dialect::Cura, layer_height: Some(0.1), ..OPTIONS });
+        reader.push(text.as_bytes());
+        reader.finish();
+        let layers = rest_of(&mut reader);
+        assert_eq!(layers.iter().map(|layer| layer.lines[0].z).collect::<Vec<_>>(), [1.0, 1.2, 1.15, 1.25]);
+        assert_widths(&layers, 0.45);
+    }
+
+    /// `magic_spiralize`: the first layer after the bottom begins with a flat wall (`FffGcodeWriter.cpp`, where
+    /// `initial_bottom_layers` is reached), which gives the height of the spiral. Here from 0.3 mm to 0.2 mm.
+    #[test]
+    fn a_cura_vase_takes_its_height_from_the_flat_wall_before_the_spiral() {
         let text = "M83
 ;LAYER:0
 G0 X0 Y0 Z0.3
 ;TYPE:SKIN
 G1 X10 E0.5613
 ;LAYER:1
+G0 Z0.5
 ;TYPE:WALL-OUTER
-G1 Y10 Z0.4 E0.3742
-G1 X0 Z0.5 E0.3742
+G1 Y10 E0.3742
+G1 X0 Z0.6 E0.3742
+G1 Y0 Z0.7 E0.3742
 ;LAYER:2
 ;TYPE:WALL-OUTER
-G1 Y0 Z0.6 E0.3742
-G1 X10 Z0.7 E0.3742
+G1 X10 Z0.8 E0.3742
+G1 Y10 Z0.9 E0.3742
 ";
         let (layers, _) = read_as(Dialect::Cura, text);
-        assert_eq!(layers.iter().map(|layer| layer.lines.len()).collect::<Vec<_>>(), [1, 2, 2]);
+        assert_eq!(layers.iter().map(|layer| layer.lines.len()).collect::<Vec<_>>(), [1, 3, 2]);
         assert_widths(&layers, 0.45);
     }
 
