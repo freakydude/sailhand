@@ -1,13 +1,16 @@
 //! What the comments of a slicer say and its commands do not, as neutral marks. A new slicer is a new module.
-//! Commands, also those that change the tool, are read the same way for every slicer.
+//! Commands, also those that change the tool, are read the same way for every slicer; only what counts as travel
+//! differs.
 
 mod cura;
 mod generic;
 mod orca;
+mod preflight;
 mod prusa_family;
 mod super_slicer;
 
 use super::LineKind;
+use super::command::Command;
 use crate::color::Rgba;
 
 /// Which slicer wrote the file.
@@ -19,6 +22,7 @@ pub enum Dialect {
     Prusa,
     SuperSlicer,
     Orca,
+    PreFlight,
     Cura,
 }
 
@@ -49,6 +53,7 @@ impl Dialect {
             Some("PrusaSlicer") => Self::Prusa,
             Some("SuperSlicer") => Self::SuperSlicer,
             Some("OrcaSlicer") => Self::Orca,
+            Some("preFlight") => Self::PreFlight,
             Some("Cura") => Self::Cura,
             _ => Self::Generic,
         }
@@ -61,8 +66,14 @@ impl Dialect {
             Self::Prusa => prusa_family::read_comment(comment, prusa_family::line_kind),
             Self::SuperSlicer => super_slicer::read_comment(comment),
             Self::Orca => orca::read_comment(comment),
+            Self::PreFlight => preflight::read_comment(comment),
             Self::Cura => cura::read_comment(comment),
         }
+    }
+
+    /// Whether the slicer only travels with this move, even if it feeds filament.
+    pub fn is_travel(self, command: &Command) -> bool {
+        self == Self::Cura && cura::is_travel(command)
     }
 }
 
@@ -165,6 +176,28 @@ mod tests {
     }
 
     #[test]
+    fn preflight() {
+        assert_family_marks(Dialect::PreFlight);
+        assert_marks(
+            Dialect::PreFlight,
+            &[
+                ("LAYER_CHANGE:1", LAYER),
+                ("LAYER_CHANGE:160\r", LAYER),
+                ("BEFORE_LAYER_CHANGE", None),
+                ("AFTER_LAYER_CHANGE", None),
+                ("TYPE:Support material", SUPPORT),
+                ("TYPE:Support interface", SUPPORT),
+                ("TYPE:Skirt/Brim", RIM),
+                ("TYPE:Wipe tower", SKIPPED),
+                ("TYPE:Interlocking perimeter", PART),
+                ("TYPE:Serpentine", PART),
+                ("TYPE:Serp. Overhang", PART),
+                ("Interlocking: E200% F50.0%", None),
+            ],
+        );
+    }
+
+    #[test]
     fn cura() {
         assert_marks(
             Dialect::Cura,
@@ -200,6 +233,7 @@ mod tests {
         assert_eq!(Dialect::of_slicer(Some("PrusaSlicer")), Dialect::Prusa);
         assert_eq!(Dialect::of_slicer(Some("SuperSlicer")), Dialect::SuperSlicer);
         assert_eq!(Dialect::of_slicer(Some("OrcaSlicer")), Dialect::Orca);
+        assert_eq!(Dialect::of_slicer(Some("preFlight")), Dialect::PreFlight);
         assert_eq!(Dialect::of_slicer(Some("Cura")), Dialect::Cura);
         for name in [None, Some("BambuStudio"), Some("Simplify3D"), Some("Unknown"), Some("")] {
             assert_eq!(Dialect::of_slicer(name), Dialect::Generic, "{name:?}");

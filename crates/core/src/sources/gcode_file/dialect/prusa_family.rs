@@ -1,8 +1,10 @@
-//! The comments PrusaSlicer, SuperSlicer and OrcaSlicer share, and PrusaSlicer's own type names.
+//! The comments PrusaSlicer and its forks share, and PrusaSlicer's own type names.
 //!
-//! Read on 2026-12-27 in PrusaSlicer `master`, under `src/libslic3r/src/libslic3r/`: `GCode.cpp` (`change_layer`,
-//! `_extrude`, `emit_custom_gcode_per_print_z`), `ExtrusionRole.cpp` (`gcode_extrusion_role_to_string`); the tags are
-//! `RESERVED_TAGS` in `src/libpgcode/include/Slic3r/Biz/libpgcode/Types.hpp`.
+//! Read on 2026-12-28 in PrusaSlicer `master` (3.0.0-beta1; 2.9.8 writes the same), under
+//! `src/libslic3r/src/libslic3r/`: `GCode.cpp` (`change_layer`, `_extrude`, `emit_custom_gcode_per_print_z`),
+//! `ExtrusionRole.cpp` (`gcode_extrusion_role_to_string`); the tags are `RESERVED_TAGS` in
+//! `src/libpgcode/include/Slic3r/Biz/libpgcode/Types.hpp`. `MOVING_UNRETRACT_START`, new in 3.0, needs no mark: it
+//! stands only in the wipe tower (`GCode/WipeTowerIntegration.cpp`), which is not drawn.
 
 use super::Mark;
 use crate::color::parse_hex;
