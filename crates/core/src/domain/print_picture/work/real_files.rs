@@ -38,6 +38,7 @@ impl RealFile {
             height: value("max_z_height:").and_then(|height| height.trim().parse().ok()),
             layer_height: Some(0.2),
             filament_diameter: 1.75,
+            filament_colors: colors.split(';').map(|hex| parse_hex(hex.trim())).collect(),
         };
         let colour = |hex: &str| parse_hex(hex.trim()).map_or(ToolColour::Unknown, ToolColour::Sliced);
         Self { path, facts, tool_colours: colors.split(';').map(colour).collect() }
@@ -49,6 +50,8 @@ impl RealFile {
             prepared: prepared.then(|| self.facts.filename.clone()),
             tool_colours: self.tool_colours.clone(),
             bed: Some(Bed { min: BedPoint { x: 0.0, y: 0.0 }, max: BedPoint { x: 300.0, y: 300.0 } }),
+            ahead: Vec::new(),
+            is_ahead_resting: false,
         }
     }
 
@@ -105,6 +108,8 @@ fn run(work: &mut PictureWork, file: &RealFile) -> Drawn {
         match step {
             Step::Idle => break,
             Step::Worked | Step::Drawn { .. } => {}
+            Step::Recall(_) => _ = work.recalled(None),
+            Step::Keep(_) => {}
             Step::Facts(name) => work.facts(&name, Some(file.facts.clone())),
             Step::Load(wanted) => {
                 let data = read_at(&file.path, wanted.offset, wanted.length as usize);
@@ -219,6 +224,52 @@ fn an_excluded_object_of_a_real_file() {
     save("support-excluded-live", &run(&mut work, &file).picture.image);
     work.moment(PrintMoment { state: PrintState::Complete, ..later });
     save("support-excluded-finished", &run(&mut work, &file).picture.image);
+}
+
+/// Of every file in the folder.
+#[test]
+#[ignore = "needs real files"]
+fn size_and_time_of_kept_drawings() {
+    let folder = std::env::var("GCODE_DIR").expect("GCODE_DIR");
+    let names = fs::read_dir(folder).unwrap().filter_map(|file| {
+        let path = file.unwrap().path();
+        path.extension().is_some_and(|extension| extension == "gcode").then(|| path.file_stem().unwrap().to_owned())
+    });
+    for name in names {
+        let file = RealFile::open(name.to_str().unwrap());
+        for size in [JOB, PixelSize { width: 2 * JOB.width, height: 2 * JOB.height }] {
+            let mut work = PictureWork::with_archive();
+            work.order(Some(file.order(true, size)));
+            let (keepsake, packing) = kept_by(&mut work, &file);
+            save(&format!("{}-{}-portrait", name.display(), size.width), &keepsake.portrait.as_ref().unwrap().image);
+            let started = Instant::now();
+            assert!(kept::unpacked(&keepsake.drawing, &file.facts, size).unwrap().whole.is_some());
+            println!(
+                "{name:?} {}: drawing {} kB, portrait {} kB, packed in {:.0} ms, unpacked in {:.0} ms",
+                size.width,
+                keepsake.drawing.len() / 1000,
+                keepsake.portrait.unwrap().bytes.len() / 1000,
+                packing.as_secs_f32() * 1000.0,
+                started.elapsed().as_secs_f32() * 1000.0,
+            );
+        }
+    }
+}
+
+fn kept_by(work: &mut PictureWork, file: &RealFile) -> (Keepsake, Duration) {
+    loop {
+        let started = Instant::now();
+        match work.step() {
+            Step::Keep(keepsake) => return (*keepsake, started.elapsed()),
+            Step::Facts(name) => work.facts(&name, Some(file.facts.clone())),
+            Step::Load(wanted) => {
+                let data = read_at(&file.path, wanted.offset, wanted.length as usize);
+                work.block(&wanted, Some(data));
+            }
+            Step::Idle => panic!("nothing was kept"),
+            _ => {}
+        }
+    }
 }
 
 /// Run it alone: the peak is that of the whole process.

@@ -2,16 +2,21 @@
 //!
 //! ```text
 //! session -> PictureFeed -> worker thread (reads, draws) <-> supply task (metadata, blocks) -> watch channel -> UI
+//!                                archive (disk) <-^
 //! ```
 
+mod archive;
 mod blocks;
 mod quiet;
 mod showcase;
 mod supply;
 mod worker;
 
-pub(super) use supply::FileAccess;
+pub use archive::PictureArchive;
+pub(super) use archive::{PrinterArchive, clear};
+pub(super) use supply::{FileAccess, facts_of};
 
+use super::Event;
 use crate::domain::print_picture::{PictureOrder, PrintMoment, PrintPicture};
 use showcase::Showcase;
 use supply::{News, Supply};
@@ -22,6 +27,9 @@ use worker::Message;
 /// Lives longer than a session, so that a picture goes on after a reconnect; another printer gets a new start.
 pub(super) struct PictureFeed {
     pictures: watch::Sender<Option<PrintPicture>>,
+    events: mpsc::UnboundedSender<Event>,
+    /// Of the printer the feed is about; `None`: nothing is kept.
+    archive: Option<PrinterArchive>,
     /// `None`: no pictures wanted.
     order: Option<PictureOrder>,
     moment: Option<PrintMoment>,
@@ -31,8 +39,16 @@ pub(super) struct PictureFeed {
 }
 
 impl PictureFeed {
-    pub(super) fn new(pictures: watch::Sender<Option<PrintPicture>>) -> Self {
-        Self { pictures, order: None, moment: None, access: None, studio: None }
+    pub(super) fn new(
+        pictures: watch::Sender<Option<PrintPicture>>,
+        events: mpsc::UnboundedSender<Event>,
+        archive: Option<PrinterArchive>,
+    ) -> Self {
+        Self { pictures, events, archive, order: None, moment: None, access: None, studio: None }
+    }
+
+    pub(super) fn archive(&self) -> Option<&PrinterArchive> {
+        self.archive.as_ref()
     }
 
     pub(super) fn order(&mut self, order: Option<PictureOrder>) {
@@ -71,12 +87,20 @@ impl PictureFeed {
     }
 
     /// Another printer: of the order only the size still counts, file and colours are those of the last printer.
-    pub(super) fn start_over(&mut self) {
+    pub(super) fn start_over(&mut self, archive: Option<PrinterArchive>) {
+        self.archive = archive;
         self.studio = None;
         self.moment = None;
         self.access = None;
         if let Some(order) = &mut self.order {
-            *order = PictureOrder { size: order.size, prepared: None, tool_colours: Vec::new(), bed: None };
+            *order = PictureOrder {
+                size: order.size,
+                prepared: None,
+                tool_colours: Vec::new(),
+                bed: None,
+                ahead: Vec::new(),
+                is_ahead_resting: false,
+            };
             self.open_studio();
         }
     }
@@ -89,7 +113,7 @@ impl PictureFeed {
     }
 
     fn open_studio(&mut self) {
-        let studio = match Studio::open(self.pictures.clone()) {
+        let studio = match Studio::open(self.pictures.clone(), self.events.clone(), self.archive.clone()) {
             Ok(studio) => studio,
             Err(error) => {
                 log::warn!("no print picture, the thread for it cannot start: {error}");
@@ -125,12 +149,16 @@ struct Studio {
 
 impl Studio {
     /// Must be called within the async runtime.
-    fn open(pictures: watch::Sender<Option<PrintPicture>>) -> std::io::Result<Self> {
+    fn open(
+        pictures: watch::Sender<Option<PrintPicture>>,
+        events: mpsc::UnboundedSender<Event>,
+        archive: Option<PrinterArchive>,
+    ) -> std::io::Result<Self> {
         let (worker, messages) = std::sync::mpsc::channel();
         let (supply, news) = mpsc::unbounded_channel();
-        worker::start(messages, supply.clone())?;
+        worker::start(messages, supply.clone(), archive)?;
         let showcase = Showcase::new(pictures);
-        let supplying = tokio::spawn(Supply::new(worker.clone(), showcase.clone()).run(news));
+        let supplying = tokio::spawn(Supply::new(worker.clone(), showcase.clone(), events).run(news));
         Ok(Self { worker, supply, supplying, showcase })
     }
 
@@ -163,6 +191,8 @@ mod tests {
             prepared: Some("a.gcode".into()),
             tool_colours: Vec::new(),
             bed: None,
+            ahead: Vec::new(),
+            is_ahead_resting: false,
         }
     }
 
@@ -172,7 +202,7 @@ mod tests {
 
     #[tokio::test]
     async fn there_is_a_thread_only_while_a_picture_is_wanted() {
-        let mut feed = PictureFeed::new(watch::Sender::new(None));
+        let mut feed = PictureFeed::new(watch::Sender::new(None), mpsc::unbounded_channel().0, None);
         feed.follow(moment(PrintState::Printing, [0.0, 0.0]));
         assert!(feed.studio.is_none());
 

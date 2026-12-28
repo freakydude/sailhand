@@ -1,6 +1,7 @@
 //! Where a point of the print lies in the picture, seen from the front of the printer: X to the right, Y to the back.
 
 use super::{OVERSAMPLING, PixelSize};
+use serde::{Deserialize, Serialize};
 
 /// How far the bed is turned; its front left corner is on the left.
 const TURN_DEGREES: f32 = 30.0;
@@ -27,7 +28,7 @@ pub(super) const MIDDLE_LIGHT: f32 = AMBIENT_LIGHT + DIRECT_LIGHT / 2.0;
 const TO_LIGHT: [f32; 2] = [-0.75, 0.65];
 
 /// Outline of the print as [`flat`] projects it, in mm.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct FlatArea {
     pub min: [f32; 2],
     pub max: [f32; 2],
@@ -60,7 +61,7 @@ pub enum Framing {
 }
 
 /// Projection for one picture. All its pixels are canvas pixels, twice as fine as the [`PixelSize`] of the picture.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct View {
     /// Canvas pixels per mm.
     scale: f32,

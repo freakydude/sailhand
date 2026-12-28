@@ -11,6 +11,7 @@ pub fn command_name(command: &Command) -> String {
         Command::PausePrint => "Pause Print".to_owned(),
         Command::ResumePrint => "Resume Print".to_owned(),
         Command::CancelPrint => "Cancel Print".to_owned(),
+        Command::ClearPrint => "Clear Print".to_owned(),
         Command::PauseAtLayer { .. } => "Pause At Layer".to_owned(),
         Command::ClearLayerPause => "Clear Layer Pause".to_owned(),
         Command::Home { .. } => "Home".to_owned(),

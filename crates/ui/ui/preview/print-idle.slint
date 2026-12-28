@@ -1,0 +1,66 @@
+// Preview: the print page without a job, the four newest files with all their facts: a name too long for its
+// line, several materials with a long name beside a wide picture and a chamber temperature, no metadata, no
+// picture; one file per event of the date, one of another year. Open in the Slint preview or render with
+// scripts/ui-preview.sh.
+
+import { AppWindow } from "../app.slint";
+import { Navigation, Page, Printer } from "../state.slint";
+import { Sample } from "sample.slint";
+import { FileEvent } from "../structs.slint";
+
+export component PrintIdlePreview inherits AppWindow {
+    init => {
+        Sample.ready-printer();
+        Navigation.page = Page.print;
+        Printer.recent-files = [
+            {
+                path: "long.gcode",
+                name: "Voron_Design_Cube_v7_with_logo_PLA_0.2mm_215C_1h28m_final_v12",
+                short-date: "28.12. 12:07",
+                event: FileEvent.completed,
+                materials: ["PLA"],
+                weight: "52 g",
+                nozzle: "0.4",
+                time: "2 h 07 m",
+                extruder-temperature: "215°",
+                bed-temperature: "60°",
+                thumbnail: @image-url("../../../../fake-moonraker/assets/benchy-300x300.png"),
+                has-thumbnail: true,
+            },
+            {
+                path: "enclosure.gcode",
+                name: "enclosure_clip_ABS_x4",
+                short-date: "28.12. 11:52",
+                event: FileEvent.cancelled,
+                materials: ["ABS", "PETG-CF", "PLA-Silk-Rainbow"],
+                weight: "~1.4 kg",
+                nozzle: "0.25",
+                time: "~10 h 00 m",
+                extruder-temperature: "250°",
+                bed-temperature: "105°",
+                chamber-temperature: "45°",
+                thumbnail: @image-url("../../../../fake-moonraker/assets/benchy-400x300.png"),
+                has-thumbnail: true,
+            },
+            {
+                path: "plain.gcode",
+                name: "plain",
+                short-date: "24.11.2025",
+                thumbnail: @image-url("../../../../fake-moonraker/assets/benchy-300x300.png"),
+                has-thumbnail: true,
+            },
+            {
+                path: "unsliced.gcode",
+                name: "calibration_cube_20mm",
+                short-date: "10.11. 18:20",
+                event: FileEvent.failed,
+                materials: ["PETG"],
+                weight: "~270 g",
+                nozzle: "0.4",
+                time: "~1 d 03 h",
+                extruder-temperature: "240°",
+                bed-temperature: "80°",
+            },
+        ];
+    }
+}

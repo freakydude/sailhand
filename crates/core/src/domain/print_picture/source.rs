@@ -213,6 +213,7 @@ mod tests {
             height: None,
             layer_height: Some(0.2),
             filament_diameter: 1.75,
+            filament_colors: Vec::new(),
         }
     }
 

@@ -48,6 +48,27 @@ impl Sheet {
         }
     }
 
+    /// A finished drawing with the view it was drawn from. No more lines may come.
+    pub fn finished(canvas: Canvas, view: View, height: f32) -> Self {
+        Self {
+            canvas,
+            view,
+            height,
+            last_drawn: None,
+            #[cfg(test)]
+            drawn: Vec::new(),
+        }
+    }
+
+    pub fn view(&self) -> View {
+        self.view
+    }
+
+    /// In mm.
+    pub fn height(&self) -> f32 {
+        self.height
+    }
+
     /// Whether nobody would see the layer because the last one drawn is almost as high.
     pub fn hides(&self, layer: &HeldLayer) -> bool {
         self.last_drawn.is_some_and(|last| self.view.rise(layer.top - last).abs() < VISIBLE_RISE)

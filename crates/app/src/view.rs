@@ -348,8 +348,8 @@ pub struct FileFacts {
     pub date: String,
     /// How that print ended; `None` for the upload.
     pub last_outcome: Option<JobOutcome>,
-    /// The slicer's materials of the tools the print uses, each once (`PLA, PETG`).
-    pub material: String,
+    /// The slicer's materials of the tools the print uses, each once, in tool order.
+    pub materials: Vec<String>,
     pub weight: String,
     pub nozzle: String,
     pub time: String,
@@ -364,7 +364,7 @@ pub fn file_facts(info: &FileInfo) -> FileFacts {
     let mut facts =
         FileFacts { date: format::unix_date(info.date), last_outcome: info.last_outcome, ..FileFacts::default() };
     if let Some(metadata) = info.metadata {
-        facts.material = file_materials(metadata);
+        facts.materials = file_materials(metadata);
         facts.weight = estimates::filament_weight_grams(metadata, info.last_print, info.spool)
             .map_or_else(String::new, |grams| show(grams, format::filament_weight));
         facts.nozzle =
@@ -415,14 +415,14 @@ pub fn prepared_hints(hints: &[PrintHint]) -> PreparedHints {
 }
 
 /// Each material of the used tools once, in tool order.
-fn file_materials(metadata: &FileMetadata) -> String {
+fn file_materials(metadata: &FileMetadata) -> Vec<String> {
     let mut materials: Vec<String> = Vec::new();
     for material in filament_match::tool_requests(metadata).into_iter().filter_map(|request| request.material) {
         if !materials.contains(&material) {
             materials.push(material);
         }
     }
-    materials.join(", ")
+    materials
 }
 
 /// A temperature of 0 means that the slicer sets none.
@@ -932,7 +932,7 @@ mod tests {
             facts,
             FileFacts {
                 date: format::unix_date(1_700_000_000.0),
-                material: "PLA".into(),
+                materials: vec!["PLA".into()],
                 weight: "~30 g".into(),
                 nozzle: "0.4".into(),
                 time: "~1 h 00 m".into(),
@@ -950,7 +950,8 @@ mod tests {
 
         let facts = facts_of(Some(&file_metadata()), Some(&last_print));
 
-        assert_eq!((facts.material.as_str(), facts.weight.as_str(), facts.time.as_str()), ("PLA", "27 g", "55 m 00 s"));
+        assert_eq!(facts.materials, ["PLA"]);
+        assert_eq!((facts.weight.as_str(), facts.time.as_str()), ("27 g", "55 m 00 s"));
     }
 
     #[test]
@@ -962,7 +963,7 @@ mod tests {
         };
 
         // Tool 2 (TPU) has no weight: the print does not use it.
-        assert_eq!(facts_of(Some(&metadata), None).material, "PLA, PETG");
+        assert_eq!(facts_of(Some(&metadata), None).materials, ["PLA", "PETG"]);
     }
 
     fn tool_match(tool: usize, gate: Option<usize>, verdict: Verdict) -> ToolMatch {
@@ -1027,7 +1028,8 @@ mod tests {
         let facts = facts_of(Some(&metadata), None);
 
         assert_eq!(facts.nozzle, "0.6");
-        assert_eq!((facts.material.as_str(), facts.weight.as_str(), facts.time.as_str()), ("", "", ""));
+        assert!(facts.materials.is_empty());
+        assert_eq!((facts.weight.as_str(), facts.time.as_str()), ("", ""));
         assert_eq!(
             (facts.extruder_temperature.as_str(), facts.bed_temperature.as_str(), facts.chamber_temperature.as_str()),
             ("", "", "")

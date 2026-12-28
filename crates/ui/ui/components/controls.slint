@@ -896,3 +896,9 @@ export component SliderRow inherits Rectangle {
         }
     }
 }
+
+// A tall button of the action column beside the job.
+export component ActionTile inherits IconButton {
+    property <length> tile-height: 96px;
+    height: root.tile-height;
+}

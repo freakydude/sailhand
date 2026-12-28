@@ -13,6 +13,7 @@ mod session;
 mod trail;
 
 pub use flow_record::FlowRecording;
+pub use print_picture::PictureArchive;
 pub(crate) use session::{Introduction, introduce, introduce_without_access};
 
 use crate::commands::{Command, CommandError};
@@ -21,6 +22,7 @@ use crate::domain::machine_tree::MachineTree;
 use crate::domain::print_picture::{PictureOrder, PrintPicture};
 pub use crate::moonraker::ConnectionState;
 use crate::moonraker::{CallError, CertificateFingerprint, Connection, Endpoint, PendingCall, UntrustedCertificate};
+use crate::settings::SavedPrinter;
 use crate::sources::moonraker_server::files::{FileEntry, FileMetadata, ThumbnailImage};
 use crate::sources::moonraker_server::gcode_store::ConsoleLine;
 use crate::sources::moonraker_server::history::PrintHistory;
@@ -97,7 +99,7 @@ pub struct Snapshot {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Query {
     Files,
-    /// Metadata and then the thumbnail of a file.
+    /// Metadata and then the picture of a file: the own one if it is kept, else the slicer's thumbnail.
     FileDetails {
         filename: String,
     },
@@ -130,6 +132,8 @@ pub enum Event {
     Thumbnail {
         filename: String,
         image: ThumbnailImage,
+        /// Drawn here: wider than high, with all of the part in the square in its middle.
+        is_own: bool,
     },
     PowerDevices(Vec<PowerDevice>),
     Updates(Vec<UpdateInfo>),
@@ -202,6 +206,16 @@ pub struct PrinterService {
     emergency: EmergencyLine,
     runtime: tokio::runtime::Handle,
     events: mpsc::UnboundedSender<Event>,
+    pictures: Option<PictureArchive>,
+}
+
+/// What the service writes on this machine; the default is nothing.
+#[derive(Debug, Clone, Default)]
+pub struct ServiceFiles {
+    /// Records the flow of every print in a file of its own.
+    pub recording: Option<FlowRecording>,
+    /// Keeps the pictures drawn from the G-code.
+    pub pictures: Option<PictureArchive>,
 }
 
 /// The connection of the session once Moonraker let it in, for the emergency stop: it goes on the wire at once
@@ -251,24 +265,30 @@ impl PrinterService {
         endpoint: Endpoint,
         credentials: CredentialStore,
     ) -> (Self, ServiceChannels) {
-        Self::start_recording(runtime, endpoint, credentials, None)
+        Self::start_with_files(runtime, endpoint, credentials, ServiceFiles::default())
     }
 
-    /// Like [`Self::start`], and records the flow of every print in a file of its own when `recording` is given.
-    pub fn start_recording(
+    /// Like [`Self::start`], and writes `files`.
+    pub fn start_with_files(
         runtime: &tokio::runtime::Handle,
         endpoint: Endpoint,
         credentials: CredentialStore,
-        recording: Option<FlowRecording>,
+        mut files: ServiceFiles,
     ) -> (Self, ServiceChannels) {
+        if let Some(archive) = files.pictures.clone() {
+            files.pictures.take_if(|archive| !archive.keeps_something());
+            runtime.spawn_blocking(move || archive.tidy());
+        }
+        let pictures_kept = files.pictures.clone();
         let (requests, requests_rx) = mpsc::unbounded_channel();
         let (snapshot_tx, snapshots) = watch::channel(Snapshot { endpoint: endpoint.display(), ..Snapshot::default() });
         let (events_tx, events) = mpsc::unbounded_channel();
         let (pictures_tx, pictures) = watch::channel(None);
         let outputs = Outputs { snapshot: snapshot_tx, events: events_tx.clone(), pictures: pictures_tx };
         let emergency = EmergencyLine::default();
-        runtime.spawn(session::run(endpoint, credentials, recording, requests_rx, outputs, emergency.clone()));
-        let service = Self { requests, emergency, runtime: runtime.clone(), events: events_tx };
+        runtime.spawn(session::run(endpoint, credentials, files, requests_rx, outputs, emergency.clone()));
+        let service =
+            Self { requests, emergency, runtime: runtime.clone(), events: events_tx, pictures: pictures_kept };
         (service, ServiceChannels { snapshots, events, pictures })
     }
 
@@ -312,6 +332,23 @@ impl PrinterService {
     /// [`ServiceChannels::pictures`]. `None` stops the work at once: no request, no thread.
     pub fn set_print_picture(&self, order: Option<PictureOrder>) {
         let _ = self.requests.send(Request::PrintPicture(order));
+    }
+
+    /// Whether [`Query::FileDetails`] answers with an own picture where one is kept, or always with the slicer's.
+    pub fn show_own_pictures(&self, are_shown: bool) {
+        if let Some(archive) = &self.pictures {
+            archive.show_portraits(are_shown);
+        }
+    }
+
+    /// The saved printers have changed: what is kept of one that is no longer among them goes. Call it before connecting to
+    /// a new one.
+    pub fn know_printers(&self, printers: &[SavedPrinter]) {
+        let Some(archive) = &self.pictures else { return };
+        let gone = archive.know_printers(printers);
+        if !gone.is_empty() {
+            self.runtime.spawn_blocking(move || gone.iter().for_each(|folder| print_picture::clear(folder)));
+        }
     }
 
     /// Reconnects, e.g. after the address was changed in the settings.

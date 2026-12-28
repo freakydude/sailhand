@@ -5,7 +5,10 @@ import { Theme } from "../theme.slint";
 export component Thumbnail inherits Rectangle {
     in property <image> source;
     in property <bool> available;
-    background: Theme.surface-raised;
+    // Drawn from the G-code: the picture is wider than its place, with all of the part in the middle, and fills it.
+    // The slicer's stays complete.
+    in property <bool> is-own;
+    background: root.available && root.is-own ? Theme.picture-ground : Theme.surface-raised;
     border-radius: Theme.radius;
     clip: true;
 
@@ -13,7 +16,7 @@ export component Thumbnail inherits Rectangle {
         width: parent.width;
         height: parent.height;
         source: root.source;
-        image-fit: contain;
+        image-fit: root.is-own ? cover : contain;
     }
     // About half of the tile, centred; the greys sit close to the tile so real previews stand out.
     if !root.available: Image {

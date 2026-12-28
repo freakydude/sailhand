@@ -110,13 +110,36 @@ it. The core knows no Slint and returns plain RGBA.
 - `domain/print_picture/` has the view, the colours, the rasteriser, the bed under the print (`plate.rs`), the progress
   within a layer and `work.rs`, a state machine without network or clock that decides what to load and draw next.
 - `service/print_picture/` connects it to the session: the file arrives in blocks of 1 MB (`Range` requests, shared
-  download step in `service/downloads.rs`), the next one while the last is drawn, and is not stored; the finished
-  pictures reach the UI through a `watch` channel. On Linux and Android the thread runs under `SCHED_IDLE`: it only gets
-  the time nobody else wants, so Klipper on the same host goes first.
+  download step in `service/downloads.rs`), the next one while the last is drawn, and the file itself is not stored; the
+  finished pictures reach the UI through a `watch` channel. On Linux and Android the thread runs under `SCHED_IDLE`: it
+  only gets the time nobody else wants, so Klipper on the same host goes first.
 - `app/src/print_picture_view.rs` orders the size, the filament colours and the bed and picks the picture of the file on
   the page; `ui/components/print-picture.slint` is its place.
 
 Without the setting there is no thread and no request.
+
+**What is drawn next.** The app only says what is in sight (`PictureOrder`), `work.rs` decides, one file at a time: the
+running print, then the prepared file, then the recent files on the idle print page (`PictureOrder::ahead`), the newest
+first. Those go straight to the archive, and each tile changes from the slicer's picture to the own one when it is ready.
+Out of sight that work rests and goes on later; a print or a prepared file ends it. An upload alone draws nothing. A
+changed file is drawn once file list and metadata agree about it. Not on Android, where each file would come over Wi-Fi.
+
+**Archive.** A finished drawing is kept, so that a file is read and drawn once per size of the picture.
+
+- Per file up to two parts: `.drawing` (extent of the print, the view and the coverage per filament, still without
+  colours, so that other filaments only recolour it) and `.portrait` (a finished picture in the colours of the file, for
+  the file list and the recent files; with more of the bed beside the part, so that it fills a wide tile, while a square
+  place shows its middle). A print that was read to its end without a drawing of the whole part keeps the
+  extent only. `domain/print_picture/kept.rs` packs and unpacks them, `service/print_picture/archive.rs` keeps the
+  folder.
+- The name of a part is a hash of format, path, size and modification time of the file: a changed file is another file,
+  and `KEPT_FORMAT` goes up with every change of the drawing or the format. What cannot be read is deleted and drawn
+  again.
+- One folder per printer. An answered file list removes the parts of files that are gone; a failed request or an empty
+  list (a share that is not mounted yet) removes nothing. A forgotten printer loses its folder. Above
+  `print_picture_cache_mb` the longest unused parts go first (time of the last use = modification time, noted at most
+  once a day to spare the SD card).
+- Size per file at 800x480: 50 to 200 kB (measured with real files), so 50 MB hold 250 files or more.
 
 ## Data flow
 

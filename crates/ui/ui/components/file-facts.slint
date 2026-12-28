@@ -1,0 +1,27 @@
+// The facts a file shows alike in the file list and on the recent files of the print page.
+
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { FileEvent, Severity } from "../structs.slint";
+import { StateIcons } from "../state-icons.slint";
+import { IconLabel } from "controls.slint";
+
+// A fact of a file keeps its whole width; only the material gives way.
+export component FileChip inherits IconLabel {
+    color: Theme.muted;
+    font-size: Theme.font-small;
+    icon-size: Theme.icon-compact;
+    min-width: self.preferred-width;
+}
+
+// The date of a file (`text`) with the icon of what it tells: the upload, or how the newest print ended.
+export component FileEventChip inherits FileChip {
+    in property <FileEvent> event;
+    icon: root.event == FileEvent.completed ? Icons.state-complete
+        : root.event == FileEvent.cancelled ? Icons.state-cancelled
+        : root.event == FileEvent.failed ? Icons.state-error
+        : Icons.file-upload;
+    icon-color: StateIcons.severity-color(root.event == FileEvent.completed ? Severity.fine
+        : root.event == FileEvent.failed ? Severity.error
+        : Severity.calm);
+}

@@ -4,7 +4,7 @@
 mod duration;
 mod quantity;
 
-use chrono::{DateTime, Local, TimeZone};
+use chrono::{DateTime, Datelike, Local, TimeZone};
 use duration::{MINUTE, SECOND, duration_in};
 use quantity::{Fit, LENGTH, WEIGHT, fixed, quantity, quantity_pair};
 use sailhand_core::domain::temperature_limits::BarReading;
@@ -187,6 +187,15 @@ pub fn unix_date(unix_seconds: f64) -> String {
     local_time(unix_seconds).map_or_else(String::new, |time| time.format("%d.%m.%Y %H:%M").to_string())
 }
 
+/// The date on a recent file: day and time, of another year the day with its year. Never the time alone: the page can
+/// stand for days.
+pub fn unix_short_date(now: DateTime<Local>, unix_seconds: f64) -> String {
+    local_time(unix_seconds).map_or_else(String::new, |time| {
+        let pattern = if time.year() == now.year() { "%d.%m. %H:%M" } else { "%d.%m.%Y" };
+        time.format(pattern).to_string()
+    })
+}
+
 fn local_time(unix_seconds: f64) -> Option<DateTime<Local>> {
     Local.timestamp_opt(unix_seconds as i64, 0).single()
 }
@@ -296,6 +305,19 @@ mod tests {
 
         assert_eq!(unix_moment(now, earlier_today), "08:15");
         assert_eq!(unix_moment(now, yesterday), "20.10. 23:05");
+    }
+
+    #[test]
+    fn a_recent_file_shows_its_day_always_and_the_time_only_within_the_year() {
+        let now = Local.with_ymd_and_hms(2026, 12, 28, 13, 0, 0).unwrap();
+        let at = |year, month, day, hour, minute| {
+            let time = Local.with_ymd_and_hms(year, month, day, hour, minute, 0).unwrap();
+            unix_short_date(now, time.timestamp() as f64)
+        };
+
+        assert_eq!(at(2026, 12, 28, 11, 52), "28.12. 11:52");
+        assert_eq!(at(2026, 1, 3, 8, 5), "03.01. 08:05");
+        assert_eq!(at(2025, 11, 24, 12, 41), "24.11.2025");
     }
 
     #[test]

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Removes the service, the program folder and the Moonraker update manager entry.
+# Removes the service, the program folder, the kept print pictures and the Moonraker update manager entry.
 # System packages, settings (printer_data/config/sailhand.conf) and a stored Moonraker login
 # (~/.config/sailhand/credentials.json) are kept.
 # Usage: ./uninstall.sh [-d <printer_data>]
@@ -8,6 +8,7 @@ set -euo pipefail
 NAME="sailhand"
 INSTALL_DIR="$HOME/$NAME"
 DATA_DIR="$HOME/printer_data"
+CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/$NAME"
 
 while getopts "d:" option; do
   case $option in
@@ -36,7 +37,10 @@ if [ -f "$ALLOWED_SERVICES" ]; then
   sed -i "/^$NAME\$/d" "$ALLOWED_SERVICES"
 fi
 
-rm -rf "$INSTALL_DIR"
+rm -rf "$INSTALL_DIR" "$CACHE_DIR/pictures"
+if [ -d "$CACHE_DIR" ]; then
+  rmdir --ignore-fail-on-non-empty "$CACHE_DIR"
+fi
 echo "Removed. Settings remain in $DATA_DIR/config/$NAME.conf."
 if [ -f "$HOME/.config/$NAME/credentials.json" ]; then
   echo "A Moonraker login remains in $HOME/.config/$NAME/credentials.json; delete it if it is no longer needed."

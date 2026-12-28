@@ -66,6 +66,16 @@ impl Course {
         self.exclusions.iter().any(|exclusion| end > exclusion.from && object == Some(&exclusion.object))
     }
 
+    /// All lines of the file, with the filaments as they were at the start.
+    pub fn is_plain(&self) -> bool {
+        self.runs_like(&Self::new(&[]))
+    }
+
+    /// Lines drawn with these filaments and without exclusions.
+    pub fn plain(filaments: Filaments) -> Self {
+        Self { filaments, exclusions: Vec::new(), revision: 0 }
+    }
+
     /// Whether the same lines come out in the same filaments; their colours may differ.
     pub fn runs_like(&self, other: &Self) -> bool {
         self.exclusions == other.exclusions && self.filaments.changed_like(&other.filaments)

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 /// Writes via a temporary file so a power loss never leaves a half-written file. A `private` file can be read by
 /// its owner only (Unix).
-pub fn write_atomically(path: &Path, text: &str, private: bool) -> std::io::Result<()> {
+pub fn write_atomically(path: &Path, content: impl AsRef<[u8]>, private: bool) -> std::io::Result<()> {
     if let Some(directory) = path.parent() {
         std::fs::create_dir_all(directory)?;
     }
@@ -23,7 +23,7 @@ pub fn write_atomically(path: &Path, text: &str, private: bool) -> std::io::Resu
     #[cfg(not(unix))]
     let _ = private;
     let mut file = options.open(&temporary)?;
-    std::io::Write::write_all(&mut file, text.as_bytes())?;
+    std::io::Write::write_all(&mut file, content.as_ref())?;
     // Without the flush a power loss after the rename can leave an empty file under the final name.
     file.sync_all()?;
     drop(file);

@@ -368,6 +368,7 @@ fn bind_files_and_print(actions: &Actions, service: &PrinterService, presenter: 
     actions.on_pause_print(send(service, || Command::PausePrint));
     actions.on_resume_print(send(service, || Command::ResumePrint));
     actions.on_cancel_print(send(service, || Command::CancelPrint));
+    actions.on_clear_print(run_presenter(presenter, Presenter::clear_print));
     let map_presenter = Rc::clone(presenter);
     actions.on_print_object_at(move |x_share, y_share, reach_share| {
         map_presenter

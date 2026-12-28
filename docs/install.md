@@ -77,6 +77,7 @@ Files of an installation:
 | `printer_data/config/sailhand.conf`       | [Settings](configuration.md#settings-file)                       |
 | `printer_data/logs/sailhand.log`          | [Log](configuration.md#log)                                      |
 | `~/.config/sailhand/credentials.json`     | [Moonraker login](configuration.md#moonraker-login) and trusted certificates |
+| `~/.cache/sailhand/pictures`              | Print pictures already drawn, at most [50 MB](configuration.md#sailhand). May be deleted at any time. |
 
 ### Installing from the zip
 
@@ -276,8 +277,9 @@ Installed with the installer (add `-d <folder>` if `printer_data` is not `~/prin
 ~/sailhand/uninstall.sh
 ```
 
-The script removes the service, the udev and polkit rules, `~/sailhand`, the section `[update_manager sailhand]` and
-the entry in `moonraker.asvc`, restarts Moonraker and gives `tty1` back to the login console. It keeps the system
-packages (`cage`, `seatd`, …), `sailhand.conf`, the log and `~/.config/sailhand/credentials.json`.
+The script removes the service, the udev and polkit rules, `~/sailhand`, the kept print pictures, the section
+`[update_manager sailhand]` and the entry in `moonraker.asvc`, restarts Moonraker and gives `tty1` back to the login
+console. It keeps the system packages (`cage`, `seatd`, …), `sailhand.conf`, the log and
+`~/.config/sailhand/credentials.json`.
 
 Installed as package, see [Debian package](#debian-package) or [Arch Linux package](#arch-linux-package).

@@ -4,7 +4,7 @@ use crate::bed_mesh_view::mesh_name_problem_text;
 use crate::calibration_view::CalibrationView;
 use crate::command_name::{command_name, running_label};
 use crate::console_view::ConsoleView;
-use crate::files_view::{FileState, FilesView};
+use crate::files_view::{FilePicture, FileState, FilesView};
 use crate::history_view::HistoryView;
 use crate::items::{
     active_spool_note, compared_tool_items, connection_name, fan_item, fans_part_fan_first, filament_sensor_item,
@@ -35,7 +35,7 @@ use sailhand_core::domain::faults;
 use sailhand_core::domain::filament::{self, FilamentHandling};
 use sailhand_core::domain::filament_match::{self, ToolMatch};
 use sailhand_core::domain::heads::{self, ChangerNote, HeadRow};
-use sailhand_core::domain::job_end::{self, ShownJob};
+use sailhand_core::domain::job_end::{self, ClearedJob, Clearing, ShownJob};
 use sailhand_core::domain::machine_tree::LaneId;
 use sailhand_core::domain::macro_runs::{MacroRun, macro_name};
 use sailhand_core::domain::prepared_job::PreparedJob;
@@ -93,6 +93,8 @@ struct Cache {
     updates: Vec<UpdateInfo>,
     /// The newest job of the history, for the end of a finished print.
     newest_job: Option<FinishedJob>,
+    /// The lost job cleared from the print page, which the history would bring back.
+    cleared_job: Option<ClearedJob>,
     /// The spool of a printer with one lane, for the weight of the filament a job uses.
     single_lane_spool: Option<Spool>,
     /// The file of the job the print page shows, to notice when it changes.
@@ -280,8 +282,25 @@ impl Presenter {
 
     pub fn set_live_print_picture(&self, wanted: bool) {
         self.print_picture.borrow_mut().set_wanted(wanted);
+        self.service.show_own_pictures(wanted);
+        self.renew_thumbnails();
         self.show_print_picture();
         self.reorder_print_picture();
+    }
+
+    /// Asks again for the picture of every file, own or the slicer's.
+    fn renew_thumbnails(&self) {
+        let filenames = {
+            let mut guard = self.cache.borrow_mut();
+            let cache = &mut *guard;
+            cache.files.thumbnails.clear();
+            cache.files.catalog.with_details()
+        };
+        self.show_file_rows();
+        self.show_job_thumbnail();
+        for filename in filenames {
+            self.service.query(Query::FileDetails { filename });
+        }
     }
 
     fn reorder_print_picture(&self) {
@@ -304,6 +323,13 @@ impl Presenter {
         }
     }
 
+    /// Unless a job stands in their place; that the core knows itself.
+    fn are_recent_files_in_sight(&self) -> bool {
+        let Some(window) = self.window.upgrade() else { return false };
+        let navigation = window.global::<Navigation>();
+        navigation.get_page() == Page::Print && !navigation.get_files_open()
+    }
+
     fn picture_order(&self, size: PixelSize, snapshot: &Snapshot, lanes: &[Lane]) -> PictureOrder {
         let status = &snapshot.status;
         let cache = self.cache.borrow();
@@ -313,6 +339,8 @@ impl Presenter {
             prepared: cache.prepared.path().map(str::to_owned),
             tool_colours: tool_colours(metadata, status, lanes, &snapshot.sources.klipper),
             bed: status.motion.bed(),
+            ahead: cache.files.wanted_pictures(),
+            is_ahead_resting: !self.are_recent_files_in_sight(),
         }
     }
 
@@ -745,7 +773,7 @@ impl Presenter {
         printer.set_clock(format::clock(now).into());
         let cache = self.cache.borrow();
         let status = &cache.snapshot.status;
-        let shown = job_end::shown_job(&status.job, status.previous_job.as_deref(), cache.newest_job.as_ref());
+        let shown = shown_job(&cache);
         let job = &shown.job;
         printer.set_job_state(job.state.as_str().into());
         printer.set_filename(job.filename.as_str().into());
@@ -800,7 +828,7 @@ impl Presenter {
             // Nothing to show; the next file list asks again.
             Event::FileWithoutMetadata { .. } => {}
             Event::PrintHistory(history) => self.store_history(history),
-            Event::Thumbnail { filename, image } => self.store_thumbnail(&filename, &image),
+            Event::Thumbnail { filename, image, is_own } => self.store_thumbnail(&filename, &image, is_own),
             Event::TemperatureHistory(store) => self.history.store(store, &self.cache.borrow().snapshot.status),
             Event::PowerDevices(devices) => replace_rows(&self.power_devices, devices.iter().map(power_item).collect()),
             Event::Updates(updates) => {
@@ -1183,6 +1211,26 @@ impl Presenter {
         self.refresh_job_matches();
     }
 
+    /// The Clear tile: drops the prepared file if there is one, else takes the ended job off the print page.
+    pub fn clear_print(&self) {
+        if self.cache.borrow().prepared.path().is_some() {
+            self.prepare_file("");
+            return;
+        }
+        let clearing = {
+            let cache = self.cache.borrow();
+            job_end::clearing(&shown_job(&cache), cache.newest_job.as_ref())
+        };
+        match clearing {
+            Some(Clearing::Reset) => self.service.send(Command::ClearPrint),
+            Some(Clearing::Forget(job)) => {
+                self.cache.borrow_mut().cleared_job = Some(job);
+                self.refresh_job_texts();
+            }
+            None => {}
+        }
+    }
+
     /// The lane of the tile in `row` of the Gates tab.
     pub fn lane_id(&self, row: usize) -> Option<LaneId> {
         self.mmu.lane_id(row)
@@ -1548,6 +1596,7 @@ impl Presenter {
             (is_job, is_job || cache.prepared.path() == Some(filename.as_str()))
         };
         self.files.update_row(&self.cache.borrow().files, &filename);
+        self.reorder_print_picture();
         if is_job {
             self.refresh_job_texts();
         }
@@ -1556,14 +1605,14 @@ impl Presenter {
         }
     }
 
-    fn store_thumbnail(&self, filename: &str, thumbnail: &ThumbnailImage) {
+    fn store_thumbnail(&self, filename: &str, thumbnail: &ThumbnailImage, is_own: bool) {
         let Some(image) = thumbnail::to_image(thumbnail) else {
             log::debug!("thumbnail of {filename} cannot be shown");
             return;
         };
         let is_prepared = {
             let mut cache = self.cache.borrow_mut();
-            cache.files.thumbnails.insert(filename.to_owned(), image);
+            cache.files.thumbnails.insert(filename.to_owned(), FilePicture { image, is_own });
             cache.prepared.path() == Some(filename)
         };
         self.files.update_row(&self.cache.borrow().files, filename);
@@ -1578,8 +1627,9 @@ impl Presenter {
         let printer = window.global::<Printer>();
         let cache = self.cache.borrow();
         match cache.files.thumbnails.get(&cache.shown_filename) {
-            Some(image) => {
+            Some(FilePicture { image, is_own }) => {
                 printer.set_job_thumbnail(image.clone());
+                printer.set_job_thumbnail_is_own(*is_own);
                 printer.set_has_job_thumbnail(true);
             }
             None => printer.set_has_job_thumbnail(false),
@@ -1601,6 +1651,13 @@ fn is_other_printer(shown: &str, arrived: &str) -> bool {
 /// Moonraker and Klipper are there.
 fn is_ready(snapshot: &Snapshot) -> bool {
     snapshot.connection == ConnectionState::Connected && snapshot.status.klippy_state == KlippyState::Ready
+}
+
+/// The job the print page shows, see [`job_end::shown_job`].
+fn shown_job(cache: &Cache) -> ShownJob {
+    let status = &cache.snapshot.status;
+    let previous = status.previous_job.as_deref();
+    job_end::shown_job(&status.job, previous, cache.newest_job.as_ref(), cache.cleared_job.as_ref())
 }
 
 fn job_spool<'a>(cache: &'a Cache, job: &PrintJob) -> Option<&'a Spool> {

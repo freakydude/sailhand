@@ -31,6 +31,9 @@ pub struct Cli {
     /// Credentials file for Moonraker logins (default: <config dir>/sailhand/credentials.json)
     #[arg(long, hide = true)]
     credentials: Option<PathBuf>,
+    /// Folder for the pictures drawn from the G-code (default: <cache dir>/sailhand/pictures)
+    #[arg(long, hide = true)]
+    picture_cache: Option<PathBuf>,
     /// Log file, rotated daily like those of Klipper and Moonraker (default: stderr only)
     #[arg(short = 'l', long)]
     logfile: Option<PathBuf>,
@@ -149,6 +152,7 @@ impl Cli {
             fullscreen: true,
             settings: Some(data_dir.join("settings.conf")),
             credentials: Some(data_dir.join("credentials.json")),
+            picture_cache: Some(data_dir.join("pictures")),
             logfile: Some(data_dir.join("logs").join("sailhand.log")),
             #[cfg(feature = "dev-mode")]
             simulate_network: false,
@@ -196,6 +200,7 @@ pub fn run(cli: Cli) -> ExitCode {
         framebuffer,
         settings_file: cli.settings,
         credentials_file: cli.credentials,
+        picture_folder: cli.picture_cache.or_else(|| sailhand_core::cache_folder("pictures")),
         app_updates,
     };
     let result = Application::build(options).and_then(Application::run);

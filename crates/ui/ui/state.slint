@@ -90,6 +90,8 @@ export global Printer {
     in property <string> layer-pause-planned;
     in property <image> job-thumbnail;
     in property <bool> has-job-thumbnail;
+    // Drawn from the G-code, not the slicer's.
+    in property <bool> job-thumbnail-is-own;
     // Drawn from the G-code of the file on the page (live print picture); it goes before the slicer's.
     in property <image> print-picture;
     in property <bool> has-print-picture;

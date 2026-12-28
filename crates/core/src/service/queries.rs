@@ -1,10 +1,11 @@
 //! Queries the display asks Moonraker for: files, history, Spoolman, power devices and more.
 
 use super::downloads::Downloads;
+use super::print_picture::{FileAccess, PrinterArchive, facts_of};
 use super::session::Session;
 use super::{Event, QUERY_TIMEOUT, Query};
 use crate::moonraker::{Call, Connection};
-use crate::sources::moonraker_server::files::{self, ThumbnailImage};
+use crate::sources::moonraker_server::files::{self, FileMetadata, ThumbnailImage};
 use crate::sources::moonraker_server::gcode_store;
 use crate::sources::moonraker_server::history;
 use crate::sources::moonraker_server::machine;
@@ -26,7 +27,8 @@ impl Session<'_> {
             return;
         }
         let connection = self.connection.clone();
-        let downloads = self.downloads();
+        let files = self.file_access();
+        let archive = self.watches.pictures.archive().cloned();
         let events = self.outputs.events.clone();
         let gate = self.queries.pass(&query);
         let lane_spools = self.spoolman_lane_spools.clone().unwrap_or_default();
@@ -40,8 +42,8 @@ impl Session<'_> {
                 Some(permits) => permits.acquire_owned().await.ok(),
                 None => None,
             };
-            let fetched =
-                tokio::time::timeout(QUERY_TIMEOUT, fetch(&connection, &downloads, &query, &lane_spools)).await;
+            let answer = fetch(&connection, &files, archive.as_ref(), &query, &lane_spools);
+            let fetched = tokio::time::timeout(QUERY_TIMEOUT, answer).await;
             match fetched {
                 Ok(Ok(results)) => gate.send(&events, results),
                 Ok(Err(error)) => log::log!(failure_level, "query {query:?} failed: {error}"),
@@ -138,30 +140,31 @@ fn missing_component(query: &Query, components: &ServerComponents) -> Option<&'s
 
 async fn fetch(
     connection: &Connection,
-    downloads: &Downloads,
+    access: &FileAccess,
+    archive: Option<&PrinterArchive>,
     query: &Query,
     lane_spools: &[u32],
 ) -> Result<Vec<Event>, String> {
     let call =
         |call: Call| async move { connection.call(call.method, call.params).await.map_err(|error| error.to_string()) };
     let events = match query {
-        Query::Files => vec![Event::Files(files::parse_file_list(&call(files::list_call()).await?))],
+        Query::Files => {
+            let mut files = files::parse_file_list(&call(files::list_call()).await?);
+            if let Some(archive) = archive.cloned() {
+                files = on_disk(move || {
+                    archive.reconcile(&files);
+                    files
+                })
+                .await?;
+            }
+            vec![Event::Files(files)]
+        }
         Query::FileDetails { filename } => {
             let Some(metadata) = files::fetch_metadata(connection, filename).await? else {
                 return Ok(vec![Event::FileWithoutMetadata { filename: filename.clone() }]);
             };
-            let mut events = Vec::new();
-            if let Some(path) = metadata.thumbnail_path() {
-                match downloads.get(&path).await {
-                    Ok(data) => match ThumbnailImage::decode(&data) {
-                        Some(image) => events.push(Event::Thumbnail { filename: filename.clone(), image }),
-                        None => log::debug!("thumbnail of {filename} cannot be decoded"),
-                    },
-                    Err(error) => log::debug!("thumbnail of {filename} unavailable: {error}"),
-                }
-            }
-            events.insert(0, Event::FileMetadata(Box::new(metadata)));
-            events
+            let thumbnail = file_picture(access, archive, &metadata).await;
+            [Event::FileMetadata(Box::new(metadata))].into_iter().chain(thumbnail).collect()
         }
         Query::PrintHistory => {
             vec![Event::PrintHistory(history::parse_print_history(&call(history::list_call()).await?))]
@@ -185,6 +188,44 @@ async fn fetch(
         ))],
     };
     Ok(events)
+}
+
+/// [`Event::Thumbnail`] with the own picture of the file if one is kept, else with the slicer's.
+async fn file_picture(access: &FileAccess, archive: Option<&PrinterArchive>, metadata: &FileMetadata) -> Option<Event> {
+    let thumbnail = |image, is_own| Event::Thumbnail { filename: metadata.filename.clone(), image, is_own };
+    let own = || async {
+        let (archive, facts) = (archive?.clone(), facts_of(metadata, access.filament_diameter));
+        let image = on_disk(move || archive.portrait(&facts)).await.ok().flatten()?;
+        Some(thumbnail(image, true))
+    };
+    if let Some(own) = own().await {
+        return Some(own);
+    }
+    let slicers = slicer_picture(&access.downloads, metadata).await;
+    // It may have been drawn during the download; then the slicer's must not come after it.
+    own().await.or_else(|| Some(thumbnail(slicers?, false)))
+}
+
+async fn slicer_picture(downloads: &Downloads, metadata: &FileMetadata) -> Option<ThumbnailImage> {
+    let filename = &metadata.filename;
+    match downloads.get(&metadata.thumbnail_path()?).await {
+        Ok(data) => {
+            let image = ThumbnailImage::decode(&data);
+            if image.is_none() {
+                log::debug!("thumbnail of {filename} cannot be decoded");
+            }
+            image
+        }
+        Err(error) => {
+            log::debug!("thumbnail of {filename} unavailable: {error}");
+            None
+        }
+    }
+}
+
+/// Away from the threads of the runtime, which the connection needs.
+async fn on_disk<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+    tokio::task::spawn_blocking(work).await.map_err(|error| error.to_string())
 }
 
 /// The versions and whether the update manager is busy, from `machine.update.status` or `notify_update_refreshed`.

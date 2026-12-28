@@ -28,7 +28,9 @@ mod tests {
         for (before, now) in events {
             assert!(is_print_event(before, now), "{before:?} → {now:?}");
         }
-        assert!(!is_print_event(Complete, Standby), "clearing the last job");
+        for ended in [Complete, Cancelled, Error] {
+            assert!(!is_print_event(ended, Standby), "clearing the last job: {ended:?}");
+        }
         assert!(!is_print_event(Printing, Printing));
     }
 }

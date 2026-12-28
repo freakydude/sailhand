@@ -556,9 +556,13 @@ export struct FileItem {
     name: string,
     // Uploaded or the end of the newest print of the file, whichever is later; `event` tells which.
     date: string,
+    // `date` as a recent file shows it: without the year, or without the time for another year.
+    short-date: string,
     event: FileEvent,
     // The slicer's filament type, one per tool for files with several (`PLA;PETG`).
     material: string,
+    // The materials of `material` one by one, for a recent file.
+    materials: [string],
     // Filament the print takes, e.g. "52 g" or "~270 g".
     weight: string,
     nozzle: string,
@@ -568,6 +572,8 @@ export struct FileItem {
     chamber-temperature: string,
     thumbnail: image,
     has-thumbnail: bool,
+    // Drawn from the G-code, not the slicer's.
+    thumbnail-is-own: bool,
     // Marked for printing (a single one) or deleting.
     marked: bool,
 }

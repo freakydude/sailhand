@@ -2,12 +2,17 @@
 
 use super::course::Course;
 use super::develop::{Accents, develop};
+use super::filaments::Filaments;
 use super::frame::{Extent, Frame};
 use super::plate::Backdrop;
 use super::sheet::{Sheet, Stroke};
 use super::source::{HeldLayer, Reading, Source};
-use super::{Failure, FileFacts, Outcome, PictureImage, PixelSize};
+use super::{CHANNELS, Failure, FileFacts, Outcome, PictureImage, PixelSize, ToolColour};
 use crate::sources::klipper::Bed;
+
+/// Width of a portrait by its height, at least: the bed goes on beside the part, so that the picture also fills a wide
+/// tile. A narrower place shows the middle, where all of the part is.
+const PORTRAIT_ASPECT: f32 = 2.1;
 
 /// The finished drawing, kept so that it can be shown again after the print.
 pub(super) struct Whole {
@@ -18,9 +23,28 @@ pub(super) struct Whole {
     pub layers: u32,
     /// It looks different from the picture handed out last.
     pub is_new: bool,
+    /// Nothing is left to be done to keep it.
+    pub is_kept: bool,
 }
 
 impl Whole {
+    fn new(size: PixelSize, course: Course, sheet: Sheet, layers: u32) -> Self {
+        Self { size, course, bed: None, sheet, layers, is_new: true, is_kept: false }
+    }
+
+    pub fn restored(size: PixelSize, course: Course, sheet: Sheet, layers: u32) -> Self {
+        Self { is_kept: true, ..Self::new(size, course, sheet, layers) }
+    }
+
+    /// Whether it shows all of the file, whatever happened in one print of it.
+    pub fn is_plain(&self) -> bool {
+        self.course.is_plain()
+    }
+
+    pub fn filaments(&self) -> &Filaments {
+        &self.course.filaments
+    }
+
     /// Takes over other colours. False if other lines are asked for; then it has to be drawn anew.
     pub fn follow(&mut self, course: &Course) -> bool {
         let fits = self.course.runs_like(course);
@@ -36,19 +60,43 @@ impl Whole {
         self.bed = bed;
     }
 
-    #[cfg(test)]
     pub fn sheet(&self) -> &Sheet {
         &self.sheet
     }
 
     pub fn picture(&mut self) -> PictureImage {
         self.is_new = false;
+        self.developed(&self.course.filaments)
+    }
+
+    /// The same picture in other colours, with more of the bed on the left and the right.
+    pub fn portrait(&self, tool_colours: &[ToolColour]) -> PictureImage {
+        let mut filaments = self.course.filaments.clone();
+        filaments.replace(tool_colours);
+        self.widened(&self.developed(&filaments))
+    }
+
+    fn widened(&self, picture: &PictureImage) -> PictureImage {
+        let PixelSize { width, height } = self.size;
+        let side = ((height as f32 * PORTRAIT_ASPECT - width as f32) / 2.0).ceil().max(0.0) as u32;
+        let size = PixelSize { width: width + 2 * side, height };
+        let row_bytes = |width: u32| width as usize * CHANNELS;
+        let mut pixels = match self.bed {
+            Some(bed) => Backdrop::new(self.sheet.plate(bed).moved_right(side), size).pixels,
+            None => vec![0; row_bytes(size.width) * height as usize],
+        };
+        let middle = row_bytes(side)..row_bytes(side + width);
+        for (row, part) in
+            pixels.chunks_exact_mut(row_bytes(size.width)).zip(picture.pixels.chunks_exact(row_bytes(width)))
+        {
+            row[middle.clone()].copy_from_slice(part);
+        }
+        PictureImage { width: size.width, height, pixels }
+    }
+
+    fn developed(&self, filaments: &Filaments) -> PictureImage {
         let backdrop = self.bed.map(|bed| Backdrop::new(self.sheet.plate(bed), self.size));
-        develop(
-            &self.sheet.canvas,
-            &self.course.filaments,
-            Accents { backdrop: backdrop.as_ref(), ..Accents::default() },
-        )
+        develop(&self.sheet.canvas, filaments, Accents { backdrop: backdrop.as_ref(), ..Accents::default() })
     }
 }
 
@@ -163,14 +211,7 @@ impl WholePass {
             return Outcome::Failed(Failure::NothingToDraw);
         }
         match self.sheet.take() {
-            Some(sheet) => Outcome::Ready(Whole {
-                size: self.size,
-                course: self.course.clone(),
-                bed: None,
-                sheet,
-                layers: self.source.layers(),
-                is_new: true,
-            }),
+            Some(sheet) => Outcome::Ready(Whole::new(self.size, self.course.clone(), sheet, self.source.layers())),
             None => {
                 *self = Self::new(self.facts.clone(), self.size, self.course.clone(), Some(&extent));
                 Outcome::Worked

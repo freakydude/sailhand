@@ -22,17 +22,20 @@ heaters, sensors, fans, LEDs, LED effects and filament sensors.
 
 - Thumbnail, progress and remaining time; below them elapsed time, filament (in grams where known) and ETA.
 - Layer with current and object height, speed and flow.
+- Without a job: the four newest files with their picture, materials, print settings and last result; a tap prepares one.
+  Their own pictures are drawn one after the other while the page is in sight and no print runs (not on Android).
 - **Live print picture**, drawn from the G-code in the filament colours on the bed with a grid: the whole part for a
   prepared file, during the print the finished layers with the current one and the nozzle, afterwards what was printed.
   Dark and grey filaments get a light edge, so they stand out from the bed. Until the picture is ready, or if it cannot
-  be made, the slicer's thumbnail shows. On by default,
+  be made, the slicer's thumbnail shows. Finished pictures are kept: the file has its picture at once the next time, and
+  the file list shows it too. On by default,
   [switched off](configuration.md#sailhand) under Settings → Display.
 - Start, pause, resume and cancel; [pause at a layer](printer-setup.md#pause-at-a-layer); exclude objects, on a map
   of the bed when the slicer defines their outlines.
 - A print that starts, pauses, resumes or ends, here or from elsewhere, brings up the print page; dialogs opened on
   the display close, a macro's prompt and the message and light panels stay.
 - After the end: when it ended, total time, and how far a cancelled or failed print got. A print lost in a Klipper
-  shutdown stays as failed until the next one.
+  shutdown stays as failed until the next one. **Clear** takes an ended print or a prepared file off the page.
 - File browser with thumbnail, material per tool, nozzle and print time.
 - **Prepare** makes a marked file the job of the print page, with its estimates and the filament each tool needs.
   This happens only in Sailhand; Moonraker and other clients notice nothing. **Delete** removes the marked files.

@@ -192,6 +192,17 @@ mod tests {
     }
 
     #[test]
+    fn clearing_a_failed_print_leaves_no_fault() {
+        let mut snapshot = ready();
+        snapshot.status.job.state = PrintState::Error;
+        assert_eq!(standing(&snapshot, false).len(), 1);
+
+        snapshot.status.job.state = PrintState::Standby;
+
+        assert!(standing(&snapshot, false).is_empty());
+    }
+
+    #[test]
     fn spoolman_offline_comes_after_the_print() {
         let mut snapshot = ready();
         snapshot.status.job.state = PrintState::Paused;

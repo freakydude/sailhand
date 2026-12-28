@@ -14,7 +14,7 @@ use crate::{AppWindow, UiSettings};
 use sailhand_core::backlight::{BacklightBackend, BacklightService};
 use sailhand_core::network::{NetworkBackend, NetworkService};
 use sailhand_core::printers::{DiscoveryBackend, DiscoveryService};
-use sailhand_core::service::FlowRecording;
+use sailhand_core::service::{FlowRecording, PictureArchive, ServiceFiles};
 use sailhand_core::settings::{SettingsError, SettingsFile, SettingsStore};
 use sailhand_core::{CredentialStore, Endpoint, PrinterService, Settings};
 #[cfg(not(target_os = "android"))]
@@ -37,6 +37,8 @@ pub struct Options {
     pub settings_file: Option<PathBuf>,
     /// Where the Moonraker logins are kept (default: the user's configuration directory).
     pub credentials_file: Option<PathBuf>,
+    /// Where the pictures drawn from the G-code are kept; `None`: nowhere.
+    pub picture_folder: Option<PathBuf>,
     /// NetworkManager, or simulated networks in development builds.
     pub network: NetworkBackend,
     /// The kernel's backlight, or a simulated one in development builds. Default: none, the UI offers no control.
@@ -117,11 +119,12 @@ impl Application {
         }
         // Always in the user's configuration directory, also when the settings lie in printer_data/config.
         let credentials = options.credentials_file.map_or_else(CredentialStore::default_location, CredentialStore::new);
-        let (service, channels) = PrinterService::start_recording(
+        let pictures = options.picture_folder.map(|folder| picture_archive(folder, &settings));
+        let (service, channels) = PrinterService::start_with_files(
             runtime.handle(),
             endpoint.clone(),
             credentials.clone(),
-            flow_recording(&settings, &endpoint),
+            ServiceFiles { recording: flow_recording(&settings, &endpoint), pictures },
         );
         let presenter = Presenter::new(&window, service.clone());
         let (network_service, network_channels) = NetworkService::start(runtime.handle(), options.network);
@@ -230,6 +233,11 @@ fn flow_recording(settings: &Settings, endpoint: &Endpoint) -> Option<FlowRecord
     let printer =
         settings.printers.iter().find(|printer| printer.address == address).map(|printer| printer.name.clone());
     Some(FlowRecording { directory, printer: printer.unwrap_or_else(|| "printer".to_owned()) })
+}
+
+fn picture_archive(folder: PathBuf, settings: &Settings) -> PictureArchive {
+    const BYTES_PER_MB: u64 = 1_000_000;
+    PictureArchive::new(folder, u64::from(settings.print_picture_cache_mb) * BYTES_PER_MB, &settings.printers)
 }
 
 /// The one filter for winit's window events; Slint keeps only one per window, so a second registration would

@@ -4,14 +4,16 @@
 use super::blocks::{self, Block, LoadError, WholeFile};
 use super::showcase::Showcase;
 use super::worker::Message;
-use crate::domain::print_picture::{BlockWanted, FileFacts, PrintPicture};
+use crate::color::parse_hex;
+use crate::domain::print_picture::{BlockWanted, FileFacts, PictureImage, PrintPicture};
+use crate::service::Event;
 use crate::service::downloads::Downloads;
 use crate::service::retry::RetryDelay;
 use crate::sources::gcode_file::Dialect;
-use crate::sources::moonraker_server::files::{self, FileMetadata};
+use crate::sources::moonraker_server::files::{self, FileMetadata, ThumbnailImage};
 use std::pin::Pin;
 use std::time::Duration;
-use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use tokio::time::Instant;
 
 /// The longest pause after a failed request.
@@ -31,6 +33,8 @@ pub(super) enum News {
     BlockWanted(BlockWanted),
     BlockUnwanted,
     Picture(Option<PrintPicture>),
+    /// Of this file, for the lists.
+    Portrait(String, PictureImage),
     /// `None`: the connection is gone.
     Access(Option<FileAccess>),
     /// Moonraker's list of G-code files changed, or what it knows about them.
@@ -47,6 +51,7 @@ enum Answer {
 pub(super) struct Supply {
     worker: std::sync::mpsc::Sender<Message>,
     showcase: Showcase,
+    events: UnboundedSender<Event>,
     access: Option<FileAccess>,
     /// The file the picture is about, with what the worker knows of it.
     filename: Option<String>,
@@ -64,10 +69,15 @@ pub(super) struct Supply {
 }
 
 impl Supply {
-    pub(super) fn new(worker: std::sync::mpsc::Sender<Message>, showcase: Showcase) -> Self {
+    pub(super) fn new(
+        worker: std::sync::mpsc::Sender<Message>,
+        showcase: Showcase,
+        events: UnboundedSender<Event>,
+    ) -> Self {
         Self {
             worker,
             showcase,
+            events,
             access: None,
             filename: None,
             facts: None,
@@ -114,6 +124,11 @@ impl Supply {
         match news {
             News::Picture(picture) => {
                 self.showcase.show(picture);
+                return false;
+            }
+            News::Portrait(filename, PictureImage { width, height, pixels }) => {
+                let image = ThumbnailImage::Rgba { width, height, pixels };
+                let _ = self.events.send(Event::Thumbnail { filename, image, is_own: true });
                 return false;
             }
             News::FactsWanted(filename) => {
@@ -266,10 +281,10 @@ async fn wait_until(time: Option<Instant>) {
 
 async fn fetch_facts(access: &FileAccess, filename: &str) -> Result<Option<FileFacts>, String> {
     let metadata = files::fetch_metadata(&access.downloads.connection, filename).await?;
-    Ok(metadata.map(|metadata| facts_of(metadata, access.filament_diameter)))
+    Ok(metadata.map(|metadata| facts_of(&metadata, access.filament_diameter)))
 }
 
-fn facts_of(metadata: FileMetadata, filament_diameter: f32) -> FileFacts {
+pub(in crate::service) fn facts_of(metadata: &FileMetadata, filament_diameter: f32) -> FileFacts {
     FileFacts {
         size: metadata.size,
         modified: metadata.modified,
@@ -277,7 +292,8 @@ fn facts_of(metadata: FileMetadata, filament_diameter: f32) -> FileFacts {
         height: metadata.object_height.map(|height| height as f32),
         layer_height: metadata.layer_height.map(|height| height as f32),
         filament_diameter,
-        filename: metadata.filename,
+        filament_colors: metadata.filament_colors.iter().map(|color| parse_hex(color)).collect(),
+        filename: metadata.filename.clone(),
     }
 }
 
@@ -298,6 +314,7 @@ mod tests {
             height: None,
             layer_height: None,
             filament_diameter: 1.75,
+            filament_colors: Vec::new(),
         }
     }
 
@@ -307,7 +324,8 @@ mod tests {
 
     fn supply(blocks: u64) -> (Supply, Receiver<Message>) {
         let (worker, messages) = std::sync::mpsc::channel();
-        let mut supply = Supply::new(worker, Showcase::new(watch::Sender::new(None)));
+        let (events, _) = tokio::sync::mpsc::unbounded_channel();
+        let mut supply = Supply::new(worker, Showcase::new(watch::Sender::new(None)), events);
         supply.filename = Some("a.gcode".into());
         supply.facts = Some(facts(blocks));
         (supply, messages)

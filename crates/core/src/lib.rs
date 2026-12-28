@@ -69,6 +69,11 @@ fn config_file(name: &str) -> Option<std::path::PathBuf> {
     dirs::config_dir().map(|directory| directory.join(config_folder()).join(name))
 }
 
+/// `name` in [`config_folder`] of the user's cache directory; `None` without such a directory.
+pub fn cache_folder(name: &str) -> Option<std::path::PathBuf> {
+    dirs::cache_dir().map(|directory| directory.join(config_folder()).join(name))
+}
+
 fn is_test_version(version: &str) -> bool {
     version.contains('-')
 }

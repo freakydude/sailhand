@@ -4,6 +4,7 @@
 use super::{Palette, ToolColour, UNKNOWN_FILAMENT};
 use crate::color::Rgba;
 use crate::sources::gcode_file::ColourChange;
+use serde::{Deserialize, Serialize};
 
 /// [`super::Ink::filament`] can name so many.
 const MOST_SPANS: usize = u8::MAX as usize + 1;
@@ -20,6 +21,15 @@ struct Span {
     from_file: bool,
     /// In the palette.
     shown: u8,
+}
+
+/// A [`Span`] without what only the printer knows.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(super) struct FileSpan {
+    tool: u8,
+    from: u32,
+    /// Of a change the slicer planned; the others have the colour of the spool.
+    color: Option<Rgba>,
 }
 
 #[derive(Debug, Clone)]
@@ -44,6 +54,26 @@ impl Filaments {
             changes_taken: 0,
         };
         filaments.replace(tool_colours);
+        filaments
+    }
+
+    /// What [`from_file_spans`](Self::from_file_spans) needs to give drawn lines their filaments again. Only for
+    /// filaments the printer did not change.
+    pub fn file_spans(&self) -> Vec<FileSpan> {
+        let spans = self.spans.iter();
+        spans
+            .map(|span| FileSpan { tool: span.tool, from: span.from, color: span.from_file.then_some(span.color) })
+            .collect()
+    }
+
+    /// With the indices of these spans; [`replace`](Self::replace) brings the colours of the spools.
+    pub fn from_file_spans(spans: &[FileSpan]) -> Self {
+        let mut filaments = Self::new(&[]);
+        for span in spans {
+            let color = span.color.unwrap_or(UNKNOWN_FILAMENT);
+            filaments.begin_span(span.tool, span.from, color, span.color.is_some());
+        }
+        filaments.changes_taken = spans.iter().filter(|span| span.color.is_some()).count();
         filaments
     }
 

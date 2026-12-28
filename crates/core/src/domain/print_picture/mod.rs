@@ -6,6 +6,7 @@ mod course;
 mod develop;
 mod filaments;
 mod frame;
+mod kept;
 mod live;
 mod plate;
 mod progress;
@@ -18,11 +19,13 @@ mod work;
 
 pub use canvas::{Canvas, Ink, Shade};
 pub use colours::{Palette, UNKNOWN_FILAMENT};
+pub use kept::{KEPT_FORMAT, Keepsake, Portrait, portrait_image};
 pub use progress::printed;
 pub use tool_colours::{ToolColour, tool_colours};
 pub use view::{FlatArea, Framing, View, flat};
-pub use work::{PictureWork, Step};
+pub use work::{PictureWork, Recalled, Step};
 
+use crate::color::Rgba;
 use crate::sources::PrinterStatus;
 use crate::sources::gcode_file::Dialect;
 use crate::sources::klipper::{Bed, PrintState};
@@ -65,6 +68,18 @@ pub struct PictureOrder {
     pub tool_colours: Vec<ToolColour>,
     /// Drawn under the print; without it the ground stays clear.
     pub bed: Option<Bed>,
+    /// Files whose pictures the lists want, the most wanted first. Drawn only for the archive, one after the other, and
+    /// only while there is neither a job nor a prepared file.
+    pub ahead: Vec<AheadFile>,
+    /// The lists are out of sight: what is being drawn for them rests until they are back.
+    pub is_ahead_resting: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AheadFile {
+    pub filename: String,
+    /// Unix seconds; a file uploaded again under its name is another one.
+    pub modified: f64,
 }
 
 /// The state of the print as Klipper reports it.
@@ -107,9 +122,15 @@ pub struct FileFacts {
     pub layer_height: Option<f32>,
     /// In mm.
     pub filament_diameter: f32,
+    /// Per tool, as the slicer had them.
+    pub filament_colors: Vec<Option<Rgba>>,
 }
 
 impl FileFacts {
+    fn tool_colours(&self) -> Vec<ToolColour> {
+        self.filament_colors.iter().map(|color| color.map_or(ToolColour::Unknown, ToolColour::Sliced)).collect()
+    }
+
     /// The block that starts at `offset`; `None` at the end of the file.
     pub fn block_at(&self, offset: u64) -> Option<BlockWanted> {
         let rest = self.size.checked_sub(offset).filter(|rest| *rest > 0)?;

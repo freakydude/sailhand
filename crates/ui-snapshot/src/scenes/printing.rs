@@ -175,7 +175,19 @@ pub(super) fn printing(session: &mut Session) -> Result<(), String> {
         return Err("the cancelled job does not show the height it reached".into());
     }
     session.capture("print-cancelled")?;
+    clear_print(session)?;
     print_error(session)
+}
+
+/// The Clear tile takes the ended print off the page: Klipper is in standby again and the recent files show.
+fn clear_print(session: &mut Session) -> Result<(), String> {
+    session.window.global::<Actions>().invoke_clear_print();
+    session.wait_until("print cleared", |snapshot| snapshot.status.job.state == PrintState::Standby)?;
+    session.pump(Duration::from_millis(300));
+    if !session.window.global::<Printer>().get_filename().is_empty() {
+        return Err("the print page still shows the cleared job".into());
+    }
+    session.show_page(Page::Print, "print-cleared")
 }
 
 /// A pause planned layers ahead shows at the Layer tile and in its dialog (the fake has Mainsail's macros and their

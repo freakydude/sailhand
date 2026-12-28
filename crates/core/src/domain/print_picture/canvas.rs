@@ -46,6 +46,8 @@ enum Cover {
 }
 
 const PLANNED: u8 = 0;
+/// Of a pixel in [`Canvas::planes`].
+const PLANE_BYTES: usize = 4;
 const HEIGHT_STEPS_PER_MM: f32 = 100.0;
 const LIGHT_STEPS: f32 = 255.0;
 
@@ -53,6 +55,10 @@ const LIGHT_STEPS: f32 = 255.0;
 const EDGE_WIDTH: usize = 2;
 /// ... and has at least this much empty ground beside it; smaller holes have no edge.
 const SMALLEST_GAP: usize = 10;
+
+impl Cover {
+    const ALL: [Self; 3] = [Self::Empty, Self::Full, Self::Dim];
+}
 
 impl Pixel {
     fn new(z: f32, ink: Ink) -> Self {
@@ -143,6 +149,52 @@ impl Canvas {
         for y in incoming {
             self.row_mut(y).fill(Pixel::default());
         }
+    }
+
+    /// The canvas as an RGBA image, twice as wide: in every row first height and layer of all pixels, then the rest of
+    /// them. So like stands next to like, which packs best.
+    pub(super) fn planes(&self) -> Vec<u8> {
+        let mut planes = Vec::with_capacity(self.pixels.len() * 2 * PLANE_BYTES);
+        for y in 0..self.height {
+            let row = &self.pixels[self.row_range(y)];
+            for pixel in row {
+                planes.extend(pixel.height.to_be_bytes());
+                planes.extend(pixel.layer.to_be_bytes());
+            }
+            for pixel in row {
+                planes.extend([pixel.filament, pixel.shade, pixel.cover as u8, u8::MAX]);
+            }
+        }
+        planes
+    }
+
+    /// The canvas for a picture of this size from its [`planes`](Self::planes); `None` if they are none of it or name
+    /// a filament from `filaments` on.
+    pub(super) fn from_planes(size: PixelSize, planes: &[u8], filaments: usize) -> Option<Self> {
+        let mut canvas = Self::new(size);
+        let row_bytes = canvas.width * PLANE_BYTES;
+        if planes.len() != canvas.pixels.len() * 2 * PLANE_BYTES || canvas.pixels.is_empty() {
+            return None;
+        }
+        let rows = planes.chunks_exact(2 * row_bytes).zip(canvas.pixels.chunks_exact_mut(canvas.width));
+        for (planes, pixels) in rows {
+            let (places, looks) = planes.split_at(row_bytes);
+            let halves = places.as_chunks::<PLANE_BYTES>().0.iter().zip(looks.as_chunks::<PLANE_BYTES>().0);
+            for (pixel, (place, [filament, shade, cover, _])) in pixels.iter_mut().zip(halves) {
+                let cover = *Cover::ALL.get(usize::from(*cover))?;
+                if cover != Cover::Empty && usize::from(*filament) >= filaments {
+                    return None;
+                }
+                *pixel = Pixel {
+                    height: u16::from_be_bytes([place[0], place[1]]),
+                    layer: u16::from_be_bytes([place[2], place[3]]),
+                    filament: *filament,
+                    shade: *shade,
+                    cover,
+                };
+            }
+        }
+        Some(canvas)
     }
 
     /// Twice the size of the picture.

@@ -12,7 +12,7 @@ use sailhand_core::domain::lane_filament::{SpoolDifference, lane_filament};
 use sailhand_core::domain::load_path::{BufferSide, LOADED, head_path, load_path};
 use sailhand_core::domain::machine_tree::LaneId;
 use sailhand_core::domain::{changer, heads, job_end, light, pause, spools};
-use sailhand_core::service::FlowRecording;
+use sailhand_core::service::{FlowRecording, ServiceFiles};
 use sailhand_core::sources::PrinterStatus;
 use sailhand_core::sources::happy_hare::commands::{Gates, ServoCommand};
 use sailhand_core::sources::happy_hare::{GateAvailability, LoadedFilament, PathSensor, ServoPosition};
@@ -630,6 +630,29 @@ async fn runs_print_job_and_loads_file_details() {
 
     service.send(Command::CancelPrint);
     wait_for(&mut channels, |snapshot| snapshot.status.job.state == PrintState::Cancelled).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_completed_print_is_cleared_to_standby_but_a_running_one_is_not() {
+    let endpoint = start_fake().await;
+    let (service, mut channels) =
+        PrinterService::start(&tokio::runtime::Handle::current(), endpoint, CredentialStore::in_memory());
+    wait_for(&mut channels, ready).await;
+    service.send(Command::StartPrint { filename: "benchy.gcode".into() });
+    wait_for(&mut channels, |snapshot| snapshot.status.job.state == PrintState::Printing).await;
+
+    service.send(Command::ClearPrint);
+    let refused = next_event(&mut channels, |event| matches!(event, Event::CommandFailed { .. })).await;
+    assert_matches!(
+        refused,
+        Event::CommandFailed { command: Command::ClearPrint, error: CommandError::PrintRunning, .. }
+    );
+
+    service.send(Command::RunGcode { script: "FAKE_PRINT_PROGRESS PERCENT=100".into() });
+    wait_for(&mut channels, |snapshot| snapshot.status.job.state == PrintState::Complete).await;
+    service.send(Command::ClearPrint);
+    let cleared = wait_for(&mut channels, |snapshot| snapshot.status.job.state == PrintState::Standby).await;
+    assert_eq!(cleared.status.job.filename, "");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1468,11 +1491,11 @@ async fn a_print_is_recorded_in_a_file_of_its_own_when_asked_to() {
     let endpoint = start_fake_with(MachineProfile::happy_hare(4)).await;
     let directory = tempfile::tempdir().unwrap();
     let recording = FlowRecording { directory: directory.path().to_owned(), printer: "fake".into() };
-    let (service, mut channels) = PrinterService::start_recording(
+    let (service, mut channels) = PrinterService::start_with_files(
         &tokio::runtime::Handle::current(),
         endpoint,
         CredentialStore::in_memory(),
-        Some(recording),
+        ServiceFiles { recording: Some(recording), ..ServiceFiles::default() },
     );
     wait_for(&mut channels, ready).await;
 

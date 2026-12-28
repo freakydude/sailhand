@@ -1,8 +1,11 @@
 //! The one thread that reads the G-code and draws.
 
+use super::archive::PrinterArchive;
 use super::quiet;
 use super::supply::News;
-use crate::domain::print_picture::{BlockWanted, FileFacts, PictureOrder, PictureWork, PrintMoment, Step};
+use crate::domain::print_picture::{
+    BlockWanted, FileFacts, Keepsake, PictureOrder, PictureWork, PrintMoment, Recalled, Step,
+};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -19,8 +22,12 @@ pub(super) enum Message {
 }
 
 /// The thread ends when the other end of `messages` or of `news` is gone.
-pub(super) fn start(messages: Receiver<Message>, news: UnboundedSender<News>) -> std::io::Result<()> {
-    let worker = Worker::new(messages, news);
+pub(super) fn start(
+    messages: Receiver<Message>,
+    news: UnboundedSender<News>,
+    archive: Option<PrinterArchive>,
+) -> std::io::Result<()> {
+    let worker = Worker::new(messages, news, archive);
     thread::Builder::new().name(THREAD_NAME.to_owned()).spawn(move || {
         quiet::step_back();
         worker.run();
@@ -32,6 +39,7 @@ struct Worker {
     work: PictureWork,
     messages: Receiver<Message>,
     news: UnboundedSender<News>,
+    archive: Option<PrinterArchive>,
     /// A block is on its way.
     is_loading: bool,
     /// Runs from the first block of a whole part to its last line.
@@ -42,8 +50,9 @@ struct Worker {
 struct Dismissed;
 
 impl Worker {
-    fn new(messages: Receiver<Message>, news: UnboundedSender<News>) -> Self {
-        Self { work: PictureWork::new(), messages, news, is_loading: false, stopwatch: None }
+    fn new(messages: Receiver<Message>, news: UnboundedSender<News>, archive: Option<PrinterArchive>) -> Self {
+        let work = if archive.is_some() { PictureWork::with_archive() } else { PictureWork::new() };
+        Self { work, messages, news, archive, is_loading: false, stopwatch: None }
     }
 
     fn run(mut self) {
@@ -105,6 +114,11 @@ impl Worker {
                 self.stopwatch = None;
                 Some(News::FactsWanted(filename))
             }
+            Step::Recall(facts) => {
+                self.recall(&facts);
+                None
+            }
+            Step::Keep(keepsake) => self.keep(*keepsake),
             Step::Load(wanted) => {
                 self.stopwatch.get_or_insert_with(Stopwatch::start);
                 self.is_loading = true;
@@ -130,6 +144,29 @@ impl Worker {
             self.tell(News::BlockUnwanted)?;
         }
         Ok(())
+    }
+
+    fn recall(&mut self, facts: &FileFacts) {
+        let Some(archive) = &self.archive else { return };
+        let since = Instant::now();
+        let drawing = archive.drawing(facts);
+        match self.work.recalled(drawing.as_deref()) {
+            Recalled::Drawing => log::debug!(
+                "print picture from the archive: {} bytes, {} ms",
+                drawing.map_or(0, |drawing| drawing.len()),
+                since.elapsed().as_millis()
+            ),
+            Recalled::Damaged => {
+                log::debug!("a kept print picture cannot be used and is removed");
+                archive.discard_drawing(facts);
+            }
+            Recalled::Extent | Recalled::Nothing => {}
+        }
+    }
+
+    fn keep(&self, keepsake: Keepsake) -> Option<News> {
+        self.archive.as_ref()?.keep(&keepsake);
+        Some(News::Portrait(keepsake.facts.filename, keepsake.portrait?.image))
     }
 
     fn tell(&self, news: News) -> Result<(), Dismissed> {
@@ -187,7 +224,7 @@ mod tests {
         const LOADING: Duration = Duration::from_millis(30);
         let (messages, received) = std::sync::mpsc::channel();
         let (news, _told) = tokio::sync::mpsc::unbounded_channel();
-        let mut worker = Worker::new(received, news);
+        let mut worker = Worker::new(received, news, None);
         worker.is_loading = true;
         worker.stopwatch = Some(Stopwatch::start());
         let sender = thread::spawn(move || {
@@ -209,7 +246,7 @@ mod tests {
     async fn the_thread_ends_when_nobody_talks_to_it_any_more() {
         let (messages, received) = std::sync::mpsc::channel();
         let (news, mut told) = tokio::sync::mpsc::unbounded_channel();
-        start(received, news).unwrap();
+        start(received, news, None).unwrap();
 
         drop(messages);
 

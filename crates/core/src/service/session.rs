@@ -4,13 +4,13 @@ use super::Snapshot;
 use super::dispatch::{RunAnswer, console_line};
 use super::downloads::Downloads;
 use super::flow_record::{FlowRecorder, FlowRecording, HeaderFacts};
-use super::print_picture::{FileAccess, PictureFeed};
+use super::print_picture::{FileAccess, PictureFeed, PrinterArchive};
 use super::queries::{SessionQueries, update_status_events};
 use super::retry::RetryDelay;
 use super::trail;
 use super::{
     ACCESS_CHECK_INTERVAL, Access, CLIENT_NAME, EmergencyLine, Event, KLIPPY_POLL_INTERVAL, Outputs,
-    PARALLEL_FILE_DETAILS, Query, Request, SPOOLMAN_POLL_INTERVAL, SessionEnd, WLED_POLL_INTERVAL,
+    PARALLEL_FILE_DETAILS, Query, Request, SPOOLMAN_POLL_INTERVAL, ServiceFiles, SessionEnd, WLED_POLL_INTERVAL,
 };
 use crate::clock;
 use crate::commands::CommandError;
@@ -43,7 +43,7 @@ use tokio_tungstenite::tungstenite;
 pub(super) async fn run(
     mut endpoint: Endpoint,
     credentials: CredentialStore,
-    recording: Option<FlowRecording>,
+    ServiceFiles { recording, pictures: archive }: ServiceFiles,
     mut requests: mpsc::UnboundedReceiver<Request>,
     outputs: Outputs,
     emergency: EmergencyLine,
@@ -51,7 +51,9 @@ pub(super) async fn run(
     // The last failure of connecting or of the handshake, logged once (`report_once`).
     let mut reported_failure: Option<String> = None;
     let mut retry_delay = RetryDelay::default();
-    let mut watches = PrintWatches::new(PictureFeed::new(outputs.pictures.clone()));
+    let archive_of = |endpoint: &Endpoint| archive.as_ref().map(|archive| archive.of_printer(endpoint));
+    let feed = PictureFeed::new(outputs.pictures.clone(), outputs.events.clone(), archive_of(&endpoint));
+    let mut watches = PrintWatches::new(feed);
     loop {
         publish_connection(&outputs, &endpoint, ConnectionState::Connecting);
         let end = match open(&endpoint, &credentials).await {
@@ -128,7 +130,7 @@ pub(super) async fn run(
             Retry::Same => {}
             Retry::SwitchTo(next) => {
                 if next != endpoint {
-                    watches.start_over();
+                    watches.start_over(archive_of(&next));
                     retry_delay.reset();
                 }
                 endpoint = next;
@@ -414,7 +416,7 @@ pub(super) struct Session<'a> {
 pub(super) struct PrintWatches {
     height: HeightWatch,
     job: JobWatch,
-    pictures: PictureFeed,
+    pub(super) pictures: PictureFeed,
 }
 
 impl PrintWatches {
@@ -423,10 +425,10 @@ impl PrintWatches {
     }
 
     /// For another printer.
-    fn start_over(&mut self) {
+    fn start_over(&mut self, archive: Option<PrinterArchive>) {
         self.height = HeightWatch::default();
         self.job = JobWatch::default();
-        self.pictures.start_over();
+        self.pictures.start_over(archive);
     }
 }
 
@@ -757,7 +759,7 @@ impl<'a> Session<'a> {
         }
     }
 
-    fn file_access(&self) -> FileAccess {
+    pub(super) fn file_access(&self) -> FileAccess {
         let filament_diameter = self.sources.klipper.filament_diameter.unwrap_or(USUAL_FILAMENT_DIAMETER);
         FileAccess { downloads: self.downloads(), filament_diameter: filament_diameter as f32 }
     }

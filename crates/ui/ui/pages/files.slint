@@ -3,19 +3,11 @@
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Actions, Confirm, ConfirmAction, Navigation, Printer } from "../state.slint";
-import { ButtonKind, IconButton, IconLabel, ScrollList } from "../components/controls.slint";
+import { ActionTile, ButtonKind, ScrollList } from "../components/controls.slint";
 import { Thumbnail } from "../components/thumbnail.slint";
-import { ActionBar, Arrange, MainArea, SplitPane } from "../components/layout.slint";
-import { FileEvent, Severity } from "../structs.slint";
-import { StateIcons } from "../state-icons.slint";
-
-// A fact of a file keeps its whole width; only the material gives way (see FileRow).
-component FileChip inherits IconLabel {
-    color: Theme.muted;
-    font-size: Theme.font-small;
-    icon-size: Theme.icon-compact;
-    min-width: self.preferred-width;
-}
+import { ActionBar, Arrange, BarSpace, MainArea, SplitPane } from "../components/layout.slint";
+import { FileChip, FileEventChip } from "../components/file-facts.slint";
+import { FileEvent } from "../structs.slint";
 
 component FileRow inherits Rectangle {
     in property <string> name;
@@ -31,6 +23,7 @@ component FileRow inherits Rectangle {
     in property <string> chamber-temperature;
     in property <image> thumbnail;
     in property <bool> has-thumbnail;
+    in property <bool> thumbnail-is-own;
     // Marked for preparing (a single one) or deleting.
     in property <bool> selected;
     // The job of the print page.
@@ -53,6 +46,7 @@ component FileRow inherits Rectangle {
             width: 64px;
             source: root.thumbnail;
             available: root.has-thumbnail;
+            is-own: root.thumbnail-is-own;
         }
         VerticalLayout {
             alignment: center;
@@ -71,15 +65,9 @@ component FileRow inherits Rectangle {
                     text: @tr("Prepared");
                     color: Theme.foreground;
                 }
-                FileChip {
-                    icon: root.event == FileEvent.completed ? Icons.state-complete
-                        : root.event == FileEvent.cancelled ? Icons.state-cancelled
-                        : root.event == FileEvent.failed ? Icons.state-error
-                        : Icons.file-upload;
+                FileEventChip {
+                    event: root.event;
                     text: root.date;
-                    icon-color: StateIcons.severity-color(root.event == FileEvent.completed ? Severity.fine
-                        : root.event == FileEvent.failed ? Severity.error
-                        : Severity.calm);
                 }
             }
             HorizontalLayout {
@@ -164,6 +152,7 @@ export component FileBrowser inherits Rectangle {
                     chamber-temperature: file.chamber-temperature;
                     thumbnail: file.thumbnail;
                     has-thumbnail: file.has-thumbnail;
+                    thumbnail-is-own: file.thumbnail-is-own;
                     selected: file.marked;
                     prepared: file.path == Printer.prepared-path;
                     clicked => { Actions.toggle-file-mark(file.path); }
@@ -174,8 +163,8 @@ export component FileBrowser inherits Rectangle {
         ActionBar {
             row: Arrange.pane-row(1);
             col: Arrange.pane-col(1);
-            size: 96px;
-            IconButton {
+            size: 104px;
+            ActionTile {
                 row: Arrange.bar-row(0);
                 col: Arrange.bar-col(0);
                 icon: Icons.ui-close;
@@ -185,21 +174,10 @@ export component FileBrowser inherits Rectangle {
                     Navigation.files-open = false;
                 }
             }
-            // One marked file can be prepared or deleted, several only deleted.
-            IconButton {
+            // Preparing changes nothing at the printer, so it asks nothing; the print page then shows the file.
+            ActionTile {
                 row: Arrange.bar-row(1);
                 col: Arrange.bar-col(1);
-                icon: Icons.ui-delete;
-                text: Printer.marked-file-count > 1 ? @tr("Delete {}", Printer.marked-file-count) : @tr("Delete");
-                enabled: Printer.marked-file-count > 0;
-                clicked => {
-                    Confirm.ask-for-items(@tr("Delete files"), "", Printer.marked-file-names, ConfirmAction.delete-files, "", true);
-                }
-            }
-            // Preparing changes nothing at the printer, so it asks nothing; the print page then shows the file.
-            IconButton {
-                row: Arrange.bar-row(2);
-                col: Arrange.bar-col(2);
                 icon: Icons.print-prepare;
                 text: @tr("Prepare");
                 kind: ButtonKind.accent;
@@ -208,6 +186,23 @@ export component FileBrowser inherits Rectangle {
                     Actions.prepare-file(Printer.marked-file-path);
                     Actions.clear-file-marks();
                     Navigation.files-open = false;
+                }
+            }
+            BarSpace {
+                row: Arrange.bar-row(2);
+                col: Arrange.bar-col(2);
+            }
+            // One marked file can be prepared or deleted, several only deleted. At the bottom, where Cancel and Clear
+            // are on the print page, and red like Cancel: what is deleted is gone.
+            ActionTile {
+                row: Arrange.bar-row(3);
+                col: Arrange.bar-col(3);
+                icon: Icons.ui-delete;
+                text: Printer.marked-file-count > 1 ? @tr("Delete {}", Printer.marked-file-count) : @tr("Delete");
+                kind: ButtonKind.danger;
+                enabled: Printer.marked-file-count > 0;
+                clicked => {
+                    Confirm.ask-for-items(@tr("Delete files"), "", Printer.marked-file-names, ConfirmAction.delete-files, "", true);
                 }
             }
         }

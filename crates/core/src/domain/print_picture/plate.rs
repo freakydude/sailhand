@@ -52,6 +52,12 @@ impl Plate {
         }
     }
 
+    /// The same bed in a picture that has `columns` more pixels on its left.
+    pub fn moved_right(self, columns: u32) -> Self {
+        let way = (columns * OVERSAMPLING) as f32;
+        Self { corner: [0, 1].map(|axis| self.corner[axis] - way * self.right[axis]), ..self }
+    }
+
     /// Colour and cover (0 to 1) at a place in canvas pixels; the cover is 0 beside the bed.
     fn at(&self, [x, y]: [f32; 2]) -> ([f32; 3], f32) {
         let point = [0, 1].map(|axis| self.corner[axis] + x * self.right[axis] + y * self.down[axis]);
@@ -160,5 +166,18 @@ mod tests {
             let [(resting, _), (sunk, _)] = [resting.at([x, 200.0]), sunk.at([x, 240.0])];
             assert!(resting.iter().zip(sunk).all(|(one, other)| (one - other).abs() < 0.1), "{resting:?} {sunk:?}");
         }
+    }
+
+    #[test]
+    fn a_wider_picture_goes_on_with_the_same_bed() {
+        const SIDE: u32 = 150;
+        let narrow = Plate::new(BED, view(60.0), 0);
+        let wide = narrow.moved_right(SIDE);
+        let moved = (SIDE * OVERSAMPLING) as f32;
+        for (x, y) in [(1.0, 1.0), (301.0, 201.0), (543.0, 553.0)] {
+            let [(before, _), (after, _)] = [narrow.at([x, y]), wide.at([x + moved, y])];
+            assert!(before.iter().zip(after).all(|(one, other)| (one - other).abs() < 0.5), "{before:?} {after:?}");
+        }
+        assert_eq!(wide.at([1.0, 277.0]).1, 1.0);
     }
 }

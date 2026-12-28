@@ -1,6 +1,7 @@
 use super::*;
 use crate::files::Catalog;
 use crate::gcode::parse_script;
+use serde_json::json;
 
 fn run(printer: &mut Printer, script: &str) -> Result<(), CommandError> {
     parse_script(script)?.into_iter().try_for_each(|command| printer.apply(command))
@@ -198,6 +199,38 @@ fn a_print_jumped_to_its_end_is_complete() {
     let status = printer.status();
     assert_eq!(status["print_stats"]["state"], "complete");
     assert_eq!(status["virtual_sdcard"]["file_position"], file.text().len());
+}
+
+#[test]
+fn resetting_the_file_leaves_standby_without_a_job() {
+    let file = Catalog::demo().find("benchy.gcode").unwrap().clone();
+    let mut printer = printer();
+    printer.start_print(&file).unwrap();
+    run(&mut printer, "FAKE_PRINT_PROGRESS PERCENT=100").unwrap();
+
+    run(&mut printer, "SDCARD_RESET_FILE").unwrap();
+
+    let status = printer.status();
+    let stats = &status["print_stats"];
+    assert_eq!((&stats["state"], &stats["filename"]), (&json!("standby"), &json!("")));
+    assert_eq!((&stats["total_duration"], &stats["filament_used"]), (&json!(0.0), &json!(0.0)));
+    assert_eq!(stats["info"]["current_layer"], json!(null));
+    assert_eq!(status["virtual_sdcard"]["file_size"], 0);
+}
+
+#[test]
+fn resetting_the_file_stops_a_running_print_and_keeps_the_heaters() {
+    let file = Catalog::demo().find("benchy.gcode").unwrap().clone();
+    let mut printer = printer();
+    printer.start_print(&file).unwrap();
+    let target = printer.status()["extruder"]["target"].clone();
+
+    run(&mut printer, "SDCARD_RESET_FILE").unwrap();
+
+    let status = printer.status();
+    assert_eq!(status["print_stats"]["state"], "standby");
+    assert_eq!(status["virtual_sdcard"]["is_active"], false);
+    assert_eq!(status["extruder"]["target"], target);
 }
 
 #[test]
