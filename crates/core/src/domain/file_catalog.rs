@@ -115,6 +115,11 @@ impl FileCatalog {
         needed
     }
 
+    /// The files whose details are known, also of one that is not in the list.
+    pub fn with_details(&self) -> Vec<String> {
+        self.metadata.keys().cloned().collect()
+    }
+
     /// Metadata also arrives for the file of the running job, which need not be in the list.
     pub fn store_metadata(&mut self, metadata: FileMetadata) {
         self.metadata.insert(metadata.filename.clone(), metadata);

@@ -13,20 +13,20 @@ use sailhand_core::sources::klipper::PrintState;
 use slint::{ComponentHandle, Model};
 use std::time::Duration;
 
-/// The Layer tile of the print page and the main button of the layer pause dialog (800x480, no fitting).
-/// The spot lies in the tile with Happy Hare (small preview, tiles side by side) and without (large preview, tiles
-/// stacked).
-const LAYER_TILE: (f32, f32) = (430.0, 240.0);
+/// The second and the third tile of the action bar while printing: Pause at layer and Objects, or Objects alone on a
+/// printer without Mainsail's macros for the layer pause (800x480, no fitting).
+const SECOND_ACTION: (f32, f32) = (740.0, 204.0);
 
+const THIRD_ACTION: (f32, f32) = (740.0, 308.0);
+
+/// The main button of the layer pause dialog.
 const LAYER_PAUSE_BUTTON: (f32, f32) = (560.0, 350.0);
 
 /// How far ahead the scene plans a pause first, so that it shows without pausing.
 const PLANNED_LAYERS_AHEAD: i32 = 40;
 
-/// The Objects button of the paused print page, then in its dialog: the fake's BENCHY_1 on the bed map (centre
-/// 200/160 mm on a 300 mm bed, map at 96/128 with 268 px), the Exclude button and the close cross (800x480).
-const OBJECTS_BUTTON: (f32, f32) = (740.0, 204.0);
-
+/// In the Objects dialog: the fake's BENCHY_1 on the bed map (centre 200/160 mm on a 300 mm bed, map at 96/128 with
+/// 268 px), the Exclude button and the close cross (800x480).
 const MAP_BENCHY_1: (f32, f32) = (275.0, 253.0);
 
 const EXCLUDE_BUTTON: (f32, f32) = (560.0, 432.0);
@@ -161,9 +161,10 @@ pub(super) fn printing(session: &mut Session) -> Result<(), String> {
     session.window.global::<Navigation>().set_motion_tab(MotionTab::Axes);
     session.show_page(Page::Filament, "printing-paused-filament")?;
     session.window.global::<Navigation>().set_page(Page::Print);
-    exclude_object(session)?;
     session.service.send(Command::ResumePrint);
     session.wait_until("print resumed", |snapshot| snapshot.status.job.state == PrintState::Printing)?;
+    session.pump(Duration::from_millis(300));
+    exclude_object(session)?;
     super::prompt::happy_hare_pause_notice(session)?;
     ask(session, "Cancel print", "The print stops and cannot be resumed.", ConfirmAction::CancelPrint, "");
     session.capture("confirm-cancel")?;
@@ -175,10 +176,22 @@ pub(super) fn printing(session: &mut Session) -> Result<(), String> {
         return Err("the cancelled job does not show the height it reached".into());
     }
     session.capture("print-cancelled")?;
+    clear_print(session)?;
     print_error(session)
 }
 
-/// A pause planned layers ahead shows at the Layer tile and in its dialog (the fake has Mainsail's macros and their
+/// The Clear tile takes the ended print off the page: Klipper is in standby again and the recent files show.
+fn clear_print(session: &mut Session) -> Result<(), String> {
+    session.window.global::<Actions>().invoke_clear_print();
+    session.wait_until("print cleared", |snapshot| snapshot.status.job.state == PrintState::Standby)?;
+    session.pump(Duration::from_millis(300));
+    if !session.window.global::<Printer>().get_filename().is_empty() {
+        return Err("the print page still shows the cleared job".into());
+    }
+    session.show_page(Page::Print, "print-cleared")
+}
+
+/// A pause planned layers ahead shows at its tile in the action bar and in the dialog (the fake has Mainsail's macros and their
 /// variables). The dialog's main button then plans a pause at the next layer, and the fake pauses there. Another
 /// layout sends the command instead of tapping.
 pub(super) fn pause_at_next_layer(session: &mut Session) -> Result<(), String> {
@@ -191,7 +204,7 @@ pub(super) fn pause_at_next_layer(session: &mut Session) -> Result<(), String> {
     session.pump(Duration::from_secs(1));
     session.capture("print-pause-planned")?;
     if session.has_reference_layout() {
-        let (x, y) = LAYER_TILE;
+        let (x, y) = SECOND_ACTION;
         session.tap(x, y);
         session.capture("layer-pause")?;
         let (x, y) = LAYER_PAUSE_BUTTON;
@@ -270,12 +283,15 @@ pub(super) fn exclude_object(session: &mut Session) -> Result<(), String> {
         return Ok(());
     }
     if session.has_reference_layout() {
-        for (x, y) in [OBJECTS_BUTTON, MAP_BENCHY_1] {
+        let printer = session.window.global::<Printer>();
+        let plans_pause = printer.get_layer_pause_next() || printer.get_layer_pause_at();
+        let objects_button = if plans_pause { THIRD_ACTION } else { SECOND_ACTION };
+        for (x, y) in [objects_button, MAP_BENCHY_1] {
             session.tap(x, y);
         }
         session.capture("print-objects-map")?;
         status_bar_cancels_the_dialog(session)?;
-        for (x, y) in [OBJECTS_BUTTON, MAP_BENCHY_1, EXCLUDE_BUTTON] {
+        for (x, y) in [objects_button, MAP_BENCHY_1, EXCLUDE_BUTTON] {
             session.tap(x, y);
         }
     } else {

@@ -65,6 +65,8 @@ pub enum Command {
     PausePrint,
     ResumePrint,
     CancelPrint,
+    /// Takes an ended print off the printer: Klipper goes back to standby without a file. Refused while one runs.
+    ClearPrint,
     /// Plans a pause when the print reaches `layer` with Mainsail's macros, see
     /// [`crate::domain::pause::layer_pause_offer`].
     PauseAtLayer {
@@ -459,6 +461,7 @@ impl Command {
             Self::PausePrint => klipper::pause_print(),
             Self::ResumePrint => klipper::resume_print(),
             Self::CancelPrint => klipper::cancel_print(),
+            Self::ClearPrint => run_gcode(klipper::SDCARD_RESET_FILE),
             Self::EmergencyStop => klipper::emergency_stop(),
             Self::RestartKlipper => klipper::restart(),
             Self::FirmwareRestart => klipper::firmware_restart(),
@@ -609,7 +612,8 @@ impl Command {
             | Self::RebootHost
             | Self::ShutdownHost
             | Self::Upgrade { .. }
-            | Self::UpgradeAll => PrintEffect::Interrupts,
+            | Self::UpgradeAll
+            | Self::ClearPrint => PrintEffect::Interrupts,
             Self::Home { .. }
             | Self::DisableMotors
             | Self::Level
@@ -741,8 +745,9 @@ impl Command {
     }
 
     /// Restarts, reboots and updates end a running print (`SAVE_CONFIG` restarts Klipper: klippy/configfile.py
-    /// `cmd_SAVE_CONFIG`, `request_exit('restart')`), and `PID_CALIBRATE` switches the heater off and blocks Klipper;
-    /// they are refused while one runs ([`PrinterStatus::print_running`](crate::sources::PrinterStatus::print_running)).
+    /// `cmd_SAVE_CONFIG`, `request_exit('restart')`), `SDCARD_RESET_FILE` stops it and `PID_CALIBRATE` switches the
+    /// heater off and blocks Klipper; they are refused while one runs
+    /// ([`PrinterStatus::print_running`](crate::sources::PrinterStatus::print_running)).
     pub fn interrupts_print(&self) -> bool {
         self.print_effect() == PrintEffect::Interrupts
     }

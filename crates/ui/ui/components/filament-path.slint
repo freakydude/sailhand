@@ -31,7 +31,6 @@ component PathPart inherits VerticalLayout {
     in property <PathPartItem> part;
     in property <BarColors> filament;
     in property <string> lane-label;
-    in property <bool> labelled;
 
     property <PathPartKind> kind: root.part.kind;
     property <bool> tube: root.kind == PathPartKind.lane || root.kind == PathPartKind.hub || root.kind == PathPartKind.bowden || root.kind == PathPartKind.link;
@@ -69,7 +68,7 @@ component PathPart inherits VerticalLayout {
     }
     // A station keeps its whole name, so neighbours stay `Theme.spacing` apart (the spacing of the row). The name of
     // the bowden, a section between stations, gives way when its piece is too short for it.
-    if root.labelled: Text {
+    Text {
         overflow: elide;
         min-width: root.kind == PathPartKind.bowden ? 0px : self.preferred-width;
         visible: root.kind != PathPartKind.bowden || root.width >= self.preferred-width + Theme.spacing;
@@ -82,11 +81,9 @@ component PathPart inherits VerticalLayout {
 
 export component FilamentPath inherits HorizontalLayout {
     in property <FilamentPathItem> path;
-    // Print page: one line without names and without the distance.
-    in property <bool> compact;
 
     property <int> direction: root.path.direction;
-    property <string> distance: root.compact ? "" : root.path.distance;
+    property <string> distance: root.path.distance;
     // A gate without colour: a neutral filament.
     property <bool> neutral: root.path.colors.count < 1;
     property <color> line-color: root.neutral ? Theme.muted : root.path.colors.first;
@@ -99,8 +96,8 @@ export component FilamentPath inherits HorizontalLayout {
         longitudinal: root.path.colors.longitudinal,
     };
 
-    // Names need room between the pieces; the line of the print page has none.
-    spacing: root.compact ? Theme.spacing-small : Theme.spacing;
+    // Names need room between the pieces.
+    spacing: Theme.spacing;
 
     // Direction of movement at the left: the gate pushes or pulls.
     VerticalLayout {
@@ -120,7 +117,6 @@ export component FilamentPath inherits HorizontalLayout {
         part: part;
         filament: root.tube-colors;
         lane-label: root.path.gate-label;
-        labelled: !root.compact;
     }
     if root.distance != "": VerticalLayout {
         alignment: start;

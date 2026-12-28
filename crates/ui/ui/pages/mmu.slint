@@ -4,15 +4,13 @@
 
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { Actions, MmuDialogs, MmuGateItem, MmuGatePage, MmuPageRange, Navigation, Printer, Severity } from "../state.slint";
-import { StateIcons } from "../state-icons.slint";
-import { ButtonKind, Card, IconButton, IconLabel, TextWithValue } from "../components/controls.slint";
-import { FilamentColors, FilamentEdge } from "../components/filament-swatch.slint";
+import { Actions, MmuDialogs, MmuGatePage, MmuPageRange, Navigation, Printer } from "../state.slint";
+import { ButtonKind, Card, IconButton, IconLabel } from "../components/controls.slint";
 import { FilamentPath } from "../components/filament-path.slint";
-import { BypassTile, FlowGuardInstrument, GateTile, MmuTexts, SlotTile } from "../components/mmu-tiles.slint";
+import { BypassTile, FlowGuardInstrument, GateTile, MmuTexts } from "../components/mmu-tiles.slint";
 import { FilamentSensorLabel } from "../components/sensor-grid.slint";
 
-// Recover and unlock while the MMU holds the print or is locked; the print page shows the same in its strip.
+// Recover and unlock while the MMU holds the print or is locked; the print page has the same as tiles.
 component MmuRecoverRow inherits HorizontalLayout {
     spacing: Theme.spacing;
     height: Theme.touch;
@@ -208,67 +206,5 @@ export component MmuGatesTab inherits Rectangle {
                 }
             }
         }
-    }
-}
-
-// The filament in use on the print page with Happy Hare: tool and gate, the spool, and what the MMU does with it: the
-// way while the filament moves, buffer and FlowGuard while it prints and, when the MMU paused the print, the buttons to
-// recover.
-export component MmuStrip inherits Rectangle {
-    background: Theme.surface;
-    border-radius: Theme.radius;
-    property <bool> recovering: Printer.print-state == "paused" && (Printer.mmu-paused || Printer.mmu-locked);
-    // The recover buttons alone have nothing to share free room with.
-    max-height: root.recovering ? lines.preferred-height : 100000px;
-    // The colour of the spool in use is the left edge of the card over its full height.
-    property <length> edge-width: Theme.edge-narrow;
-    FilamentEdge {
-        x: 0px;
-        y: 0px;
-        edge: root.edge-width;
-        height: root.height;
-        colors: FilamentColors.generic(Printer.spool-colors);
-        empty: !Printer.has-spool;
-        gap-color: Theme.surface;
-        ground: Theme.background;
-    }
-    // Room left over goes evenly between the lines, not to one of them.
-    lines := VerticalLayout {
-        padding: Theme.padding;
-        padding-left: root.edge-width + Theme.spacing;
-        spacing: Theme.spacing-medium;
-        alignment: space-between;
-        // While a paused print waits for Recover or Unlock the line is left out: the reason in the status bar names the gate.
-        if !root.recovering: HorizontalLayout {
-            spacing: Theme.spacing;
-            Image {
-                cross-axis-self-alignment: center;
-                width: Theme.icon-small;
-                height: Theme.icon-small;
-                source: Icons.mmu-unit;
-                colorize: Theme.muted;
-            }
-            TextWithValue {
-                text: Printer.mmu-bypass ? @tr("Bypass") : Printer.mmu-gate >= 0 ? (Printer.mmu-tool >= 0 ? "T" + Printer.mmu-tool : "") : @tr("No gate");
-                value: !Printer.mmu-bypass && Printer.mmu-gate >= 0 ? @tr("Gate {}", Printer.mmu-gate) : "";
-                color: Theme.foreground;
-                font-size: Theme.font-normal;
-                font-weight: 700;
-            }
-            Rectangle { horizontal-stretch: 1; }
-            // The spool of the gate in use: its colours, its filament and what is left of it.
-            if Printer.has-spool: TextWithValue {
-                alignment: end;
-                text: Printer.spool-title;
-                value: Printer.spool-weight;
-                color: Printer.spool-low ? StateIcons.severity-color(Severity.attention) : Theme.muted;
-            }
-        }
-        // Where the filament is, while it is on its way: once loaded the line would only repeat itself.
-        if !Printer.mmu-paused && !Printer.mmu-path-settled: FilamentPath { path: Printer.mmu-path; compact: true; }
-        // While the MMU holds the print, the reason and the buttons need the room; the reason already names the cause.
-        if !Printer.mmu-paused && (Printer.mmu-has-buffer || Printer.mmu-flowguard-state != "off"): FlowGuardInstrument { }
-        // The reason of the pause stands in the status bar.
-        if Printer.mmu-paused || Printer.mmu-locked: MmuRecoverRow { }
     }
 }

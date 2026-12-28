@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::color::parse_hex;
+use crate::domain::print_picture::{Covered, PixelSize};
 use crate::sources::gcode_file::{Dialect, GcodeReader, Line, LineKind, ReadOptions};
 use crate::sources::klipper::BedPoint;
 use std::fs::{self, File as DiskFile};
@@ -11,8 +12,17 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-const JOB: PixelSize = PixelSize { width: 272, height: 277 };
-const JOB_WITH_CHANGER: PixelSize = PixelSize { width: 217, height: 217 };
+/// The print page at 800x480 with lanes.
+const JOB: PicturePlace =
+    PicturePlace { size: PixelSize { width: 596, height: 360 }, covered: Covered { top: 34, right: 162 } };
+
+fn doubled(place: PicturePlace) -> PicturePlace {
+    let PicturePlace { size, covered } = place;
+    PicturePlace {
+        size: PixelSize { width: 2 * size.width, height: 2 * size.height },
+        covered: Covered { top: 2 * covered.top, right: 2 * covered.right },
+    }
+}
 
 struct RealFile {
     path: PathBuf,
@@ -38,17 +48,20 @@ impl RealFile {
             height: value("max_z_height:").and_then(|height| height.trim().parse().ok()),
             layer_height: Some(0.2),
             filament_diameter: 1.75,
+            filament_colors: colors.split(';').map(|hex| parse_hex(hex.trim())).collect(),
         };
         let colour = |hex: &str| parse_hex(hex.trim()).map_or(ToolColour::Unknown, ToolColour::Sliced);
         Self { path, facts, tool_colours: colors.split(';').map(colour).collect() }
     }
 
-    fn order(&self, prepared: bool, size: PixelSize) -> PictureOrder {
+    fn order(&self, prepared: bool, place: PicturePlace) -> PictureOrder {
         PictureOrder {
-            size,
+            place,
             prepared: prepared.then(|| self.facts.filename.clone()),
             tool_colours: self.tool_colours.clone(),
             bed: Some(Bed { min: BedPoint { x: 0.0, y: 0.0 }, max: BedPoint { x: 300.0, y: 300.0 } }),
+            ahead: Vec::new(),
+            is_ahead_resting: false,
         }
     }
 
@@ -105,6 +118,8 @@ fn run(work: &mut PictureWork, file: &RealFile) -> Drawn {
         match step {
             Step::Idle => break,
             Step::Worked | Step::Drawn { .. } => {}
+            Step::Recall(_) => _ = work.recalled(None),
+            Step::Keep(_) => {}
             Step::Facts(name) => work.facts(&name, Some(file.facts.clone())),
             Step::Load(wanted) => {
                 let data = read_at(&file.path, wanted.offset, wanted.length as usize);
@@ -131,15 +146,15 @@ fn save(name: &str, image: &PictureImage) {
     println!("{}", path.display());
 }
 
-fn whole(file: &RealFile, size: PixelSize) -> Drawn {
+fn whole(file: &RealFile, place: PicturePlace) -> Drawn {
     let mut work = PictureWork::new();
-    work.order(Some(file.order(true, size)));
+    work.order(Some(file.order(true, place)));
     run(&mut work, file)
 }
 
-fn live(file: &RealFile, moment: PrintMoment, size: PixelSize) -> Drawn {
+fn live(file: &RealFile, moment: PrintMoment, place: PicturePlace) -> Drawn {
     let mut work = PictureWork::new();
-    work.order(Some(file.order(false, size)));
+    work.order(Some(file.order(false, place)));
     work.moment(moment);
     run(&mut work, file)
 }
@@ -147,20 +162,10 @@ fn live(file: &RealFile, moment: PrintMoment, size: PixelSize) -> Drawn {
 #[test]
 #[ignore = "needs real files"]
 fn pictures_of_real_files() {
-    let files = [
-        ("benchy", JOB),
-        ("box", JOB),
-        ("deer", JOB),
-        ("vegeta", JOB),
-        ("multi", JOB_WITH_CHANGER),
-        ("support", JOB_WITH_CHANGER),
-        ("greys", JOB_WITH_CHANGER),
-        ("eleven", JOB_WITH_CHANGER),
-    ];
-    for (name, size) in files {
+    for name in ["benchy", "box", "deer", "vegeta", "multi", "support", "greys", "eleven"] {
         let file = RealFile::open(name);
-        save(&format!("{name}-whole"), &whole(&file, size).picture.image);
-        save(&format!("{name}-live"), &live(&file, file.moment_at(0.6), size).picture.image);
+        save(&format!("{name}-whole"), &whole(&file, JOB).picture.image);
+        save(&format!("{name}-live"), &live(&file, file.moment_at(0.6), JOB).picture.image);
     }
 }
 
@@ -208,7 +213,7 @@ fn an_excluded_object_of_a_real_file() {
     let object = object.split(' ').next().unwrap().to_uppercase();
 
     let mut work = PictureWork::new();
-    work.order(Some(file.order(false, JOB_WITH_CHANGER)));
+    work.order(Some(file.order(false, JOB)));
     work.moment(file.moment_at(0.3));
     run(&mut work, &file);
     let excluded = vec![object];
@@ -221,21 +226,70 @@ fn an_excluded_object_of_a_real_file() {
     save("support-excluded-finished", &run(&mut work, &file).picture.image);
 }
 
+/// Of every file in the folder.
+#[test]
+#[ignore = "needs real files"]
+fn size_and_time_of_kept_drawings() {
+    let folder = std::env::var("GCODE_DIR").expect("GCODE_DIR");
+    let names = fs::read_dir(folder).unwrap().filter_map(|file| {
+        let path = file.unwrap().path();
+        path.extension().is_some_and(|extension| extension == "gcode").then(|| path.file_stem().unwrap().to_owned())
+    });
+    for name in names {
+        let file = RealFile::open(name.to_str().unwrap());
+        for place in [JOB, doubled(JOB)] {
+            let mut work = PictureWork::with_archive();
+            work.order(Some(file.order(true, place)));
+            let (keepsake, packing) = kept_by(&mut work, &file);
+            save(
+                &format!("{}-{}-portrait", name.display(), place.size.width),
+                &keepsake.portrait.as_ref().unwrap().image,
+            );
+            let started = Instant::now();
+            assert!(kept::unpacked(&keepsake.drawing, &file.facts, place).unwrap().whole.is_some());
+            println!(
+                "{name:?} {}: drawing {} kB, portrait {} kB, packed in {:.0} ms, unpacked in {:.0} ms",
+                place.size.width,
+                keepsake.drawing.len() / 1000,
+                keepsake.portrait.unwrap().bytes.len() / 1000,
+                packing.as_secs_f32() * 1000.0,
+                started.elapsed().as_secs_f32() * 1000.0,
+            );
+        }
+    }
+}
+
+fn kept_by(work: &mut PictureWork, file: &RealFile) -> (Keepsake, Duration) {
+    loop {
+        let started = Instant::now();
+        match work.step() {
+            Step::Keep(keepsake) => return (*keepsake, started.elapsed()),
+            Step::Facts(name) => work.facts(&name, Some(file.facts.clone())),
+            Step::Load(wanted) => {
+                let data = read_at(&file.path, wanted.offset, wanted.length as usize);
+                work.block(&wanted, Some(data));
+            }
+            Step::Idle => panic!("nothing was kept"),
+            _ => {}
+        }
+    }
+}
+
 /// Run it alone: the peak is that of the whole process.
 #[test]
 #[ignore = "needs real files"]
 fn time_and_memory_of_real_files() {
     let before = memory("VmRSS");
-    for size in [JOB, PixelSize { width: 2 * JOB.width, height: 2 * JOB.height }] {
+    for place in [JOB, doubled(JOB)] {
         for name in ["benchy", "eleven", "big", "vegeta"] {
             let file = RealFile::open(name);
-            let drawn = whole(&file, size);
+            let drawn = whole(&file, place);
             let [work, step, picture] =
                 [drawn.work, drawn.longest_step, drawn.picture_step].map(|time| time.as_secs_f32() * 1000.0);
             let peak = memory("VmHWM") - before;
             println!(
                 "{name} {}: {work:.0} ms, longest step {step:.2} ms, picture {picture:.2} ms, peak so far +{peak:.1} MB",
-                size.width
+                place.size.width
             );
         }
     }

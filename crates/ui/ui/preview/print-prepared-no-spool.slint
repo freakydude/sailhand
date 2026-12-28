@@ -21,11 +21,10 @@ export component PrintPreparedNoSpoolPreview inherits AppWindow {
             bed-temperature: "60°",
             chamber-temperature: "45°",
         };
-        Printer.prepared-tools = [{
-            tool: 0, gate: -1, used: true, wanted-colors: { first: #e8590c, count: 1 }, wanted-material: "PLA",
-            wanted-weight: "~52 g", needed-weight: "~52 g", wanted-profile: "Generic PLA @Voron 2.4", verdict: "",
-        }];
         Printer.has-spoolman = true;
         Printer.has-spool = false;
+        Printer.print-lanes = [
+            { tool: "", material: "PLA", detail: "→ No spool", compares: true, wanted: { first: #e8590c, count: 1 }, empty: true, tools-row: -1, spool-pick: 0, spool-id: -1 },
+        ];
     }
 }

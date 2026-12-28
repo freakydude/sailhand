@@ -2,6 +2,7 @@
 
 use crate::{LaneWord, Severity, format};
 use chrono::{DateTime, Local};
+use sailhand_core::color::Rgba;
 use sailhand_core::domain::estimates;
 use sailhand_core::domain::faults::Fault;
 use sailhand_core::domain::filament_match::{self, Difference, ToolMatch, Verdict};
@@ -25,19 +26,18 @@ use sailhand_core::sources::spoolman::Spool;
 use sailhand_core::{Provenance, Sourced};
 use std::time::Instant;
 
-const NO_VALUE: &str = "-";
-
+/// The texts of a job; what is not known is empty.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JobTexts {
     pub name: String,
+    /// Time since the start, or from the start to the end, with heating and pauses.
     pub elapsed: String,
     pub remaining: String,
     pub eta: String,
     pub layers: String,
     /// Height of the current layer and of the object, for example `2.40 / 24.0 mm`; empty if neither is known.
     pub heights: String,
-    /// Time from the start to the end, with heating and pauses.
-    pub total: String,
+    /// Before the print what the file plans, while it runs what it still takes, afterwards what it used.
     pub filament: String,
     /// Since when the print is paused and for how long (`since 14:03 · 12 m`); empty if not paused or not seen
     /// beginning.
@@ -58,13 +58,9 @@ pub fn job_texts(
     let remaining = job.state.is_active().then(|| estimates::remaining_print_time(job, expected)).flatten();
     JobTexts {
         name: if job.filename.is_empty() { String::new() } else { format::job_name(&job.filename) },
-        elapsed: if job.filename.is_empty() { NO_VALUE.to_owned() } else { format::duration(job.print_duration) },
-        total: if job.filename.is_empty() { NO_VALUE.to_owned() } else { format::duration(job.total_duration) },
-        remaining: remaining.map_or_else(|| NO_VALUE.to_owned(), |left| show_running_time(left, format::countdown)),
-        eta: remaining.map_or_else(
-            || NO_VALUE.to_owned(),
-            |left| show_running_time(left, |seconds| format::finish_time(now, seconds)),
-        ),
+        elapsed: if job.total_duration > 0.0 { format::duration(job.total_duration) } else { String::new() },
+        remaining: remaining.map_or_default(|left| show_running_time(left, format::countdown)),
+        eta: remaining.map_or_default(|left| show_running_time(left, |seconds| format::finish_time(now, seconds))),
         layers: layers(job, metadata),
         heights: heights(job, metadata),
         filament: filament(job, metadata, spool),
@@ -85,7 +81,7 @@ fn layers(job: &PrintJob, metadata: Option<&FileMetadata>) -> String {
         (Some(current), Some(total)) => format!("{current} / {total}"),
         (Some(current), None) => current.to_string(),
         (None, Some(total)) if job.state == PrintState::Standby => total,
-        _ => NO_VALUE.to_owned(),
+        _ => String::new(),
     }
 }
 
@@ -123,34 +119,34 @@ pub fn planned_layer_pause(plan: Option<PlannedLayerPause>) -> String {
     }
 }
 
-/// Filament as weight where it is known, otherwise as length: before the print what the file plans, afterwards what
-/// a complete job used, else what the job used of the plan.
+/// Filament as weight where it is known, otherwise as length.
 fn filament(job: &PrintJob, metadata: Option<&FileMetadata>, spool: Option<&Spool>) -> String {
-    let planned = metadata.and_then(|metadata| metadata.filament_weight_total).filter(|grams| *grams > 0.0);
-    let used = Some(job.filament_used)
-        .filter(|length| *length > 0.0)
-        .and_then(|length| estimates::used_filament_grams(metadata, length, spool));
-    match (job.state, used, planned) {
-        (PrintState::Standby, _, Some(planned)) => {
-            show(Sourced::estimated(planned, estimates::ORIGIN_SLICER_ESTIMATE), format::filament_weight)
-        }
-        (PrintState::Complete, Some(used), _) | (_, Some(used), None) => show(used, format::filament_weight),
-        (_, Some(used), Some(planned)) => format::filament_weight_progress(used.value, planned),
-        _ => filament_length(job, metadata),
+    if job.state.is_active() {
+        let length_left = || {
+            let planned = metadata?.filament_total?;
+            Some(format::filament_length(estimates::filament_left(planned, job.filament_used)))
+        };
+        let grams_left = estimates::filament_grams_left(job, metadata, spool).map(format::filament_weight);
+        return grams_left.or_else(length_left).unwrap_or_default();
     }
+    if job.state == PrintState::Standby {
+        return planned_filament(metadata);
+    }
+    if job.filament_used <= 0.0 {
+        return String::new();
+    }
+    estimates::used_filament_grams(metadata, job.filament_used, spool)
+        .map_or_else(|| format::filament_length(job.filament_used), |used| show(used, format::filament_weight))
 }
 
-fn filament_length(job: &PrintJob, metadata: Option<&FileMetadata>) -> String {
-    let total = metadata.and_then(|metadata| metadata.filament_total);
-    match (job.state, total) {
-        (PrintState::Standby, Some(total)) => {
-            show(Sourced::estimated(total, estimates::ORIGIN_SLICER_ESTIMATE), format::filament_length)
-        }
-        (PrintState::Complete, _) if job.filament_used > 0.0 => format::filament_length(job.filament_used),
-        (_, Some(total)) if job.filament_used > 0.0 => format::filament_progress(job.filament_used, total),
-        _ if job.filament_used > 0.0 => format::filament_length(job.filament_used),
-        _ => NO_VALUE.to_owned(),
-    }
+fn planned_filament(metadata: Option<&FileMetadata>) -> String {
+    let slicers = |value| Sourced::estimated(value, estimates::ORIGIN_SLICER_ESTIMATE);
+    let weight = metadata.and_then(|metadata| metadata.filament_weight_total).filter(|grams| *grams > 0.0);
+    let length = metadata.and_then(|metadata| metadata.filament_total);
+    weight
+        .map(|grams| show(slicers(grams), format::filament_weight))
+        .or_else(|| length.map(|length| show(slicers(length), format::filament_length)))
+        .unwrap_or_default()
 }
 
 /// Shorter pauses show only since when: `0 m` would read odd, seconds would change the text every second.
@@ -341,6 +337,13 @@ pub fn shared_tools_text(tools: &[usize]) -> String {
     tools.iter().map(|tool| format!("T{tool}")).collect::<Vec<_>>().join(" + ")
 }
 
+/// A material of a file with the slicer's colour of the first tool that has it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileMaterial {
+    pub name: String,
+    pub color: Option<Rgba>,
+}
+
 /// What a row of the file list shows; an empty text is a fact the file does not have.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct FileFacts {
@@ -348,8 +351,8 @@ pub struct FileFacts {
     pub date: String,
     /// How that print ended; `None` for the upload.
     pub last_outcome: Option<JobOutcome>,
-    /// The slicer's materials of the tools the print uses, each once (`PLA, PETG`).
-    pub material: String,
+    /// The slicer's materials of the tools the print uses, each once, in tool order.
+    pub materials: Vec<FileMaterial>,
     pub weight: String,
     pub nozzle: String,
     pub time: String,
@@ -364,7 +367,7 @@ pub fn file_facts(info: &FileInfo) -> FileFacts {
     let mut facts =
         FileFacts { date: format::unix_date(info.date), last_outcome: info.last_outcome, ..FileFacts::default() };
     if let Some(metadata) = info.metadata {
-        facts.material = file_materials(metadata);
+        facts.materials = file_materials(metadata);
         facts.weight = estimates::filament_weight_grams(metadata, info.last_print, info.spool)
             .map_or_else(String::new, |grams| show(grams, format::filament_weight));
         facts.nozzle =
@@ -415,14 +418,15 @@ pub fn prepared_hints(hints: &[PrintHint]) -> PreparedHints {
 }
 
 /// Each material of the used tools once, in tool order.
-fn file_materials(metadata: &FileMetadata) -> String {
-    let mut materials: Vec<String> = Vec::new();
-    for material in filament_match::tool_requests(metadata).into_iter().filter_map(|request| request.material) {
-        if !materials.contains(&material) {
-            materials.push(material);
+fn file_materials(metadata: &FileMetadata) -> Vec<FileMaterial> {
+    let mut materials: Vec<FileMaterial> = Vec::new();
+    for request in filament_match::tool_requests(metadata) {
+        let Some(name) = request.material else { continue };
+        if !materials.iter().any(|known| known.name == name) {
+            materials.push(FileMaterial { name, color: request.color });
         }
     }
-    materials.join(", ")
+    materials
 }
 
 /// A temperature of 0 means that the slicer sets none.
@@ -655,6 +659,7 @@ mod tests {
             filename: "dir/cube.gcode".into(),
             progress: 0.1,
             print_duration: 360.0,
+            total_duration: 540.0,
             filament_used: 1000.0,
             current_layer: Some(3),
             ..PrintJob::default()
@@ -663,11 +668,11 @@ mod tests {
         let texts = job_texts(&job, Some(&metadata("dir/cube.gcode")), None, None, now());
 
         assert_eq!(texts.name, "cube");
-        assert_eq!(texts.elapsed, "6 m 00 s");
+        assert_eq!(texts.elapsed, "9 m 00 s");
         assert_eq!(texts.remaining, "54 m");
         assert_eq!(texts.eta, "12:54");
         assert_eq!(texts.layers, "3 / ~100");
-        assert_eq!(texts.filament, "1.0 / 5.0 m");
+        assert_eq!(texts.filament, "4.0 m");
     }
 
     #[test]
@@ -701,7 +706,7 @@ mod tests {
         let texts = job_texts(&job, None, None, None, now());
 
         assert_eq!(texts.remaining, "30 m");
-        assert_eq!(texts.layers, "-");
+        assert_eq!(texts.layers, "");
         assert_eq!(texts.expectation_origin, Some(estimates::ORIGIN_PACE_ONLY));
     }
 
@@ -711,8 +716,8 @@ mod tests {
 
         let texts = job_texts(&job, Some(&metadata("a.gcode")), None, None, now());
 
-        assert_eq!(texts.remaining, "-");
-        assert_eq!(texts.eta, "-");
+        assert_eq!(texts.remaining, "");
+        assert_eq!(texts.eta, "");
         assert_eq!(texts.expectation_origin, None);
         assert_eq!(texts.layers, "~100");
         assert_eq!(texts.filament, "~5.0 m");
@@ -772,6 +777,23 @@ mod tests {
     }
 
     #[test]
+    fn a_running_job_shows_what_it_still_takes() {
+        let file = FileMetadata { filament_weight_total: Some(15.0), ..metadata("a.gcode") };
+        let printing = PrintJob {
+            state: PrintState::Printing,
+            filename: "a.gcode".into(),
+            filament_used: 1000.0,
+            ..PrintJob::default()
+        };
+        let beyond_the_plan = PrintJob { filament_used: 5200.0, ..printing.clone() };
+
+        assert_eq!(job_texts(&printing, Some(&file), None, None, now()).filament, "12 g");
+        assert_eq!(job_texts(&printing, Some(&metadata("a.gcode")), None, None, now()).filament, "4.0 m");
+        assert_eq!(job_texts(&beyond_the_plan, Some(&file), None, None, now()).filament, "0.0 g");
+        assert_eq!(job_texts(&printing, None, None, None, now()).filament, "");
+    }
+
+    #[test]
     fn filament_shows_as_weight_where_the_file_tells_it() {
         let file = FileMetadata { filament_weight_total: Some(15.0), ..metadata("a.gcode") };
         let cancelled = PrintJob {
@@ -784,11 +806,11 @@ mod tests {
         let complete = PrintJob { state: PrintState::Complete, filament_used: 5000.0, ..cancelled.clone() };
         let standby = PrintJob { filename: "a.gcode".into(), ..PrintJob::default() };
 
-        assert_eq!(job_texts(&cancelled, Some(&file), None, None, now()).filament, "3.0 / 15 g");
+        assert_eq!(job_texts(&cancelled, Some(&file), None, None, now()).filament, "3.0 g");
         assert_eq!(job_texts(&complete, Some(&file), None, None, now()).filament, "15 g");
         assert_eq!(job_texts(&standby, Some(&file), None, None, now()).filament, "~15 g");
         assert_eq!(job_texts(&complete, None, None, None, now()).filament, "5.0 m");
-        assert_eq!(job_texts(&cancelled, Some(&file), None, None, now()).total, "15 m 00 s");
+        assert_eq!(job_texts(&cancelled, Some(&file), None, None, now()).elapsed, "15 m 00 s");
     }
 
     #[test]
@@ -827,7 +849,7 @@ mod tests {
     fn metadata_of_other_file_is_ignored() {
         let job = PrintJob { filename: "a.gcode".into(), ..PrintJob::default() };
 
-        assert_eq!(job_texts(&job, Some(&metadata("b.gcode")), None, None, now()).filament, "-");
+        assert_eq!(job_texts(&job, Some(&metadata("b.gcode")), None, None, now()).filament, "");
     }
 
     #[test]
@@ -932,7 +954,7 @@ mod tests {
             facts,
             FileFacts {
                 date: format::unix_date(1_700_000_000.0),
-                material: "PLA".into(),
+                materials: vec![FileMaterial { name: "PLA".into(), color: None }],
                 weight: "~30 g".into(),
                 nozzle: "0.4".into(),
                 time: "~1 h 00 m".into(),
@@ -950,7 +972,12 @@ mod tests {
 
         let facts = facts_of(Some(&file_metadata()), Some(&last_print));
 
-        assert_eq!((facts.material.as_str(), facts.weight.as_str(), facts.time.as_str()), ("PLA", "27 g", "55 m 00 s"));
+        assert_eq!(material_names(&facts), ["PLA"]);
+        assert_eq!((facts.weight.as_str(), facts.time.as_str()), ("27 g", "55 m 00 s"));
+    }
+
+    fn material_names(facts: &FileFacts) -> Vec<&str> {
+        facts.materials.iter().map(|material| material.name.as_str()).collect()
     }
 
     #[test]
@@ -962,7 +989,7 @@ mod tests {
         };
 
         // Tool 2 (TPU) has no weight: the print does not use it.
-        assert_eq!(facts_of(Some(&metadata), None).material, "PLA, PETG");
+        assert_eq!(material_names(&facts_of(Some(&metadata), None)), ["PLA", "PETG"]);
     }
 
     fn tool_match(tool: usize, gate: Option<usize>, verdict: Verdict) -> ToolMatch {
@@ -1027,7 +1054,8 @@ mod tests {
         let facts = facts_of(Some(&metadata), None);
 
         assert_eq!(facts.nozzle, "0.6");
-        assert_eq!((facts.material.as_str(), facts.weight.as_str(), facts.time.as_str()), ("", "", ""));
+        assert!(facts.materials.is_empty());
+        assert_eq!((facts.weight.as_str(), facts.time.as_str()), ("", ""));
         assert_eq!(
             (facts.extruder_temperature.as_str(), facts.bed_temperature.as_str(), facts.chamber_temperature.as_str()),
             ("", "", "")

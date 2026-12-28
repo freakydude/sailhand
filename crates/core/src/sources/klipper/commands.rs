@@ -26,6 +26,9 @@ pub const APPLY_Z_OFFSET_TO_ENDSTOP: &str = "Z_OFFSET_APPLY_ENDSTOP";
 /// An Eddy probe's `Z_OFFSET_APPLY_PROBE` changes `tap_z_offset` with it (`probe_eddy_current.py` l.316-323).
 pub const APPLY_Z_OFFSET_TO_TAP: &str = "Z_OFFSET_APPLY_PROBE METHOD=tap";
 pub const SAVE_CONFIG: &str = "SAVE_CONFIG";
+/// Forgets the file of the print: `print_stats` goes back to standby; stops a running print
+/// (`klippy/extras/virtual_sdcard.py`, `cmd_SDCARD_RESET_FILE`).
+pub const SDCARD_RESET_FILE: &str = "SDCARD_RESET_FILE";
 pub const BED_MESH_CALIBRATE: &str = "BED_MESH_CALIBRATE";
 /// Measures the twist of an axis (`[axis_twist_compensation]`); the start clears that axis's compensation at once.
 pub const AXIS_TWIST_CALIBRATE: &str = "AXIS_TWIST_COMPENSATION_CALIBRATE";

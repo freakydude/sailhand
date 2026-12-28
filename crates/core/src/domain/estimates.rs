@@ -74,6 +74,18 @@ pub fn used_filament_grams(
     prefer_measured(from_spool, scaled)
 }
 
+/// What a job still takes of the filament its file plans, `used` and `planned` in the same unit.
+pub fn filament_left(planned: f64, used: f64) -> f64 {
+    (planned - used).max(0.0)
+}
+
+/// [`filament_left`] in grams; `None` where the file tells no weight.
+pub fn filament_grams_left(job: &PrintJob, metadata: Option<&FileMetadata>, spool: Option<&Spool>) -> Option<f64> {
+    let planned = metadata?.filament_weight_total.filter(|grams| *grams > 0.0)?;
+    let used = used_filament_grams(metadata, job.filament_used.max(0.0), spool)?;
+    Some(filament_left(planned, used.value))
+}
+
 /// Number of layers of a job: what Klipper reports (`SET_PRINT_STATS_INFO`), else the object height of the file
 /// divided by its layer height.
 pub fn total_layers(job: &PrintJob, metadata: Option<&FileMetadata>) -> Option<Sourced<u32>> {
@@ -250,6 +262,19 @@ mod tests {
     fn used_filament_has_no_weight_without_spool_or_slicer_weight() {
         assert_eq!(used_filament_grams(None, 9_000.0, None), None);
         assert!(used_filament_grams(Some(&metadata()), 9_000.0, None).is_some());
+    }
+
+    #[test]
+    fn a_job_still_takes_the_planned_weight_less_the_used_one() {
+        let used = |millimetres| PrintJob { filament_used: millimetres, ..running(0.4, 900.0) };
+        let without_weight = FileMetadata { filament_weight_total: None, ..metadata() };
+
+        assert_eq!(filament_grams_left(&used(4_000.0), Some(&metadata()), None), Some(18.0));
+        assert_eq!(filament_grams_left(&used(0.0), Some(&metadata()), None), Some(30.0));
+        // A purge or a flow factor above 1 can take more than the slicer planned.
+        assert_eq!(filament_grams_left(&used(10_400.0), Some(&metadata()), None), Some(0.0));
+        assert_eq!(filament_grams_left(&used(4_000.0), Some(&without_weight), None), None);
+        assert_eq!(filament_grams_left(&used(4_000.0), None, None), None);
     }
 
     #[test]

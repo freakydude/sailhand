@@ -4,7 +4,7 @@
 mod duration;
 mod quantity;
 
-use chrono::{DateTime, Local, TimeZone};
+use chrono::{DateTime, Datelike, Local, TimeZone};
 use duration::{MINUTE, SECOND, duration_in};
 use quantity::{Fit, LENGTH, WEIGHT, fixed, quantity, quantity_pair};
 use sailhand_core::domain::temperature_limits::BarReading;
@@ -33,11 +33,6 @@ pub fn filament_length(millimetres: f64) -> String {
     quantity(millimetres.max(0.0), LENGTH, FILAMENT_LENGTH)
 }
 
-/// Used of planned filament in one unit, e.g. `1.9 / 5.2 m`.
-pub fn filament_progress(used_millimetres: f64, total_millimetres: f64) -> String {
-    quantity_pair(used_millimetres.max(0.0), total_millimetres.max(0.0), LENGTH, FILAMENT_LENGTH)
-}
-
 /// Filament weight: a decimal only below 10 g.
 const FILAMENT_WEIGHT: Fit = Fit { width: 4, significant: 2, resolution: 0.1 };
 
@@ -46,9 +41,9 @@ pub fn filament_weight(grams: f64) -> String {
     quantity(grams.max(0.0), WEIGHT, FILAMENT_WEIGHT)
 }
 
-/// Filament weight a print used of what its file plans, e.g. `12 / 54 g`.
-pub fn filament_weight_progress(used_grams: f64, planned_grams: f64) -> String {
-    quantity_pair(used_grams.max(0.0), planned_grams.max(0.0), WEIGHT, FILAMENT_WEIGHT)
+/// Filament weight a print needs of what is left on its spool, e.g. `12 / 54 g`.
+pub fn filament_weight_of(needed_grams: f64, left_grams: f64) -> String {
+    quantity_pair(needed_grams.max(0.0), left_grams.max(0.0), WEIGHT, FILAMENT_WEIGHT)
 }
 
 /// Where the filament is on its path: to a tenth of a millimetre while it fits, metres once printing adds up
@@ -187,6 +182,15 @@ pub fn unix_date(unix_seconds: f64) -> String {
     local_time(unix_seconds).map_or_else(String::new, |time| time.format("%d.%m.%Y %H:%M").to_string())
 }
 
+/// The date on a recent file: day and time, of another year the day with its year. Never the time alone: the page can
+/// stand for days.
+pub fn unix_short_date(now: DateTime<Local>, unix_seconds: f64) -> String {
+    local_time(unix_seconds).map_or_else(String::new, |time| {
+        let pattern = if time.year() == now.year() { "%d.%m. %H:%M" } else { "%d.%m.%Y" };
+        time.format(pattern).to_string()
+    })
+}
+
 fn local_time(unix_seconds: f64) -> Option<DateTime<Local>> {
     Local.timestamp_opt(unix_seconds as i64, 0).single()
 }
@@ -299,6 +303,19 @@ mod tests {
     }
 
     #[test]
+    fn a_recent_file_shows_its_day_always_and_the_time_only_within_the_year() {
+        let now = Local.with_ymd_and_hms(2026, 12, 28, 13, 0, 0).unwrap();
+        let at = |year, month, day, hour, minute| {
+            let time = Local.with_ymd_and_hms(year, month, day, hour, minute, 0).unwrap();
+            unix_short_date(now, time.timestamp() as f64)
+        };
+
+        assert_eq!(at(2026, 12, 28, 11, 52), "28.12. 11:52");
+        assert_eq!(at(2026, 1, 3, 8, 5), "03.01. 08:05");
+        assert_eq!(at(2025, 11, 24, 12, 41), "24.11.2025");
+    }
+
+    #[test]
     fn service_names_start_with_a_capital() {
         assert_eq!(service_name("klipper"), "Klipper");
         assert_eq!(service_name("crowsnest"), "Crowsnest");
@@ -309,7 +326,7 @@ mod tests {
     #[test]
     fn lengths_weights_and_names() {
         assert_eq!(filament_length(1234.0), "1.2 m");
-        assert_eq!(filament_progress(1_920.0, 5_200.0), "1.9 / 5.2 m");
+        assert_eq!(filament_weight_of(54.0, 613.0), "54 / 613 g");
         assert_eq!(filament_weight(4.56), "4.6 g");
         assert_eq!(filament_weight(23.4), "23 g");
         assert_eq!(path_distance(48_213.7), "48.21 m");

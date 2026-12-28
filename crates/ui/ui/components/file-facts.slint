@@ -1,0 +1,48 @@
+// The facts a file shows alike in the file list and on the recent files of the print page.
+
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { FileEvent, Severity } from "../structs.slint";
+import { StateIcons } from "../state-icons.slint";
+import { IconLabel } from "controls.slint";
+
+// A fact of a file keeps its whole width; only the material gives way.
+export component FileChip inherits IconLabel {
+    color: Theme.muted;
+    font-size: Theme.font-small;
+    icon-size: Theme.icon-compact;
+    min-width: self.preferred-width;
+}
+
+// The date of a file (`text`) with the icon of what it tells: the upload, or how the newest print ended.
+export component FileEventChip inherits FileChip {
+    in property <FileEvent> event;
+    icon: root.event == FileEvent.completed ? Icons.state-complete
+        : root.event == FileEvent.cancelled ? Icons.state-cancelled
+        : root.event == FileEvent.failed ? Icons.state-error
+        : Icons.file-upload;
+    icon-color: StateIcons.severity-color(root.event == FileEvent.completed ? Severity.fine
+        : root.event == FileEvent.failed ? Severity.error
+        : Severity.calm);
+}
+
+// The line of facts over the upper edge of a picture: icons and values, only to look at.
+export component PictureLine inherits Rectangle {
+    in property <length> gap: Theme.spacing-large;
+    background: Theme.surface.with-alpha(Theme.picture-line-opacity);
+    HorizontalLayout {
+        padding-left: Theme.spacing;
+        padding-right: Theme.spacing;
+        spacing: root.gap;
+        alignment: start;
+        @children
+    }
+}
+
+// A value in that line; the icon says what it is.
+export component PictureFact inherits IconLabel {
+    icon-color: Theme.muted;
+    icon-size: Theme.icon-compact;
+    font-size: Theme.font-label;
+    font-weight: 600;
+}

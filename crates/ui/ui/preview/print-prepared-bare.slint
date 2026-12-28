@@ -1,0 +1,14 @@
+// Preview: prepared file without any facts from a slicer, on a printer without spools. Open in the Slint preview or render with scripts/ui-preview.sh.
+
+import { AppWindow } from "../app.slint";
+import { Navigation, Page, Printer } from "../state.slint";
+import { Sample } from "sample.slint";
+
+export component PrintPreparedBarePreview inherits AppWindow {
+    init => {
+        Sample.ready-printer();
+        Navigation.page = Page.print;
+        Printer.prepared-path = "handwritten.gcode";
+        Printer.prepared = { path: "handwritten.gcode", name: "handwritten" };
+    }
+}

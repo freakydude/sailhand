@@ -1,6 +1,6 @@
 //! The print page's own picture of the print: what the core is asked for and which picture the page shows.
 
-use sailhand_core::domain::print_picture::{PictureOrder, PixelSize};
+use sailhand_core::domain::print_picture::{Covered, PictureOrder, PicturePlace, PixelSize};
 use sailhand_core::sources::klipper::PrintState;
 
 /// While printing, the next status shows a new picture: shown on its own, each would draw the window a second time.
@@ -8,11 +8,21 @@ pub fn shows_at_once(state: PrintState) -> bool {
     state != PrintState::Printing
 }
 
+/// Where the print page shows the picture, in logical pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PageSpot {
+    pub width: f32,
+    pub height: f32,
+    /// Strips of it that the page covers.
+    pub covered_top: f32,
+    pub covered_right: f32,
+}
+
 pub struct PrintPictureView<I> {
     /// The setting.
     is_wanted: bool,
-    /// The picture place in logical pixels; `None` until the print page was there.
-    place: Option<(f32, f32)>,
+    /// `None` until the print page was there.
+    spot: Option<PageSpot>,
     /// What the core has been told last; it starts without an order.
     ordered: Option<PictureOrder>,
     /// The newest picture with the name of its file.
@@ -21,7 +31,7 @@ pub struct PrintPictureView<I> {
 
 impl<I> Default for PrintPictureView<I> {
     fn default() -> Self {
-        Self { is_wanted: false, place: None, ordered: None, newest: None }
+        Self { is_wanted: false, spot: None, ordered: None, newest: None }
     }
 }
 
@@ -33,16 +43,20 @@ impl<I> PrintPictureView<I> {
         }
     }
 
-    pub fn set_place(&mut self, width: f32, height: f32) {
-        self.place = Some((width, height));
+    pub fn set_spot(&mut self, spot: PageSpot) {
+        self.spot = Some(spot);
     }
 
-    /// The size to order in pixels of the display; `None` without the setting or before the place is known.
-    pub fn size(&self, scale: f32) -> Option<PixelSize> {
-        let (width, height) = self.place.filter(|_| self.is_wanted)?;
+    /// The place to order a picture for, in pixels of the display; `None` without the setting or before the spot is
+    /// known.
+    pub fn place(&self, scale: f32) -> Option<PicturePlace> {
+        let spot = self.spot.filter(|_| self.is_wanted)?;
         let pixels = |length: f32| (length * scale).round() as u32;
-        let size = PixelSize { width: pixels(width), height: pixels(height) };
-        (size.width > 0 && size.height > 0).then_some(size)
+        let place = PicturePlace {
+            size: PixelSize { width: pixels(spot.width), height: pixels(spot.height) },
+            covered: Covered { top: pixels(spot.covered_top), right: pixels(spot.covered_right) },
+        };
+        (!place.is_empty()).then_some(place)
     }
 
     /// What to tell the core; `None` if it knows that already.
@@ -54,7 +68,7 @@ impl<I> PrintPictureView<I> {
         Some(order)
     }
 
-    /// Of the order the core keeps only the size for another printer, and the pictures are those of the last one.
+    /// Of the order the core keeps only the place for another printer, and the pictures are those of the last one.
     pub fn forget_printer(&mut self) {
         self.ordered = None;
         self.newest = None;
@@ -75,16 +89,24 @@ impl<I> PrintPictureView<I> {
 mod tests {
     use super::*;
 
+    const SPOT: PageSpot = PageSpot { width: 596.0, height: 360.0, covered_top: 34.0, covered_right: 162.0 };
+
     fn wanted() -> PrintPictureView<&'static str> {
         let mut view = PrintPictureView::default();
         view.set_wanted(true);
-        view.set_place(272.0, 277.0);
+        view.set_spot(SPOT);
         view
     }
 
     fn order(prepared: &str) -> Option<PictureOrder> {
-        let size = PixelSize { width: 272, height: 277 };
-        Some(PictureOrder { size, prepared: Some(prepared.into()), tool_colours: Vec::new(), bed: None })
+        Some(PictureOrder {
+            place: wanted().place(1.0)?,
+            prepared: Some(prepared.into()),
+            tool_colours: Vec::new(),
+            bed: None,
+            ahead: Vec::new(),
+            is_ahead_resting: false,
+        })
     }
 
     #[test]
@@ -151,8 +173,11 @@ mod tests {
         view.set_wanted(false);
 
         assert_eq!(view.picture_of("cube.gcode"), None);
-        assert_eq!(view.size(1.0), None);
+        assert_eq!(view.place(1.0), None);
         assert_eq!(view.news_for_core(None), Some(None));
+        // The page goes on telling where it would show one.
+        view.set_spot(SPOT);
+        assert_eq!(view.place(1.0), None);
         // One on its way does not come back.
         view.store(Some(("cube.gcode".into(), "late")));
         assert_eq!(view.picture_of("cube.gcode"), None);
@@ -167,12 +192,18 @@ mod tests {
     }
 
     #[test]
-    fn the_size_is_that_of_the_place_in_pixels_of_the_display() {
+    fn the_place_is_that_of_the_page_in_pixels_of_the_display() {
         let mut view = wanted();
-        assert_eq!(view.size(1.0), Some(PixelSize { width: 272, height: 277 }));
-        assert_eq!(view.size(1.25), Some(PixelSize { width: 340, height: 346 }));
+        let place = |width, height, top, right| PicturePlace {
+            size: PixelSize { width, height },
+            covered: Covered { top, right },
+        };
+        assert_eq!(view.place(1.0), Some(place(596, 360, 34, 162)));
+        assert_eq!(view.place(1.25), Some(place(745, 450, 43, 203)));
 
-        view.set_place(0.0, 277.0);
-        assert_eq!(view.size(1.0), None);
+        view.set_spot(PageSpot { width: 0.0, ..SPOT });
+        assert_eq!(view.place(1.0), None);
+        view.set_spot(PageSpot { covered_right: 596.0, ..SPOT });
+        assert_eq!(view.place(1.0), None);
     }
 }

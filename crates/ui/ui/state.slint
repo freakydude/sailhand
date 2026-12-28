@@ -2,10 +2,10 @@
 
 import { Icons } from "icons.slint";
 import { Theme } from "theme.slint";
-import { Severity, LaneWord, Page, Place, AxesAreaItem, AxisEntryItem, HeaterItem, HeadItem, SensorItem, FanItem, LedItem, LedEffectItem, TuningItem, FilamentSensorItem, PathSensorRow, BarColors, MmuGateItem, MmuGatePage, MmuPageRange, ToolMatchItem, ChartLabel, SetupHelperItem, SetupStepItem, SetupValueItem, SetupActionItem, SetupInputItem, FilamentPathItem, PathPartItem, PathPartKind, SpoolItem, MmuSensorItem, AfcHubReturnItem, AfcToolItem, PrintObjectItem, BedMapItem, BedMeshMap, MeshCellItem, MeshFrameItem, ScrewItem, FileItem, ConsoleItem, MessageItem, MacroItem, MacroRun, MacroRunState, MacroParamItem, PowerItem, UpdateItem, UpdateChangeItem, UpdateNoteItem, PresetItem, ChoiceItem, PrinterItem, WifiItem, AdapterStatus, AdapterItem, HostInterfaceItem } from "structs.slint";
+import { Severity, LaneWord, Page, Place, AxesAreaItem, AxisEntryItem, HeaterItem, HeadItem, SensorItem, FanItem, LedItem, LedEffectItem, TuningItem, FilamentSensorItem, PathSensorRow, BarColors, PrintLane, MmuGateItem, MmuGatePage, MmuPageRange, ToolMatchItem, ChartLabel, SetupHelperItem, SetupStepItem, SetupValueItem, SetupActionItem, SetupInputItem, FilamentPathItem, PathPartItem, PathPartKind, SpoolItem, MmuSensorItem, AfcHubReturnItem, AfcToolItem, PrintObjectItem, BedMapItem, BedMeshMap, MeshCellItem, MeshFrameItem, ScrewItem, FileItem, FileMaterialItem, ConsoleItem, MessageItem, MacroItem, MacroRun, MacroRunState, MacroParamItem, PowerItem, UpdateItem, UpdateChangeItem, UpdateNoteItem, PresetItem, ChoiceItem, PrinterItem, WifiItem, AdapterStatus, AdapterItem, HostInterfaceItem } from "structs.slint";
 import { Actions } from "actions.slint";
 
-export { Severity, LaneWord, Page, Place, AxesAreaItem, AxisEntryItem, HeaterItem, HeadItem, SensorItem, FanItem, LedItem, LedEffectItem, TuningItem, FilamentSensorItem, PathSensorRow, BarColors, MmuGateItem, MmuGatePage, MmuPageRange, ToolMatchItem, ChartLabel, SetupHelperItem, SetupStepItem, SetupValueItem, SetupActionItem, SetupInputItem, FilamentPathItem, PathPartItem, PathPartKind, SpoolItem, MmuSensorItem, AfcHubReturnItem, AfcToolItem, PrintObjectItem, BedMapItem, BedMeshMap, MeshCellItem, MeshFrameItem, ScrewItem, FileItem, ConsoleItem, MessageItem, MacroItem, MacroRun, MacroRunState, MacroParamItem, PowerItem, UpdateItem, UpdateChangeItem, UpdateNoteItem, PresetItem, ChoiceItem, PrinterItem, WifiItem, AdapterStatus, AdapterItem, HostInterfaceItem } from "structs.slint";
+export { Severity, LaneWord, Page, Place, AxesAreaItem, AxisEntryItem, HeaterItem, HeadItem, SensorItem, FanItem, LedItem, LedEffectItem, TuningItem, FilamentSensorItem, PathSensorRow, BarColors, PrintLane, MmuGateItem, MmuGatePage, MmuPageRange, ToolMatchItem, ChartLabel, SetupHelperItem, SetupStepItem, SetupValueItem, SetupActionItem, SetupInputItem, FilamentPathItem, PathPartItem, PathPartKind, SpoolItem, MmuSensorItem, AfcHubReturnItem, AfcToolItem, PrintObjectItem, BedMapItem, BedMeshMap, MeshCellItem, MeshFrameItem, ScrewItem, FileItem, FileMaterialItem, ConsoleItem, MessageItem, MacroItem, MacroRun, MacroRunState, MacroParamItem, PowerItem, UpdateItem, UpdateChangeItem, UpdateNoteItem, PresetItem, ChoiceItem, PrinterItem, WifiItem, AdapterStatus, AdapterItem, HostInterfaceItem } from "structs.slint";
 export { Actions } from "actions.slint";
 
 
@@ -50,18 +50,20 @@ export global Printer {
     in property <float> progress;
     // False for a lost job Sailhand did not see printing: no progress to show.
     in property <bool> progress-known: true;
-    // Printing time, without heating before the first extrusion and without pauses.
+    // The figures of the job; what is not known is empty.
+    // Time since the start, or from the start to the end, with heating and pauses.
     in property <string> elapsed;
-    // Time from the start to the end, with heating and pauses.
-    in property <string> total-duration;
     in property <string> remaining;
     in property <string> eta;
     in property <string> layers;
     // Height of the current layer, or the one an ended job reached, and of the object, e.g. "2.40 / 24.00 mm"; empty
     // if neither is known.
     in property <string> print-heights;
-    // Weight where known ("12 / 54 g"), else length.
+    // Before the print what the file plans, while it runs what it still takes, afterwards what it used: weight where
+    // known, else length.
     in property <string> filament;
+    // The filaments of the prepared file, else of the job.
+    in property <[PrintLane]> print-lanes;
     // When a finished job ended, from the job history; empty if unknown (no history).
     in property <string> ended;
     // Since when the print is paused ("since 14:03 · 12 m"); empty if the beginning was not seen.
@@ -90,6 +92,8 @@ export global Printer {
     in property <string> layer-pause-planned;
     in property <image> job-thumbnail;
     in property <bool> has-job-thumbnail;
+    // Drawn from the G-code, not the slicer's.
+    in property <bool> job-thumbnail-is-own;
     // Drawn from the G-code of the file on the page (live print picture); it goes before the slicer's.
     in property <image> print-picture;
     in property <bool> has-print-picture;
@@ -272,9 +276,6 @@ export global Printer {
     in property <string> mmu-filament;
     // Klipper's action text, for example "Idle" or "Loading".
     in property <string> mmu-action;
-    // Selected gate and tool, -1 for none or unknown.
-    in property <int> mmu-gate: -1;
-    in property <int> mmu-tool: -1;
     // The bypass is selected instead of a gate: filament fed by hand past the gates.
     in property <bool> mmu-bypass;
     // The filament Happy Hare keeps for the selected bypass (material, colour, name, temperature), shown like a gate;
@@ -404,10 +405,6 @@ export global Printer {
     // What is left of the spool, for example "613 g".
     in property <string> spool-weight;
     in property <BarColors> spool-colors;
-    // Where the filament of the selected gate is, for the drawing of its way.
-    in property <FilamentPathItem> mmu-path;
-    // The filament of the selected gate is loaded to the nozzle: the way says nothing new.
-    in property <bool> mmu-path-settled;
     // The load path card of the Gates tab: the lane whose tile was tapped last, else the loaded one.
     in property <FilamentPathItem> lane-path;
     // The buffer on the way of that lane: "" none, tension | neutral | compressed | unknown. With Happy Hare the
@@ -428,12 +425,12 @@ export global Printer {
     // print, a deleted file or a restart drops it.
     in property <string> prepared-path;
     in property <FileItem> prepared;
-    // The tools the prepared file uses and how they compare: with their gates (MMU), or tool 0 with the spool in use;
-    // `gate` is -1 without MMU.
-    in property <[ToolMatchItem]> prepared-tools;
     // What the prepared file asks of the machine itself (nozzle diameter, temperature limits) that it does not fit, one
     // line each; the flags mark the tiles of the facts.
     in property <[string]> prepared-hints;
+    // How the filaments fit the prepared file in a line; empty if nothing can be compared. `ToolMatchItem.verdict`.
+    in property <string> prepared-summary;
+    in property <string> prepared-verdict;
     in property <bool> prepared-nozzle-differs;
     in property <bool> prepared-temperature-differs;
     // Files marked in the file list; the path and name only when it is a single one, which can be prepared.

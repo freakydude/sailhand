@@ -1,26 +1,58 @@
-// Preview image of a G-code file, with a quiet greyscale logo as placeholder while there is none.
+// The picture of a G-code file, with a quiet greyscale logo as placeholder while there is none. Where a page lays
+// something over it, the part stands in what stays free.
 
 import { Theme } from "../theme.slint";
 
 export component Thumbnail inherits Rectangle {
     in property <image> source;
     in property <bool> available;
-    background: Theme.surface-raised;
+    // Drawn from the G-code: the picture is larger than its place, with all of the part in the middle, and fills it.
+    // The slicer's stays complete.
+    in property <bool> is-own;
+    // Strips at the top and the right that are laid over.
+    in property <length> covered-top;
+    in property <length> covered-right;
+    // Under a picture of the slicer and the placeholder.
+    in property <color> ground: Theme.surface-raised;
+
+    property <length> free-width: root.width - root.covered-right;
+    property <length> free-height: root.height - root.covered-top;
+    property <length> middle-x: root.free-width / 2;
+    property <length> middle-y: root.covered-top + root.free-height / 2;
+    // Beside something laid over it a complete picture keeps a little distance.
+    property <length> inset: root.covered-top > 0px || root.covered-right > 0px ? Theme.spacing-small : 0px;
+    // An own picture is a square around the part and more of the bed on both sides (`Whole::portrait` in the core). The
+    // print page draws the part no higher than this share of the square.
+    property <float> part-share: 0.75;
+    property <length> own-height: root.inset > 0px
+        ? max(min(root.free-width, root.free-height / root.part-share), 2 * root.middle-y)
+        : max(root.height, root.width * root.source.height / max(1, root.source.width));
+
+    background: root.available && root.is-own ? Theme.picture-ground : root.ground;
     border-radius: Theme.radius;
     clip: true;
 
-    if root.available: Image {
-        width: parent.width;
-        height: parent.height;
+    if root.available && root.is-own: Image {
+        height: root.own-height;
+        width: self.height * root.source.width / max(1, root.source.height);
+        x: root.middle-x - self.width / 2;
+        y: root.middle-y - self.height / 2;
+        source: root.source;
+    }
+    if root.available && !root.is-own: Image {
+        x: root.inset;
+        y: root.covered-top + root.inset;
+        width: root.free-width - 2 * root.inset;
+        height: root.free-height - 2 * root.inset;
         source: root.source;
         image-fit: contain;
     }
-    // About half of the tile, centred; the greys sit close to the tile so real previews stand out.
+    // About half of the free room, centred; the greys sit close to the ground so real previews stand out.
     if !root.available: Image {
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
+        x: root.middle-x - self.width / 2;
+        y: root.middle-y - self.height / 2;
         source: @image-url("../../../../assets/logo/sailhand-placeholder.svg");
-        width: min(parent.width, parent.height) / 2;
+        width: min(root.free-width, root.free-height) / 2;
         height: self.width;
         image-fit: contain;
     }

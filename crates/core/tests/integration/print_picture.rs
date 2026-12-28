@@ -3,10 +3,18 @@
 use crate::common::{fast_config, serve_fake};
 use fake_moonraker::access::AccessConfig;
 use fake_moonraker::server::{Fake, ServerConfig};
-use sailhand_core::domain::print_picture::{PictureOrder, PixelSize, PrintPicture};
-use sailhand_core::sources::klipper::{KlippyState, PrintState};
-use sailhand_core::{Command, ConnectionState, CredentialStore, Endpoint, PrinterService, ServiceChannels, Snapshot};
+use sailhand_core::domain::print_picture::{
+    AheadFile, Covered, PictureOrder, PicturePlace, PixelSize, PrintPicture, ToolColour,
+};
+use sailhand_core::service::{PictureArchive, ServiceFiles};
+use sailhand_core::settings::SavedPrinter;
+use sailhand_core::sources::klipper::{Bed, BedPoint, KlippyState, PrintState};
+use sailhand_core::{
+    Command, ConnectionState, CredentialStore, Endpoint, Event, PrinterService, Query, ServiceChannels, Snapshot,
+};
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+use tempfile::TempDir;
 use tokio::time::{sleep, timeout};
 
 /// Two blocks long. It names no outlines, so a first round over the file measures it and a second one draws.
@@ -106,10 +114,12 @@ async fn endpoint_of(fake: &Fake) -> Endpoint {
 
 fn order(prepared: Option<&str>) -> Option<PictureOrder> {
     Some(PictureOrder {
-        size: PixelSize { width: 217, height: 217 },
+        place: PicturePlace { size: PixelSize { width: 217, height: 217 }, covered: Covered::default() },
         prepared: prepared.map(str::to_owned),
         tool_colours: Vec::new(),
         bed: None,
+        ahead: Vec::new(),
+        is_ahead_resting: false,
     })
 }
 
@@ -344,4 +354,220 @@ async fn a_file_moonraker_has_not_read_yet_is_waited_for() {
     stage.picture_of(UNREAD_FILE).await;
     stage.no_picture_comes().await;
     assert_eq!(stage.offsets(), [0, 0]);
+}
+
+/// A service that keeps its pictures in `folder`, as after a start of the program.
+async fn keeping(fake: &Fake, endpoint: &Endpoint, folder: &Path, limit: u64) -> Stage {
+    let files =
+        ServiceFiles { pictures: Some(PictureArchive::new(folder.to_owned(), limit, &[])), ..ServiceFiles::default() };
+    let runtime = tokio::runtime::Handle::current();
+    let (service, channels) =
+        PrinterService::start_with_files(&runtime, endpoint.clone(), CredentialStore::in_memory(), files);
+    let mut stage = Stage { fake: fake.clone(), service, channels };
+    stage.snapshot(is_ready).await;
+    stage
+}
+
+const ROOM: u64 = 50_000_000;
+
+/// All files below the folder.
+fn kept_files(folder: &Path) -> Vec<PathBuf> {
+    let children = |folder: &Path| {
+        let entries = std::fs::read_dir(folder).into_iter().flatten();
+        entries.map(|entry| entry.unwrap().path()).collect::<Vec<_>>()
+    };
+    children(folder).iter().flat_map(|printer| children(printer)).collect()
+}
+
+impl Stage {
+    async fn event<T>(&mut self, pick: impl Fn(Event) -> Option<T>) -> T {
+        let found = async {
+            loop {
+                if let Some(found) = pick(self.channels.events.recv().await.expect("service stopped")) {
+                    return found;
+                }
+            }
+        };
+        timeout(WAIT_LIMIT, found).await.expect("no such event in time")
+    }
+
+    /// Whether the next picture of the file for the lists is an own one.
+    async fn is_next_thumbnail_own(&mut self, wanted: &str) -> bool {
+        self.event(|event| match event {
+            Event::Thumbnail { filename, is_own, .. } if filename == wanted => Some(is_own),
+            _ => None,
+        })
+        .await
+    }
+
+    async fn is_listed_with_own(&mut self, filename: &str) -> bool {
+        self.service.query(Query::FileDetails { filename: filename.into() });
+        self.is_next_thumbnail_own(filename).await
+    }
+
+    /// Draws the file and waits until it is kept.
+    async fn draw(&mut self, filename: &str) -> PrintPicture {
+        self.service.set_print_picture(prepared(filename));
+        let picture = self.picture_of(filename).await;
+        assert!(self.is_next_thumbnail_own(filename).await);
+        picture
+    }
+
+    async fn files_kept(&self, folder: &Path, count: usize) {
+        let reached = async {
+            while kept_files(folder).len() != count {
+                sleep(Duration::from_millis(5)).await;
+            }
+        };
+        let is_reached = timeout(WAIT_LIMIT, reached).await.is_ok();
+        assert!(is_reached, "{:?}", kept_files(folder));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn after_a_restart_a_file_is_shown_with_another_spool_and_without_a_request() {
+    let folder = TempDir::new().unwrap();
+    let fake = Fake::new(fast_config());
+    let endpoint = endpoint_of(&fake).await;
+    let mut stage = keeping(&fake, &endpoint, folder.path(), ROOM).await;
+    let before = stage.draw(OTHER_FILE).await;
+    let requests = fake.downloads().len();
+    drop(stage);
+
+    let mut stage = keeping(&fake, &endpoint, folder.path(), ROOM).await;
+    let yellow = vec![ToolColour::Loaded([0xFF, 0xEB, 0x31, 0xFF])];
+    stage.service.set_print_picture(Some(PictureOrder { tool_colours: yellow, ..prepared(OTHER_FILE).unwrap() }));
+    let picture = stage.picture_of(OTHER_FILE).await;
+
+    assert_eq!(fake.downloads().len(), requests);
+    assert_eq!(drawn_pixels(&picture), drawn_pixels(&before));
+    assert_ne!(picture, before);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_lists_show_the_own_picture_where_there_is_one_and_the_setting_allows_it() {
+    let folder = TempDir::new().unwrap();
+    let fake = Fake::new(fast_config());
+    let mut stage = keeping(&fake, &endpoint_of(&fake).await, folder.path(), ROOM).await;
+    assert!(!stage.is_listed_with_own(SHORT_FILE).await);
+
+    stage.draw(SHORT_FILE).await;
+    assert!(stage.is_listed_with_own(SHORT_FILE).await);
+
+    stage.service.show_own_pictures(false);
+    assert!(!stage.is_listed_with_own(SHORT_FILE).await);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn files_in_sight_get_their_own_picture_without_being_prepared() {
+    let folder = TempDir::new().unwrap();
+    let fake = Fake::new(fast_config());
+    let mut stage = keeping(&fake, &endpoint_of(&fake).await, folder.path(), ROOM).await;
+    stage.service.query(Query::Files);
+    let files = stage.event(|event| if let Event::Files(files) = event { Some(files) } else { None }).await;
+    let ahead_of = |name: &str| {
+        let file = files.iter().find(|file| file.path == name).unwrap();
+        AheadFile { filename: file.path.clone(), modified: file.modified }
+    };
+    let bed = Bed { min: BedPoint { x: 0.0, y: 0.0 }, max: BedPoint { x: 235.0, y: 235.0 } };
+    let in_sight = PictureOrder {
+        bed: Some(bed),
+        ahead: vec![ahead_of(SHORT_FILE), ahead_of(OTHER_FILE)],
+        ..order(None).unwrap()
+    };
+
+    stage.service.set_print_picture(Some(PictureOrder { is_ahead_resting: true, ..in_sight.clone() }));
+    stage.no_picture_comes().await;
+    assert_eq!(fake.downloads(), []);
+
+    stage.service.set_print_picture(Some(in_sight));
+    assert!(stage.is_next_thumbnail_own(SHORT_FILE).await);
+    assert!(stage.is_next_thumbnail_own(OTHER_FILE).await);
+    stage.files_kept(folder.path(), 4).await;
+    assert!(stage.channels.pictures.borrow().is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deleted_or_changed_file_takes_its_pictures_with_it() {
+    let folder = TempDir::new().unwrap();
+    let fake = Fake::new(fast_config());
+    let mut stage = keeping(&fake, &endpoint_of(&fake).await, folder.path(), ROOM).await;
+    stage.draw(SHORT_FILE).await;
+    stage.draw(OTHER_FILE).await;
+    stage.files_kept(folder.path(), 4).await;
+
+    // Nobody looks at the files that change.
+    stage.service.set_print_picture(order(None));
+    stage.service.send(Command::DeleteFile { path: SHORT_FILE.into() });
+    stage.files_kept(folder.path(), 2).await;
+    fake.rewrite_file(OTHER_FILE, LONG_FILE);
+    stage.files_kept(folder.path(), 0).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_same_file_on_another_printer_stays() {
+    let folder = TempDir::new().unwrap();
+    let [first, second] = [Fake::new(fast_config()), Fake::new(fast_config())];
+    let mut stage = keeping(&first, &endpoint_of(&first).await, folder.path(), ROOM).await;
+    stage.draw(SHORT_FILE).await;
+    let other = endpoint_of(&second).await;
+    stage.service.connect_to(other.clone());
+    stage.snapshot(|snapshot| snapshot.endpoint == other.display() && is_ready(snapshot)).await;
+    stage.draw(SHORT_FILE).await;
+    stage.files_kept(folder.path(), 4).await;
+
+    stage.service.send(Command::DeleteFile { path: SHORT_FILE.into() });
+    stage.files_kept(folder.path(), 2).await;
+    sleep(A_WHILE).await;
+    assert_eq!(kept_files(folder.path()).len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_damaged_file_is_drawn_again() {
+    let folder = TempDir::new().unwrap();
+    let fake = Fake::new(fast_config());
+    let endpoint = endpoint_of(&fake).await;
+    let mut stage = keeping(&fake, &endpoint, folder.path(), ROOM).await;
+    let before = stage.draw(SHORT_FILE).await;
+    let requests = fake.downloads().len();
+    drop(stage);
+    for path in kept_files(folder.path()) {
+        std::fs::write(path, "damaged").unwrap();
+    }
+
+    let mut stage = keeping(&fake, &endpoint, folder.path(), ROOM).await;
+    assert!(!stage.is_listed_with_own(SHORT_FILE).await);
+    assert_eq!(stage.draw(SHORT_FILE).await, before);
+    assert!(fake.downloads().len() > requests);
+    assert!(stage.is_listed_with_own(SHORT_FILE).await);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_room_nothing_is_kept_and_what_was_goes() {
+    let folder = TempDir::new().unwrap();
+    let fake = Fake::new(fast_config());
+    let endpoint = endpoint_of(&fake).await;
+    let mut stage = keeping(&fake, &endpoint, folder.path(), ROOM).await;
+    stage.draw(SHORT_FILE).await;
+    drop(stage);
+
+    let mut stage = keeping(&fake, &endpoint, folder.path(), 0).await;
+    stage.files_kept(folder.path(), 0).await;
+    stage.service.set_print_picture(prepared(SHORT_FILE));
+    stage.picture_of(SHORT_FILE).await;
+    sleep(A_WHILE).await;
+    assert_eq!(kept_files(folder.path()), Vec::<PathBuf>::new());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_printer_no_longer_saved_takes_its_pictures_with_it() {
+    let folder = TempDir::new().unwrap();
+    let fake = Fake::new(fast_config());
+    let endpoint = endpoint_of(&fake).await;
+    let mut stage = keeping(&fake, &endpoint, folder.path(), ROOM).await;
+    stage.service.know_printers(&[SavedPrinter { address: endpoint.display(), ..SavedPrinter::default() }]);
+    stage.draw(SHORT_FILE).await;
+
+    stage.service.know_printers(&[]);
+    stage.files_kept(folder.path(), 0).await;
 }

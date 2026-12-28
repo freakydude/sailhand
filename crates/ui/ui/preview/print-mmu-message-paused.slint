@@ -13,8 +13,7 @@ export component PrintMmuMessagePausedPreview inherits AppWindow {
         Printer.has-job-thumbnail = true;
         Printer.print-state = "paused";
         Printer.job-state = "paused";
-        Printer.mmu-gate = 1;
-        Printer.mmu-tool = 1;
+        Sample.job-lanes(1);
         Printer.mmu-paused = true;
         Printer.mmu-locked = true;
         Printer.display-message = "Load the new filament, purge until the colour is clean, then press Resume";

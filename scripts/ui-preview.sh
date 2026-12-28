@@ -68,7 +68,7 @@ failed=0
 running=0
 for preview in "$preview_dir"/*.slint; do
     name=$(basename "$preview" .slint)
-    [[ $name == sample ]] && continue
+    [[ $name == sample || $name == content-area ]] && continue
     selected "$name" || continue
     count=$((count + 1))
     [[ $running -ge $max_jobs ]] && reap

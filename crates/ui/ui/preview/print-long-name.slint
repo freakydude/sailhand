@@ -12,8 +12,7 @@ export component PrintLongNamePreview inherits AppWindow {
         Navigation.page = Page.print;
         Printer.filename = "Voron_Stealthburner_Toolhead_Assembly_Part_Number_0042_PETG_0.2mm_Final_v3.gcode";
         Printer.job-name = "Voron_Stealthburner_Toolhead_Assembly_Part_Number_0042_PETG_0.2mm_Final_v3";
-        Printer.mmu-gate = 2;
-        Printer.mmu-tool = 2;
+        Sample.job-lanes(2);
         Printer.mmu-filament = "loaded";
         Printer.mmu-buffer-state = "neutral";
         Printer.mmu-buffer-bias = 0.08;

@@ -34,6 +34,7 @@ mod mmu_view;
 pub mod network_controller;
 mod objects_view;
 pub mod presenter;
+mod print_lanes;
 mod print_picture_view;
 pub mod printers_controller;
 mod prompt_view;

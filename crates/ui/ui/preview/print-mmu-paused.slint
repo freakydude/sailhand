@@ -11,8 +11,7 @@ export component PrintMmuPausedPreview inherits AppWindow {
         Navigation.page = Page.print;
         Printer.print-state = "paused";
         Printer.job-state = "paused";
-        Printer.mmu-gate = 1;
-        Printer.mmu-tool = 1;
+        Sample.job-lanes(1);
         Printer.mmu-paused = true;
         Printer.mmu-locked = true;
         Printer.interruption-headline = "Filament runout detected at the entry sensor of gate 1";

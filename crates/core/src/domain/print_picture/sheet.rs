@@ -4,7 +4,7 @@ use super::course::Course;
 use super::frame::Frame;
 use super::plate::Plate;
 use super::source::{HeldLayer, Source};
-use super::{Canvas, Ink, PixelSize, Shade, View};
+use super::{Canvas, Ink, PicturePlace, Shade, View};
 use crate::sources::gcode_file::{Line, LineKind};
 use crate::sources::klipper::Bed;
 use std::ops::Range;
@@ -36,16 +36,37 @@ pub(super) struct Sheet {
 }
 
 impl Sheet {
-    pub fn new(frame: &Frame, size: PixelSize) -> Self {
-        let view = View::fit(frame.area, frame.height, frame.framing, size);
+    pub fn new(frame: &Frame, place: PicturePlace) -> Self {
+        let view = View::fit(frame.area, frame.height, frame.framing, place);
         Self {
-            canvas: Canvas::new(size),
+            canvas: Canvas::new(place.size),
             view,
             height: 0.0,
             last_drawn: None,
             #[cfg(test)]
             drawn: Vec::new(),
         }
+    }
+
+    /// A finished drawing with the view it was drawn from. No more lines may come.
+    pub fn finished(canvas: Canvas, view: View, height: f32) -> Self {
+        Self {
+            canvas,
+            view,
+            height,
+            last_drawn: None,
+            #[cfg(test)]
+            drawn: Vec::new(),
+        }
+    }
+
+    pub fn view(&self) -> View {
+        self.view
+    }
+
+    /// In mm.
+    pub fn height(&self) -> f32 {
+        self.height
     }
 
     /// Whether nobody would see the layer because the last one drawn is almost as high.

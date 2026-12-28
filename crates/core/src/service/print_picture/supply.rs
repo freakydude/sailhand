@@ -1,16 +1,19 @@
-//! Gets the worker what it needs from Moonraker, one request at a time, and hands its pictures on.
+//! Gets the worker what it needs from Moonraker, one request at a time, and hands its pictures on. While the worker
+//! draws a block, the next one is loaded in advance.
 
 use super::blocks::{self, Block, LoadError, WholeFile};
 use super::showcase::Showcase;
 use super::worker::Message;
-use crate::domain::print_picture::{BlockWanted, FileFacts, PrintPicture};
+use crate::color::parse_hex;
+use crate::domain::print_picture::{BlockWanted, FileFacts, PictureImage, PrintPicture};
+use crate::service::Event;
 use crate::service::downloads::Downloads;
 use crate::service::retry::RetryDelay;
 use crate::sources::gcode_file::Dialect;
-use crate::sources::moonraker_server::files::{self, FileMetadata};
+use crate::sources::moonraker_server::files::{self, FileMetadata, ThumbnailImage};
 use std::pin::Pin;
 use std::time::Duration;
-use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use tokio::time::Instant;
 
 /// The longest pause after a failed request.
@@ -30,6 +33,8 @@ pub(super) enum News {
     BlockWanted(BlockWanted),
     BlockUnwanted,
     Picture(Option<PrintPicture>),
+    /// Of this file, for the lists.
+    Portrait(String, PictureImage),
     /// `None`: the connection is gone.
     Access(Option<FileAccess>),
     /// Moonraker's list of G-code files changed, or what it knows about them.
@@ -46,27 +51,40 @@ enum Answer {
 pub(super) struct Supply {
     worker: std::sync::mpsc::Sender<Message>,
     showcase: Showcase,
+    events: UnboundedSender<Event>,
     access: Option<FileAccess>,
     /// The file the picture is about, with what the worker knows of it.
     filename: Option<String>,
     facts: Option<FileFacts>,
     are_facts_due: bool,
+    /// The block to load next.
     wanted: Option<BlockWanted>,
+    /// The worker has nothing to do without the block wanted; otherwise it is loaded in advance.
+    is_awaited: bool,
+    /// Loaded in advance, until the worker asks for it.
+    in_advance: Option<(BlockWanted, Vec<u8>)>,
     rest: Option<WholeFile>,
     facts_pause: Pause,
     block_pause: Pause,
 }
 
 impl Supply {
-    pub(super) fn new(worker: std::sync::mpsc::Sender<Message>, showcase: Showcase) -> Self {
+    pub(super) fn new(
+        worker: std::sync::mpsc::Sender<Message>,
+        showcase: Showcase,
+        events: UnboundedSender<Event>,
+    ) -> Self {
         Self {
             worker,
             showcase,
+            events,
             access: None,
             filename: None,
             facts: None,
             are_facts_due: false,
             wanted: None,
+            is_awaited: false,
+            in_advance: None,
             rest: None,
             facts_pause: Pause::default(),
             block_pause: Pause::default(),
@@ -108,13 +126,18 @@ impl Supply {
                 self.showcase.show(picture);
                 return false;
             }
+            News::Portrait(filename, PictureImage { width, height, pixels }) => {
+                let image = ThumbnailImage::Rgba { width, height, pixels };
+                let _ = self.events.send(Event::Thumbnail { filename, image, is_own: true });
+                return false;
+            }
             News::FactsWanted(filename) => {
                 self.filename = Some(filename);
                 self.facts = None;
                 self.are_facts_due = true;
                 self.forget_block();
             }
-            News::BlockWanted(wanted) => self.wanted = Some(wanted),
+            News::BlockWanted(wanted) => return self.want(wanted),
             News::BlockUnwanted => self.forget_block(),
             News::Access(access) => {
                 self.access = access;
@@ -130,6 +153,30 @@ impl Supply {
             }
         }
         true
+    }
+
+    /// True if a request on its way is about something else.
+    fn want(&mut self, wanted: BlockWanted) -> bool {
+        if let Some((block, data)) = self.in_advance.take()
+            && block == wanted
+        {
+            self.hand_over(block, data);
+            return false;
+        }
+        self.is_awaited = true;
+        let is_new = self.wanted.as_ref() != Some(&wanted);
+        self.wanted = Some(wanted);
+        is_new
+    }
+
+    /// The worker has something to do again, time to load the block after it.
+    fn hand_over(&mut self, block: BlockWanted, data: Vec<u8>) {
+        self.is_awaited = false;
+        self.wanted = match &self.facts {
+            Some(facts) if !data.is_empty() => facts.block_at(block.offset + data.len() as u64),
+            _ => None,
+        };
+        self.tell(Message::Block(block, data));
     }
 
     fn next_job(&mut self) -> Option<Job> {
@@ -171,7 +218,11 @@ impl Supply {
                 self.block_pause = Pause::default();
                 self.wanted = None;
                 self.rest = block.rest;
-                self.tell(Message::Block(wanted, block.data));
+                if self.is_awaited {
+                    self.hand_over(wanted, block.data);
+                } else {
+                    self.in_advance = Some((wanted, block.data));
+                }
             }
             Answer::Block(wanted, Err(error)) => {
                 // Without metadata any more it is really gone.
@@ -191,6 +242,8 @@ impl Supply {
 
     fn forget_block(&mut self) {
         self.wanted = None;
+        self.is_awaited = false;
+        self.in_advance = None;
         self.rest = None;
     }
 
@@ -228,10 +281,10 @@ async fn wait_until(time: Option<Instant>) {
 
 async fn fetch_facts(access: &FileAccess, filename: &str) -> Result<Option<FileFacts>, String> {
     let metadata = files::fetch_metadata(&access.downloads.connection, filename).await?;
-    Ok(metadata.map(|metadata| facts_of(metadata, access.filament_diameter)))
+    Ok(metadata.map(|metadata| facts_of(&metadata, access.filament_diameter)))
 }
 
-fn facts_of(metadata: FileMetadata, filament_diameter: f32) -> FileFacts {
+pub(in crate::service) fn facts_of(metadata: &FileMetadata, filament_diameter: f32) -> FileFacts {
     FileFacts {
         size: metadata.size,
         modified: metadata.modified,
@@ -239,6 +292,125 @@ fn facts_of(metadata: FileMetadata, filament_diameter: f32) -> FileFacts {
         height: metadata.object_height.map(|height| height as f32),
         layer_height: metadata.layer_height.map(|height| height as f32),
         filament_diameter,
-        filename: metadata.filename,
+        filament_colors: metadata.filament_colors.iter().map(|color| parse_hex(color)).collect(),
+        filename: metadata.filename.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc::Receiver;
+    use tokio::sync::watch;
+
+    const BLOCK: u64 = 1 << 20;
+
+    fn facts(blocks: u64) -> FileFacts {
+        FileFacts {
+            filename: "a.gcode".into(),
+            size: blocks * BLOCK,
+            modified: 1.0,
+            dialect: Dialect::Generic,
+            height: None,
+            layer_height: None,
+            filament_diameter: 1.75,
+            filament_colors: Vec::new(),
+        }
+    }
+
+    fn block(number: u64) -> BlockWanted {
+        facts(number + 1).block_at(number * BLOCK).unwrap()
+    }
+
+    fn supply(blocks: u64) -> (Supply, Receiver<Message>) {
+        let (worker, messages) = std::sync::mpsc::channel();
+        let (events, _) = tokio::sync::mpsc::unbounded_channel();
+        let mut supply = Supply::new(worker, Showcase::new(watch::Sender::new(None)), events);
+        supply.filename = Some("a.gcode".into());
+        supply.facts = Some(facts(blocks));
+        (supply, messages)
+    }
+
+    /// The request for the block wanted is answered.
+    fn arrive(supply: &mut Supply) {
+        let wanted = supply.wanted.clone().expect("a block to load");
+        let data = vec![0; wanted.length as usize];
+        supply.take(Answer::Block(wanted, Ok(Block { data, rest: None })));
+    }
+
+    fn handed_over(messages: &Receiver<Message>) -> Vec<BlockWanted> {
+        messages
+            .try_iter()
+            .filter_map(|message| if let Message::Block(block, _) = message { Some(block) } else { None })
+            .collect()
+    }
+
+    #[test]
+    fn one_block_is_loaded_in_advance_and_handed_over_when_asked_for() {
+        let (mut supply, messages) = supply(3);
+        assert!(supply.take_note(News::BlockWanted(block(0))));
+        arrive(&mut supply);
+        assert_eq!(handed_over(&messages), [block(0)]);
+
+        arrive(&mut supply);
+        assert_eq!(supply.wanted, None, "no more than one in advance");
+        assert_eq!(handed_over(&messages), []);
+
+        assert!(!supply.take_note(News::BlockWanted(block(1))));
+        assert_eq!(handed_over(&messages), [block(1)]);
+        assert_eq!(supply.wanted, Some(block(2)));
+    }
+
+    #[test]
+    fn a_block_on_its_way_in_advance_is_not_asked_for_twice() {
+        let (mut supply, messages) = supply(2);
+        supply.take_note(News::BlockWanted(block(0)));
+        arrive(&mut supply);
+        messages.try_iter().for_each(drop);
+
+        assert!(!supply.take_note(News::BlockWanted(block(1))), "the request goes on");
+        arrive(&mut supply);
+
+        assert_eq!(handed_over(&messages), [block(1)]);
+        assert_eq!(supply.wanted, None, "the file ends here");
+    }
+
+    #[test]
+    fn a_new_round_drops_what_was_loaded_in_advance() {
+        let (mut supply, messages) = supply(3);
+        supply.take_note(News::BlockWanted(block(0)));
+        arrive(&mut supply);
+        arrive(&mut supply);
+        messages.try_iter().for_each(drop);
+
+        assert!(supply.take_note(News::BlockWanted(block(0))));
+
+        assert!(supply.in_advance.is_none());
+        arrive(&mut supply);
+        assert_eq!(handed_over(&messages), [block(0)]);
+    }
+
+    #[test]
+    fn a_changed_file_drops_what_was_loaded_in_advance() {
+        let (mut supply, _messages) = supply(3);
+        supply.take_note(News::BlockWanted(block(0)));
+        arrive(&mut supply);
+        arrive(&mut supply);
+
+        supply.take(Answer::Facts(Ok(Some(FileFacts { modified: 2.0, ..facts(3) }))));
+
+        assert!(supply.in_advance.is_none());
+        assert_eq!(supply.wanted, None);
+    }
+
+    #[test]
+    fn an_answer_shorter_than_the_file_has_no_block_after_it() {
+        let (mut supply, messages) = supply(3);
+        supply.take_note(News::BlockWanted(block(0)));
+
+        supply.take(Answer::Block(block(0), Ok(Block { data: Vec::new(), rest: None })));
+
+        assert_eq!(handed_over(&messages), [block(0)]);
+        assert_eq!(supply.wanted, None);
     }
 }

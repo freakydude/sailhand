@@ -7,7 +7,7 @@ use super::plate::Backdrop;
 use super::progress::{self, Front};
 use super::sheet::{Sheet, Stroke};
 use super::source::{HeldLayer, Reading, Source};
-use super::{Failure, FileFacts, Outcome, PictureImage, PixelSize, PrintMoment};
+use super::{Failure, FileFacts, Outcome, PictureImage, PicturePlace, PrintMoment};
 use crate::sources::klipper::Bed;
 
 struct CurrentLayer {
@@ -52,7 +52,7 @@ impl CurrentLayer {
 /// makes it start over from the start of the file.
 pub(super) struct LivePass {
     facts: FileFacts,
-    pub size: PixelSize,
+    pub place: PicturePlace,
     bed: Option<Bed>,
     /// Under the last picture.
     backdrop: Option<Backdrop>,
@@ -74,20 +74,20 @@ pub(super) struct LivePass {
 
 impl LivePass {
     /// `extent` of the whole file, if it was read before.
-    pub fn new(facts: FileFacts, size: PixelSize, extent: Option<&Extent>) -> Self {
-        Self::with_frame(facts, size, extent.and_then(Frame::live))
+    pub fn new(facts: FileFacts, place: PicturePlace, extent: Option<&Extent>) -> Self {
+        Self::with_frame(facts, place, extent.and_then(Frame::live))
     }
 
-    /// The same for another size.
-    pub fn resized(&self, size: PixelSize) -> Self {
-        Self::with_frame(self.facts.clone(), size, self.frame)
+    /// The same for another place.
+    pub fn moved(&self, place: PicturePlace) -> Self {
+        Self::with_frame(self.facts.clone(), place, self.frame)
     }
 
-    fn with_frame(facts: FileFacts, size: PixelSize, frame: Option<Frame>) -> Self {
+    fn with_frame(facts: FileFacts, place: PicturePlace, frame: Option<Frame>) -> Self {
         Self {
             source: Source::new(facts.clone()),
             facts,
-            size,
+            place,
             bed: None,
             backdrop: None,
             frame,
@@ -214,7 +214,7 @@ impl LivePass {
     fn start_over(&mut self, frame: Option<Frame>) {
         // Its memory first, before the new one takes the same.
         self.sheet = None;
-        *self = Self { bed: self.bed, ..Self::with_frame(self.facts.clone(), self.size, frame) };
+        *self = Self { bed: self.bed, ..Self::with_frame(self.facts.clone(), self.place, frame) };
     }
 
     fn advance(&mut self) {
@@ -242,7 +242,7 @@ impl LivePass {
     /// One portion of what is missing on the canvas; false if nothing is.
     fn draw(&mut self, course: &mut Course) -> bool {
         let (Some(current), Some(frame)) = (&mut self.current, &self.frame) else { return false };
-        let sheet = self.sheet.get_or_insert_with(|| Sheet::new(frame, self.size));
+        let sheet = self.sheet.get_or_insert_with(|| Sheet::new(frame, self.place));
         let count = current.count();
         if !current.has_begun {
             if current.is_finished && sheet.hides(&current.layer) {
@@ -283,7 +283,7 @@ impl LivePass {
         self.shown_nozzle = whole_pixels;
         let plate = self.bed.map(|bed| sheet.plate(bed));
         if self.backdrop.as_ref().map(|backdrop| backdrop.plate) != plate {
-            self.backdrop = plate.map(|plate| Backdrop::new(plate, self.size));
+            self.backdrop = plate.map(|plate| Backdrop::new(plate, self.place.size));
         }
         let accents = Accents {
             current_layer: Some(current.layer.mark()),

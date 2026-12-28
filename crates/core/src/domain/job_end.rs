@@ -35,10 +35,48 @@ pub struct ShownJob {
     pub progress_known: bool,
 }
 
+/// A job Klipper lost that was cleared from the print page. Klipper holds nothing of it, so the display remembers it;
+/// the next reply of the history would bring it back otherwise.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClearedJob {
+    filename: String,
+    end_time: f64,
+}
+
+impl ClearedJob {
+    fn of(job: &FinishedJob) -> Self {
+        Self { filename: job.filename.clone(), end_time: job.end_time }
+    }
+}
+
+/// How the shown job leaves the print page.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Clearing {
+    /// Klipper holds the ended job and has to forget its file ([`Command::ClearPrint`](crate::commands::Command)).
+    Reset,
+    /// Klipper lost the job: nothing to send, the display remembers it instead.
+    Forget(ClearedJob),
+}
+
+/// What clearing `shown` takes; `None` if it is no ended job. `newest` as given to [`shown_job`].
+pub fn clearing(shown: &ShownJob, newest: Option<&FinishedJob>) -> Option<Clearing> {
+    if shown.loss.is_some() {
+        return newest.map(|newest| Clearing::Forget(ClearedJob::of(newest)));
+    }
+    let ended = matches!(shown.job.state, PrintState::Complete | PrintState::Cancelled | PrintState::Error);
+    ended.then_some(Clearing::Reset)
+}
+
 /// The job Klipper shows; if it shows none and the newest job of the history was lost by Klipper, that one, with
 /// the progress, layers and height Sailhand saw last of it (`previous`). It stays until the next job, as an ended job
-/// does in Klipper. Moonraker restarts (`interrupted`, `server_exit`) are left out: Klipper may print on through them.
-pub fn shown_job(job: &PrintJob, previous: Option<&PrintJob>, newest: Option<&FinishedJob>) -> ShownJob {
+/// does in Klipper, or until it is `cleared`. Moonraker restarts (`interrupted`, `server_exit`) are left out: Klipper
+/// may print on through them.
+pub fn shown_job(
+    job: &PrintJob,
+    previous: Option<&PrintJob>,
+    newest: Option<&FinishedJob>,
+    cleared: Option<&ClearedJob>,
+) -> ShownJob {
     let live = || ShownJob { job: job.clone(), loss: None, progress_known: true };
     if job.state != PrintState::Standby || !job.filename.is_empty() {
         return live();
@@ -46,6 +84,9 @@ pub fn shown_job(job: &PrintJob, previous: Option<&PrintJob>, newest: Option<&Fi
     let Some((newest, loss)) = newest.and_then(|newest| Some((newest, JobLoss::of(&newest.status)?))) else {
         return live();
     };
+    if cleared.is_some_and(|cleared| *cleared == ClearedJob::of(newest)) {
+        return live();
+    }
     let seen = previous.filter(|previous| previous.filename == newest.filename);
     let lost = PrintJob {
         state: PrintState::Error,
@@ -167,7 +208,7 @@ mod tests {
             ..job(PrintState::Printing, "a.gcode")
         };
 
-        let shown = shown_job(&PrintJob::default(), Some(&seen), Some(&finished("a.gcode", "klippy_shutdown")));
+        let shown = shown_job(&PrintJob::default(), Some(&seen), Some(&finished("a.gcode", "klippy_shutdown")), None);
 
         assert_eq!(shown.loss, Some(JobLoss::Shutdown));
         assert!(shown.progress_known);
@@ -181,7 +222,8 @@ mod tests {
     fn a_lost_job_not_seen_printing_has_no_progress() {
         let other = job(PrintState::Printing, "b.gcode");
 
-        let shown = shown_job(&PrintJob::default(), Some(&other), Some(&finished("a.gcode", "klippy_disconnect")));
+        let shown =
+            shown_job(&PrintJob::default(), Some(&other), Some(&finished("a.gcode", "klippy_disconnect")), None);
 
         assert_eq!(shown.loss, Some(JobLoss::Disconnect));
         assert!(!shown.progress_known);
@@ -193,9 +235,38 @@ mod tests {
         let lost = finished("a.gcode", "klippy_shutdown");
         let cancelled = job(PrintState::Cancelled, "b.gcode");
 
-        assert_eq!(shown_job(&cancelled, None, Some(&lost)).job, cancelled);
-        assert_eq!(shown_job(&PrintJob::default(), None, Some(&finished("a.gcode", "error"))).loss, None);
-        assert_eq!(shown_job(&PrintJob::default(), None, Some(&finished("a.gcode", "interrupted"))).loss, None);
-        assert_eq!(shown_job(&PrintJob::default(), None, None).loss, None);
+        assert_eq!(shown_job(&cancelled, None, Some(&lost), None).job, cancelled);
+        assert_eq!(shown_job(&PrintJob::default(), None, Some(&finished("a.gcode", "error")), None).loss, None);
+        assert_eq!(shown_job(&PrintJob::default(), None, Some(&finished("a.gcode", "interrupted")), None).loss, None);
+        assert_eq!(shown_job(&PrintJob::default(), None, None, None).loss, None);
+    }
+
+    #[test]
+    fn a_cleared_lost_job_stays_away_until_klipper_loses_a_newer_one() {
+        let lost = finished("a.gcode", "klippy_shutdown");
+        let idle = PrintJob::default();
+        let shown = shown_job(&idle, None, Some(&lost), None);
+        let Some(Clearing::Forget(cleared)) = clearing(&shown, Some(&lost)) else { panic!("a lost job is forgotten") };
+
+        let again = shown_job(&idle, None, Some(&lost), Some(&cleared));
+        assert_eq!((again.loss, again.job), (None, idle.clone()));
+        assert_eq!(clearing(&shown_job(&idle, None, Some(&lost), Some(&cleared)), Some(&lost)), None);
+
+        let later = FinishedJob { end_time: 6.0, ..lost.clone() };
+        assert_eq!(shown_job(&idle, None, Some(&later), Some(&cleared)).loss, Some(JobLoss::Shutdown));
+        let other = finished("b.gcode", "klippy_shutdown");
+        assert_eq!(shown_job(&idle, None, Some(&other), Some(&cleared)).loss, Some(JobLoss::Shutdown));
+    }
+
+    #[test]
+    fn klipper_resets_the_file_of_an_ended_job_only() {
+        let clear = |state| clearing(&shown_job(&job(state, "a.gcode"), None, None, None), None);
+
+        for state in [PrintState::Complete, PrintState::Cancelled, PrintState::Error] {
+            assert_eq!(clear(state), Some(Clearing::Reset), "{state:?}");
+        }
+        for state in [PrintState::Standby, PrintState::Printing, PrintState::Paused] {
+            assert_eq!(clear(state), None, "{state:?}");
+        }
     }
 }

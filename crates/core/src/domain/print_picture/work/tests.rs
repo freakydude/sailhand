@@ -5,6 +5,7 @@ use super::super::source::count;
 use super::super::{Ink, Palette, Shade, UNKNOWN_FILAMENT, tool_colours};
 use super::*;
 use crate::color::Rgba;
+use crate::domain::print_picture::PixelSize;
 use crate::domain::spools::lanes;
 use crate::sources::PrinterStatus;
 use crate::sources::gcode_file::{Dialect, GcodeReader, Line, MAX_LAYER_LINES, ReadOptions};
@@ -16,39 +17,54 @@ use std::collections::HashMap;
 use std::fmt::Write;
 
 /// The place of the print page at 800x480.
-const SIZE: PixelSize = PixelSize { width: 272, height: 277 };
-const RED: Rgba = [0xED, 0x1E, 0x24, 0xFF];
-const BLUE: Rgba = [0x2E, 0xBD, 0xEF, 0xFF];
-const YELLOW: Rgba = [0xFF, 0xEB, 0x31, 0xFF];
+pub(super) const SIZE: PixelSize = PixelSize { width: 272, height: 277 };
+pub(super) const RED: Rgba = [0xED, 0x1E, 0x24, 0xFF];
+pub(super) const BLUE: Rgba = [0x2E, 0xBD, 0xEF, 0xFF];
+pub(super) const YELLOW: Rgba = [0xFF, 0xEB, 0x31, 0xFF];
 /// Side of the towers in mm.
 const SIDE: f32 = 30.0;
 
 #[derive(Debug, Clone, PartialEq)]
-enum Event {
+pub(super) enum Event {
     Facts(String),
+    Recall(Recalled),
+    /// With a drawing, or only the extent of the file.
+    Keep(bool),
     Load(u64),
     Show(String),
     ShowNone,
 }
 
-fn show(name: &str) -> Event {
+pub(super) fn show(name: &str) -> Event {
     Event::Show(name.into())
 }
 
-struct Host {
-    work: PictureWork,
+pub(super) struct Host {
+    pub(super) work: PictureWork,
     files: HashMap<String, (FileFacts, Vec<u8>)>,
-    picture: Option<PrintPicture>,
+    pub(super) picture: Option<PrintPicture>,
+    pub(super) archive: HashMap<String, Keepsake>,
 }
 
 impl Host {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let mut work = PictureWork::new();
         work.order(Some(order(None)));
-        Self { work, files: HashMap::new(), picture: None }
+        Self { work, files: HashMap::new(), picture: None, archive: HashMap::new() }
     }
 
-    fn with(files: &[(&str, &str)]) -> Self {
+    /// The same files and what was kept of them, after a restart of the program.
+    pub(super) fn restarted(self) -> Self {
+        let mut work = PictureWork::with_archive();
+        work.order(Some(order(None)));
+        Self { work, picture: None, ..self }
+    }
+
+    pub(super) fn with_archive(files: &[(&str, &str)]) -> Self {
+        Self::with(files).restarted()
+    }
+
+    pub(super) fn with(files: &[(&str, &str)]) -> Self {
         let mut host = Self::new();
         for (name, text) in files {
             host.add(name, text, 1.0);
@@ -56,18 +72,27 @@ impl Host {
         host
     }
 
-    fn add(&mut self, name: &str, text: &str, modified: f64) {
+    pub(super) fn add(&mut self, name: &str, text: &str, modified: f64) {
         self.files.insert(name.into(), (facts_of(name, text, modified), text.as_bytes().to_vec()));
     }
 
     /// One step with the answer to it; `None` when there is nothing to do.
-    fn step(&mut self) -> Option<Option<Event>> {
+    pub(super) fn step(&mut self) -> Option<Option<Event>> {
         Some(Some(match self.work.step() {
             Step::Idle => return None,
             Step::Worked | Step::Drawn { .. } => return Some(None),
             Step::Facts(name) => {
                 self.work.facts(&name, self.files.get(&name).map(|(facts, _)| facts.clone()));
                 Event::Facts(name)
+            }
+            Step::Recall(facts) => {
+                let kept = self.archive.get(&facts.filename).map(|kept| kept.drawing.as_slice());
+                Event::Recall(self.work.recalled(kept))
+            }
+            Step::Keep(keepsake) => {
+                let event = Event::Keep(keepsake.portrait.is_some());
+                self.archive.insert(keepsake.facts.filename.clone(), *keepsake);
+                event
             }
             Step::Load(wanted) => {
                 let (facts, bytes) = &self.files[&wanted.filename];
@@ -85,7 +110,7 @@ impl Host {
     }
 
     /// Everything that happens until there is nothing to do. No file here needs as many blocks as the bound.
-    fn run(&mut self) -> Vec<Event> {
+    pub(super) fn run(&mut self) -> Vec<Event> {
         const MOST_LOADS: usize = 50;
         let mut events = Vec::new();
         while let Some(event) = self.step() {
@@ -96,30 +121,30 @@ impl Host {
         events
     }
 
-    fn shows(&mut self) -> Vec<Event> {
+    pub(super) fn shows(&mut self) -> Vec<Event> {
         self.run().into_iter().filter(|event| matches!(event, Event::Show(_) | Event::ShowNone)).collect()
     }
 
-    fn prepare(&mut self, name: &str) {
+    pub(super) fn prepare(&mut self, name: &str) {
         self.work.order(Some(order(Some(name))));
     }
 
-    fn live(&self) -> &LivePass {
+    pub(super) fn live(&self) -> &LivePass {
         match &self.work.pass {
             Some(Pass::Live(pass)) => pass,
             _ => panic!("no live picture is being drawn"),
         }
     }
 
-    fn live_ink(&self, point: [f32; 2], z: f32) -> Option<Ink> {
+    pub(super) fn live_ink(&self, point: [f32; 2], z: f32) -> Option<Ink> {
         ink_at(self.live().sheet(), point, z)
     }
 
-    fn whole_ink(&self, point: [f32; 2], z: f32) -> Option<Ink> {
+    pub(super) fn whole_ink(&self, point: [f32; 2], z: f32) -> Option<Ink> {
         ink_at(self.work.whole.as_ref().unwrap().sheet(), point, z)
     }
 
-    fn live_colour(&self, point: [f32; 2], z: f32) -> [u8; 3] {
+    pub(super) fn live_colour(&self, point: [f32; 2], z: f32) -> [u8; 3] {
         let ink = self.live_ink(point, z).unwrap();
         let filaments = &self.work.run.as_ref().unwrap().course.filaments;
         filaments.shown().nth(usize::from(ink.filament)).unwrap()[0]
@@ -131,17 +156,19 @@ fn ink_at(sheet: &Sheet, point: [f32; 2], z: f32) -> Option<Ink> {
     sheet.canvas.row(y as u32).nth(x as usize).unwrap()
 }
 
-fn order(prepared: Option<&str>) -> PictureOrder {
+pub(super) fn order(prepared: Option<&str>) -> PictureOrder {
     PictureOrder {
-        size: SIZE,
+        place: SIZE.into(),
         prepared: prepared.map(str::to_owned),
         tool_colours: vec![ToolColour::Loaded(RED)],
         bed: None,
+        ahead: Vec::new(),
+        is_ahead_resting: false,
     }
 }
 
 /// With a spool of these colours at each tool.
-fn coloured(prepared: Option<&str>, spools: &[Rgba]) -> PictureOrder {
+pub(super) fn coloured(prepared: Option<&str>, spools: &[Rgba]) -> PictureOrder {
     PictureOrder { tool_colours: spools.iter().copied().map(ToolColour::Loaded).collect(), ..order(prepared) }
 }
 
@@ -155,7 +182,7 @@ fn dialect_of(text: &str) -> Dialect {
     }
 }
 
-fn facts_of(name: &str, text: &str, modified: f64) -> FileFacts {
+pub(super) fn facts_of(name: &str, text: &str, modified: f64) -> FileFacts {
     FileFacts {
         filename: name.into(),
         size: text.len() as u64,
@@ -164,6 +191,7 @@ fn facts_of(name: &str, text: &str, modified: f64) -> FileFacts {
         height: layers_of(text).iter().flatten().map(|line| line.z).reduce(f32::max),
         layer_height: Some(0.2),
         filament_diameter: 1.75,
+        filament_colors: vec![Some(BLUE)],
     }
 }
 
@@ -180,7 +208,7 @@ fn moment(state: PrintState, name: &str, file_position: u64, nozzle: [f32; 2]) -
 }
 
 /// Klipper has just finished this line; both count from 0.
-fn printing(name: &str, text: &str, layer: usize, line: usize) -> PrintMoment {
+pub(super) fn printing(name: &str, text: &str, layer: usize, line: usize) -> PrintMoment {
     let line = layers_of(text)[layer][line];
     moment(PrintState::Printing, name, line.end.into(), line.to)
 }
@@ -189,11 +217,11 @@ fn heating(name: &str) -> PrintMoment {
     moment(PrintState::Printing, name, 0, [-100.0, -100.0])
 }
 
-fn ended(state: PrintState, name: &str) -> PrintMoment {
+pub(super) fn ended(state: PrintState, name: &str) -> PrintMoment {
     moment(state, name, 0, [-100.0, -100.0])
 }
 
-fn excluding(moment: PrintMoment, objects: &[&str]) -> PrintMoment {
+pub(super) fn excluding(moment: PrintMoment, objects: &[&str]) -> PrintMoment {
     PrintMoment { excluded: objects.iter().map(|object| (*object).to_owned()).collect(), ..moment }
 }
 
@@ -210,7 +238,7 @@ fn outline(name: &str, [x, y]: [f32; 2], side: f32) -> String {
     format!("EXCLUDE_OBJECT_DEFINE NAME={name} POLYGON=[[{x},{y}],[{right},{y}],[{right},{back}],[{x},{back}]]\n")
 }
 
-fn tower_without_outline(layers: usize) -> String {
+pub(super) fn tower_without_outline(layers: usize) -> String {
     let mut text = String::from("M83\n");
     for layer in 1..=layers {
         writeln!(text, "G1 Z{:.2}", layer as f32 * 0.2).unwrap();
@@ -219,12 +247,12 @@ fn tower_without_outline(layers: usize) -> String {
     text
 }
 
-fn tower(layers: usize) -> String {
+pub(super) fn tower(layers: usize) -> String {
     outline("TOWER", [0.0, 0.0], SIDE) + &tower_without_outline(layers)
 }
 
 /// Two towers layer by layer: `A` at the left, `B` 40 mm to the right.
-fn two_towers(layers: usize) -> String {
+pub(super) fn two_towers(layers: usize) -> String {
     let mut text = outline("A", [0.0, 0.0], SIDE) + &outline("B", [40.0, 0.0], SIDE) + "M83\n";
     for layer in 1..=layers {
         writeln!(text, "G1 Z{:.2}", layer as f32 * 0.2).unwrap();
@@ -764,7 +792,7 @@ fn a_tool_without_a_colour_is_drawn_as_unknown() {
 }
 
 /// A tower as PrusaSlicer writes it, with a planned change to blue after layer 5.
-fn tower_with_colour_change() -> String {
+pub(super) fn tower_with_colour_change() -> String {
     let mut text = outline("TOWER", [0.0, 0.0], SIDE) + "M83\n";
     for layer in 1..=20 {
         writeln!(text, ";LAYER_CHANGE\n;HEIGHT:0.2\nG1 Z{:.2}\n;TYPE:Perimeter", layer as f32 * 0.2).unwrap();
@@ -924,7 +952,7 @@ fn a_cancelled_print_keeps_its_last_picture() {
     host.work.moment(ended(PrintState::Cancelled, "a"));
     assert_eq!(host.run(), []);
 
-    host.work.order(Some(PictureOrder { size: PixelSize { width: 80, height: 80 }, ..order(None) }));
+    host.work.order(Some(PictureOrder { place: PixelSize { width: 80, height: 80 }.into(), ..order(None) }));
     assert_eq!(host.run(), [Event::Load(0), show("a")], "another size is drawn up to the same place");
     assert_eq!(host.live_ink([15.0, 0.0], 1.2).unwrap().layer, 6);
     assert_eq!(host.live_ink([15.0, 30.0], 1.2).unwrap().shade, Shade::Planned);
@@ -967,12 +995,12 @@ fn another_size_is_read_again_while_the_old_picture_stays() {
     host.prepare("a");
     host.run();
     let larger = PixelSize { width: 120, height: 90 };
-    host.work.order(Some(PictureOrder { size: larger, ..order(Some("a")) }));
+    host.work.order(Some(PictureOrder { place: larger.into(), ..order(Some("a")) }));
     assert_eq!(host.run(), [Event::Load(0), show("a")]);
     let image = &host.picture.as_ref().unwrap().image;
     assert_eq!((image.width, image.height), (120, 90));
 
-    host.work.order(Some(PictureOrder { size: larger, ..order(None) }));
+    host.work.order(Some(PictureOrder { place: larger.into(), ..order(None) }));
     host.work.moment(printing("a", &text, 5, 1));
     host.run();
     host.work.order(Some(order(None)));
@@ -983,7 +1011,7 @@ fn another_size_is_read_again_while_the_old_picture_stays() {
 #[test]
 fn without_a_size_there_is_nothing_to_do() {
     let mut host = Host::with(&[("a", &tower(10))]);
-    host.work.order(Some(PictureOrder { size: PixelSize { width: 0, height: 90 }, ..order(Some("a")) }));
+    host.work.order(Some(PictureOrder { place: PixelSize { width: 0, height: 90 }.into(), ..order(Some("a")) }));
     assert_eq!(host.run(), []);
 }
 
@@ -1078,7 +1106,7 @@ fn a_bed_that_becomes_known_needs_no_reading() {
 fn a_print_joined_late_leaves_layers_out_but_not_the_current_one() {
     let text = tower(1600);
     let mut host = Host::with(&[("a", &text)]);
-    host.work.order(Some(PictureOrder { size: PixelSize { width: 30, height: 30 }, ..order(None) }));
+    host.work.order(Some(PictureOrder { place: PixelSize { width: 30, height: 30 }.into(), ..order(None) }));
     host.work.moment(printing("a", &text, 1500, 1));
     host.run();
     let drawn = &host.live().sheet().drawn;

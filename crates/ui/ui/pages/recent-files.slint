@@ -1,0 +1,148 @@
+// The newest files on the print page while there is no job, in the look of the job that a tap makes of them.
+
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Actions, FileItem, FileMaterialItem, Printer } from "../state.slint";
+import { FileEventChip, PictureFact, PictureLine } from "../components/file-facts.slint";
+import { FilamentColors, FilamentSwatch } from "../components/filament-swatch.slint";
+import { Thumbnail } from "../components/thumbnail.slint";
+
+component FileFact inherits PictureFact {
+    font-size: Theme.font-small;
+}
+
+// A material of the file with the colour the slicer has for it.
+component MaterialTile inherits Rectangle {
+    in property <FileMaterialItem> material;
+    // More materials than tiles: the last one only says so.
+    in property <bool> stands-for-rest;
+    border-radius: Theme.radius-small;
+    background: Theme.surface-raised.with-alpha(Theme.flyout-opacity);
+    if !root.stands-for-rest: FilamentSwatch {
+        x: 0;
+        width: 8px;
+        left-edge: true;
+        radius: Theme.radius-small;
+        colors: FilamentColors.generic(root.material.colors);
+    }
+    Text {
+        x: 14px;
+        width: parent.width - self.x - Theme.spacing-small;
+        height: parent.height;
+        text: root.stands-for-rest ? "…" : root.material.name;
+        color: Theme.foreground;
+        font-size: Theme.font-small;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+// One of the newest files: its picture, what the file list tells about it; a tap prepares it like the choice there.
+component RecentFileTile inherits Rectangle {
+    in property <FileItem> file;
+    // Always one line of name, so that all tiles look alike.
+    property <length> band-height: 50px;
+    property <length> line-height: 26px;
+    property <length> material-width: 82px;
+    property <length> material-height: 24px;
+    property <length> material-step: root.material-height + Theme.spacing-small;
+    property <length> materials-top: root.line-height + Theme.spacing-medium;
+    property <int> material-places: floor((root.height - root.band-height - root.materials-top) / root.material-step);
+    property <bool> has-materials: root.file.materials.length > 0;
+
+    background: Theme.surface;
+    border-radius: Theme.radius;
+    // Rounds the picture and the band too; radii of single corners set from here would not clip a `Thumbnail`.
+    clip: true;
+    accessible-role: button;
+    accessible-label: root.file.name;
+    touch := TouchArea {
+        clicked => { Actions.prepare-file(root.file.path); }
+    }
+
+    Thumbnail {
+        y: 0;
+        height: root.height - root.band-height;
+        border-radius: 0px;
+        ground: touch.pressed ? Theme.surface-raised : Theme.surface;
+        covered-top: root.line-height;
+        covered-right: root.has-materials ? root.material-width + Theme.spacing-medium : 0px;
+        is-own: root.file.thumbnail-is-own;
+        source: root.file.thumbnail;
+        available: root.file.has-thumbnail;
+    }
+    if root.file.nozzle != "" || root.file.extruder-temperature != "" || root.file.bed-temperature != "": PictureLine {
+        y: 0;
+        height: root.line-height;
+        if root.file.nozzle != "": FileFact { icon: Icons.print-nozzle-diameter; text: root.file.nozzle; }
+        if root.file.extruder-temperature != "": FileFact {
+            icon: Icons.thermal-nozzle;
+            text: root.file.extruder-temperature;
+        }
+        if root.file.bed-temperature != "": FileFact { icon: Icons.thermal-bed; text: root.file.bed-temperature; }
+        if root.file.chamber-temperature != "": FileFact {
+            icon: Icons.thermal-chamber;
+            text: root.file.chamber-temperature;
+        }
+    }
+    for material[index] in root.file.materials: MaterialTile {
+        x: root.width - self.width - Theme.spacing-medium;
+        y: root.materials-top + index * root.material-step;
+        width: root.material-width;
+        height: root.material-height;
+        visible: index < root.material-places;
+        material: material;
+        stands-for-rest: index == root.material-places - 1 && root.file.materials.length > root.material-places;
+    }
+
+    Rectangle {
+        y: root.height - self.height;
+        height: root.band-height;
+        background: touch.pressed ? Theme.surface-active : Theme.surface;
+        Rectangle {
+            y: 0;
+            height: 2px;
+            background: Theme.surface-raised;
+        }
+        VerticalLayout {
+            padding: Theme.spacing;
+            padding-top: Theme.spacing-medium;
+            padding-bottom: Theme.spacing-small;
+            alignment: center;
+            Text {
+                text: root.file.name;
+                color: Theme.foreground;
+                font-size: Theme.font-label;
+                font-weight: 600;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                spacing: Theme.spacing-small;
+                if root.file.time != "" || root.file.weight != "": FileFact {
+                    icon: root.file.time != "" ? Icons.print-duration : Icons.filament-spool;
+                    text: root.file.time + (root.file.time != "" && root.file.weight != "" ? " · " : "") + root.file.weight;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                FileEventChip {
+                    event: root.file.event;
+                    text: root.file.short-date;
+                }
+            }
+        }
+    }
+}
+
+// The newest files as a grid of two by two that fills its area; fewer files leave their place empty. Placed by hand,
+// not in a layout: the tiles follow the room the page gives, which a layout would ask back.
+export component RecentFiles inherits Rectangle {
+    property <length> tile-width: (self.width - Theme.spacing) / 2;
+    property <length> tile-height: (self.height - Theme.spacing) / 2;
+
+    for file[index] in Printer.recent-files: RecentFileTile {
+        x: mod(index, 2) * (root.tile-width + Theme.spacing);
+        y: floor(index / 2) * (root.tile-height + Theme.spacing);
+        width: root.tile-width;
+        height: root.tile-height;
+        file: file;
+    }
+}

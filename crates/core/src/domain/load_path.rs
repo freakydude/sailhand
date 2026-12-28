@@ -100,12 +100,6 @@ impl LoadPath {
         }
     }
 
-    /// The filament is loaded to the nozzle: nothing about the way changes until the next unload. The direction does
-    /// not count, as Happy Hare keeps the one of the last move.
-    pub fn is_settled(&self) -> bool {
-        self.position == Some(LOADED)
-    }
-
     /// What is drawn of the way, in the order the filament passes it: the fitted sensors, the stretches between them
     /// and how far the filament fills each, the buffer, the extruder gears and the nozzle.
     pub fn parts(&self, scope: PathScope) -> Vec<PathPart> {
@@ -962,16 +956,5 @@ mod tests {
 
         assert_eq!(fill_of(&path, Stretch::Lane), Fill::Empty);
         assert!(path.parts(PathScope::Whole).contains(&PathPart::Gears { reached: false }));
-        assert!(!path.is_settled());
-    }
-
-    #[test]
-    fn a_path_is_settled_once_loaded_whatever_the_last_direction() {
-        let mut path = path_at(LOADED);
-        path.direction = 1;
-
-        assert!(path.is_settled());
-        assert!(!path_at(PAST_TOOLHEAD_SENSOR).is_settled());
-        assert!(!path_at(BOWDEN_END).is_settled());
     }
 }

@@ -50,6 +50,9 @@ export global Theme {
     out property <color> info-tint: Theme.info.with-alpha(Theme.tint-alpha);
     // Flyouts (messages, light) let the page shine through a little, so it is clear that they lie above it.
     out property <float> flyout-opacity: 0.8;
+    // Over a picture: a line of facts lets more of it through, a note that has to be read less.
+    out property <float> picture-line-opacity: 0.7;
+    out property <float> picture-note-opacity: 0.88;
     // Dialogs are a little less see-through (15 %, flyouts 20 %): they carry more text and sit on the dimmed scrim.
     out property <float> dialog-opacity: 0.85;
     // Blur of what lies behind a flyout or a dialog (FemtoVG only; the software renderer shows it sharp).
@@ -108,8 +111,6 @@ export global Theme {
     out property <length> row-height-compact: 36px;
     // Distance from one row of a list to the next (`ScrollList` rows of `ListRow`).
     out property <length> list-row-pitch: self.row-height-small + self.spacing-small;
-    // A file or job name: room for two lines of `font-normal`.
-    out property <length> name-height: 48px;
     // What a material keeps before it is cut: the usual ones with a gate in front ("G12 · PETG-CF") stay whole, a long
     // free text from Spoolman ends in "…".
     out property <length> material-min-width: 128px;

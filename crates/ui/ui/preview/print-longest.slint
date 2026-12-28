@@ -1,0 +1,30 @@
+// Preview: print page with the longest values of a print, a bypass and a spool that does not last. Open in the Slint preview or render with scripts/ui-preview.sh.
+
+import { AppWindow } from "../app.slint";
+import { Navigation, Page, Printer } from "../state.slint";
+import { Sample } from "sample.slint";
+
+export component PrintLongestPreview inherits AppWindow {
+    init => {
+        Sample.mmu();
+        Sample.printing();
+        Navigation.page = Page.print;
+        Printer.job-name = "Voron_Stealthburner_Toolhead_Assembly_Part_Number_0042_PETG_0.2mm_Final_v3";
+        Printer.layers = "1234 / 1250";
+        Printer.print-heights = "245.0 / 250.0 mm";
+        Printer.live-velocity = 1000;
+        Printer.live-flow = 112.4;
+        Printer.remaining = "1 d 03 h";
+        Printer.filament = "1.24 kg";
+        Printer.eta = "30.12. 03:58";
+        Printer.elapsed = "1 d 13 h";
+        Printer.layer-pause-planned = "1249";
+        Printer.print-lanes = [
+            { tool: "T0 T3", material: "PETG-CF", detail: "1.24 kg", loaded: { first: #e03131, count: 1 }, tools-row: -1, spool-pick: -2, spool-id: -1 },
+            { tool: "T1", material: "PLA", detail: "598 g", loaded: { first: #37b24d, count: 1 }, tools-row: -1, spool-pick: -2, spool-id: -1 },
+            { tool: "T2", material: "ABS", detail: "21 g", detail-warns: true, loaded: { first: #4dabf7, count: 1 }, tools-row: -1, spool-pick: -2, spool-id: -1 },
+            { tool: "T12", material: "PLA-Silk-Rainbow", detail: "1.0 kg", loaded: { first: #fab005, count: 1 }, tools-row: -1, spool-pick: -2, spool-id: -1 },
+            { tool: "Bypass", material: "ASA", detail: "", loaded: { first: #868e96, count: 1 }, selected: true, tools-row: -1, spool-pick: -2, spool-id: -1 },
+        ];
+    }
+}

@@ -18,5 +18,8 @@ export component PrintSpoolOfflinePreview inherits AppWindow {
         Printer.spool-low = true;
         Printer.spoolman-offline = true;
         Printer.spoolman-pending = 3;
+        Printer.print-lanes = [
+            { tool: "", material: "PETG", detail: "33 / 38 g · Sunlu HS Matte PETG", loaded: { first: #2e7d32, count: 1 }, tools-row: -1, spool-pick: -1, spool-id: -1 },
+        ];
     }
 }

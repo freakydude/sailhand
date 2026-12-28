@@ -8,6 +8,7 @@ pub(super) fn parse(name: &str, args: &[&str]) -> Result<Option<Command>, Comman
         "EXCLUDE_OBJECT" => Ok(Command::ExcludeObject { name: named_text(args, "NAME").unwrap_or_default() }),
         "SAVE_CONFIG" => Ok(Command::SaveConfig),
         "HELP" => Ok(Command::Help),
+        "SDCARD_RESET_FILE" => Ok(Command::ResetPrintFile),
         "SET_PAUSE_NEXT_LAYER" => Ok(Command::LayerPause(LayerPauseCommand::NextLayer {
             enable: named_index(args, "ENABLE")?.is_none_or(|enable| enable != 0),
         })),

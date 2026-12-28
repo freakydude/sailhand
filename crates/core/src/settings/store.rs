@@ -86,7 +86,7 @@ impl SettingsStore {
             None => (ConfigFile::new(HEADER), None),
         };
         file_format::write(before, after, &mut file);
-        write_atomically(&self.path, &file.render(), false)
+        write_atomically(&self.path, file.render(), false)
             .map_err(|source| SettingsError::Io { path: self.path.clone(), source })
     }
 
@@ -577,6 +577,24 @@ off_when_idle_minutes: 5
         changed.fullscreen.toggle();
         store.save_changes(&on, &changed).unwrap();
         assert!(store.load().unwrap().record_flow);
+    }
+
+    #[test]
+    fn the_room_for_pictures_is_read_and_never_written() {
+        let (_dir, store) = temporary_store();
+        assert_eq!(store.load_or_create().unwrap().print_picture_cache_mb, 50);
+        assert!(!file_text(&store).contains("print_picture_cache_mb"));
+
+        let (_dir, store) = store_with("[sailhand]\n# little room\nprint_picture_cache_mb: 007\n");
+        let before = store.load().unwrap();
+        assert_eq!(before.print_picture_cache_mb, 7);
+        let after = Settings { verbose_log: true, print_picture_cache_mb: 9, ..before.clone() };
+        store.save_changes(&before, &after).unwrap();
+        assert!(file_text(&store).contains("# little room\nprint_picture_cache_mb: 007\n"));
+        assert!(store.load().unwrap().verbose_log);
+
+        let (_dir, store) = store_with("[sailhand]\nprint_picture_cache_mb: much\n");
+        assert!(store.load().is_err());
     }
 
     #[test]

@@ -2,6 +2,7 @@
 
 use super::{FlatArea, Framing, flat};
 use crate::sources::gcode_file::{Line, LineKind};
+use serde::{Deserialize, Serialize};
 
 /// Lines may leave the assumed outline by this share of its longer side; that stays within the margin of the picture.
 const TOLERANCE: f32 = 0.02;
@@ -14,7 +15,7 @@ const DEFAULT_LAYER_HEIGHT: f32 = 0.3;
 const HEIGHT_TOLERANCE: f32 = 1e-3;
 
 /// What the lines read so far take up.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub(super) struct Extent {
     part: Option<FlatArea>,
     /// Skirt and brim; it only counts where nothing else is.

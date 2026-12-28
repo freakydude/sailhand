@@ -1,4 +1,4 @@
-// Tiles of the Filament page and the print page strip: a gate or the bypass as a slot, availability, buffer gauge and
+// Tiles of the Filament page and the print page: a gate or the bypass as a slot, availability, buffer gauge and
 // the texts of buffer and FlowGuard.
 
 import { Theme } from "../theme.slint";
@@ -9,7 +9,7 @@ import { StateIcons } from "../state-icons.slint";
 import { IconLabel } from "controls.slint";
 import { FilamentColors, FilamentEdge } from "filament-swatch.slint";
 
-// Texts of the buffer and FlowGuard and the colour of FlowGuard, shared by the Gates tab and the strip on the print page.
+// Texts of the buffer and FlowGuard and the colour of FlowGuard, shared by the Gates tab and the print page.
 export global MmuTexts {
     pure public function buffer(state: string) -> string {
         if (state == "neutral") { return @tr("Neutral"); }
@@ -17,6 +17,15 @@ export global MmuTexts {
         if (state == "compressed") { return @tr("Compression"); }
         if (state == "inactive") { return @tr("Inactive"); }
         return @tr("Off");
+    }
+    // What stands out at the buffer (`Printer.mmu-flowguard-statement`); empty for "quiet".
+    pure public function flowguard(kind: string, percent: int, detail: string) -> string {
+        if (kind == "triggered") { return @tr("FlowGuard triggered") + (detail == "" ? "" : ": " + detail); }
+        if (kind == "tangle-boost") { return @tr("Tangle prevention · FlowGuard tangle level {} %", percent); }
+        if (kind == "clog") { return @tr("FlowGuard: clog level {} %", percent); }
+        if (kind == "tangle") { return @tr("FlowGuard: tangle level {} %", percent); }
+        if (kind == "boosting") { return @tr("Tangle prevention: gear current raised"); }
+        return "";
     }
     pure public function availability(availability: string) -> string {
         if (availability == "available") { return @tr("Available"); }
@@ -342,20 +351,8 @@ export component FlowGuardInstrument inherits VerticalLayout {
     property <color> tone: StateIcons.severity-color(Printer.mmu-flowguard-line);
     property <string> guard-word: root.guard == "monitoring" ? @tr("FlowGuard monitoring") : @tr("FlowGuard ready");
     property <string> statement: {
-        if (root.kind == "triggered") {
-            return @tr("FlowGuard triggered") + (Printer.mmu-flowguard-detail == "" ? "" : ": " + Printer.mmu-flowguard-detail);
-        }
-        if (root.kind == "tangle-boost") {
-            return @tr("Tangle prevention · FlowGuard tangle level {} %", root.percent);
-        }
-        if (root.kind == "clog") {
-            return @tr("FlowGuard: clog level {} %", root.percent);
-        }
-        if (root.kind == "tangle") {
-            return @tr("FlowGuard: tangle level {} %", root.percent);
-        }
-        if (root.kind == "boosting") {
-            return @tr("Tangle prevention: gear current raised");
+        if (root.kind != "quiet") {
+            return MmuTexts.flowguard(root.kind, root.percent, Printer.mmu-flowguard-detail);
         }
         if (!root.has-buffer) {
             return root.guard-word;

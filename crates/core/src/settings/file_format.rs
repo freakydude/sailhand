@@ -30,6 +30,7 @@ mod key {
     pub(super) const ROTATION: &str = "rotation";
     pub(super) const RECORD_FLOW: &str = "record_flow";
     pub(super) const LIVE_PRINT_PICTURE: &str = "live_print_picture";
+    pub(super) const PRINT_PICTURE_CACHE_MB: &str = "print_picture_cache_mb";
     pub(super) const UPDATE_CHANNEL: &str = "update_channel";
     pub(super) const MOONRAKER: &str = "moonraker";
     pub(super) const HIDDEN_MACROS: &str = "hidden_macros";
@@ -53,7 +54,7 @@ mod key {
     pub(super) const KNOWN_MACROS: &str = "known_macros";
 }
 
-const GENERAL_KEYS: [&str; 9] = [
+const GENERAL_KEYS: [&str; 10] = [
     key::FULLSCREEN,
     key::KEEP_SCREEN_ON,
     key::ACCENT,
@@ -62,6 +63,7 @@ const GENERAL_KEYS: [&str; 9] = [
     key::ROTATION,
     key::RECORD_FLOW,
     key::LIVE_PRINT_PICTURE,
+    key::PRINT_PICTURE_CACHE_MB,
     key::UPDATE_CHANNEL,
 ];
 const ROTATIONS: [u16; 4] = [0, 90, 180, 270];
@@ -254,6 +256,9 @@ fn read_general(section: &Section, settings: &mut Settings) -> Result<(), String
     settings.rotation = rotation(key::ROTATION).read(section)?.unwrap_or(defaults.rotation);
     settings.record_flow = flag(key::RECORD_FLOW).read(section)?.unwrap_or(defaults.record_flow);
     settings.live_print_picture = flag(key::LIVE_PRINT_PICTURE).read(section)?.unwrap_or(defaults.live_print_picture);
+    // Only ever set by hand, so there is nothing to write.
+    settings.print_picture_cache_mb =
+        number(key::PRINT_PICTURE_CACHE_MB).read(section)?.unwrap_or(defaults.print_picture_cache_mb);
     settings.update_channel = update_channel(key::UPDATE_CHANNEL).read(section)?;
     Ok(())
 }

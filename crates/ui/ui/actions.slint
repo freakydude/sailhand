@@ -155,12 +155,14 @@ export global Actions {
     callback delete-marked-files();
     // Makes the file the job of the print page, in the app only; an empty path drops the prepared file.
     callback prepare-file(string);
-    // The size of the print page's picture place, for the print picture drawn from the G-code.
-    callback picture-place(length, length);
+    // The print page's picture place for the picture drawn from the G-code: width, height, and the strips at its top and
+    // its right that the page covers.
+    callback picture-place(length, length, length, length);
     callback start-print(string);
     callback pause-print();
     callback resume-print();
     callback cancel-print();
+    callback clear-print();
     callback pause-at-layer(int);
     callback clear-layer-pause();
     // The height a layer ahead will have, e.g. "~10.00 mm"; empty if it cannot be told.

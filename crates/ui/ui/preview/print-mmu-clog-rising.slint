@@ -9,8 +9,7 @@ export component PrintMmuClogRisingPreview inherits AppWindow {
         Sample.mmu();
         Sample.printing();
         Navigation.page = Page.print;
-        Printer.mmu-gate = 2;
-        Printer.mmu-tool = 2;
+        Sample.job-lanes(2);
         Printer.mmu-filament = "loaded";
         Printer.mmu-buffer-state = "compressed";
         Printer.mmu-buffer-bias = 0.8;

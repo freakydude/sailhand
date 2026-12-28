@@ -304,6 +304,7 @@ impl SettingsController {
         self.apply_display_choices();
         self.apply_setup_results();
         self.network.set_endpoint(&endpoint);
+        self.service.know_printers(&self.settings.borrow().printers);
         self.service.connect_to(endpoint);
         self.presenter.show_display_notice(&format!("Connecting to {name}"), false);
     }
@@ -313,6 +314,7 @@ impl SettingsController {
     pub fn forget_printer(&self, address: &str, uuid: Option<&str>) -> Vec<String> {
         let mut forgotten = Vec::new();
         self.update(|settings| forgotten = settings.forget_printer(address, uuid));
+        self.service.know_printers(&self.settings.borrow().printers);
         forgotten
     }
 

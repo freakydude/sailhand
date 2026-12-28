@@ -148,6 +148,10 @@ General settings.
 #   Draw the picture of the print page from the G-code (Settings →
 #   Display). Off: the file is not downloaded and the slicer's
 #   thumbnail shows.
+#print_picture_cache_mb: 50
+#   Space in MB for the pictures already drawn, so that a file shows
+#   its picture at once the next time; enough for some 200 files.
+#   The longest unused ones go first. 0 keeps none.
 #verbose_log: False
 #   Write the verbose log, see "Log" below.
 #rotation: 0

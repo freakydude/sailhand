@@ -48,6 +48,25 @@ fn each_command_reaches_its_source() {
 }
 
 #[test]
+fn an_ended_print_is_cleared_but_never_a_running_one() {
+    use crate::sources::klipper::{KlippyState, PrintState};
+    let refusal = |state| {
+        let mut status = PrinterStatus { klippy_state: KlippyState::Ready, ..PrinterStatus::default() };
+        status.job.state = state;
+        Command::ClearPrint.refusal_during_print(&status)
+    };
+
+    for state in [PrintState::Standby, PrintState::Complete, PrintState::Cancelled, PrintState::Error] {
+        assert_eq!(refusal(state), None, "{state:?}");
+    }
+    for state in [PrintState::Printing, PrintState::Paused] {
+        assert_eq!(refusal(state), Some(CommandError::PrintRunning), "{state:?}");
+    }
+    assert!(Command::ClearPrint.interrupts_print());
+    assert_eq!(script(Command::ClearPrint), "SDCARD_RESET_FILE");
+}
+
+#[test]
 fn commands_without_effect_are_not_sent() {
     assert_eq!(Command::ExcludeObject { name: "Part 2".into() }.to_call(), None);
     assert_eq!(Command::SetFilamentSensor { sensor: "runout".into(), enabled: true }.to_call(), None);

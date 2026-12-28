@@ -11,8 +11,7 @@ export component PrintMmuPausedHintPreview inherits AppWindow {
         Navigation.page = Page.print;
         Printer.print-state = "paused";
         Printer.job-state = "paused";
-        Printer.mmu-gate = 1;
-        Printer.mmu-tool = 1;
+        Sample.job-lanes(1);
         Printer.mmu-paused = true;
         Printer.mmu-locked = true;
         Printer.interruption-rest = "Check the nozzle and extruder for a clog and remove any filament remains, then RESUME";

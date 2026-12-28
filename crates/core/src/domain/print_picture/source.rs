@@ -4,7 +4,6 @@ use super::frame::Extent;
 use super::{BlockWanted, FileFacts};
 use crate::sources::gcode_file::{ColourChange, GcodeReader, Layer, LayerTooLarge, Line, ReadOptions};
 
-const BLOCK_BYTES: u32 = 1 << 20;
 /// Read in one go; on a Raspberry Pi a few milliseconds.
 const PORTION_BYTES: usize = 64 * 1024;
 
@@ -114,21 +113,14 @@ impl Source {
         }
         self.block = Vec::new();
         self.given = 0;
-        if self.is_cut_off || self.loaded >= self.file.size {
+        let Some(wanted) = self.file.block_at(self.loaded).filter(|_| !self.is_cut_off) else {
             self.reader.finish();
             self.has_ended = true;
             return Ok(Reading::Worked);
-        }
+        };
         if self.asked.is_some() {
             return Ok(Reading::Waiting);
         }
-        let rest = self.file.size - self.loaded;
-        let wanted = BlockWanted {
-            filename: self.file.filename.clone(),
-            modified: self.file.modified,
-            offset: self.loaded,
-            length: u32::try_from(rest).unwrap_or(u32::MAX).min(BLOCK_BYTES),
-        };
         self.asked = Some(wanted.clone());
         Ok(Reading::Load(wanted))
     }
@@ -207,6 +199,7 @@ pub(super) mod count {
 
 #[cfg(test)]
 mod tests {
+    use super::super::BLOCK_BYTES;
     use super::*;
     use crate::sources::gcode_file::Dialect;
     use std::assert_matches;
@@ -220,6 +213,7 @@ mod tests {
             height: None,
             layer_height: Some(0.2),
             filament_diameter: 1.75,
+            filament_colors: Vec::new(),
         }
     }
 

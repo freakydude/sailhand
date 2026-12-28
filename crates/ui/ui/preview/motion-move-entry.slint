@@ -5,10 +5,13 @@ import { AppWindow } from "../app.slint";
 import { MoveEntryDialog } from "../components/axes-pad.slint";
 import { MotionTab, Navigation, Page } from "../state.slint";
 import { Sample } from "sample.slint";
+import { ContentArea } from "content-area.slint";
 
 export component MotionMoveEntryPreview inherits AppWindow {
-    MoveEntryDialog {
-        init => { self.start(0); }
+    ContentArea {
+        MoveEntryDialog {
+            init => { self.start(0); }
+        }
     }
 
     init => {

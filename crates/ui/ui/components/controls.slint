@@ -474,87 +474,6 @@ export component Card inherits Rectangle {
     }
 }
 
-// Label above a value, e.g. "Elapsed / 01:23".
-export component ValueTile inherits Rectangle {
-    in property <string> label;
-    in property <string> value;
-    in property <image> icon;
-    // A state that the tile reports (a finished print) colours its icon.
-    in property <color> icon-color: Theme.muted;
-    // The value in another colour, e.g. the warning colour of a value that does not fit.
-    in property <color> value-color: Theme.foreground;
-    // Share of the width among tiles side by side (4 and 5: four to five).
-    in property <float> weight: 1;
-    // A tile that opens something on a tap shows a small muted icon at its right edge.
-    in property <image> action-icon;
-    in property <bool> enabled-action;
-    // A word under the action icon about what is set there (a planned pause); colours the icon with the accent.
-    in property <string> action-note;
-    callback clicked;
-    // A tile that opens something is drawn as a field, lighter than a tile that only shows a value.
-    background: tile-touch.pressed ? Theme.surface-active : root.enabled-action ? Theme.surface-raised : Theme.surface;
-    border-radius: Theme.radius;
-    min-height: Theme.row-height-small;
-    // The width of tiles side by side follows their `weight` only (default: equal), never their text:
-    // a changing value must not move the columns.
-    horizontal-stretch: root.weight;
-    preferred-width: 0px;
-    min-width: 0px;
-
-    tile-touch := TouchArea {
-        enabled: root.enabled-action;
-        clicked => { root.clicked(); }
-    }
-
-    HorizontalLayout {
-        padding: Theme.spacing-medium;
-        spacing: Theme.spacing;
-        if root.icon.width > 0: Image {
-            cross-axis-self-alignment: center;
-            source: root.icon;
-            colorize: root.icon-color;
-            width: Theme.icon-large;
-            height: Theme.icon-large;
-        }
-        VerticalLayout {
-            alignment: center;
-            horizontal-stretch: 1;
-            Text {
-                text: root.label;
-                color: Theme.muted;
-                font-size: Theme.font-small;
-                overflow: elide;
-            }
-
-            Text {
-                text: root.value;
-                color: root.value-color;
-                font-size: Theme.font-normal;
-                font-weight: 600;
-                overflow: elide;
-            }
-        }
-        if root.enabled-action && root.action-icon.width > 0: VerticalLayout {
-            alignment: center;
-            Image {
-                source: root.action-icon;
-                colorize: root.action-note != "" ? Theme.accent : Theme.muted;
-                // Fixed only in height: a fixed width would cap the column, and the note under it would elide.
-                min-width: Theme.icon-small;
-                height: Theme.icon-small;
-                image-fit: contain;
-            }
-            if root.action-note != "": Text {
-                overflow: elide;
-                text: root.action-note;
-                color: Theme.accent;
-                font-size: Theme.font-small;
-                horizontal-alignment: center;
-            }
-        }
-    }
-}
-
 export component ProgressBar inherits Rectangle {
     in property <float> progress;
     in property <color> bar-color: Theme.accent;
@@ -581,7 +500,8 @@ export component ScrollList inherits Rectangle {
     property <length> range: max(0px, list.content-height - list.height);
     // The content does not fit, so the bar is shown and the rows are narrower.
     out property <bool> scrollable: root.content-height > root.height;
-    property <length> bar-width: 36px;
+    // Room for a finger on the bar. Narrower only where the bar stands beside something it must not cover.
+    in property <length> bar-width: 36px;
     property <length> bar-gap: 4px;
     // What the bar takes from the rows when it shows; a list in a fixed-width column can widen it by this.
     out property <length> bar-room: root.bar-width + root.bar-gap;
@@ -785,6 +705,7 @@ export component TextWithValue inherits HorizontalLayout {
 
 // Row with icon and text, e.g. for status displays.
 export component IconLabel inherits HorizontalLayout {
+    in property <int> font-weight: 400;
     in property <image> icon;
     in property <string> text;
     in property <color> color: Theme.foreground;
@@ -806,6 +727,7 @@ export component IconLabel inherits HorizontalLayout {
         text: root.text;
         color: root.color;
         font-size: root.font-size;
+        font-weight: root.font-weight;
         vertical-alignment: center;
         overflow: elide;
     }
@@ -895,4 +817,10 @@ export component SliderRow inherits Rectangle {
             vertical-alignment: center;
         }
     }
+}
+
+// A tall button of the action column beside the job.
+export component ActionTile inherits IconButton {
+    property <length> tile-height: 96px;
+    height: root.tile-height;
 }

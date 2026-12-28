@@ -309,8 +309,6 @@ export global Sample {
         Printer.mmu-homed = true;
         Printer.mmu-filament = "unloaded";
         Printer.mmu-action = "Idle";
-        Printer.mmu-gate = 0;
-        Printer.mmu-tool = 0;
         Printer.mmu-gates = [
             { title: "Gate 0", index: 0, availability: "available", name: "Red PLA", material: "PLA", colors: { first: #e03131, count: 1 }, has-color: true, tools: "T0", group: 0, selected: true, temperature: 210, entry-sensor: "detected", exit-sensor: "empty", sets-filament: true, can-pick-spool: false, can-refresh-spool: false },
             { title: "Gate 1", index: 1, availability: "available", name: "Green PETG", material: "PETG", colors: { first: #37b24d, count: 1 }, has-color: true, tools: "T1", group: 1, selected: false, temperature: 240, entry-sensor: "empty", exit-sensor: "off", sensor-conflict: true, sets-filament: true, can-pick-spool: false, can-refresh-spool: false },
@@ -354,24 +352,6 @@ export global Sample {
         ];
         Printer.mmu-has-buffer = true;
         Printer.mmu-sync-feedback = true;
-        Printer.mmu-path = {
-            direction: 1, distance: "1712 mm", gate-label: "Gate 2",
-            parts: [
-                { kind: PathPartKind.sensor, active: true },
-                { kind: PathPartKind.lane, fill: 1 },
-                { kind: PathPartKind.sensor, active: true },
-                { kind: PathPartKind.buffer, active: true },
-                { kind: PathPartKind.bowden, fill: 1 },
-                { kind: PathPartKind.sensor, active: true },
-                { kind: PathPartKind.link, fill: 1 },
-                { kind: PathPartKind.gears, active: true },
-                { kind: PathPartKind.link, fill: 1 },
-                { kind: PathPartKind.sensor, active: false, off: true },
-                { kind: PathPartKind.link, fill: 1 },
-                { kind: PathPartKind.nozzle, active: true },
-            ],
-            colors: { first: #4dabf7, count: 1, longitudinal: false },
-        };
         Printer.lane-path = {
             direction: 1, distance: "1712 mm", gate-label: "Gate 2",
             parts: [
@@ -402,8 +382,6 @@ export global Sample {
     // set for it.
     public function mmu-bypass-filament() {
         self.mmu();
-        Printer.mmu-gate = -1;
-        Printer.mmu-tool = -1;
         Printer.mmu-bypass = true;
         Printer.mmu-gates[0].selected = false;
         Printer.mmu-has-bypass-filament = true;
@@ -423,7 +401,7 @@ export global Sample {
         Printer.eta = "15:49";
         Printer.layers = "74 / 200";
         Printer.print-heights = "14.80 / 40.00 mm";
-        Printer.filament = "1.9 / 5.2 m";
+        Printer.filament = "33 g";
         Printer.live-velocity = 182;
         Printer.live-flow = 11.4;
         Printer.layer-pause-next = true;
@@ -432,6 +410,16 @@ export global Sample {
         Printer.total-layers = 200;
         Printer.layer-pause-plan-known = true;
         Printer.layer-pause-planned = "120";
+    }
+
+    // The lanes of `mmu()` on the print page while a job runs; `selected` is the row in use. Call after `mmu()`.
+    public function job-lanes(selected: int) {
+        Printer.print-lanes = [
+            { tool: "T0", material: "PLA", detail: "640 g", loaded: { first: #e03131, count: 1 }, selected: selected == 0, tools-row: -1, spool-pick: -2, spool-id: -1 },
+            { tool: "T1", material: "PETG", detail: "598 g", loaded: { first: #37b24d, count: 1 }, selected: selected == 1, tools-row: -1, spool-pick: -2, spool-id: -1 },
+            { tool: "T2", material: "ABS", detail: "121 g", loaded: { first: #4dabf7, count: 1 }, selected: selected == 2, tools-row: -1, spool-pick: -2, spool-id: -1 },
+            { tool: "T3", material: "Empty", detail: "", empty: true, selected: selected == 3, tools-row: -1, spool-pick: -2, spool-id: -1 },
+        ];
     }
 
     // The tool changer of the fake's `toolchanger` profile (fake-moonraker: `MachineProfile::toolchanger()`): three heads
@@ -459,6 +447,11 @@ export global Sample {
         Printer.nozzle-head = "T1";
         Printer.mounted-head = 1;
         Printer.mounted-heads = [1];
+        Printer.print-lanes = [
+            { tool: "T0", material: "PLA", detail: "812 g", loaded: { first: #ff0000, count: 1 }, tools-row: -1, spool-pick: -2, spool-id: -1 },
+            { tool: "T1", material: "PLA", detail: "905 g", loaded: { first: #0033ff, count: 1 }, selected: true, tools-row: -1, spool-pick: -1, spool-id: -1 },
+            { tool: "T2", material: "Empty", detail: "", empty: true, tools-row: -1, spool-pick: -2, spool-id: -1 },
+        ];
         Printer.heads = [
             { name: "T0", label: "T0", subtitle: "", has-nozzle: true, temperature: 24, target: 0, mounted: false, detected: false, lanes: 1, pick-up: "macro", pick-up-macro: "T0", has-spool: true, spool-title: "Red PLA", spool-material: "PLA", spool-weight: "812 g", spool-colors: { first: #ff0000, count: 1 }, spool-id: 1, spool-tool: 0, can-pick-spool: true, path: Sample.head-path },
             { name: "T1", label: "T1", subtitle: "", has-nozzle: true, temperature: 214.6, target: 215, mounted: true, detected: true, lanes: 1, pick-up: "macro", pick-up-macro: "T1", has-spool: true, spool-title: "Blue PLA", spool-material: "PLA", spool-weight: "905 g", spool-colors: { first: #0033ff, count: 1 }, spool-id: 3, spool-tool: 1, can-pick-spool: true, path: Sample.head-path },

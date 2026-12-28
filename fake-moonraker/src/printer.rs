@@ -664,6 +664,7 @@ impl Printer {
             Command::LayerPause(command) => self.layer_pause.apply(command),
             Command::DisplayText(message) => self.display_message = message,
             Command::Respond(lines) => self.responses.extend(lines),
+            Command::ResetPrintFile => self.reset_print_file(),
             Command::FakePrintError => self.fail_print()?,
             Command::FakePrintProgress { percent } => self.jump_print(percent)?,
             Command::FakeMmuPause { message, extra_button } => self.mmu_pause(message, extra_button)?,
@@ -723,6 +724,22 @@ impl Printer {
         self.print_state = PrintState::Cancelled;
         self.end_job();
         Ok(())
+    }
+
+    /// Klipper's `SDCARD_RESET_FILE` (`klippy/extras/virtual_sdcard.py`, `cmd_SDCARD_RESET_FILE` -> `_reset_file`):
+    /// closes the file, stopping an active print first, and calls `print_stats.reset()` (`print_stats.py`): standby
+    /// without file name, message, durations, filament and layers. `exclude_object` drops its objects on the event
+    /// `virtual_sdcard:reset_file`. No G-code runs, so the heaters keep their targets. Not simulated: Moonraker's
+    /// history records a print reset while active as cancelled (`history.py`, `_on_job_state_changed`).
+    fn reset_print_file(&mut self) {
+        self.print_state = PrintState::Standby;
+        self.filename.clear();
+        self.message.clear();
+        self.print_duration = 0.0;
+        self.total_duration = 0.0;
+        self.job = None;
+        self.excluded_objects.clear();
+        self.nozzle = None;
     }
 
     fn fail_print(&mut self) -> Result<(), CommandError> {

@@ -6,6 +6,7 @@ mod course;
 mod develop;
 mod filaments;
 mod frame;
+mod kept;
 mod live;
 mod plate;
 mod progress;
@@ -18,11 +19,13 @@ mod work;
 
 pub use canvas::{Canvas, Ink, Shade};
 pub use colours::{Palette, UNKNOWN_FILAMENT};
+pub use kept::{KEPT_FORMAT, Keepsake, Portrait, portrait_image};
 pub use progress::printed;
 pub use tool_colours::{ToolColour, tool_colours};
 pub use view::{FlatArea, Framing, View, flat};
-pub use work::{PictureWork, Step};
+pub use work::{PictureWork, Recalled, Step};
 
+use crate::color::Rgba;
 use crate::sources::PrinterStatus;
 use crate::sources::gcode_file::Dialect;
 use crate::sources::klipper::{Bed, PrintState};
@@ -32,6 +35,43 @@ use crate::sources::klipper::{Bed, PrintState};
 pub struct PixelSize {
     pub width: u32,
     pub height: u32,
+}
+
+/// Strips along the edges of a picture that the page covers, in pixels of the display.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Covered {
+    pub top: u32,
+    pub right: u32,
+}
+
+/// The place a picture is drawn for. The bed fills all of it, the part stands in what the page leaves free.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PicturePlace {
+    pub size: PixelSize,
+    pub covered: Covered,
+}
+
+impl PicturePlace {
+    /// What the page leaves free, from the lower left corner of the picture.
+    fn free(self) -> PixelSize {
+        PixelSize {
+            width: self.size.width.saturating_sub(self.covered.right),
+            height: self.size.height.saturating_sub(self.covered.top),
+        }
+    }
+
+    /// Nothing is left free.
+    pub fn is_empty(self) -> bool {
+        let PixelSize { width, height } = self.free();
+        width == 0 || height == 0
+    }
+}
+
+#[cfg(test)]
+impl From<PixelSize> for PicturePlace {
+    fn from(size: PixelSize) -> Self {
+        Self { size, covered: Covered::default() }
+    }
 }
 
 /// The canvas is this much larger than the picture in both directions; scaling it down smooths the edges.
@@ -49,22 +89,30 @@ impl PixelSize {
     fn oversampled(self) -> Self {
         Self { width: self.width * OVERSAMPLING, height: self.height * OVERSAMPLING }
     }
-
-    fn is_empty(self) -> bool {
-        self.width == 0 || self.height == 0
-    }
 }
 
 /// What the print page wants to see.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PictureOrder {
-    pub size: PixelSize,
+    pub place: PicturePlace,
     /// The file prepared for a print; the picture of a running print comes first.
     pub prepared: Option<String>,
     /// See [`tool_colours`].
     pub tool_colours: Vec<ToolColour>,
     /// Drawn under the print; without it the ground stays clear.
     pub bed: Option<Bed>,
+    /// Files whose pictures the lists want, the most wanted first. Drawn only for the archive, one after the other, and
+    /// only while there is neither a job nor a prepared file.
+    pub ahead: Vec<AheadFile>,
+    /// The lists are out of sight: what is being drawn for them rests until they are back.
+    pub is_ahead_resting: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AheadFile {
+    pub filename: String,
+    /// Unix seconds; a file uploaded again under its name is another one.
+    pub modified: f64,
 }
 
 /// The state of the print as Klipper reports it.
@@ -107,6 +155,25 @@ pub struct FileFacts {
     pub layer_height: Option<f32>,
     /// In mm.
     pub filament_diameter: f32,
+    /// Per tool, as the slicer had them.
+    pub filament_colors: Vec<Option<Rgba>>,
+}
+
+impl FileFacts {
+    fn tool_colours(&self) -> Vec<ToolColour> {
+        self.filament_colors.iter().map(|color| color.map_or(ToolColour::Unknown, ToolColour::Sliced)).collect()
+    }
+
+    /// The block that starts at `offset`; `None` at the end of the file.
+    pub fn block_at(&self, offset: u64) -> Option<BlockWanted> {
+        let rest = self.size.checked_sub(offset).filter(|rest| *rest > 0)?;
+        Some(BlockWanted {
+            filename: self.filename.clone(),
+            modified: self.modified,
+            offset,
+            length: u32::try_from(rest).unwrap_or(u32::MAX).min(BLOCK_BYTES),
+        })
+    }
 }
 
 /// RGBA, row by row; clear where neither the print nor the bed is.
@@ -122,6 +189,8 @@ pub struct PrintPicture {
     pub filename: String,
     pub image: PictureImage,
 }
+
+const BLOCK_BYTES: u32 = 1 << 20;
 
 /// A part of a file to be loaded.
 #[derive(Debug, Clone, PartialEq)]

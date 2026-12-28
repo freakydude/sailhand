@@ -94,7 +94,7 @@ through the MMU.
 
 ### Pause at a layer
 
-A tap on the layer tile of the print page plans a pause. For the next layer and for a later one, Sailhand sends:
+**Pause at layer** on the print page plans a pause. For the next layer and for a later one, Sailhand sends:
 
 ```text
 SET_PAUSE_NEXT_LAYER ENABLE=1

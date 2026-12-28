@@ -139,6 +139,8 @@ pub enum Command {
     Calibration(CalibrationCommand),
     /// The commands of the setup helpers for the extruder, resonances and the hardware check.
     Setup(SetupCommand),
+    /// `SDCARD_RESET_FILE`: Klipper forgets the file of the print.
+    ResetPrintFile,
     /// Ends the running print with an error, like Klipper after a move out of range (`FAKE_PRINT_ERROR`; not in
     /// Klipper).
     FakePrintError,
