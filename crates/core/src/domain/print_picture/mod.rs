@@ -109,6 +109,19 @@ pub struct FileFacts {
     pub filament_diameter: f32,
 }
 
+impl FileFacts {
+    /// The block that starts at `offset`; `None` at the end of the file.
+    pub fn block_at(&self, offset: u64) -> Option<BlockWanted> {
+        let rest = self.size.checked_sub(offset).filter(|rest| *rest > 0)?;
+        Some(BlockWanted {
+            filename: self.filename.clone(),
+            modified: self.modified,
+            offset,
+            length: u32::try_from(rest).unwrap_or(u32::MAX).min(BLOCK_BYTES),
+        })
+    }
+}
+
 /// RGBA, row by row; clear where neither the print nor the bed is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PictureImage {
@@ -122,6 +135,8 @@ pub struct PrintPicture {
     pub filename: String,
     pub image: PictureImage,
 }
+
+const BLOCK_BYTES: u32 = 1 << 20;
 
 /// A part of a file to be loaded.
 #[derive(Debug, Clone, PartialEq)]
