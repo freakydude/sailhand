@@ -55,7 +55,9 @@ flowchart LR
 
 ## Core layers (`crates/core/src`)
 
-Each layer only uses the ones before it. The program is one binary: the modules only structure the source code,
+Each layer only uses the ones before it, with one exception: `domain/` and `commands/` know each other. A setup step or
+hint of the domain names the `Command` that carries it out, and `commands/resolve/` asks the domain what a command means
+on this printer (heads, lanes, filament handling, main light). The program is one binary: the modules only structure the source code,
 nothing is loaded at runtime or can be switched off. What is detected is used.
 
 | Layer       | Folder                                  | What it does                                                                     |
@@ -85,12 +87,15 @@ sends those. `sources/fields.rs` reads single fields of the objects. `service/` 
 loop), `dispatch.rs` (commands) and `queries.rs`; `commands/` has `resolve/` with one module per area (heating,
 lighting, filament, lanes, MMU, docked head, motion, layer pause, calibration) and `error.rs` (`CommandError`). Beside the layers `backlight/`
 (brightness and standby: sysfs, ddcutil, simulated) and `network/` have their own services, and `app_update/` and
-`release_notes.rs` ask GitHub for releases and their texts. The texts that name a command for people are in the app
+`release_notes.rs` ask GitHub for releases and their texts. `printers/` holds the saved printers, finds others on the
+network (`discovery.rs`) and checks which answer. `report.rs` writes the diagnostic report (`--report`); `redact.rs`
+takes out what identifies the printer or the network before a report or an exported log leaves the machine. The texts that name a command for people are in the app
 (`command_name.rs`). G-code
 of every source reaches Klipper through `klipper::commands::run_gcode`.
 
 Domain, the main modules: `machine_tree.rs` (carriage, head, nozzle and lane as one tree, see
-[multi-tool.md](multi-tool.md)), `heads.rs` and `changer.rs` (what the Filament and Changer pages show of it), `setup/`
+[multi-tool.md](multi-tool.md)), `heads.rs` and `changer.rs` (what the Filament and Changer pages show of it), `gate_pages.rs` (which lanes are tiles of the first Filament tab, and
+their pages), `setup/`
 (the setup helpers: steps, locks while printing, results; `pending.rs` alone maps what waits for `SAVE_CONFIG` to its step), `filament.rs` (what Load and Unload run, which filament sensors belong to the printer), `pause.rs` (what is
 known about a pause, planning a pause at a layer), `spools.rs` (lanes, hints before a print), `estimates.rs` (print
 time, weight, layers, flow; measured before estimated, see `sourced.rs`), `file_catalog.rs` (the file list joined
@@ -152,10 +157,11 @@ changed file is drawn once file list and metadata agree about it. Not on Android
    (heaters, motion, job, objects to exclude, and Happy Hare in `sources/happy_hare/`: gates, sensors, buffer,
    FlowGuard). Moonraker's WLED strips join the LEDs as `wled <strip>`: read when subscribing, every 5 s (Moonraker
    does not report changes) and from the answer of each command to a strip; `domain/light.rs` picks the main light
-   among all of them. Two pieces of state live in the service beside the store: heater targets sent but not yet
-   reported back (`PendingTargets`) and what each fan's tachometer has measured since Klipper started (`FanWatch`:
-   the lowest speed with a settled reading; a fan that reports 0 rpm for 5 s at or above it counts as stalled, judged
-   with each status update).
+   among all of them. Some state lives in the service beside the store: heater targets (`PendingTargets`) and moves
+   (`PendingMoves`) sent but not yet reported back, so quick taps build on each other; Happy Hare's pause timers
+   converted once to this machine's clock (`PauseTimers`); and what each fan's tachometer has measured since Klipper
+   started (`FanWatch`: the lowest speed with a settled reading; a fan that reports 0 rpm for 5 s at or above it counts
+   as stalled, judged with each status update).
    Every new state goes to the UI as a `Snapshot` (status and sources) through a `watch` channel.
 3. One-off data (files, metadata, thumbnails, power devices, updates, console, errors) arrives as `Event`. File
    details are fetched four at a time, and thumbnails arrive decoded (`files::ThumbnailImage`), so the UI thread only
@@ -163,7 +169,7 @@ changed file is drawn once file list and metadata agree about it. Not on Android
    (drawn by `app/src/chart.rs` and `history_view.rs`); which heaters and sensors have one is Klipper's
    `heaters.available_sensors`, the list Moonraker builds its store from. Spoolman is read through Moonraker's proxy: its state and the
    spools of the gates every minute and when Moonraker reports a change; the picker list on demand. The lanes
-   (`domain::spools::lanes`: a gate each while Happy Hare has the say, otherwise the one active spool) are what the
+   (`MachineTree::lanes`: a gate each while Happy Hare has the say, otherwise the one active spool) are what the
    screens and the hints before a print are built from.
 4. The UI calls `Actions` callbacks; `actions.rs` turns them into `Command`s. Intents such as `Level`, `ApplyPreset` or
    `LoadFilament` are resolved by `Command::resolve` into what this printer needs; `Command::to_call` hands the
@@ -183,6 +189,10 @@ changed file is drawn once file list and metadata agree about it. Not on Android
    form), `console_view.rs` (console), `status_view.rs` (status bar and flyout, the layout of the list is
    `status_log::layout`), besides `calibration_view.rs`, `setup_view.rs` (Actions › Setup: helpers, steps, last results), `history_view.rs` and `objects_view.rs`. The presenter keeps the
    cache, routes events and writes the rest of the snapshot in small `show_*` steps.
+   What does not come from the printer in use has a controller of its own that writes its global and takes its
+   callbacks: `settings_controller.rs` (settings file), `printers_controller.rs` (saved and found printers),
+   `network_controller.rs`, `backlight_controller.rs` (brightness, standby) and `update_controller.rs` (Sailhand's own
+   update check). `update_dialog.rs` fills the dialog of an entry in Updates.
 6. Connection loss: state `disconnected`, retry after 2 s, the pause doubling up to 15 s (`service/retry.rs`) and
    starting again at 2 s after a connection or with another printer; Klippy shutdown/restart via `notify_klippy_*` and
    `server.info` polling.
@@ -222,7 +232,7 @@ changed file is drawn once file list and metadata agree about it. Not on Android
   `spool-strip.slint`, `busy-wheel.slint`. Messages (errors and informations) are kept in `status_log.rs`, pure logic
   that `status_view.rs` shows. Colours of filament are one struct, `BarColors` (up to six colours and whether they
   run along the filament), which `FilamentSwatch` draws.
-- `pages/`: print (the job or prepared file in `print-job.slint`, the newest files in `recent-files.slint`, the file list in `files.slint`), motion (tabs Axes, Tune and Expert from `tune.slint`), the Actions tabs (`commands-tabs.slint`): routines (Macros in `macros.slint` and Setup in `setup.slint`, the step contents in `setup-steps.slint`) and console, temperature, filament (the
+- `pages/`: print (the job or prepared file in `print-job.slint`, the newest files in `recent-files.slint`, the file list in `files.slint`), motion (tabs Axes and Pads, Tune and Expert from `tune.slint`), the Actions tabs (`commands-tabs.slint`): routines (Macros in `macros.slint` and Setup in `setup.slint`, the step contents in `setup-steps.slint`) and console, temperature, filament (the
   tab Gates, Lanes or Spools in `mmu.slint` with the dialogs in `mmu-dialogs.slint`, and a tab per mounted head;
   otherwise the extruder alone), changer (Heads in `changer-heads.slint`, Tools in `mmu-tools.slint` or
   `afc-tools.slint`, Service in `mmu-service.slint` or `afc-service.slint`, Sensors), and the system tabs: system
@@ -268,7 +278,8 @@ changed file is drawn once file list and metadata agree about it. Not on Android
   in memory, a thread copies only the changed rectangle to `/dev/fbN`, and input comes through libinput. Slint's
   `linuxkms` backend copies the whole picture on every change; fbtft sends every changed line over SPI (about 0.3 s
   for a 480x320 picture at 12.5 MHz), and the event loop read touches late. There are no winit events: the layout is
-  fitted once when shown, and the input handling feeds the standby. The installer starts it without cage and only
+  fitted once when shown, and the input handling feeds the standby. The verbose log names only writes to the display of
+  50 ms and more. The installer starts it without cage and only
   when no DRM device exists; cage with the GPU stays the standard.
 - Builds for `aarch64`, `armv7` and `x86_64` run in CI in an Ubuntu 22.04 container: glibc 2.35, the oldest maintained
   system with `cage` and `seatd`, so one build runs on Ubuntu 22.04/24.04 and Debian Bookworm/Trixie.

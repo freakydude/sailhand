@@ -72,12 +72,13 @@ During a print the page opens on Tune; Axes and Pads only show the position.
 factor and flow factor.
 
 **Expert** tab: pressure advance and smooth time, velocity and acceleration limits, square corner velocity, minimum
-cruise ratio and firmware retraction, until the next restart. Change them in steps or tap a value to type it. Values
-that differ from the configuration are marked and can be reset.
+cruise ratio and firmware retraction, until the next restart. Change them in steps or tap a value to type it; the
+configured value and what Klipper accepts are shown. Values that differ from the configuration are marked and can be
+reset.
 
-| ![Tune tab of Motion](screenshots/tune.png)               |
-| --------------------------------------------------------- |
-| The Tune tab: Z offset, speed factor and flow factor      |
+| ![Tune tab of Motion](screenshots/tune.png)          | ![Expert tab of Motion](screenshots/expert.png)          |
+| ---------------------------------------------------- | -------------------------------------------------------- |
+| The Tune tab: Z offset, speed factor and flow factor | The Expert tab: a changed acceleration beside its config |
 
 ## Actions
 

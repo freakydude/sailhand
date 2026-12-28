@@ -79,8 +79,9 @@ const FILE_NAMES: [Rename; 2] = [
     ),
 ];
 
-/// Spoolman limits the vendor, filament name and material to 64 characters (assumption: `max_length=64` of the
-/// fields in Spoolman's API models, not checked against its source here). Happy Hare and AFC copy them from the spool.
+/// Spoolman limits the vendor, filament name and material to 64 characters (`max_length=64` in `api/v1/vendor.py` and
+/// `api/v1/filament.py`, `String(64)` in `database/models.py`; `master` on 2026-12-28). Happy Hare and AFC copy them
+/// from the spool.
 const SPOOL_TEXTS: [Rename; 4] = [
     rename(Scope::Exact, "Fake", "Shenzhen Example Additive Manufacturing Technology Co., Ltd."),
     rename(Scope::Exact, "Red PLA", "Signal Red PLA Basic Matte with Glitter Flakes, 1.75 mm, Refill"),

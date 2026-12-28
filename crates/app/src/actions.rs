@@ -232,7 +232,6 @@ fn bind_filament(actions: &Actions, service: &PrinterService) {
 /// Happy Hare: gates, tools, endless spool, bypass and the filament of a gate.
 fn bind_mmu(actions: &Actions, service: &PrinterService) {
     actions.on_mmu_select_gate(with_gate(service, |gate| Command::MmuSelectGate { gate }));
-    actions.on_mmu_load(send(service, || Command::MmuLoad));
     actions.on_mmu_unload(send(service, || Command::MmuUnload));
     actions.on_mmu_home(send(service, || Command::MmuHome));
     actions.on_mmu_recover(send(service, || Command::MmuRecover));

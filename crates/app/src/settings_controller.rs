@@ -457,7 +457,6 @@ impl SettingsController {
     }
 }
 
-/// The standby time of the settings file as the buttons show it: minutes, 0 for never.
 fn choice_item(object: &str, label: &str) -> ChoiceItem {
     ChoiceItem { object: object.into(), label: label.into() }
 }
@@ -480,6 +479,7 @@ fn set_choices(current: &ModelRc<ChoiceItem>, rows: Vec<ChoiceItem>, set: impl F
     }
 }
 
+/// The standby time of the settings file as the buttons show it: minutes, 0 for never.
 fn minutes_shown(minutes: Option<u32>) -> i32 {
     minutes.map_or(0, |minutes| minutes as i32)
 }

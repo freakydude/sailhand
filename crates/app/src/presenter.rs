@@ -611,7 +611,6 @@ impl Presenter {
         printer.set_nozzle_target(nozzle.map_or(0.0, |heater| heater.target) as f32);
         let bed = status.heater(BED_HEATER);
         printer.set_has_bed(bed.is_some());
-        printer.set_bed_temperature(bed.map_or(0.0, |heater| heater.temperature) as f32);
         printer.set_bed_target(bed.map_or(0.0, |heater| heater.target) as f32);
         self.show_bar_temperatures(printer, snapshot, nozzle, bed);
         let mut watch = self.heater_watch.borrow_mut();
@@ -691,7 +690,6 @@ impl Presenter {
         });
         replace_rows(&self.heads, heads.collect());
         self.mmu.show_pages(status, lanes, rows);
-        printer.set_mounted_head(rows.iter().position(|row| row.mounted).map_or(-1, |row| row as i32));
         let mounted: Vec<i32> = (0..rows.len()).filter(|&row| rows[row].mounted).map(|row| row as i32).collect();
         replace_rows(&self.mounted_heads, mounted);
         printer.set_lane_word(view::lane_word(snapshot.tree.lane_word()));
