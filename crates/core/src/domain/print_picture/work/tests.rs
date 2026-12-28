@@ -277,10 +277,12 @@ fn towers_in_turn(layers: usize) -> String {
     text
 }
 
-/// A file of more than `blocks` blocks of 1 MiB; the comments between the layers count for nothing.
+/// A file of more than `blocks` blocks of 1 MiB; the comments between the layers count for nothing. The type at the
+/// start tells the reader that no start code follows.
 fn long_tower(layers: usize, blocks: usize) -> String {
     let filler = format!("; {}\n", "x".repeat(1000)).repeat(blocks * 1050 / layers);
-    tower(layers).split_inclusive("G1 Z").collect::<Vec<_>>().join(&format!("\n{filler}G1 Z")).replace("G1 Z\n", "\n")
+    let tower = format!(";TYPE:Outer wall\n{}", tower(layers));
+    tower.split_inclusive("G1 Z").collect::<Vec<_>>().join(&format!("\n{filler}G1 Z")).replace("G1 Z\n", "\n")
 }
 
 /// As Cura writes it: a raft in layers of its own, `RAFT_MARGIN` wider than the part, and the part on top.

@@ -1,8 +1,10 @@
-//! The comments PrusaSlicer, SuperSlicer and OrcaSlicer share, and PrusaSlicer's own type names.
+//! The comments PrusaSlicer and its forks share, and PrusaSlicer's own type names.
 //!
-//! Read on 2026-12-27 in PrusaSlicer `master`, under `src/libslic3r/src/libslic3r/`: `GCode.cpp` (`change_layer`,
-//! `_extrude`, `emit_custom_gcode_per_print_z`), `ExtrusionRole.cpp` (`gcode_extrusion_role_to_string`); the tags are
-//! `RESERVED_TAGS` in `src/libpgcode/include/Slic3r/Biz/libpgcode/Types.hpp`.
+//! Read on 2026-12-28 in PrusaSlicer `master` (3.0.0-beta1; 2.9.8 writes the same), under
+//! `src/libslic3r/src/libslic3r/`: `GCode.cpp` (`change_layer`, `_extrude`, `emit_custom_gcode_per_print_z`),
+//! `ExtrusionRole.cpp` (`gcode_extrusion_role_to_string`); the tags are `RESERVED_TAGS` in
+//! `src/libpgcode/include/Slic3r/Biz/libpgcode/Types.hpp`. `MOVING_UNRETRACT_START`, new in 3.0, needs no mark: it
+//! stands only in the wipe tower (`GCode/WipeTowerIntegration.cpp`), which is not drawn.
 
 use super::Mark;
 use crate::color::parse_hex;
@@ -16,14 +18,19 @@ pub(super) fn read_comment(comment: &str, line_kind: fn(&str) -> Option<LineKind
     } else if let Some(name) = comment.strip_prefix("TYPE:") {
         Some(Mark::Lines(line_kind(name)))
     } else if let Some(height) = comment.strip_prefix("HEIGHT:") {
-        height.parse().ok().filter(|height: &f32| height.is_finite() && *height > 0.0).map(Mark::Height)
+        self::height(height)
     } else {
         colour_change(comment.strip_prefix("COLOR_CHANGE,T")?)
     }
 }
 
+/// In mm.
+pub(super) fn height(height: &str) -> Option<Mark> {
+    height.parse().ok().filter(|height: &f32| height.is_finite() && *height > 0.0).map(Mark::Height)
+}
+
 /// `<tool>,#RRGGBB`
-fn colour_change(change: &str) -> Option<Mark> {
+pub(super) fn colour_change(change: &str) -> Option<Mark> {
     let (tool, color) = change.split_once(',')?;
     Some(Mark::Colour { tool: tool.parse().ok()?, color: parse_hex(color)? })
 }

@@ -74,7 +74,8 @@ history, power, update manager, temperature and console stores, host information
 `afc.rs`, `toolchanger.rs`, `tool_macros.rs` (the macros `T<n>` with `spool_id` and `active`), `spoolman.rs`,
 `led_effect.rs`, `mainsail_config.rs` (layer pause macros), `macro_conventions.rs` (`LOAD_FILAMENT`,
 `UNLOAD_FILAMENT`) and `gcode_file/` (the file of a print: bytes in, the extruded lines of one layer at a time out, as
-Klipper reads the commands, with one module per slicer in `dialect/`; no network). `compat/` holds what older versions
+Klipper reads the commands, with one module per slicer in `dialect/` and
+`generic.rs` for all others, which knows the comments of every module; no network). `compat/` holds what older versions
 of Happy Hare, AFC and Moonraker need: only there are versions compared or
 variants of a field told apart, everything else knows the newest form. `Sources` (`sources/mod.rs`) holds what was detected, each optional source as `Option` or an empty
 list, its variety as data (gates, sensors, LEDs). `PrinterStatus` is the state of all printer objects, Klipper's and
