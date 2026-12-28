@@ -818,8 +818,8 @@ mod tests {
             remaining_weight: Some(640.0),
             ..Spool::default()
         };
-        let lanes =
-            sailhand_core::domain::spools::lanes(&status, &spoolman_with(vec![spool(3, "PETG"), spool(4, "PLA")]));
+        let lanes = sailhand_core::domain::machine_tree::MachineTree::build(&status)
+            .lanes(&spoolman_with(vec![spool(3, "PETG"), spool(4, "PLA")]));
         let items = items_of(&status, &tile_lanes(&status, &lanes), &[]);
         // The copy still says PLA; Spoolman's PETG is kept beside it.
         assert_eq!(items[0].material.as_str(), "PLA");
@@ -838,7 +838,7 @@ mod tests {
     #[test]
     fn the_notice_of_the_active_spool_lands_on_the_gate_in_use_only() {
         let status = happy_hare(happy_hare::SpoolmanMode::Push);
-        let lanes = sailhand_core::domain::spools::lanes(&status, &spoolman_with(Vec::new()));
+        let lanes = sailhand_core::domain::machine_tree::MachineTree::build(&status).lanes(&spoolman_with(Vec::new()));
         let context = SpoolContext {
             spoolman_configured: true,
             active: ActiveSpoolNote { differs: true, title: "Teal PETG".into(), ..ActiveSpoolNote::default() },

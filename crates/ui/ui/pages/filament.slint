@@ -119,7 +119,8 @@ component ExtruderTab inherits Rectangle {
                             clicked => { Actions.extrude(UiSettings.extrude-length, UiSettings.extrude-speed); }
                         }
                     }
-                    // A tool changer shows the head's part of the filament path here; the sensors of the machine are on System.
+                    // A tool changer shows the head's part of the filament path here; the sensors of the machine are on
+                    // Changer › Sensors.
                     if root.has-head && root.head.has-nozzle: Card {
                         icon: Icons.filament-sensor;
                         FilamentPath {
