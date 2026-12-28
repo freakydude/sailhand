@@ -9,7 +9,10 @@ use super::device::{FrameBuffer, PixelFormat, Rect};
 use slint::platform::software_renderer::SoftwareRenderer;
 use slint::{PhysicalSize, Rgb8Pixel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+/// A write is logged from this duration on; the usual ones would fill the log with a line per frame.
+const SLOW_WRITE: Duration = Duration::from_millis(50);
 
 pub struct Presenter {
     shared: Arc<Shared>,
@@ -85,14 +88,17 @@ fn present(shared: &Shared, mut device: FrameBuffer) {
         };
         let started = Instant::now();
         device.write(rect, &encoded);
-        log::debug!(
-            "framebuffer: {}x{} at {},{} written in {} ms",
-            rect.width,
-            rect.height,
-            rect.x,
-            rect.y,
-            started.elapsed().as_millis()
-        );
+        let elapsed = started.elapsed();
+        if elapsed >= SLOW_WRITE {
+            log::debug!(
+                "slow framebuffer write: {}x{} at {},{} took {} ms",
+                rect.width,
+                rect.height,
+                rect.x,
+                rect.y,
+                elapsed.as_millis()
+            );
+        }
     }
 }
 
