@@ -8,7 +8,7 @@ use super::live::LivePass;
 use super::source::Source;
 use super::whole::{Whole, WholePass};
 use super::{
-    AheadFile, BlockWanted, FileFacts, Outcome, PictureImage, PictureOrder, PixelSize, PrintMoment, PrintPicture,
+    AheadFile, BlockWanted, FileFacts, Outcome, PictureImage, PictureOrder, PicturePlace, PrintMoment, PrintPicture,
     ToolColour,
 };
 use crate::sources::klipper::{Bed, PrintState};
@@ -19,7 +19,7 @@ pub enum Step {
     /// The facts of this file are needed: answer with [`PictureWork::facts`]. Asked once per file.
     Facts(String),
     /// What was kept of this file is needed: answer with [`PictureWork::recalled`] before the next step. Asked once per
-    /// file and size, before its first block.
+    /// file and place, before its first block.
     Recall(FileFacts),
     /// This is worth keeping for the next time the file comes up. Packing it takes longer than any other step.
     Keep(Box<Keepsake>),
@@ -116,8 +116,8 @@ struct File {
     /// Of all its lines, once they were read.
     extent: Option<Extent>,
     is_extent_kept: bool,
-    /// The size of the drawing asked for last.
-    recalled_for: Option<PixelSize>,
+    /// The place of the drawing asked for last.
+    recalled_for: Option<PicturePlace>,
     has_failed: bool,
 }
 
@@ -256,10 +256,10 @@ impl PictureWork {
     /// The [`Keepsake::drawing`] of the file asked for; `None` if there is none.
     pub fn recalled(&mut self, drawing: Option<&[u8]>) -> Recalled {
         let Some(file) = &mut self.file else { return Recalled::Nothing };
-        let (Some(bytes), Answer::Known(facts), Some(size)) = (drawing, &file.answer, file.recalled_for) else {
+        let (Some(bytes), Answer::Known(facts), Some(place)) = (drawing, &file.answer, file.recalled_for) else {
             return Recalled::Nothing;
         };
-        let Some(kept) = kept::unpacked(bytes, facts, size) else { return Recalled::Damaged };
+        let Some(kept) = kept::unpacked(bytes, facts, place) else { return Recalled::Damaged };
         file.extent = Some(kept.extent);
         file.is_extent_kept = true;
         if kept.whole.is_none() {
@@ -289,8 +289,8 @@ impl PictureWork {
             self.forget_drawings();
             return if self.shown.is_some() { self.show_none() } else { Step::Idle };
         };
-        let (size, bed, is_ahead_resting) = (order.size, order.bed, order.is_ahead_resting);
-        if size.is_empty() {
+        let (place, bed, is_ahead_resting) = (order.place, order.bed, order.is_ahead_resting);
+        if place.is_empty() {
             return Step::Idle;
         }
         if self.file.as_ref().is_none_or(|file| file.name != name) {
@@ -306,7 +306,7 @@ impl PictureWork {
             if is_ahead_resting {
                 return Step::Idle;
             }
-            self.ready_whole_for_archive(size, bed);
+            self.ready_whole_for_archive(place, bed);
         }
         let Some(file) = &mut self.file else { return Step::Idle };
         let facts = match &file.answer {
@@ -326,8 +326,8 @@ impl PictureWork {
         }
         let Some(file) = &mut self.file else { return Step::Idle };
         if self.has_archive {
-            if file.recalled_for != Some(size) {
-                file.recalled_for = Some(size);
+            if file.recalled_for != Some(place) {
+                file.recalled_for = Some(place);
                 return Step::Recall(facts);
             }
             if let Some(keepsake) = self.keepsake(&facts, subject) {
@@ -335,19 +335,19 @@ impl PictureWork {
             }
         }
         match subject {
-            Subject::Print => self.step_live(facts, size, bed),
+            Subject::Print => self.step_live(facts, place, bed),
             Subject::Ahead => {
-                let step = self.step_whole(facts, size, bed, subject);
+                let step = self.step_whole(facts, place, bed, subject);
                 let has_failed = self.file.as_ref().is_some_and(|file| file.has_failed);
                 if has_failed { self.finish_ahead() } else { step }
             }
-            _ => self.step_whole(facts, size, bed, subject),
+            _ => self.step_whole(facts, place, bed, subject),
         }
     }
 
-    /// One that was on the page may show other spools, another size or only a part of the file.
-    fn ready_whole_for_archive(&mut self, size: PixelSize, bed: Option<Bed>) {
-        if self.whole.take_if(|whole| whole.size != size || !whole.follow(&self.prepared)).is_some()
+    /// One that was on the page may show other spools, another place or only a part of the file.
+    fn ready_whole_for_archive(&mut self, place: PicturePlace, bed: Option<Bed>) {
+        if self.whole.take_if(|whole| whole.place != place || !whole.follow(&self.prepared)).is_some()
             && let Some(file) = &mut self.file
         {
             file.recalled_for = None;
@@ -423,14 +423,14 @@ impl PictureWork {
         }
     }
 
-    fn step_live(&mut self, facts: FileFacts, size: PixelSize, bed: Option<Bed>) -> Step {
-        self.whole.take_if(|whole| whole.size != size);
+    fn step_live(&mut self, facts: FileFacts, place: PicturePlace, bed: Option<Bed>) -> Step {
+        self.whole.take_if(|whole| whole.place != place);
         let (Some(run), Some(file)) = (&mut self.run, &mut self.file) else { return Step::Idle };
         let filename = facts.filename.clone();
         let pass = match self.pass.take() {
-            Some(Pass::Live(pass)) if pass.size == size => pass,
-            Some(Pass::Live(pass)) => Box::new(pass.resized(size)),
-            _ => Box::new(LivePass::new(facts, size, file.extent.as_ref())),
+            Some(Pass::Live(pass)) if pass.place == place => pass,
+            Some(Pass::Live(pass)) => Box::new(pass.moved(place)),
+            _ => Box::new(LivePass::new(facts, place, file.extent.as_ref())),
         };
         let Pass::Live(pass) = self.pass.insert(Pass::Live(pass)) else { return Step::Idle };
         pass.set_bed(bed);
@@ -443,14 +443,14 @@ impl PictureWork {
         }
     }
 
-    fn step_whole(&mut self, facts: FileFacts, size: PixelSize, bed: Option<Bed>, subject: Subject) -> Step {
+    fn step_whole(&mut self, facts: FileFacts, place: PicturePlace, bed: Option<Bed>, subject: Subject) -> Step {
         let bytes = facts.size;
         let Some(file) = &mut self.file else { return Step::Idle };
         let course = match &self.run {
             Some(run) if subject == Subject::Finished => &run.course,
             _ => &self.prepared,
         };
-        self.whole.take_if(|whole| whole.size != size || !whole.follow(course));
+        self.whole.take_if(|whole| whole.place != place || !whole.follow(course));
         if let Some(whole) = &mut self.whole {
             self.pass = None;
             whole.set_bed(bed);
@@ -467,11 +467,11 @@ impl PictureWork {
             return self.show(facts.filename, image, true);
         }
         let going_on = match self.pass.take() {
-            Some(Pass::Whole(mut pass)) => (pass.size == size && pass.follow(course)).then_some(pass),
+            Some(Pass::Whole(mut pass)) => (pass.place == place && pass.follow(course)).then_some(pass),
             _ => None,
         };
         let pass =
-            going_on.unwrap_or_else(|| Box::new(WholePass::new(facts, size, course.clone(), file.extent.as_ref())));
+            going_on.unwrap_or_else(|| Box::new(WholePass::new(facts, place, course.clone(), file.extent.as_ref())));
         let Pass::Whole(pass) = self.pass.insert(Pass::Whole(pass)) else { return Step::Idle };
         match pass.step(&mut file.extent) {
             Outcome::Ready(whole) => {

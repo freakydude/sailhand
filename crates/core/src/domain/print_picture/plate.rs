@@ -52,10 +52,11 @@ impl Plate {
         }
     }
 
-    /// The same bed in a picture that has `columns` more pixels on its left.
-    pub fn moved_right(self, columns: u32) -> Self {
-        let way = (columns * OVERSAMPLING) as f32;
-        Self { corner: [0, 1].map(|axis| self.corner[axis] - way * self.right[axis]), ..self }
+    /// The same bed in a picture that has so many more pixels on its left and above it.
+    pub fn moved(self, left: u32, above: u32) -> Self {
+        let [left, above] = [left, above].map(|pixels| (pixels * OVERSAMPLING) as f32);
+        let corner = |axis: usize| self.corner[axis] - left * self.right[axis] - above * self.down[axis];
+        Self { corner: [0, 1].map(corner), ..self }
     }
 
     /// Colour and cover (0 to 1) at a place in canvas pixels; the cover is 0 beside the bed.
@@ -128,7 +129,7 @@ mod tests {
     fn view(side: f32) -> View {
         let (low, high) = (110.0 - side / 2.0, 110.0 + side / 2.0);
         let area = FlatArea::around([[low, low], [high, low], [high, high], [low, high]].map(flat)).unwrap();
-        View::fit(area, 50.0, Framing::Travelling, PixelSize { width: 272, height: 277 })
+        View::fit(area, 50.0, Framing::Travelling, PixelSize { width: 272, height: 277 }.into())
     }
 
     fn color_at(point: [f32; 2]) -> ([f32; 3], f32) {
@@ -169,13 +170,14 @@ mod tests {
     }
 
     #[test]
-    fn a_wider_picture_goes_on_with_the_same_bed() {
-        const SIDE: u32 = 150;
+    fn a_larger_picture_goes_on_with_the_same_bed() {
+        const LEFT: u32 = 150;
+        const ABOVE: u32 = 40;
         let narrow = Plate::new(BED, view(60.0), 0);
-        let wide = narrow.moved_right(SIDE);
-        let moved = (SIDE * OVERSAMPLING) as f32;
+        let wide = narrow.moved(LEFT, ABOVE);
+        let moved = [LEFT, ABOVE].map(|pixels| (pixels * OVERSAMPLING) as f32);
         for (x, y) in [(1.0, 1.0), (301.0, 201.0), (543.0, 553.0)] {
-            let [(before, _), (after, _)] = [narrow.at([x, y]), wide.at([x + moved, y])];
+            let [(before, _), (after, _)] = [narrow.at([x, y]), wide.at([x + moved[0], y + moved[1]])];
             assert!(before.iter().zip(after).all(|(one, other)| (one - other).abs() < 0.5), "{before:?} {after:?}");
         }
         assert_eq!(wide.at([1.0, 277.0]).1, 1.0);

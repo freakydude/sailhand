@@ -150,7 +150,7 @@ General settings.
 #   thumbnail shows.
 #print_picture_cache_mb: 50
 #   Space in MB for the pictures already drawn, so that a file shows
-#   its picture at once the next time; enough for some 250 files.
+#   its picture at once the next time; enough for some 200 files.
 #   The longest unused ones go first. 0 keeps none.
 #verbose_log: False
 #   Write the verbose log, see "Log" below.

@@ -101,7 +101,7 @@ export global StateIcons {
             }
             return "";
         }
-        if (Printer.print-state == "printing") { return self.print-page-open() || Printer.remaining == "-" ? "" : @tr("{} left", Printer.remaining); }
+        if (Printer.print-state == "printing") { return self.print-page-open() || Printer.remaining == "" ? "" : @tr("{} left", Printer.remaining); }
         if (Printer.print-state == "paused" || Printer.print-state == "error") { return Printer.interruption-headline; }
         return "";
     }

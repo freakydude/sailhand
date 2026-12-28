@@ -2,7 +2,7 @@
 
 use super::tests::*;
 use super::*;
-use crate::domain::print_picture::portrait_image;
+use crate::domain::print_picture::{Covered, PixelSize, portrait_image};
 use crate::sources::klipper::BedPoint;
 
 const BED: Bed = Bed { min: BedPoint { x: -20.0, y: -20.0 }, max: BedPoint { x: 60.0, y: 60.0 } };
@@ -96,8 +96,47 @@ fn the_portrait_has_the_colours_of_the_file_and_the_bed() {
 fn another_size_is_drawn_again_without_measuring() {
     let mut host = drawn(&tower_without_outline(10)).restarted();
     let size = PixelSize { width: 217, height: 217 };
-    host.work.order(Some(PictureOrder { size, ..order(Some("a")) }));
+    host.work.order(Some(PictureOrder { place: size.into(), ..order(Some("a")) }));
     assert_eq!(host.run(), [facts(), Event::Recall(Recalled::Extent), Event::Load(0), show("a"), Event::Keep(true)]);
+}
+
+#[test]
+fn a_page_that_covers_more_gets_a_drawing_of_its_own() {
+    let mut host = drawn(&tower_without_outline(10)).restarted();
+    let place = PicturePlace { size: SIZE, covered: Covered { top: 0, right: 20 } };
+    host.work.order(Some(PictureOrder { place, ..order(Some("a")) }));
+    assert_eq!(host.run(), [facts(), Event::Recall(Recalled::Extent), Event::Load(0), show("a"), Event::Keep(true)]);
+}
+
+/// First and last column and row with something of the part.
+fn bounds(image: &PictureImage) -> [[usize; 2]; 2] {
+    let width = image.width as usize;
+    let filled = |index: &usize| image.pixels[index * 4 + 3] > 0;
+    let places: Vec<usize> = (0..image.pixels.len() / 4).filter(filled).collect();
+    [|place: usize, width: usize| place % width, |place, width| place / width].map(|side| {
+        let sides = || places.iter().map(|place| side(*place, width));
+        [sides().min().expect("a part"), sides().max().expect("a part")]
+    })
+}
+
+#[test]
+fn the_part_keeps_clear_of_the_covered_strips_and_is_in_the_middle_of_the_portrait() {
+    let mut host = Host::with_archive(&[("a", &tower(10))]);
+    let place = PicturePlace { size: PixelSize { width: 240, height: 140 }, covered: Covered { top: 14, right: 64 } };
+    host.work.order(Some(PictureOrder { place, ..order(Some("a")) }));
+    host.run();
+
+    let [columns, rows] = bounds(image(&host));
+    assert!(columns[1] < 240 - 64, "{columns:?}");
+    assert!(rows[0] >= 14, "{rows:?}");
+
+    let portrait = host.archive["a"].portrait.clone().unwrap().image;
+    // A list shows a square out of its middle.
+    assert!(portrait.height >= 240 - 64);
+    for (side, [first, last]) in [portrait.width, portrait.height].into_iter().zip(bounds(&portrait)) {
+        let off_centre = (first + last) as f32 / 2.0 - side as f32 / 2.0;
+        assert!(off_centre.abs() <= 3.0, "{first} to {last} of {side}");
+    }
 }
 
 #[test]
@@ -163,7 +202,7 @@ fn damaged_bytes_are_no_drawing_and_no_fault() {
     let host = drawn(&text);
     let kept = host.archive["a"].drawing.clone();
     let facts = facts_of("a", &text, 1.0);
-    let is_usable = |bytes: &[u8]| kept::unpacked(bytes, &facts, SIZE).is_some();
+    let is_usable = |bytes: &[u8]| kept::unpacked(bytes, &facts, SIZE.into()).is_some();
     assert!(is_usable(&kept));
     for cut in [0, 1, 40, kept.len() / 2, kept.len() - 20] {
         assert!(!is_usable(&kept[..cut]), "cut at {cut}");
@@ -172,7 +211,7 @@ fn damaged_bytes_are_no_drawing_and_no_fault() {
         let mut damaged = kept.clone();
         damaged[at] ^= 0x55;
         // Whatever it comes to: no panic, also not when it is shown.
-        if let Some(mut whole) = kept::unpacked(&damaged, &facts, SIZE).and_then(|kept| kept.whole) {
+        if let Some(mut whole) = kept::unpacked(&damaged, &facts, SIZE.into()).and_then(|kept| kept.whole) {
             whole.picture();
         }
     }

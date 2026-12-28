@@ -9,7 +9,7 @@ use super::filaments::{Filaments, FileSpan};
 use super::frame::Extent;
 use super::sheet::Sheet;
 use super::whole::Whole;
-use super::{Canvas, FileFacts, PictureImage, PixelSize, View};
+use super::{Canvas, Covered, FileFacts, PictureImage, PicturePlace, PixelSize, View};
 use image::codecs::png::{CompressionType, FilterType, PngDecoder, PngEncoder};
 use image::{ExtendedColorType, ImageDecoder, ImageEncoder, ImageResult};
 use serde::{Deserialize, Serialize};
@@ -18,7 +18,7 @@ use std::io::Cursor;
 
 /// Goes up with every change of these formats and with every change of the drawing: view, light, canvas, reading of the
 /// lines. What was kept before then counts as not there.
-pub const KEPT_FORMAT: u32 = 1;
+pub const KEPT_FORMAT: u32 = 2;
 
 /// What is worth keeping of a file.
 #[derive(Debug, Clone, PartialEq)]
@@ -40,7 +40,7 @@ pub struct Portrait {
 /// What was kept of a file.
 pub(super) struct Kept {
     pub extent: Extent,
-    /// `None` if it was drawn in another size or not at all.
+    /// `None` if it was drawn for another place or not at all.
     pub whole: Option<Whole>,
 }
 
@@ -56,6 +56,8 @@ struct Drawing {
     /// Of the picture.
     width: u32,
     height: u32,
+    covered_top: u32,
+    covered_right: u32,
     view: View,
     /// Of the part, in mm.
     top: f32,
@@ -86,13 +88,13 @@ pub fn portrait_image(bytes: &[u8], facts: &FileFacts) -> Option<PictureImage> {
 }
 
 /// `None` if the bytes are damaged or of another file.
-pub(super) fn unpacked(bytes: &[u8], facts: &FileFacts, size: PixelSize) -> Option<Kept> {
+pub(super) fn unpacked(bytes: &[u8], facts: &FileFacts, place: PicturePlace) -> Option<Kept> {
     let bytes = bytes.strip_prefix(header(facts).as_slice())?;
     let end = bytes.iter().position(|byte| *byte == b'\n')?;
     let Measures { extent, drawing } = serde_json::from_slice(&bytes[..end]).ok()?;
-    let drawing = drawing.filter(|drawing| PixelSize { width: drawing.width, height: drawing.height } == size);
+    let drawing = drawing.filter(|drawing| drawing.place() == place);
     let whole = match drawing {
-        Some(drawing) => Some(drawing.with_pixels(&bytes[end + 1..], size)?),
+        Some(drawing) => Some(drawing.with_pixels(&bytes[end + 1..])?),
         None => None,
     };
     Some(Kept { extent, whole })
@@ -114,9 +116,12 @@ fn packed(facts: &FileFacts, extent: Extent, whole: Option<&Whole>) -> Option<Ve
 impl Drawing {
     fn of(whole: &Whole) -> Self {
         let sheet = whole.sheet();
+        let PicturePlace { size, covered } = whole.place;
         Self {
-            width: whole.size.width,
-            height: whole.size.height,
+            width: size.width,
+            height: size.height,
+            covered_top: covered.top,
+            covered_right: covered.right,
             view: sheet.view(),
             top: sheet.height(),
             layers: whole.layers,
@@ -124,12 +129,21 @@ impl Drawing {
         }
     }
 
-    fn with_pixels(self, bytes: &[u8], size: PixelSize) -> Option<Whole> {
+    fn place(&self) -> PicturePlace {
+        PicturePlace {
+            size: PixelSize { width: self.width, height: self.height },
+            covered: Covered { top: self.covered_top, right: self.covered_right },
+        }
+    }
+
+    fn with_pixels(self, bytes: &[u8]) -> Option<Whole> {
+        let place = self.place();
+        let size = place.size;
         let planes = from_png(bytes, Some(plane_size(size.oversampled())))?.pixels;
         let filaments = Filaments::from_file_spans(&self.filaments);
         let canvas = Canvas::from_planes(size, &planes, filaments.shown().count())?;
         let sheet = Sheet::finished(canvas, self.view, self.top);
-        Some(Whole::restored(size, Course::plain(filaments), sheet, self.layers))
+        Some(Whole::restored(place, Course::plain(filaments), sheet, self.layers))
     }
 }
 

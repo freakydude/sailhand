@@ -94,7 +94,7 @@ impl PictureFeed {
         self.access = None;
         if let Some(order) = &mut self.order {
             *order = PictureOrder {
-                size: order.size,
+                place: order.place,
                 prepared: None,
                 tool_colours: Vec::new(),
                 bed: None,
@@ -182,12 +182,12 @@ impl Drop for Studio {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::print_picture::PixelSize;
+    use crate::domain::print_picture::{Covered, PicturePlace, PixelSize};
     use crate::sources::klipper::PrintState;
 
     fn order() -> PictureOrder {
         PictureOrder {
-            size: PixelSize { width: 100, height: 100 },
+            place: PicturePlace { size: PixelSize { width: 100, height: 100 }, covered: Covered::default() },
             prepared: Some("a.gcode".into()),
             tool_colours: Vec::new(),
             bed: None,

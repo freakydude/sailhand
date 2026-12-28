@@ -513,10 +513,12 @@ pub(crate) fn id_or_none<T: TryInto<i32>>(id: Option<T>) -> i32 {
     id.and_then(|id| id.try_into().ok()).unwrap_or(-1)
 }
 
+/// A row of a list that something does not have.
+pub(crate) const NO_ROW: i32 = -1;
 /// `ToolMatchItem.spool_pick`: the tool has no spool of its own to pick.
-const SPOOL_PICK_NONE: i32 = -2;
+pub(crate) const SPOOL_PICK_NONE: i32 = -2;
 /// `ToolMatchItem.spool_pick`: the spool in use is picked.
-const SPOOL_PICK_ACTIVE: i32 = -1;
+pub(crate) const SPOOL_PICK_ACTIVE: i32 = -1;
 
 /// A tool of Happy Hare (`gate` `None` for a tool of the file without gate) with what the file (`matches`) asks of it.
 pub(crate) fn tool_match_item(tool: usize, gate: Option<usize>, matches: &[ToolMatch]) -> ToolMatchItem {

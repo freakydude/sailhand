@@ -19,13 +19,13 @@ export component PrintPreparedPlainPreview inherits AppWindow {
             time: "52 m 00 s",
             extruder-temperature: "215°",
             bed-temperature: "60°",
-            thumbnail: @image-url("../../../../assets/icons/state/state-printing.svg"),
+            thumbnail: @image-url("../../../../fake-moonraker/assets/benchy-300x300.png"),
             has-thumbnail: true,
         };
-        Printer.prepared-tools = [
-            { tool: 0, gate: -1, used: true, wanted-colors: { first: #1c7ed6, count: 1 }, wanted-material: "PLA", wanted-weight: "9.4 g", wanted-profile: "Prusament PLA Azure Blue" },
-            { tool: 1, gate: -1, used: true, wanted-colors: { first: #ffffff, count: 1 }, wanted-material: "PLA", wanted-weight: "2.1 g" },
-            { tool: 2, gate: -1, used: true, wanted-colors: { first: #ffffff00, count: 1 }, wanted-material: "PETG", wanted-weight: "1.5 g" },
+        Printer.print-lanes = [
+            { tool: "T0", material: "PLA", detail: "~9.4 g", loaded: { first: #1c7ed6, count: 1 }, tools-row: -1, spool-pick: -2, spool-id: -1 },
+            { tool: "T1", material: "PLA", detail: "~2.1 g", loaded: { first: #ffffff, count: 1 }, tools-row: -1, spool-pick: -2, spool-id: -1 },
+            { tool: "T2", material: "PETG", detail: "~1.5 g", loaded: { first: #adb5bd, count: 1 }, tools-row: -1, spool-pick: -2, spool-id: -1 },
         ];
     }
 }

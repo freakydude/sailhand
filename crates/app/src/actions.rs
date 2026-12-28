@@ -1,6 +1,7 @@
 //! Connects the UI's `Actions` callbacks to printer commands.
 
 use crate::presenter::Presenter;
+use crate::print_picture_view::PageSpot;
 use crate::settings_controller::SettingsController;
 use crate::{Actions, AppWindow, UiSettings};
 use sailhand_core::domain::machine_tree::LaneId;
@@ -355,7 +356,9 @@ fn bind_files_and_print(actions: &Actions, service: &PrinterService, presenter: 
     actions.on_clear_file_marks(run_presenter(presenter, Presenter::clear_file_marks));
     actions.on_prepare_file(with_presenter(presenter, |presenter, path: SharedString| presenter.prepare_file(&path)));
     let place_presenter = Rc::clone(presenter);
-    actions.on_picture_place(move |width, height| place_presenter.set_picture_place(width, height));
+    actions.on_picture_place(move |width, height, covered_top, covered_right| {
+        place_presenter.set_picture_spot(PageSpot { width, height, covered_top, covered_right });
+    });
     let (delete_presenter, delete_service) = (Rc::clone(presenter), service.clone());
     actions.on_delete_marked_files(move || {
         for path in delete_presenter.take_marked_files() {

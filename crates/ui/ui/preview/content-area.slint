@@ -1,0 +1,14 @@
+// Where a preview puts a dialog: the content area of the app, right of the navigation and below the status bar. Not a
+// preview itself, like `sample.slint`.
+
+import { Theme } from "../theme.slint";
+
+export component ContentArea inherits Rectangle {
+    Rectangle {
+        x: Theme.nav-rail-width;
+        y: Theme.status-bar-height;
+        width: parent.width - self.x;
+        height: parent.height - self.y;
+        @children
+    }
+}

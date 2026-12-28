@@ -6,9 +6,10 @@ use crate::items::{
     ActiveSpoolNote, bar_colors, compared_tool_items, fill_loaded, id_or_none, keeping_parts, lane_bar_colors,
     lane_colors, load_path_item, no_path_item, replace_rows, reuse_flags, tool_match_item,
 };
+use crate::print_lanes::{self, FilamentSources, PreparedTool};
 use crate::{
-    AfcHubReturnItem, AfcToolItem, FilamentPathItem, MmuGateItem, MmuGatePage, MmuPageRange, MmuSensorItem, Printer,
-    ToolMatchItem, format, view,
+    AfcHubReturnItem, AfcToolItem, FilamentPathItem, MmuGateItem, MmuGatePage, MmuPageRange, MmuSensorItem, PrintLane,
+    Printer, ToolMatchItem, format, view,
 };
 use sailhand_core::domain::changer;
 use sailhand_core::domain::filament_match::{self, ToolMatch, Verdict};
@@ -37,8 +38,8 @@ pub struct MmuView {
     tools: Rc<VecModel<ToolMatchItem>>,
     afc_tools: Rc<VecModel<AfcToolItem>>,
     afc_hub_returns: Rc<VecModel<AfcHubReturnItem>>,
-    /// The tools of the file prepared for the print page.
-    prepared_tools: Rc<VecModel<ToolMatchItem>>,
+    /// The filaments on the print page, see [`print_lanes`].
+    print_lanes: Rc<VecModel<PrintLane>>,
     /// The lane of each tile of `gates`, by row; what the dialog's actions address.
     rows: RefCell<Vec<LaneId>>,
     /// The lane whose tile was tapped last (or the bypass); the load path card shows it. `None` until a tap.
@@ -77,7 +78,7 @@ impl MmuView {
         printer.set_mmu_tools(ModelRc::from(self.tools.clone()));
         printer.set_afc_tools(ModelRc::from(self.afc_tools.clone()));
         printer.set_afc_hub_returns(ModelRc::from(self.afc_hub_returns.clone()));
-        printer.set_prepared_tools(ModelRc::from(self.prepared_tools.clone()));
+        printer.set_print_lanes(ModelRc::from(self.print_lanes.clone()));
     }
 
     /// The lane of the tile in `row` of the Gates tab, as the commands address it.
@@ -129,27 +130,6 @@ impl MmuView {
         printer.set_mmu_bypass_filament(bypass.unwrap_or_default());
         printer.set_mmu_endless_spool(mmu.endless_spool);
         printer.set_mmu_endless_spool_auto_groups(mmu.endless_spool_auto_groups);
-        // The pause shows the selected gate (or the bypass), whatever tile was tapped.
-        let colors = match usize::try_from(mmu.gate) {
-            Ok(index) => {
-                lanes.iter().find(|lane| lane.gate == Some(index)).map_or_default(|lane| lane_colors(status, lane))
-            }
-            Err(_) => bypass_colors(mmu),
-        };
-        let selected_lane = match mmu.gate {
-            happy_hare::BYPASS => Some((LaneId::Bypass, BYPASS_LABEL.to_owned())),
-            gate => usize::try_from(gate).ok().map(|gate| (LaneId::Gate(gate), format!("Gate {gate}"))),
-        };
-        let selected_label = selected_lane.as_ref().map(|(_, label)| label.clone());
-        let path = match selected_lane {
-            Some((lane, _)) => load_path::load_path(status, &lane),
-            None => Some(load_path::without_gate_path(mmu)),
-        };
-        // Loaded to the nozzle the way says nothing new: the print page leaves it out then.
-        printer.set_mmu_path_settled(path.as_ref().is_some_and(LoadPath::is_settled));
-        let label = selected_label.as_deref().unwrap_or(NO_GATE_LABEL);
-        let item = path.map_or_else(no_path_item, |path| load_path_item(&path, PathScope::Whole, label, &colors));
-        show_path(printer, Shown::Selected, item);
         let sensors = mmu
             .listed_sensors()
             .into_iter()
@@ -213,12 +193,12 @@ impl MmuView {
         let Some(lane) = shown else {
             // Happy Hare without a gate still reports the sensors at the head.
             let path = status.happy_hare().map(load_path::without_gate_path);
-            show_path(printer, Shown::Lane, path.map_or_else(no_path_item, |path| without_gate_item(&path)));
+            show_path(printer, path.map_or_else(no_path_item, |path| without_gate_item(&path)));
             printer.set_lane_buffer("".into());
             return;
         };
         let Some(path) = load_path::load_path(status, &lane) else {
-            show_path(printer, Shown::Lane, no_path_item());
+            show_path(printer, no_path_item());
             printer.set_lane_buffer("".into());
             return;
         };
@@ -241,7 +221,7 @@ impl MmuView {
             // The direct feed of a head has no path of its own, so this is not reached.
             LaneId::Head(name) => (name.clone(), FilamentColors::default()),
         };
-        show_path(printer, Shown::Lane, load_path_item(&path, PathScope::Whole, &label, &colors));
+        show_path(printer, load_path_item(&path, PathScope::Whole, &label, &colors));
         printer.set_lane_buffer(path.buffer.map_or("", buffer_word).into());
     }
 
@@ -262,14 +242,48 @@ impl MmuView {
         replace_rows(&self.page_ranges, vec![range]);
     }
 
-    /// The tools of the prepared file with what each prints with; none without a prepared file. Call after `show`, so
-    /// that each tool finds its row on the Tools tab.
-    pub fn show_prepared_tools(&self, matches: &[ToolMatch], status: &PrinterStatus, lanes: &[Lane]) {
+    /// The tools of the prepared file on the print page with what each prints with. Call after [`Self::show`], so that
+    /// each tool finds its row on the Tools tab.
+    pub fn show_prepared_lanes(
+        &self,
+        matches: &[ToolMatch],
+        status: &PrinterStatus,
+        lanes: &[Lane],
+        sources: FilamentSources,
+    ) {
         let mut items = compared_tool_items(matches, status, lanes, |_| true);
         for item in &mut items {
             item.tools_row = self.tools_row(item);
         }
-        replace_rows(&self.prepared_tools, items);
+        let tools: Vec<PreparedTool> = matches
+            .iter()
+            .zip(&items)
+            .map(|(found, item)| {
+                let left = filament_match::tool_supply(found, status, lanes).and_then(|supply| supply.grams_left());
+                PreparedTool { found, item, left }
+            })
+            .collect();
+        replace_rows(&self.print_lanes, print_lanes::prepared_lanes(&tools, sources));
+    }
+
+    /// The tiles of a job on the print page: the lanes of the machine and the bypass while it is in use, or `single`,
+    /// the spool at the extruder. Call after [`Self::show`].
+    pub fn show_job_lanes(&self, status: &PrinterStatus, lanes: &[Lane], single: Option<PrintLane>) {
+        let picks_active_spool = spools::spool_at_extruder(status, lanes);
+        let mut rows: Vec<PrintLane> =
+            self.gates.iter().map(|gate| print_lanes::job_lane(&gate, picks_active_spool)).collect();
+        if rows.is_empty() {
+            rows.extend(single);
+        } else if let Some(mmu) = status.happy_hare().filter(|mmu| mmu.bypass_selected()) {
+            let unknown = || MmuGateItem { title: BYPASS_LABEL.into(), selected: true, ..MmuGateItem::default() };
+            let bypass = MmuGateItem { availability: "available".into(), ..bypass_item(mmu).unwrap_or_else(unknown) };
+            rows.push(print_lanes::job_lane(&bypass, false));
+        }
+        replace_rows(&self.print_lanes, rows);
+    }
+
+    pub fn show_no_print_lanes(&self) {
+        replace_rows(&self.print_lanes, Vec::new());
     }
 
     /// The row of the tool on the Tools tab: Happy Hare's tools come first in order, the file's tools without a gate
@@ -373,19 +387,9 @@ fn loaded_lane(status: &PrinterStatus, lanes: &[Lane]) -> Option<LaneId> {
     tile_lanes(status, lanes).iter().find(|lane| lane.active).and_then(Lane::id)
 }
 
-/// Which of the two paths of the UI: the one of the tapped lane (Gates tab) or of the selected gate (print page).
-#[derive(Clone, Copy)]
-enum Shown {
-    Lane,
-    Selected,
-}
-
-/// Sets a path, keeping the parts model that is shown while the parts are the same.
-fn show_path(printer: &Printer, shown: Shown, path: FilamentPathItem) {
-    match shown {
-        Shown::Lane => printer.set_lane_path(keeping_parts(path, &printer.get_lane_path())),
-        Shown::Selected => printer.set_mmu_path(keeping_parts(path, &printer.get_mmu_path())),
-    }
+/// Sets the path of the tapped lane, keeping the parts model that is shown while the parts are the same.
+fn show_path(printer: &Printer, path: FilamentPathItem) {
+    printer.set_lane_path(keeping_parts(path, &printer.get_lane_path()));
 }
 
 /// The card of Happy Hare with no gate selected; the filament's colour is not known.
@@ -642,8 +646,6 @@ fn whole_degrees(celsius: Option<f64>) -> i32 {
 fn show_state(printer: &Printer, mmu: &MmuStatus) {
     printer.set_mmu_filament(view::mmu_filament(mmu.filament).into());
     printer.set_mmu_action(mmu.action.as_str().into());
-    printer.set_mmu_gate(mmu.gate.max(-1));
-    printer.set_mmu_tool(mmu.tool.max(-1));
     printer.set_mmu_paused(mmu.paused);
     printer.set_mmu_locked(mmu.locked);
     printer.set_mmu_homed(mmu.homed);

@@ -5,11 +5,14 @@ import { AppWindow } from "../app.slint";
 import { ExcludeObjectsDialog } from "../components/print-dialogs.slint";
 import { Navigation, Page, Printer } from "../state.slint";
 import { Sample } from "sample.slint";
+import { ContentArea } from "content-area.slint";
 
 export component PrintObjectsPreview inherits AppWindow {
-    ExcludeObjectsDialog {
-        open: true;
-        selected: 3;
+    ContentArea {
+        ExcludeObjectsDialog {
+            open: true;
+            selected: 3;
+        }
     }
 
     init => {

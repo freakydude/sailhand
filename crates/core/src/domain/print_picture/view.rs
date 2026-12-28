@@ -1,6 +1,6 @@
 //! Where a point of the print lies in the picture, seen from the front of the printer: X to the right, Y to the back.
 
-use super::{OVERSAMPLING, PixelSize};
+use super::{OVERSAMPLING, PicturePlace, PixelSize};
 use serde::{Deserialize, Serialize};
 
 /// How far the bed is turned; its front left corner is on the left.
@@ -8,7 +8,7 @@ const TURN_DEGREES: f32 = 30.0;
 /// How steeply the view looks down; 90° would be straight from above.
 const LOOK_DEGREES: f32 = 60.0;
 
-/// Margin on every side as a share of the picture's width: 10 px at 272 px.
+/// Margin on every side as a share of the shorter side of the free room: 10 px at 272 px.
 const MARGIN_SHARE: f32 = 10.0 / 272.0;
 /// The travelling view leaves the rest of the height to the stack below the current layer.
 const LAYER_SHARE: f32 = 0.7;
@@ -60,7 +60,7 @@ pub enum Framing {
     Fixed,
 }
 
-/// Projection for one picture. All its pixels are canvas pixels, twice as fine as the [`PixelSize`] of the picture.
+/// Projection for one picture. All its pixels are canvas pixels, twice as fine as the [`super::PixelSize`] of the picture.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct View {
     /// Canvas pixels per mm.
@@ -75,10 +75,13 @@ pub struct View {
 
 impl View {
     /// `height` of the print in mm; it only matters for [`Framing::Fixed`].
-    pub fn fit(area: FlatArea, height: f32, framing: Framing, size: PixelSize) -> Self {
-        let canvas = [size.width, size.height].map(|side| (side * OVERSAMPLING) as f32);
-        let margin = canvas[0] * MARGIN_SHARE;
-        let room = canvas.map(|side| side - 2.0 * margin);
+    pub fn fit(area: FlatArea, height: f32, framing: Framing, place: PicturePlace) -> Self {
+        let on_canvas = |side: u32| (side * OVERSAMPLING) as f32;
+        let PixelSize { width, height: depth } = place.free();
+        let free = [width, depth].map(on_canvas);
+        let top = on_canvas(place.covered.top);
+        let margin = free[0].min(free[1]) * MARGIN_SHARE;
+        let room = free.map(|side| side - 2.0 * margin);
         let [across, deep] = [0, 1].map(|axis| (area.max[axis] - area.min[axis]).max(SMALLEST_EXTENT));
         let (stack, scale_down) = match framing {
             Framing::Travelling => (0.0, room[1] * LAYER_SHARE / deep),
@@ -88,14 +91,14 @@ impl View {
             }
         };
         let scale = (room[0] / across).min(scale_down);
-        let left = (canvas[0] - across * scale) / 2.0;
+        let left = (free[0] - across * scale) / 2.0;
         // The back of the outline at height 0, with the stack centred.
-        let back = (canvas[1] - (deep + stack) * scale) / 2.0 + stack * scale;
+        let back = top + (free[1] - (deep + stack) * scale) / 2.0 + stack * scale;
         Self {
             scale,
             origin: [left - area.min[0] * scale, back - area.min[1] * scale],
-            headroom: (framing == Framing::Travelling).then_some(back - margin),
-            footroom: canvas[1] - margin - (back + deep * scale),
+            headroom: (framing == Framing::Travelling).then_some(back - margin - top),
+            footroom: top + free[1] - margin - (back + deep * scale),
         }
     }
 
@@ -204,7 +207,7 @@ mod tests {
     #[test]
     fn the_bed_is_seen_from_the_front_and_not_mirrored() {
         for framing in [Framing::Travelling, Framing::Fixed] {
-            let view = View::fit(square([0.0, 0.0], 100.0), 20.0, framing, SIZE);
+            let view = View::fit(square([0.0, 0.0], 100.0), 20.0, framing, SIZE.into());
             let [front_left, front_right, back_right, back_left] =
                 corners([0.0, 0.0], 100.0).map(|point| view.place(point, 0.0));
 
@@ -219,7 +222,7 @@ mod tests {
 
     #[test]
     fn higher_points_lie_higher_in_the_picture() {
-        let view = View::fit(square([0.0, 0.0], 30.0), 50.0, Framing::Travelling, SIZE);
+        let view = View::fit(square([0.0, 0.0], 30.0), 50.0, Framing::Travelling, SIZE.into());
         let (low, high) = (view.place([10.0, 10.0], 0.0), view.place([10.0, 10.0], 10.0));
         assert_eq!(low[0], high[0]);
         assert!(high[1] < low[1]);
@@ -228,7 +231,7 @@ mod tests {
     #[test]
     fn the_current_layer_stays_in_place_once_the_stack_reaches_the_margin() {
         let area = square([0.0, 0.0], 30.0);
-        let view = View::fit(area, 250.0, Framing::Travelling, SIZE);
+        let view = View::fit(area, 250.0, Framing::Travelling, SIZE.into());
         let back = [0.0, 30.0];
         for z in [100.0, 100.2, 180.0, 250.0] {
             assert!((row_now(&view, back, z) - MARGIN).abs() <= 0.51, "z {z}: {}", row_now(&view, back, z));
@@ -238,14 +241,14 @@ mod tests {
     #[test]
     fn a_tall_stack_runs_out_at_the_foot() {
         let area = square([0.0, 0.0], 30.0);
-        let view = View::fit(area, 250.0, Framing::Travelling, SIZE);
+        let view = View::fit(area, 250.0, Framing::Travelling, SIZE.into());
         let foot = |z: f32| row_now(&view, [30.0, 0.0], 0.0) + view.shift(z) as f32;
         for z in (0..250).map(|z| z as f32) {
             assert_eq!(view.runs_out(z), foot(z) > SIDE - MARGIN + 0.5, "z {z}: {}", foot(z));
         }
         assert!(!view.runs_out(5.0) && view.runs_out(100.0));
 
-        let fixed = View::fit(area, 250.0, Framing::Fixed, SIZE);
+        let fixed = View::fit(area, 250.0, Framing::Fixed, SIZE.into());
         assert!(!fixed.runs_out(0.0) && !fixed.runs_out(250.0));
     }
 
@@ -260,7 +263,7 @@ mod tests {
     #[test]
     fn a_low_stack_is_centred() {
         let area = square([0.0, 0.0], 30.0);
-        let view = View::fit(area, 250.0, Framing::Travelling, SIZE);
+        let view = View::fit(area, 250.0, Framing::Travelling, SIZE.into());
         for z in [0.0, 5.0] {
             let top = row_now(&view, [0.0, 30.0], z);
             let bottom = view.place([30.0, 0.0], 0.0)[1] + view.shift(z) as f32;
@@ -272,18 +275,18 @@ mod tests {
     #[test]
     fn the_travelling_layer_does_not_depend_on_the_height_and_uses_at_most_70_percent() {
         let area = square([0.0, 0.0], 30.0);
-        let [low, high] = [10.0, 250.0].map(|height| View::fit(area, height, Framing::Travelling, SIZE));
+        let [low, high] = [10.0, 250.0].map(|height| View::fit(area, height, Framing::Travelling, SIZE.into()));
         assert_eq!(low, high);
 
         let deep = FlatArea { min: [0.0, 0.0], max: [10.0, 100.0] };
-        let view = View::fit(deep, 10.0, Framing::Travelling, SIZE);
+        let view = View::fit(deep, 10.0, Framing::Travelling, SIZE.into());
         let rows = 100.0 * view.radius(1000.0) / (1000.0 * 0.53);
         assert!((rows - 0.7 * (SIDE - 2.0 * MARGIN)).abs() < 0.1, "{rows}");
     }
 
     #[test]
     fn the_fixed_view_holds_a_tall_part_completely() {
-        let view = View::fit(square([0.0, 0.0], 30.0), 250.0, Framing::Fixed, SIZE);
+        let view = View::fit(square([0.0, 0.0], 30.0), 250.0, Framing::Fixed, SIZE.into());
         for corner in corners([0.0, 0.0], 30.0) {
             for z in [0.0, 250.0] {
                 let place = view.place(corner, z);
@@ -296,12 +299,14 @@ mod tests {
     #[test]
     fn a_picture_that_is_not_square_keeps_the_margins() {
         let size = PixelSize { width: 272, height: 136 };
-        let view = View::fit(square([0.0, 0.0], 100.0), 30.0, Framing::Fixed, size);
+        // The shorter side counts.
+        let margin = MARGIN / 2.0;
+        let view = View::fit(square([0.0, 0.0], 100.0), 30.0, Framing::Fixed, size.into());
         for corner in corners([0.0, 0.0], 100.0) {
             for z in [0.0, 30.0] {
                 let [x, y] = view.place(corner, z);
-                assert!((MARGIN - 0.01..=SIDE - MARGIN + 0.01).contains(&x), "{x}");
-                assert!((MARGIN - 0.01..=SIDE / 2.0 - MARGIN + 0.01).contains(&y), "{y}");
+                assert!((margin - 0.01..=SIDE - margin + 0.01).contains(&x), "{x}");
+                assert!((margin - 0.01..=SIDE / 2.0 - margin + 0.01).contains(&y), "{y}");
             }
         }
     }
@@ -309,8 +314,8 @@ mod tests {
     #[test]
     fn the_place_on_the_bed_does_not_matter() {
         for framing in [Framing::Travelling, Framing::Fixed] {
-            let here = View::fit(square([0.0, 0.0], 40.0), 60.0, framing, SIZE);
-            let there = View::fit(square([150.0, 150.0], 40.0), 60.0, framing, SIZE);
+            let here = View::fit(square([0.0, 0.0], 40.0), 60.0, framing, SIZE.into());
+            let there = View::fit(square([150.0, 150.0], 40.0), 60.0, framing, SIZE.into());
             for z in [0.0, 30.0, 60.0] {
                 assert_close(here.place([10.0, 25.0], z), there.place([160.0, 175.0], z));
                 assert_eq!(here.shift(z), there.shift(z));
@@ -322,14 +327,14 @@ mod tests {
     fn an_outline_without_extent_still_has_a_place() {
         let point = FlatArea { min: [5.0, 5.0], max: [5.0, 5.0] };
         for framing in [Framing::Travelling, Framing::Fixed] {
-            let view = View::fit(point, 0.0, framing, SIZE);
+            let view = View::fit(point, 0.0, framing, SIZE.into());
             assert!(view.place([1.0, 2.0], 0.0).iter().all(|v| v.is_finite()));
         }
     }
 
     #[test]
     fn a_place_leads_back_to_its_point_on_the_bed() {
-        let view = View::fit(square([40.0, 70.0], 60.0), 20.0, Framing::Travelling, SIZE);
+        let view = View::fit(square([40.0, 70.0], 60.0), 20.0, Framing::Travelling, SIZE.into());
         for point in [[0.0, 0.0], [40.0, 130.0], [-12.0, 300.0]] {
             assert_close(view.bed_point(view.place(point, 0.0)), point);
         }
@@ -337,14 +342,14 @@ mod tests {
 
     #[test]
     fn thin_lines_stay_visible() {
-        let view = View::fit(square([0.0, 0.0], 300.0), 10.0, Framing::Fixed, SIZE);
+        let view = View::fit(square([0.0, 0.0], 300.0), 10.0, Framing::Fixed, SIZE.into());
         assert_eq!(view.radius(0.01), 0.6);
         assert!(view.radius(2.0) > 0.6);
     }
 
     #[test]
     fn walls_are_lit_by_their_direction() {
-        let view = View::fit(square([0.0, 0.0], 30.0), 10.0, Framing::Fixed, SIZE);
+        let view = View::fit(square([0.0, 0.0], 30.0), 10.0, Framing::Fixed, SIZE.into());
         let light = |to| view.light([0.0, 0.0], to);
         for step in 0..72 {
             let (y, x) = (step as f32 * 5.0).to_radians().sin_cos();
@@ -355,5 +360,24 @@ mod tests {
         assert!((light([10.0, 0.0]) - 0.753).abs() < 0.001);
         assert!((light([0.0, 10.0]) - 0.46).abs() < 0.001);
         assert!((light([0.0, 0.0]) - 0.46).abs() < 0.001);
+    }
+
+    #[test]
+    fn the_part_stands_in_the_room_the_page_leaves_free() {
+        let place = PicturePlace {
+            size: PixelSize { width: 596, height: 360 },
+            covered: super::super::Covered { top: 34, right: 162 },
+        };
+        let area = square([0.0, 0.0], 60.0);
+        for framing in [Framing::Travelling, Framing::Fixed] {
+            let view = View::fit(area, 40.0, framing, place);
+            for z in [0.0, 20.0, 40.0] {
+                for corner in corners([0.0, 0.0], 60.0) {
+                    let column = view.place(corner, z)[0] / 2.0;
+                    let row = row_now(&view, corner, z) / 2.0;
+                    assert!((0.0..596.0 - 162.0).contains(&column) && (34.0..360.0).contains(&row), "{column} {row}");
+                }
+            }
+        }
     }
 }

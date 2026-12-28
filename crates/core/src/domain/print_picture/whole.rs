@@ -7,16 +7,16 @@ use super::frame::{Extent, Frame};
 use super::plate::Backdrop;
 use super::sheet::{Sheet, Stroke};
 use super::source::{HeldLayer, Reading, Source};
-use super::{CHANNELS, Failure, FileFacts, Outcome, PictureImage, PixelSize, ToolColour};
+use super::{CHANNELS, Failure, FileFacts, Outcome, PictureImage, PicturePlace, PixelSize, ToolColour};
 use crate::sources::klipper::Bed;
 
 /// Width of a portrait by its height, at least: the bed goes on beside the part, so that the picture also fills a wide
-/// tile. A narrower place shows the middle, where all of the part is.
-const PORTRAIT_ASPECT: f32 = 2.1;
+/// tile whose part stands aside.
+const PORTRAIT_ASPECT: f32 = 2.5;
 
 /// The finished drawing, kept so that it can be shown again after the print.
 pub(super) struct Whole {
-    pub size: PixelSize,
+    pub place: PicturePlace,
     course: Course,
     bed: Option<Bed>,
     sheet: Sheet,
@@ -28,12 +28,12 @@ pub(super) struct Whole {
 }
 
 impl Whole {
-    fn new(size: PixelSize, course: Course, sheet: Sheet, layers: u32) -> Self {
-        Self { size, course, bed: None, sheet, layers, is_new: true, is_kept: false }
+    fn new(place: PicturePlace, course: Course, sheet: Sheet, layers: u32) -> Self {
+        Self { place, course, bed: None, sheet, layers, is_new: true, is_kept: false }
     }
 
-    pub fn restored(size: PixelSize, course: Course, sheet: Sheet, layers: u32) -> Self {
-        Self { is_kept: true, ..Self::new(size, course, sheet, layers) }
+    pub fn restored(place: PicturePlace, course: Course, sheet: Sheet, layers: u32) -> Self {
+        Self { is_kept: true, ..Self::new(place, course, sheet, layers) }
     }
 
     /// Whether it shows all of the file, whatever happened in one print of it.
@@ -69,7 +69,8 @@ impl Whole {
         self.developed(&self.course.filaments)
     }
 
-    /// The same picture in other colours, with more of the bed on the left and the right.
+    /// The same picture in other colours with more of the bed around it: the part in the middle of a picture so wide and
+    /// so high that a square cut out of the middle has all of it.
     pub fn portrait(&self, tool_colours: &[ToolColour]) -> PictureImage {
         let mut filaments = self.course.filaments.clone();
         filaments.replace(tool_colours);
@@ -77,25 +78,29 @@ impl Whole {
     }
 
     fn widened(&self, picture: &PictureImage) -> PictureImage {
-        let PixelSize { width, height } = self.size;
-        let side = ((height as f32 * PORTRAIT_ASPECT - width as f32) / 2.0).ceil().max(0.0) as u32;
-        let size = PixelSize { width: width + 2 * side, height };
+        let PixelSize { width, height } = self.place.size;
+        let free = self.place.free();
+        let covered = self.place.covered;
+        // Around the middle of the free room, which lies half of what is covered away from that of the picture.
+        let tall = (height + covered.top).max(free.width);
+        let wide = (width + covered.right).max((tall as f32 * PORTRAIT_ASPECT).ceil() as u32);
+        let (left, above) = ((wide - free.width) / 2, (tall - free.height) / 2 - covered.top);
+        let size = PixelSize { width: wide, height: tall };
         let row_bytes = |width: u32| width as usize * CHANNELS;
         let mut pixels = match self.bed {
-            Some(bed) => Backdrop::new(self.sheet.plate(bed).moved_right(side), size).pixels,
-            None => vec![0; row_bytes(size.width) * height as usize],
+            Some(bed) => Backdrop::new(self.sheet.plate(bed).moved(left, above), size).pixels,
+            None => vec![0; row_bytes(wide) * tall as usize],
         };
-        let middle = row_bytes(side)..row_bytes(side + width);
-        for (row, part) in
-            pixels.chunks_exact_mut(row_bytes(size.width)).zip(picture.pixels.chunks_exact(row_bytes(width)))
-        {
+        let middle = row_bytes(left)..row_bytes(left + width);
+        let rows = pixels.chunks_exact_mut(row_bytes(wide)).skip(above as usize);
+        for (row, part) in rows.zip(picture.pixels.chunks_exact(row_bytes(width))) {
             row[middle.clone()].copy_from_slice(part);
         }
-        PictureImage { width: size.width, height, pixels }
+        PictureImage { width: wide, height: tall, pixels }
     }
 
     fn developed(&self, filaments: &Filaments) -> PictureImage {
-        let backdrop = self.bed.map(|bed| Backdrop::new(self.sheet.plate(bed), self.size));
+        let backdrop = self.bed.map(|bed| Backdrop::new(self.sheet.plate(bed), self.place.size));
         develop(&self.sheet.canvas, filaments, Accents { backdrop: backdrop.as_ref(), ..Accents::default() })
     }
 }
@@ -104,7 +109,7 @@ impl Whole {
 /// never a third.
 pub(super) struct WholePass {
     facts: FileFacts,
-    pub size: PixelSize,
+    pub place: PicturePlace,
     course: Course,
     source: Source,
     /// The frame comes from the extent of the whole file.
@@ -121,11 +126,11 @@ pub(super) struct WholePass {
 
 impl WholePass {
     /// `extent` of the whole file, if it was read before.
-    pub fn new(facts: FileFacts, size: PixelSize, course: Course, extent: Option<&Extent>) -> Self {
+    pub fn new(facts: FileFacts, place: PicturePlace, course: Course, extent: Option<&Extent>) -> Self {
         Self {
             source: Source::new(facts.clone()),
             facts,
-            size,
+            place,
             course,
             is_measured: extent.is_some(),
             frame: extent.and_then(whole_frame),
@@ -173,7 +178,7 @@ impl WholePass {
             // Without the height nobody knows how much of the picture the outline may take.
             let outlined = || Frame::outlined(self.source.outlines(), Some(self.facts.height?));
             self.frame = self.frame.or_else(|| outlined().map(|frame| Frame::whole(frame.area, frame.height)));
-            self.sheet = self.frame.map(|frame| Sheet::new(&frame, self.size));
+            self.sheet = self.frame.map(|frame| Sheet::new(&frame, self.place));
         }
         if !self.frame.is_some_and(|frame| frame.holds(self.source.extent())) {
             if self.is_measured {
@@ -211,9 +216,9 @@ impl WholePass {
             return Outcome::Failed(Failure::NothingToDraw);
         }
         match self.sheet.take() {
-            Some(sheet) => Outcome::Ready(Whole::new(self.size, self.course.clone(), sheet, self.source.layers())),
+            Some(sheet) => Outcome::Ready(Whole::new(self.place, self.course.clone(), sheet, self.source.layers())),
             None => {
-                *self = Self::new(self.facts.clone(), self.size, self.course.clone(), Some(&extent));
+                *self = Self::new(self.facts.clone(), self.place, self.course.clone(), Some(&extent));
                 Outcome::Worked
             }
         }

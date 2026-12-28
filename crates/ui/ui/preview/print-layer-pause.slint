@@ -5,9 +5,12 @@ import { AppWindow } from "../app.slint";
 import { LayerPauseDialog } from "../components/print-dialogs.slint";
 import { Navigation, Page, Printer } from "../state.slint";
 import { Sample } from "sample.slint";
+import { ContentArea } from "content-area.slint";
 
 export component PrintLayerPausePreview inherits AppWindow {
-    dialog := LayerPauseDialog { }
+    ContentArea {
+        dialog := LayerPauseDialog { }
+    }
 
     init => {
         Sample.printing();

@@ -1,0 +1,132 @@
+// The filaments of the print page over its picture: narrow tiles below each other, the same before, during and after a
+// print. More than fit scroll.
+
+import { Theme } from "../theme.slint";
+import { StateIcons } from "../state-icons.slint";
+import { MmuDialogs, PrintLane, Printer, Severity, SpoolPicker } from "../state.slint";
+import { ScrollList } from "controls.slint";
+import { FilamentColors, FilamentSwatch } from "filament-swatch.slint";
+import { VerdictIcon } from "mmu-tiles.slint";
+
+component PrintLaneTile inherits Rectangle {
+    in property <PrintLane> lane;
+    // The lane in use has a problem.
+    in property <bool> trouble;
+    // The only spool has no tool to lead with: its material does.
+    property <bool> has-tool: root.lane.tool != "";
+    property <bool> can-tap: root.lane.tools-row >= 0 || root.lane.spool-pick != -2;
+    property <color> face: (touch.pressed ? Theme.surface-active : Theme.surface-raised).with-alpha(Theme.flyout-opacity);
+    property <length> swatch-width: root.lane.compares ? 14px : Theme.edge-narrow;
+
+    background: root.face;
+    border-radius: Theme.radius;
+    accessible-role: button;
+    accessible-label: root.lane.tool + " " + root.lane.material;
+
+    touch := TouchArea {
+        enabled: root.can-tap;
+        clicked => {
+            if (root.lane.tools-row >= 0) {
+                MmuDialogs.tool = root.lane.tools-row;
+            } else if (root.lane.spool-pick >= 0) {
+                SpoolPicker.show-tool(root.lane.spool-pick, root.lane.spool-id, root.lane.spool-target);
+            } else {
+                SpoolPicker.show-in-use();
+            }
+        }
+    }
+    HorizontalLayout {
+        padding-right: Theme.spacing-medium;
+        spacing: Theme.spacing;
+        // What the file wants beside what is loaded, close together so that they read as one field.
+        HorizontalLayout {
+            spacing: Theme.spacing-tight;
+            if root.lane.compares: FilamentSwatch {
+                width: root.swatch-width;
+                left-edge: true;
+                radius: Theme.radius;
+                colors: root.lane.wanted;
+                empty: root.lane.wanted.count == 0;
+            }
+            FilamentSwatch {
+                width: root.swatch-width;
+                left-edge: true;
+                radius: root.lane.compares ? 0px : Theme.radius;
+                colors: root.lane.empty ? root.lane.loaded : FilamentColors.generic(root.lane.loaded);
+                empty: root.lane.empty;
+                warn: root.lane.color-elsewhere;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            min-width: 0px;
+            HorizontalLayout {
+                spacing: Theme.spacing-medium;
+                if root.has-tool: Text {
+                    text: root.lane.tool;
+                    color: Theme.foreground;
+                    font-size: Theme.font-normal;
+                    font-weight: 700;
+                    overflow: elide;
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    text: root.lane.material;
+                    color: root.lane.empty && !root.lane.compares ? Theme.muted : Theme.foreground;
+                    font-size: root.has-tool ? Theme.font-label : Theme.font-normal;
+                    font-weight: root.has-tool ? 400 : 700;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                if root.lane.verdict != "" || root.trouble: VerdictIcon {
+                    cross-axis-self-alignment: center;
+                    verdict: root.trouble ? "differs" : root.lane.verdict;
+                }
+            }
+            if root.lane.detail != "": Text {
+                min-width: 0px;
+                text: root.lane.detail;
+                color: root.lane.detail-warns ? StateIcons.severity-color(Severity.attention) : Theme.muted;
+                font-size: Theme.font-small;
+                overflow: elide;
+            }
+        }
+    }
+    if root.lane.selected: Rectangle {
+        border-radius: Theme.radius;
+        border-width: 2px;
+        border-color: Theme.accent;
+    }
+}
+
+export component PrintLanes inherits Rectangle {
+    // Of one tile; a long list is wider by its bar.
+    out property <length> tile-width: 150px;
+    in property <bool> trouble;
+    property <length> tile-height: 52px;
+    property <length> row-step: root.tile-height + Theme.spacing-medium;
+
+    width: root.tile-width + (list.scrollable ? list.bar-room : 0px);
+
+    // The lane in use comes into view when it changes, not while a finger looks for another one.
+    function follow(row: int) {
+        list.show-row(row * root.row-step, root.tile-height);
+    }
+
+    list := ScrollList {
+        bar-width: 18px;
+        content-height: max(0px, Printer.print-lanes.length * root.row-step - Theme.spacing-medium);
+        for lane[index] in Printer.print-lanes: PrintLaneTile {
+            property <bool> is-selected: lane.selected;
+            changed is-selected => { if (self.is-selected) { root.follow(index); } }
+            init => { if (self.is-selected) { root.follow(index); } }
+            y: index * root.row-step;
+            width: list.row-width;
+            height: root.tile-height;
+            lane: lane;
+            trouble: root.trouble && lane.selected;
+        }
+    }
+}

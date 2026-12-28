@@ -24,22 +24,21 @@ export component PrintPreparedMmuManyPreview inherits AppWindow {
             extruder-temperature: "220°",
             bed-temperature: "60°",
         };
-        Printer.mmu-match-file = "cube-mc5-all_pla-t0_t1_t3_t4.gcode";
-        Printer.mmu-match-summary = @tr("2 of 12 tools fit");
-        Printer.mmu-match-verdict = "differs";
-        Printer.prepared-tools = [
-            { tool: 0, gate: 0, used: true, wanted-colors: { first: #e03131, count: 1 }, wanted-material: "PLA", verdict: "fits" },
-            { tool: 1, gate: 1, used: true, wanted-colors: { first: #f4e2c1, count: 1 }, wanted-material: "PLA", verdict: "differs" },
-            { tool: 2, gate: 2, used: true, wanted-colors: { first: #e8590c80, count: 1 }, wanted-material: "PLA", verdict: "fits" },
-            { tool: 3, gate: 3, used: true, wanted-colors: { first: #ffffff00, count: 1 }, wanted-material: "PLA", verdict: "differs" },
-            { tool: 4, gate: -1, used: true, wanted-colors: { first: #1c7ed6, count: 1 }, wanted-material: "PLA", verdict: "no-gate" },
-            { tool: 5, gate: -1, used: true, wanted-colors: { first: #2f9e44, count: 1 }, wanted-material: "PLA", verdict: "no-gate" },
-            { tool: 6, gate: -1, used: true, wanted-colors: { first: #868e96, count: 1 }, wanted-material: "PETG", verdict: "no-gate" },
-            { tool: 7, gate: -1, used: true, wanted-colors: { first: #ae3ec9, count: 1 }, wanted-material: "PLA", verdict: "no-gate" },
-            { tool: 8, gate: -1, used: true, wanted-colors: { first: #fab005, count: 1 }, wanted-material: "PLA", verdict: "no-gate" },
-            { tool: 9, gate: -1, used: true, wanted-colors: { first: #0ca678, count: 1 }, wanted-material: "PLA", verdict: "no-gate" },
-            { tool: 10, gate: -1, used: true, wanted-colors: { first: #495057, count: 1 }, wanted-material: "PLA", verdict: "no-gate" },
-            { tool: 11, gate: -1, used: true, wanted-colors: { first: #ffffff, count: 1 }, wanted-material: "PLA", verdict: "no-gate" },
+        Printer.prepared-summary = "2 of 12 tools fit";
+        Printer.prepared-verdict = "differs";
+        Printer.print-lanes = [
+            { tool: "T1", material: "PLA", detail: "→ PETG", detail-warns: true, compares: true, wanted: { first: #f4e2c1, count: 1 }, loaded: { first: #37b24d, count: 1 }, verdict: "differs", tools-row: 1, spool-pick: -2, spool-id: -1 },
+            { tool: "T3", material: "PLA", detail: "→ Empty", detail-warns: true, compares: true, wanted: { first: #ffffff, count: 1 }, empty: true, verdict: "gate-empty", tools-row: 3, spool-pick: -2, spool-id: -1 },
+            { tool: "T4", material: "PLA", detail: "→ No gate", detail-warns: true, compares: true, wanted: { first: #1c7ed6, count: 1 }, empty: true, verdict: "no-gate", tools-row: 4, spool-pick: -2, spool-id: -1 },
+            { tool: "T5", material: "PLA", detail: "→ No gate", detail-warns: true, compares: true, wanted: { first: #2f9e44, count: 1 }, empty: true, verdict: "no-gate", tools-row: 5, spool-pick: -2, spool-id: -1 },
+            { tool: "T6", material: "PETG", detail: "→ No gate", detail-warns: true, compares: true, wanted: { first: #868e96, count: 1 }, empty: true, verdict: "no-gate", tools-row: 6, spool-pick: -2, spool-id: -1 },
+            { tool: "T7", material: "PLA", detail: "→ No gate", detail-warns: true, compares: true, wanted: { first: #ae3ec9, count: 1 }, empty: true, verdict: "no-gate", tools-row: 7, spool-pick: -2, spool-id: -1 },
+            { tool: "T8", material: "PLA", detail: "→ No gate", detail-warns: true, compares: true, wanted: { first: #fab005, count: 1 }, empty: true, verdict: "no-gate", tools-row: 8, spool-pick: -2, spool-id: -1 },
+            { tool: "T9", material: "PLA", detail: "→ No gate", detail-warns: true, compares: true, wanted: { first: #0ca678, count: 1 }, empty: true, verdict: "no-gate", tools-row: 9, spool-pick: -2, spool-id: -1 },
+            { tool: "T10", material: "PLA", detail: "→ No gate", detail-warns: true, compares: true, wanted: { first: #495057, count: 1 }, empty: true, verdict: "no-gate", tools-row: 10, spool-pick: -2, spool-id: -1 },
+            { tool: "T11", material: "PLA", detail: "→ No gate", detail-warns: true, compares: true, wanted: { first: #ffffff, count: 1 }, empty: true, verdict: "no-gate", tools-row: 11, spool-pick: -2, spool-id: -1 },
+            { tool: "T0", material: "PLA", detail: "~113 / 640 g", compares: true, wanted: { first: #e03131, count: 1 }, loaded: { first: #e03131, count: 1 }, verdict: "fits", tools-row: 0, spool-pick: -2, spool-id: -1 },
+            { tool: "T2", material: "PLA", detail: "~8.4 / 121 g", compares: true, wanted: { first: #e8590c, count: 1 }, loaded: { first: #4dabf7, count: 1 }, verdict: "fits", tools-row: 2, spool-pick: -2, spool-id: -1 },
         ];
     }
 }

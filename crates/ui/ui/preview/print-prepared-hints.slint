@@ -1,0 +1,29 @@
+// Preview: prepared file whose nozzle and temperature do not fit the printer. Open in the Slint preview or render with scripts/ui-preview.sh.
+
+import { AppWindow } from "../app.slint";
+import { Navigation, Page, Printer } from "../state.slint";
+import { Sample } from "sample.slint";
+
+export component PrintPreparedHintsPreview inherits AppWindow {
+    init => {
+        Sample.ready-printer();
+        Navigation.page = Page.print;
+        Printer.has-spoolman = true;
+        Printer.prepared-path = "bracket.gcode";
+        Printer.prepared = {
+            path: "bracket.gcode", name: "bracket_PA6-CF_x4", material: "PA6-CF", weight: "~1.24 kg", nozzle: "0.6",
+            time: "~1 d 03 h", extruder-temperature: "310°", bed-temperature: "110°", chamber-temperature: "60°",
+        };
+        Printer.prepared-nozzle-differs = true;
+        Printer.prepared-temperature-differs = true;
+        Printer.prepared-hints = [
+            "File plans a 0.6 mm nozzle, the printer has 0.4 mm",
+            "Nozzle 310° is above the printer's maximum of 300°",
+        ];
+        Printer.prepared-summary = "The spool fits the file";
+        Printer.prepared-verdict = "fits";
+        Printer.print-lanes = [
+            { tool: "", material: "PA6-CF", detail: "~1240 / 2000 g", compares: true, wanted: { first: #343a40, count: 1 }, loaded: { first: #343a40, count: 1 }, verdict: "fits", tools-row: -1, spool-pick: 0, spool-id: -1 },
+        ];
+    }
+}

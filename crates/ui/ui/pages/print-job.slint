@@ -1,0 +1,330 @@
+// The file or job of the print page as one card with the same places in every state, with and without lanes: the picture
+// with the facts of the moment laid over it, the seam that shows the progress, and the band with what is left.
+
+import { Theme } from "../theme.slint";
+import { Units } from "../units.slint";
+import { Icons } from "../icons.slint";
+import { Place, Printer, Severity, UiSettings } from "../state.slint";
+import { StateIcons } from "../state-icons.slint";
+import { WrapText } from "../components/controls.slint";
+import { PictureFact, PictureLine } from "../components/file-facts.slint";
+import { Highlight } from "../components/jump.slint";
+import { MmuTexts, VerdictIcon } from "../components/mmu-tiles.slint";
+import { PrintLanes } from "../components/print-lanes.slint";
+import { Thumbnail } from "../components/thumbnail.slint";
+
+// What the page shows, from the state of the printer.
+global Shown {
+    // A prepared file is the job until a print starts; then the running file is.
+    out property <bool> prepared: Printer.prepared-path != "" && !Printer.is-printing;
+    out property <bool> job: !root.prepared && Printer.filename != "";
+    out property <string> state: root.job ? Printer.job-state : "";
+    out property <bool> printing: root.state == "printing";
+    out property <bool> paused: root.state == "paused";
+    out property <bool> complete: root.state == "complete";
+    out property <bool> ended: root.complete || root.state == "cancelled" || root.state == "error";
+    // Klipper lost the print: the status bar shows the restarted Klipper, so the page has to say it.
+    out property <bool> lost: root.state == "error" && Printer.print-state != "error";
+}
+
+// The machine now, or what the prepared file asks of it. Values that are not known are left out.
+component FactLine inherits PictureLine {
+    gap: 18px;
+    if Shown.job && Printer.layers != "": PictureFact { icon: Icons.print-layers; text: Printer.layers; }
+    // While printing the tile of the action bar shows it.
+    if Shown.paused && Printer.layer-pause-planned != "": PictureFact {
+        icon: Icons.print-pause;
+        color: Theme.accent;
+        text: Printer.layer-pause-planned;
+    }
+    if Shown.job && Printer.print-heights != "": PictureFact { icon: Icons.motion-position; text: Printer.print-heights; }
+    if Shown.printing: PictureFact { icon: Icons.motion-speed; text: Units.speed(Printer.live-velocity); }
+    if Shown.printing: PictureFact { icon: Icons.filament-flow; text: Printer.live-flow.to-fixed(1) + " mm³/s"; }
+    if Shown.prepared && Printer.prepared.nozzle != "": PictureFact {
+        icon: Icons.print-nozzle-diameter;
+        color: Printer.prepared-nozzle-differs ? StateIcons.severity-color(Severity.attention) : Theme.foreground;
+        text: Printer.prepared.nozzle + " " + Units.millimetre-symbol;
+    }
+    if Shown.prepared && Printer.prepared.extruder-temperature != "": PictureFact {
+        icon: Icons.thermal-nozzle;
+        color: Printer.prepared-temperature-differs ? StateIcons.severity-color(Severity.attention) : Theme.foreground;
+        text: Printer.prepared.extruder-temperature;
+    }
+    if Shown.prepared && Printer.prepared.bed-temperature != "": PictureFact {
+        icon: Icons.thermal-bed;
+        color: Printer.prepared-temperature-differs ? StateIcons.severity-color(Severity.attention) : Theme.foreground;
+        text: Printer.prepared.bed-temperature;
+    }
+    if Shown.prepared && Printer.prepared.chamber-temperature != "": PictureFact {
+        icon: Icons.thermal-chamber;
+        text: Printer.prepared.chamber-temperature;
+    }
+    // Nothing to compare it with, so there is no tile for it.
+    if Shown.prepared && Printer.print-lanes.length == 0 && Printer.prepared.material != "": PictureFact {
+        icon: Icons.filament-spool;
+        text: Printer.prepared.material;
+    }
+}
+
+// A note over the picture, as wide as its text and no wider than `limit`.
+component Note inherits HorizontalLayout {
+    in property <length> limit;
+    in property <image> icon;
+    in property <string> text;
+    in property <Severity> severity: Severity.calm;
+    in property <int> max-lines: 3;
+    property <bool> stands-out: root.severity == Severity.attention || root.severity == Severity.error;
+    alignment: start;
+    Rectangle {
+        width: min(line.preferred-width, root.limit);
+        border-radius: Theme.radius-small;
+        background: Theme.surface-raised.with-alpha(Theme.picture-note-opacity);
+        if root.stands-out: Rectangle {
+            border-radius: Theme.radius-small;
+            background: StateIcons.severity-tint(root.severity);
+        }
+        line := HorizontalLayout {
+            padding: Theme.spacing-medium;
+            padding-left: Theme.spacing;
+            padding-right: Theme.spacing;
+            spacing: Theme.spacing-medium;
+            if root.icon.width > 0: Image {
+                cross-axis-self-alignment: center;
+                width: Theme.icon-compact;
+                height: Theme.icon-compact;
+                source: root.icon;
+                colorize: root.stands-out ? StateIcons.severity-color(root.severity) : Theme.muted;
+            }
+            Text {
+                min-width: 0px;
+                max-lines: root.max-lines;
+                text: root.text;
+                color: root.severity == Severity.attention ? StateIcons.severity-color(root.severity) : Theme.foreground;
+                font-size: Theme.font-label;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+// What has to be said, stacked from the foot of the picture: what the file asks too much, what stands out at the
+// buffer, the message of a macro (M117, SET_DISPLAY_TEXT), why the job stands, and what runs out in a pause.
+component Notes inherits VerticalLayout {
+    property <bool> buffer-stands-out: Printer.has-mmu && !Printer.mmu-paused && Printer.is-printing
+        && (Printer.mmu-flowguard-line == Severity.attention || Printer.mmu-flowguard-line == Severity.error);
+    property <string> buffer-note: MmuTexts.flowguard(Printer.mmu-flowguard-statement, Printer.mmu-flowguard-percent, Printer.mmu-flowguard-detail);
+    alignment: end;
+    spacing: Theme.spacing-small;
+    if Shown.prepared: VerticalLayout {
+        spacing: Theme.spacing-small;
+        for hint in Printer.prepared-hints: Note {
+            limit: root.width;
+            icon: Icons.ui-warning;
+            severity: Severity.attention;
+            text: hint;
+        }
+    }
+    if root.buffer-stands-out && root.buffer-note != "": Note {
+        limit: root.width;
+        icon: Icons.mmu-flowguard;
+        severity: Printer.mmu-flowguard-line;
+        text: root.buffer-note;
+    }
+    if Printer.display-message != "": Note {
+        limit: root.width;
+        icon: Icons.ui-info;
+        text: Printer.display-message;
+    }
+    if Shown.job && Printer.interruption-rest != "": Note {
+        limit: root.width;
+        icon: Shown.lost ? StateIcons.severity-icon(Severity.error) : @image-url("");
+        severity: Shown.lost ? Severity.error : Severity.calm;
+        max-lines: 5;
+        text: Printer.interruption-rest;
+    }
+    if Shown.paused: HorizontalLayout {
+        alignment: start;
+        spacing: Theme.spacing-small;
+        if Printer.paused-since != "": Note { limit: root.width; icon: Icons.print-pause; text: Printer.paused-since; }
+        if Printer.pause-heater-off-in != "": Note {
+            limit: root.width;
+            icon: Icons.thermal-nozzle;
+            text: @tr("off in {}", Printer.pause-heater-off-in);
+        }
+        if Printer.pause-idle-timeout-in != "": Note {
+            limit: root.width;
+            icon: Icons.state-idle;
+            text: Printer.pause-idle-timeout-in;
+        }
+    }
+}
+
+// One or two large values of the band behind the icon that says what they are.
+component BandValue inherits HorizontalLayout {
+    in property <image> icon;
+    in property <color> icon-color: Theme.muted;
+    in property <string> first;
+    in property <string> second;
+    spacing: Theme.spacing;
+    max-width: self.preferred-width;
+    Rectangle {
+        width: Theme.icon-small;
+        // On the line of the figures, which stand a little lower than the middle of their line.
+        Image {
+            y: (parent.height - self.height) / 2 + 1px;
+            width: Theme.icon-small;
+            height: Theme.icon-small;
+            source: root.icon;
+            colorize: root.icon-color;
+        }
+    }
+    for value[index] in root.first != "" && root.second != "" ? [root.first, "·", root.second] : [root.first + root.second]: Text {
+        // no-elide: a figure with its unit; the longest ones fit side by side (preview `print-longest`)
+        text: value;
+        color: value == "·" ? Theme.muted : Theme.foreground;
+        font-size: Theme.font-large;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+}
+
+// The name, and under it what counts most: before the print how long it takes and how much it needs, while it runs what
+// is left of both and when it ends, afterwards what it took and how it ended.
+component Band inherits VerticalLayout {
+    property <Severity> severity: StateIcons.print-severity(Shown.state);
+    padding-left: Theme.spacing;
+    padding-right: Theme.spacing;
+    // Long names have no spaces: break anywhere.
+    WrapText {
+        height: 23px;
+        max-lines: 1;
+        text: Shown.prepared ? Printer.prepared.name : Shown.job ? Printer.job-name : @tr("No print loaded");
+        color: Shown.prepared || Shown.job ? Theme.foreground : Theme.muted;
+        font-size: Theme.font-normal;
+        font-weight: 600;
+        wrap: char-wrap;
+    }
+    HorizontalLayout {
+        height: 30px;
+        spacing: 20px;
+        if Shown.prepared && (Printer.prepared.time != "" || Printer.prepared.weight != ""): BandValue {
+            icon: Printer.prepared.time != "" ? Icons.print-duration : Icons.filament-spool;
+            first: Printer.prepared.time;
+            second: Printer.prepared.weight;
+        }
+        if Shown.job && !Shown.ended && (Printer.remaining != "" || Printer.filament != ""): BandValue {
+            icon: Printer.remaining != "" ? Icons.print-remaining : Icons.filament-spool;
+            first: Printer.remaining;
+            second: Printer.filament;
+        }
+        if Shown.ended && (Printer.elapsed != "" || Printer.filament != ""): BandValue {
+            icon: Printer.elapsed != "" ? Icons.print-duration : Icons.filament-spool;
+            first: Printer.elapsed;
+            second: Printer.filament;
+        }
+        if Shown.printing && Printer.eta != "": BandValue { icon: Icons.print-eta; first: Printer.eta; }
+        // Without Moonraker's history the end is not known; then a word says how the job ended.
+        if Shown.ended: BandValue {
+            icon: Shown.complete ? Icons.print-complete : Shown.state == "cancelled" ? Icons.print-cancel : Icons.state-error;
+            icon-color: root.severity == Severity.fine || root.severity == Severity.error ? StateIcons.severity-color(root.severity) : Theme.muted;
+            first: Printer.ended != "" ? Printer.ended : Shown.complete ? @tr("Finished") : Shown.state == "cancelled" ? @tr("Cancelled") : @tr("Failed");
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if Shown.prepared && Printer.prepared-summary != "": HorizontalLayout {
+            spacing: Theme.spacing-medium;
+            VerdictIcon {
+                cross-axis-self-alignment: center;
+                verdict: Printer.prepared-verdict;
+            }
+            Text {
+                text: Printer.prepared-summary;
+                color: Printer.prepared-verdict == "differs" ? StateIcons.severity-color(Severity.attention) : Theme.foreground;
+                font-size: Theme.font-label;
+                font-weight: 600;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+        if Shown.job && !Shown.ended && Printer.elapsed != "": PictureFact { icon: Icons.print-duration; text: Printer.elapsed; }
+    }
+}
+
+export component PrintJob inherits Rectangle {
+    property <length> band-height: 56px;
+    property <length> seam-height: 4px;
+    property <length> line-height: 30px;
+    property <Severity> severity: StateIcons.print-severity(Shown.state);
+    // The print's own picture, drawn for exactly this place.
+    property <bool> shows-own: UiSettings.live-print-picture && Printer.has-print-picture && (Shown.prepared || Shown.job);
+
+    background: Theme.surface;
+    border-radius: Theme.radius;
+    clip: true;
+
+    picture := Rectangle {
+        y: 0;
+        height: root.height - root.band-height - root.seam-height;
+        if !root.shows-own: Thumbnail {
+            border-radius: 0px;
+            // The lanes would hardly stand out from the grey of the lists.
+            ground: Theme.surface;
+            covered-top: PrintSpot.covered-top;
+            covered-right: PrintSpot.covered-right;
+            source: Shown.prepared ? Printer.prepared.thumbnail : Printer.job-thumbnail;
+            available: Shown.prepared ? Printer.prepared.has-thumbnail : Shown.job && Printer.has-job-thumbnail;
+            is-own: Shown.prepared ? Printer.prepared.thumbnail-is-own : Printer.job-thumbnail-is-own;
+        }
+        if root.shows-own: Rectangle {
+            background: Theme.picture-ground;
+            // Has the size of the place and so is not scaled.
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: Printer.print-picture;
+            }
+        }
+        if Shown.prepared || Shown.job: FactLine {
+            y: 0;
+            height: root.line-height;
+        }
+        Notes {
+            x: Theme.spacing;
+            y: 0;
+            width: parent.width - PrintSpot.covered-right - 2 * Theme.spacing;
+            height: parent.height - Theme.spacing;
+        }
+        PrintLanes {
+            x: parent.width - self.width - Theme.spacing;
+            y: root.line-height + Theme.spacing;
+            height: parent.height - self.y - Theme.spacing;
+            trouble: Printer.is-printing && (Printer.mmu-paused || Printer.mmu-flowguard-line == Severity.attention || Printer.mmu-flowguard-line == Severity.error);
+        }
+    }
+    Rectangle {
+        y: picture.height;
+        height: root.seam-height;
+        background: Theme.surface-raised;
+        if Shown.job && Printer.progress-known: Rectangle {
+            x: 0;
+            width: parent.width * clamp(Printer.progress, 0, 1);
+            background: root.severity == Severity.attention || root.severity == Severity.error ? StateIcons.severity-color(root.severity) : Theme.accent;
+        }
+    }
+    Band {
+        y: picture.height + root.seam-height;
+        height: root.band-height;
+    }
+    // A message about a pause or an error leads here.
+    Highlight { place: Place.print; }
+}
+
+// Where the picture of the print page stands and what the page lays over it, the same for every state of a printer: so
+// the picture is drawn once.
+export global PrintSpot {
+    out property <length> covered-top: 34px;
+    // A printer without lanes and Spoolman has no tiles.
+    out property <length> covered-right: Printer.has-lanes || Printer.has-spoolman ? 162px : 0px;
+    // Of the card without its band and seam.
+    pure public function picture-height(card: length) -> length { return card - 60px; }
+}

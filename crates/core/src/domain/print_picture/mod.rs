@@ -37,6 +37,43 @@ pub struct PixelSize {
     pub height: u32,
 }
 
+/// Strips along the edges of a picture that the page covers, in pixels of the display.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Covered {
+    pub top: u32,
+    pub right: u32,
+}
+
+/// The place a picture is drawn for. The bed fills all of it, the part stands in what the page leaves free.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PicturePlace {
+    pub size: PixelSize,
+    pub covered: Covered,
+}
+
+impl PicturePlace {
+    /// What the page leaves free, from the lower left corner of the picture.
+    fn free(self) -> PixelSize {
+        PixelSize {
+            width: self.size.width.saturating_sub(self.covered.right),
+            height: self.size.height.saturating_sub(self.covered.top),
+        }
+    }
+
+    /// Nothing is left free.
+    pub fn is_empty(self) -> bool {
+        let PixelSize { width, height } = self.free();
+        width == 0 || height == 0
+    }
+}
+
+#[cfg(test)]
+impl From<PixelSize> for PicturePlace {
+    fn from(size: PixelSize) -> Self {
+        Self { size, covered: Covered::default() }
+    }
+}
+
 /// The canvas is this much larger than the picture in both directions; scaling it down smooths the edges.
 const OVERSAMPLING: u32 = 2;
 
@@ -52,16 +89,12 @@ impl PixelSize {
     fn oversampled(self) -> Self {
         Self { width: self.width * OVERSAMPLING, height: self.height * OVERSAMPLING }
     }
-
-    fn is_empty(self) -> bool {
-        self.width == 0 || self.height == 0
-    }
 }
 
 /// What the print page wants to see.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PictureOrder {
-    pub size: PixelSize,
+    pub place: PicturePlace,
     /// The file prepared for a print; the picture of a running print comes first.
     pub prepared: Option<String>,
     /// See [`tool_colours`].

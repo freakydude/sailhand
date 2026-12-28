@@ -5,6 +5,7 @@ use super::super::source::count;
 use super::super::{Ink, Palette, Shade, UNKNOWN_FILAMENT, tool_colours};
 use super::*;
 use crate::color::Rgba;
+use crate::domain::print_picture::PixelSize;
 use crate::domain::spools::lanes;
 use crate::sources::PrinterStatus;
 use crate::sources::gcode_file::{Dialect, GcodeReader, Line, MAX_LAYER_LINES, ReadOptions};
@@ -157,7 +158,7 @@ fn ink_at(sheet: &Sheet, point: [f32; 2], z: f32) -> Option<Ink> {
 
 pub(super) fn order(prepared: Option<&str>) -> PictureOrder {
     PictureOrder {
-        size: SIZE,
+        place: SIZE.into(),
         prepared: prepared.map(str::to_owned),
         tool_colours: vec![ToolColour::Loaded(RED)],
         bed: None,
@@ -951,7 +952,7 @@ fn a_cancelled_print_keeps_its_last_picture() {
     host.work.moment(ended(PrintState::Cancelled, "a"));
     assert_eq!(host.run(), []);
 
-    host.work.order(Some(PictureOrder { size: PixelSize { width: 80, height: 80 }, ..order(None) }));
+    host.work.order(Some(PictureOrder { place: PixelSize { width: 80, height: 80 }.into(), ..order(None) }));
     assert_eq!(host.run(), [Event::Load(0), show("a")], "another size is drawn up to the same place");
     assert_eq!(host.live_ink([15.0, 0.0], 1.2).unwrap().layer, 6);
     assert_eq!(host.live_ink([15.0, 30.0], 1.2).unwrap().shade, Shade::Planned);
@@ -994,12 +995,12 @@ fn another_size_is_read_again_while_the_old_picture_stays() {
     host.prepare("a");
     host.run();
     let larger = PixelSize { width: 120, height: 90 };
-    host.work.order(Some(PictureOrder { size: larger, ..order(Some("a")) }));
+    host.work.order(Some(PictureOrder { place: larger.into(), ..order(Some("a")) }));
     assert_eq!(host.run(), [Event::Load(0), show("a")]);
     let image = &host.picture.as_ref().unwrap().image;
     assert_eq!((image.width, image.height), (120, 90));
 
-    host.work.order(Some(PictureOrder { size: larger, ..order(None) }));
+    host.work.order(Some(PictureOrder { place: larger.into(), ..order(None) }));
     host.work.moment(printing("a", &text, 5, 1));
     host.run();
     host.work.order(Some(order(None)));
@@ -1010,7 +1011,7 @@ fn another_size_is_read_again_while_the_old_picture_stays() {
 #[test]
 fn without_a_size_there_is_nothing_to_do() {
     let mut host = Host::with(&[("a", &tower(10))]);
-    host.work.order(Some(PictureOrder { size: PixelSize { width: 0, height: 90 }, ..order(Some("a")) }));
+    host.work.order(Some(PictureOrder { place: PixelSize { width: 0, height: 90 }.into(), ..order(Some("a")) }));
     assert_eq!(host.run(), []);
 }
 
@@ -1105,7 +1106,7 @@ fn a_bed_that_becomes_known_needs_no_reading() {
 fn a_print_joined_late_leaves_layers_out_but_not_the_current_one() {
     let text = tower(1600);
     let mut host = Host::with(&[("a", &text)]);
-    host.work.order(Some(PictureOrder { size: PixelSize { width: 30, height: 30 }, ..order(None) }));
+    host.work.order(Some(PictureOrder { place: PixelSize { width: 30, height: 30 }.into(), ..order(None) }));
     host.work.moment(printing("a", &text, 1500, 1));
     host.run();
     let drawn = &host.live().sheet().drawn;

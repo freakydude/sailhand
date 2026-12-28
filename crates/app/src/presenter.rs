@@ -15,7 +15,8 @@ use crate::items::{
 use crate::macro_view::MacroView;
 use crate::mmu_view::{JobFile, MmuView, SpoolContext};
 use crate::objects_view::ObjectsView;
-use crate::print_picture_view::{self, PrintPictureView};
+use crate::print_lanes::{self, FilamentSources};
+use crate::print_picture_view::{self, PageSpot, PrintPictureView};
 use crate::prompt_view::PromptView;
 use crate::sensors_view::PathSensorsView;
 use crate::setup_view::SetupView;
@@ -41,7 +42,7 @@ use sailhand_core::domain::macro_runs::{MacroRun, macro_name};
 use sailhand_core::domain::prepared_job::PreparedJob;
 use sailhand_core::domain::print_events::is_print_event;
 use sailhand_core::domain::print_hints;
-use sailhand_core::domain::print_picture::{PictureImage, PictureOrder, PixelSize, PrintPicture, tool_colours};
+use sailhand_core::domain::print_picture::{PictureImage, PictureOrder, PicturePlace, PrintPicture, tool_colours};
 use sailhand_core::domain::routines::{Routine, routine_of};
 use sailhand_core::domain::setup;
 use sailhand_core::domain::setup::{ResultWatcher, SetupResults, run_result};
@@ -274,9 +275,9 @@ impl Presenter {
         }
     }
 
-    /// The size of the print page's picture place in logical pixels.
-    pub fn set_picture_place(&self, width: f32, height: f32) {
-        self.print_picture.borrow_mut().set_place(width, height);
+    /// Where the print page would show a picture.
+    pub fn set_picture_spot(&self, spot: PageSpot) {
+        self.print_picture.borrow_mut().set_spot(spot);
         self.reorder_print_picture();
     }
 
@@ -313,11 +314,11 @@ impl Presenter {
     /// filaments are not to be trusted then; the core would take them for a change of filament.
     fn order_print_picture(&self, snapshot: &Snapshot, lanes: &[Lane]) {
         let Some(window) = self.window.upgrade() else { return };
-        let size = self.print_picture.borrow().size(window.window().scale_factor());
-        if size.is_some() && !is_ready(snapshot) {
+        let place = self.print_picture.borrow().place(window.window().scale_factor());
+        if place.is_some() && !is_ready(snapshot) {
             return;
         }
-        let order = size.map(|size| self.picture_order(size, snapshot, lanes));
+        let order = place.map(|place| self.picture_order(place, snapshot, lanes));
         if let Some(news) = self.print_picture.borrow_mut().news_for_core(order) {
             self.service.set_print_picture(news);
         }
@@ -330,12 +331,12 @@ impl Presenter {
         navigation.get_page() == Page::Print && !navigation.get_files_open()
     }
 
-    fn picture_order(&self, size: PixelSize, snapshot: &Snapshot, lanes: &[Lane]) -> PictureOrder {
+    fn picture_order(&self, place: PicturePlace, snapshot: &Snapshot, lanes: &[Lane]) -> PictureOrder {
         let status = &snapshot.status;
         let cache = self.cache.borrow();
         let metadata = cache.prepared.job_file(&status.job).and_then(|file| cache.files.catalog.metadata(file));
         PictureOrder {
-            size,
+            place,
             prepared: cache.prepared.path().map(str::to_owned),
             tool_colours: tool_colours(metadata, status, lanes, &snapshot.sources.klipper),
             bed: status.motion.bed(),
@@ -785,7 +786,6 @@ impl Presenter {
             view::job_texts(job, metadata, cache.files.catalog.last_print(&job.filename), job_spool(&cache, job), now);
         printer.set_job_name(texts.name.into());
         printer.set_elapsed(texts.elapsed.into());
-        printer.set_total_duration(texts.total.into());
         printer.set_remaining(texts.remaining.into());
         printer.set_eta(texts.eta.into());
         printer.set_layers(texts.layers.into());
@@ -1181,6 +1181,7 @@ impl Presenter {
             self.note_origin("MMU flow rate", mmu.flow_rate.map(|rate| rate.origin));
         }
         self.show_prepared(printer, &matches, status, lanes);
+        self.show_print_lanes(printer, snapshot, &matches, lanes);
         self.order_print_picture(snapshot, lanes);
         self.show_print_picture();
     }
@@ -1200,9 +1201,38 @@ impl Presenter {
         replace_rows(&self.prepared_hints, hints.lines.into_iter().map(SharedString::from).collect());
         printer.set_prepared_nozzle_differs(hints.nozzle_differs);
         printer.set_prepared_temperature_differs(hints.temperature_differs);
-        self.mmu.show_prepared_tools(if path.is_empty() { &[] } else { matches }, status, lanes);
         printer.set_prepared_path(path.into());
         printer.set_prepared(row.unwrap_or_default());
+    }
+
+    /// The filaments on the print page: of the prepared file, else of the job.
+    fn show_print_lanes(&self, printer: &Printer, snapshot: &Snapshot, matches: &[ToolMatch], lanes: &[Lane]) {
+        let status = &snapshot.status;
+        let cache = self.cache.borrow();
+        let has_spoolman = snapshot.sources.moonraker.spoolman;
+        let sources = FilamentSources {
+            has_gates: status.happy_hare().is_some(),
+            has_lanes: printer.get_has_lanes(),
+            has_spoolman,
+        };
+        if cache.prepared.path().is_some() && !status.job.state.is_active() {
+            self.mmu.show_prepared_lanes(matches, status, lanes, sources);
+            printer.set_prepared_summary(print_lanes::prepared_summary(matches, sources).into());
+            printer.set_prepared_verdict(view::combined_verdict(matches.iter().map(|found| &found.verdict)).into());
+            return;
+        }
+        let shown = shown_job(&cache);
+        if shown.job.filename.is_empty() {
+            self.mmu.show_no_print_lanes();
+            return;
+        }
+        let single = (has_spoolman && spools::spool_at_extruder(status, lanes)).then(|| {
+            let job = &shown.job;
+            let metadata = cache.files.catalog.metadata(&job.filename).filter(|_| job.state.is_active());
+            let needed = estimates::filament_grams_left(job, metadata, job_spool(&cache, job));
+            print_lanes::single_spool(spools::active_spool(lanes), needed)
+        });
+        self.mmu.show_job_lanes(status, lanes, single);
     }
 
     /// Prepares the file at `path` as the job of the print page; an empty path drops the prepared file.

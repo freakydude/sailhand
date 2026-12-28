@@ -113,8 +113,9 @@ it. The core knows no Slint and returns plain RGBA.
   download step in `service/downloads.rs`), the next one while the last is drawn, and the file itself is not stored; the
   finished pictures reach the UI through a `watch` channel. On Linux and Android the thread runs under `SCHED_IDLE`: it
   only gets the time nobody else wants, so Klipper on the same host goes first.
-- `app/src/print_picture_view.rs` orders the size, the filament colours and the bed and picks the picture of the file on
-  the page; `ui/components/print-picture.slint` is its place.
+- `app/src/print_picture_view.rs` orders the place, the filament colours and the bed and picks the picture of the file on
+  the page; `ui/pages/print-job.slint` shows it. The place (`PicturePlace`) is the size and the strips the page covers at
+  the top and on the right (`PrintSpot`): the bed fills all of it, the part stands in the free room.
 
 Without the setting there is no thread and no request.
 
@@ -124,12 +125,12 @@ first. Those go straight to the archive, and each tile changes from the slicer's
 Out of sight that work rests and goes on later; a print or a prepared file ends it. An upload alone draws nothing. A
 changed file is drawn once file list and metadata agree about it. Not on Android, where each file would come over Wi-Fi.
 
-**Archive.** A finished drawing is kept, so that a file is read and drawn once per size of the picture.
+**Archive.** A finished drawing is kept, so that a file is read and drawn once per place of the picture.
 
 - Per file up to two parts: `.drawing` (extent of the print, the view and the coverage per filament, still without
   colours, so that other filaments only recolour it) and `.portrait` (a finished picture in the colours of the file, for
-  the file list and the recent files; with more of the bed beside the part, so that it fills a wide tile, while a square
-  place shows its middle). A print that was read to its end without a drawing of the whole part keeps the
+  the file list and the recent files; widened with more of the bed, so that the part is in the middle, fills a wide tile
+  and is whole in a square place). A print that was read to its end without a drawing of the whole part keeps the
   extent only. `domain/print_picture/kept.rs` packs and unpacks them, `service/print_picture/archive.rs` keeps the
   folder.
 - The name of a part is a hash of format, path, size and modification time of the file: a changed file is another file,
@@ -139,7 +140,7 @@ changed file is drawn once file list and metadata agree about it. Not on Android
   list (a share that is not mounted yet) removes nothing. A forgotten printer loses its folder. Above
   `print_picture_cache_mb` the longest unused parts go first (time of the last use = modification time, noted at most
   once a day to spare the SD card).
-- Size per file at 800x480: 50 to 200 kB (measured with real files), so 50 MB hold 250 files or more.
+- Size per file at 800x480: 200 to 250 kB (measured with real files), so 50 MB hold about 200 files.
 
 ## Data flow
 
@@ -221,7 +222,7 @@ changed file is drawn once file list and metadata agree about it. Not on Android
   `spool-strip.slint`, `busy-wheel.slint`. Messages (errors and informations) are kept in `status_log.rs`, pure logic
   that `status_view.rs` shows. Colours of filament are one struct, `BarColors` (up to six colours and whether they
   run along the filament), which `FilamentSwatch` draws.
-- `pages/`: print (with the file list in `files.slint` and the prepared file in `print-prepared.slint`), motion (tabs Axes, Tune and Expert from `tune.slint`), the Actions tabs (`commands-tabs.slint`): routines (Macros in `macros.slint` and Setup in `setup.slint`, the step contents in `setup-steps.slint`) and console, temperature, filament (the
+- `pages/`: print (the job or prepared file in `print-job.slint`, the newest files in `recent-files.slint`, the file list in `files.slint`), motion (tabs Axes, Tune and Expert from `tune.slint`), the Actions tabs (`commands-tabs.slint`): routines (Macros in `macros.slint` and Setup in `setup.slint`, the step contents in `setup-steps.slint`) and console, temperature, filament (the
   tab Gates, Lanes or Spools in `mmu.slint` with the dialogs in `mmu-dialogs.slint`, and a tab per mounted head;
   otherwise the extruder alone), changer (Heads in `changer-heads.slint`, Tools in `mmu-tools.slint` or
   `afc-tools.slint`, Service in `mmu-service.slint` or `afc-service.slint`, Sensors), and the system tabs: system

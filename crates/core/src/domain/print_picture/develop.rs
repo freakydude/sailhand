@@ -197,7 +197,7 @@ mod tests {
     /// The middle of the picture lies in the middle of a square bed with this side in mm, away from grid lines.
     fn on_bed(side: f64) -> Backdrop {
         let area = FlatArea::around([[1.0, 1.0], [4.0, 4.0]].map(flat)).unwrap();
-        let view = View::fit(area, 1.0, Framing::Fixed, SIZE);
+        let view = View::fit(area, 1.0, Framing::Fixed, SIZE.into());
         let point = |offset: f64| BedPoint { x: 2.5 + offset, y: 2.5 + offset };
         let bed = Bed { min: point(-side / 2.0), max: point(side / 2.0) };
         Backdrop::new(Plate::new(bed, view, 0), SIZE)

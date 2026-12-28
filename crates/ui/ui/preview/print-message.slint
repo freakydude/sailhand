@@ -13,5 +13,8 @@ export component PrintMessagePreview inherits AppWindow {
         Navigation.page = Page.print;
         Printer.job-thumbnail = @image-url("../../../../fake-moonraker/assets/benchy-300x300.png");
         Printer.has-job-thumbnail = true;
+        Printer.print-lanes = [
+            { tool: "", material: "PLA", detail: "33 / 380 g · Prusament Galaxy Black", loaded: { first: #495057, count: 1 }, tools-row: -1, spool-pick: -1, spool-id: -1 },
+        ];
     }
 }

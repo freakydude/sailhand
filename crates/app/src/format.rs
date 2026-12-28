@@ -33,11 +33,6 @@ pub fn filament_length(millimetres: f64) -> String {
     quantity(millimetres.max(0.0), LENGTH, FILAMENT_LENGTH)
 }
 
-/// Used of planned filament in one unit, e.g. `1.9 / 5.2 m`.
-pub fn filament_progress(used_millimetres: f64, total_millimetres: f64) -> String {
-    quantity_pair(used_millimetres.max(0.0), total_millimetres.max(0.0), LENGTH, FILAMENT_LENGTH)
-}
-
 /// Filament weight: a decimal only below 10 g.
 const FILAMENT_WEIGHT: Fit = Fit { width: 4, significant: 2, resolution: 0.1 };
 
@@ -46,9 +41,9 @@ pub fn filament_weight(grams: f64) -> String {
     quantity(grams.max(0.0), WEIGHT, FILAMENT_WEIGHT)
 }
 
-/// Filament weight a print used of what its file plans, e.g. `12 / 54 g`.
-pub fn filament_weight_progress(used_grams: f64, planned_grams: f64) -> String {
-    quantity_pair(used_grams.max(0.0), planned_grams.max(0.0), WEIGHT, FILAMENT_WEIGHT)
+/// Filament weight a print needs of what is left on its spool, e.g. `12 / 54 g`.
+pub fn filament_weight_of(needed_grams: f64, left_grams: f64) -> String {
+    quantity_pair(needed_grams.max(0.0), left_grams.max(0.0), WEIGHT, FILAMENT_WEIGHT)
 }
 
 /// Where the filament is on its path: to a tenth of a millimetre while it fits, metres once printing adds up
@@ -331,7 +326,7 @@ mod tests {
     #[test]
     fn lengths_weights_and_names() {
         assert_eq!(filament_length(1234.0), "1.2 m");
-        assert_eq!(filament_progress(1_920.0, 5_200.0), "1.9 / 5.2 m");
+        assert_eq!(filament_weight_of(54.0, 613.0), "54 / 613 g");
         assert_eq!(filament_weight(4.56), "4.6 g");
         assert_eq!(filament_weight(23.4), "23 g");
         assert_eq!(path_distance(48_213.7), "48.21 m");

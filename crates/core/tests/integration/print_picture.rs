@@ -3,7 +3,9 @@
 use crate::common::{fast_config, serve_fake};
 use fake_moonraker::access::AccessConfig;
 use fake_moonraker::server::{Fake, ServerConfig};
-use sailhand_core::domain::print_picture::{AheadFile, PictureOrder, PixelSize, PrintPicture, ToolColour};
+use sailhand_core::domain::print_picture::{
+    AheadFile, Covered, PictureOrder, PicturePlace, PixelSize, PrintPicture, ToolColour,
+};
 use sailhand_core::service::{PictureArchive, ServiceFiles};
 use sailhand_core::settings::SavedPrinter;
 use sailhand_core::sources::klipper::{Bed, BedPoint, KlippyState, PrintState};
@@ -112,7 +114,7 @@ async fn endpoint_of(fake: &Fake) -> Endpoint {
 
 fn order(prepared: Option<&str>) -> Option<PictureOrder> {
     Some(PictureOrder {
-        size: PixelSize { width: 217, height: 217 },
+        place: PicturePlace { size: PixelSize { width: 217, height: 217 }, covered: Covered::default() },
         prepared: prepared.map(str::to_owned),
         tool_colours: Vec::new(),
         bed: None,

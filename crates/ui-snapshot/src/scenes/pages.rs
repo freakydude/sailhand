@@ -15,9 +15,10 @@ use sailhand_core::{Command, Query};
 use slint::{ComponentHandle, Model, SharedString};
 use std::time::Duration;
 
-/// The chip of T1 in the Tool-to-gate map of the prepared `long_job.gcode` (800x480, Happy Hare), below the two hints
-/// the file raises (nozzle diameter, temperature).
-const PREPARED_CHIP_T1: (f32, f32) = (585.0, 360.0);
+/// The middle of the first filament tile on the print page and the step to the next one (800x480).
+const FIRST_LANE: (f32, f32) = (597.0, 116.0);
+
+const LANE_STEP: f32 = 58.0;
 
 /// Tapping Klipper (commits behind, the last one tagged) and Crowsnest (modified checkout) opens what the update
 /// brings. Releases are left out: their text comes from GitHub, which a snapshot run must not depend on.
@@ -54,27 +55,29 @@ pub(super) fn prepared_job(session: &mut Session) -> Result<(), String> {
     actions.invoke_clear_file_marks();
     session.settle_replies(Duration::from_secs(2));
     let printer = session.window.global::<Printer>();
-    if printer.get_prepared_path() != "long_job.gcode" || printer.get_prepared_tools().row_count() == 0 {
+    if printer.get_prepared_path() != "long_job.gcode" || printer.get_print_lanes().row_count() == 0 {
         return Err("the prepared file or its tools are missing".into());
     }
     session.show_page(Page::Print, "print-prepared")?;
     if session.has_reference_layout() && session.presenter.snapshot().status.mmu.is_some() {
-        tool_chip_opens_its_dialog(session)?;
+        tool_tile_opens_its_dialog(session)?;
     }
     session.window.global::<Actions>().invoke_prepare_file(SharedString::new());
     session.pump(Duration::from_millis(100));
     Ok(())
 }
 
-/// A tap on a tool of the Tool-to-gate map opens that tool's dialog over the print page.
+/// A tap on the tile of a tool of the file opens that tool's dialog over the print page.
 /// Afterwards the dialog is closed again, as the later scenes expect.
-fn tool_chip_opens_its_dialog(session: &mut Session) -> Result<(), String> {
-    session.tap(PREPARED_CHIP_T1.0, PREPARED_CHIP_T1.1);
+fn tool_tile_opens_its_dialog(session: &mut Session) -> Result<(), String> {
+    let lanes = session.window.global::<Printer>().get_print_lanes();
+    let row = lanes.iter().position(|lane| lane.tool == "T1").ok_or("no tile for T1 of the prepared file")?;
+    session.tap(FIRST_LANE.0, FIRST_LANE.1 + row as f32 * LANE_STEP);
     session.pump(Duration::from_millis(300));
     let page = session.window.global::<Navigation>().get_page();
     let tool = session.window.global::<MmuDialogs>().get_tool();
     if page != Page::Print || tool != 1 {
-        return Err(format!("tap on T1 of the map: expected the dialog of T1 over the print page, got tool {tool}"));
+        return Err(format!("tap on the tile of T1: expected the dialog of T1 over the print page, got tool {tool}"));
     }
     session.capture("print-prepared-tool-dialog")?;
     session.window.global::<MmuDialogs>().set_tool(-1);

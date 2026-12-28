@@ -20,8 +20,11 @@ heaters, sensors, fans, LEDs, LED effects and filament sensors.
 
 ## Print
 
-- Thumbnail, progress and remaining time; below them elapsed time, filament (in grams where known) and ETA.
-- Layer with current and object height, speed and flow.
+- One large picture of the part, the same place before, during and after a print. Over it a line with layer, height,
+  speed and flow, or nozzle and temperatures of a prepared file; below it the progress, the remaining time, the filament
+  still needed (in grams where known), when the print ends and the time since the start. What is not known is left out.
+- The filaments lie over the picture as tiles: the gates, lanes or heads with material, colour and weight left, or the
+  spool in use. Before a print each tool of the file stands beside the filament it would print with.
 - Without a job: the four newest files with their picture, materials, print settings and last result; a tap prepares one.
   Their own pictures are drawn one after the other while the page is in sight and no print runs (not on Android).
 - **Live print picture**, drawn from the G-code in the filament colours on the bed with a grid: the whole part for a
@@ -34,7 +37,7 @@ heaters, sensors, fans, LEDs, LED effects and filament sensors.
   of the bed when the slicer defines their outlines.
 - A print that starts, pauses, resumes or ends, here or from elsewhere, brings up the print page; dialogs opened on
   the display close, a macro's prompt and the message and light panels stay.
-- After the end: when it ended, total time, and how far a cancelled or failed print got. A print lost in a Klipper
+- After the end: when it ended, the time from start to end, the filament used, and how far a cancelled or failed print got. A print lost in a Klipper
   shutdown stays as failed until the next one. **Clear** takes an ended print or a prepared file off the page.
 - File browser with thumbnail, material per tool, nozzle and print time.
 - **Prepare** makes a marked file the job of the print page, with its estimates and the filament each tool needs.
@@ -47,7 +50,7 @@ heaters, sensors, fans, LEDs, LED effects and filament sensors.
 
 | ![A prepared file on the print page](screenshots/print-prepared.png) | ![Pause at a layer](screenshots/layer-pause.png)          |
 | -------------------------------------------------------------------- | --------------------------------------------------------- |
-| A prepared file with the filament check per tool                     | Pause at a layer, planned for layer 46                    |
+| A prepared file with the filament check per tool                     | Pause at a layer, planned for layer 47                    |
 | ![Exclude objects on the bed map](screenshots/objects-map.png)       |                                                           |
 | Exclude objects: the bed map with the outlines from the slicer       |                                                           |
 
@@ -185,13 +188,15 @@ The Changer page appears with Happy Hare, AFC or a tool changer. Tabs appear whe
 
 ### Happy Hare
 
-Needs a current Happy Hare v4. The Filament page opens on **Gates**; a strip on the print page shows the same.
+Needs a current Happy Hare v4. The Filament page opens on **Gates**; the print page shows the gates as tiles.
 
 - Gates and bypass: status, material, colour, the tools fed by each gate; the bypass with the filament set for it.
 - The filament path of the selected gate from gate to nozzle, with sensors, hub, encoder and buffer; during a move the
   position follows the filament (Happy Hare 4.3), in the extruder too (4.3.1).
-- During a pause the print page counts down until the nozzle heater goes off and until the idle timeout (Happy Hare 4.3).
-- Sync-feedback buffer and FlowGuard on one scale from tangle to clog, with a line stating what stands out.
+- While Happy Hare holds a print, the print page offers **Recover** and **Unlock**, and counts down until the nozzle
+  heater goes off and until the idle timeout (Happy Hare 4.3).
+- Sync-feedback buffer and FlowGuard on one scale from tangle to clog, with a line stating what stands out,
+  on the print page too.
 - Encoder headroom and flow rate (estimates marked `~`).
 - A tap on a gate: select, load, preload, check, eject, pick the spool; set material, colour and temperature when
   there is no spool. Differences to the spool show with **Take from Spoolman**.

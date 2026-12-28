@@ -380,6 +380,32 @@ export struct AfcToolItem {
     head: string,
 }
 
+// A filament on the print page: a tool of the prepared file against what it prints with, or during a job a lane of the
+// machine or the spool at the extruder. The texts are made in Rust (`print_lanes.rs`).
+export struct PrintLane {
+    // "T0", "T0 T3", "Gate 3", "Bypass"; empty for the only spool.
+    tool: string,
+    material: string,
+    // What it takes and what is left, or what does not fit.
+    detail: string,
+    detail-warns: bool,
+    // `wanted` stands beside `loaded`.
+    compares: bool,
+    wanted: BarColors,
+    loaded: BarColors,
+    empty: bool,
+    color-elsewhere: bool,
+    // As `ToolMatchItem.verdict`; "differs" also for a spool that does not last.
+    verdict: string,
+    selected: bool,
+    // What a tap opens: the dialog of this row of `Printer.mmu-tools`, else the picker for the spool
+    // (`ToolMatchItem.spool-pick`), else nothing.
+    tools-row: int,
+    spool-pick: int,
+    spool-id: int,
+    spool-target: string,
+}
+
 // A tool of the MMU and the gate it takes its filament from (Happy Hare's tool-to-gate map).
 export struct ToolMatchItem {
     tool: int,
@@ -551,6 +577,12 @@ export struct ScrewItem {
 export enum FileEvent { uploaded, completed, cancelled, failed }
 
 // Texts of a file row; an empty text is a fact the file does not have.
+// A material of a file with the colour the slicer has for it (`count` 0 without).
+export struct FileMaterialItem {
+    name: string,
+    colors: BarColors,
+}
+
 export struct FileItem {
     path: string,
     name: string,
@@ -562,7 +594,7 @@ export struct FileItem {
     // The slicer's filament type, one per tool for files with several (`PLA;PETG`).
     material: string,
     // The materials of `material` one by one, for a recent file.
-    materials: [string],
+    materials: [FileMaterialItem],
     // Filament the print takes, e.g. "52 g" or "~270 g".
     weight: string,
     nozzle: string,

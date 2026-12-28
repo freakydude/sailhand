@@ -1,10 +1,12 @@
 //! The file list: the files of the printer with their facts and thumbnails, and the files marked in the list.
 
-use crate::items::replace_rows;
-use crate::{FileEvent, FileItem, Printer, format, view};
+use crate::items::{bar_colors, replace_rows};
+use crate::view::FileMaterial;
+use crate::{FileEvent, FileItem, FileMaterialItem, Printer, format, view};
 use chrono::Local;
 use sailhand_core::domain::file_catalog::FileCatalog;
 use sailhand_core::domain::print_picture::AheadFile;
+use sailhand_core::domain::spools::FilamentColors;
 use sailhand_core::sources::moonraker_server::files::FileEntry;
 use sailhand_core::sources::moonraker_server::history::JobOutcome;
 use slint::{Image, Model, ModelRc, SharedString, VecModel};
@@ -75,8 +77,14 @@ impl FileState {
             date: facts.date.into(),
             short_date: format::unix_short_date(Local::now(), info.date).into(),
             event: file_event(facts.last_outcome),
-            material: facts.materials.join(", ").into(),
-            materials: string_model(&facts.materials),
+            material: facts
+                .materials
+                .iter()
+                .map(|material| material.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+                .into(),
+            materials: material_model(&facts.materials),
             weight: facts.weight.into(),
             nozzle: facts.nozzle.into(),
             time: facts.time.into(),
@@ -91,12 +99,16 @@ impl FileState {
     }
 }
 
-/// The default model for no texts, so that two rows without any compare equal.
-fn string_model(texts: &[String]) -> ModelRc<SharedString> {
-    if texts.is_empty() {
+/// The default model for no materials, so that two rows without any compare equal.
+fn material_model(materials: &[FileMaterial]) -> ModelRc<FileMaterialItem> {
+    if materials.is_empty() {
         return ModelRc::default();
     }
-    ModelRc::new(VecModel::from(texts.iter().map(SharedString::from).collect::<Vec<_>>()))
+    let item = |material: &FileMaterial| FileMaterialItem {
+        name: material.name.as_str().into(),
+        colors: bar_colors(&FilamentColors { colors: material.color.into_iter().collect(), longitudinal: false }),
+    };
+    ModelRc::new(VecModel::from(materials.iter().map(item).collect::<Vec<_>>()))
 }
 
 /// `row` with the materials model of the row `shown` in its place while the materials are the same: a new model counts

@@ -25,14 +25,13 @@ export component PrintPreparedMmuPreview inherits AppWindow {
             extruder-temperature: "220°",
             bed-temperature: "60°",
         };
-        Printer.mmu-match-file = "cube-mc5-all_pla-t0_t1_t3_t4.gcode";
-        Printer.mmu-match-summary = @tr("1 of 4 tools fit");
-        Printer.mmu-match-verdict = "differs";
-        Printer.prepared-tools = [
-            { tool: 0, gate: 0, used: true, wanted-colors: { first: #e03131, count: 1 }, wanted-material: "PLA", verdict: "fits" },
-            { tool: 1, gate: 3, used: true, wanted-colors: { first: #f4e2c1, count: 1 }, wanted-material: "PLA", verdict: "gate-empty" },
-            { tool: 3, gate: 1, used: true, wanted-colors: { first: #e8590c80, count: 1 }, wanted-material: "PLA", verdict: "differs" },
-            { tool: 4, gate: -1, used: true, wanted-colors: { first: #ffffff00, count: 1 }, wanted-material: "PETG", verdict: "no-gate" },
+        Printer.prepared-summary = "1 of 4 tools fit";
+        Printer.prepared-verdict = "differs";
+        Printer.print-lanes = [
+            { tool: "T1", material: "PLA", detail: "→ Empty", detail-warns: true, compares: true, wanted: { first: #f4e2c1, count: 1 }, empty: true, verdict: "gate-empty", tools-row: 1, spool-pick: -2, spool-id: -1 },
+            { tool: "T3", material: "PLA", detail: "→ PETG", detail-warns: true, compares: true, wanted: { first: #e8590c, count: 1 }, loaded: { first: #37b24d, count: 1 }, verdict: "differs", tools-row: 2, spool-pick: -2, spool-id: -1 },
+            { tool: "T4", material: "PETG", detail: "→ No gate", detail-warns: true, compares: true, wanted: { first: #ffffff, count: 1 }, empty: true, verdict: "no-gate", tools-row: 3, spool-pick: -2, spool-id: -1 },
+            { tool: "T0", material: "PLA", detail: "~20 / 640 g", compares: true, wanted: { first: #e03131, count: 1 }, loaded: { first: #e03131, count: 1 }, verdict: "fits", tools-row: 0, spool-pick: -2, spool-id: -1 },
         ];
     }
 }
