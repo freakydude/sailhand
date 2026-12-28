@@ -3,7 +3,8 @@
 //! feeds stand together as "Direct" beside units. Only the split is decided here; the tiles stay in the order of the
 //! lanes, so a page is a run of rows.
 
-use super::machine_tree::Lane;
+use super::machine_tree::{Lane, LaneId};
+use crate::sources::PrinterStatus;
 
 /// Names the page of lanes without a unit when pages of units stand beside it.
 const DIRECT_CAPTION: &str = "Direct";
@@ -43,6 +44,40 @@ pub enum BypassAt {
     LastUnit,
     /// The unit with this position in the list of units (`mmu_machine.unit_<n>.has_bypass`).
     Unit(usize),
+}
+
+/// The lanes that are tiles of the first tab, in the order of the tree (head by head): the gates of Happy Hare while
+/// it has the say, else the lanes of AFC, and the direct feeds of swappable heads. Direct feeds alone are tiles only
+/// with more than one of them: one lane needs no tab.
+pub fn tile_lanes(status: &PrinterStatus, lanes: &[Lane]) -> Vec<Lane> {
+    let happy_hare = status.happy_hare().is_some();
+    let in_charge = |lane: &Lane| match (lane.gate, &lane.name) {
+        (Some(_), _) => happy_hare,
+        (None, Some(_)) => !happy_hare && status.afc.is_some(),
+        (None, None) => lane.head.is_some(),
+    };
+    let tiles: Vec<Lane> = lanes.iter().filter(|lane| in_charge(lane)).cloned().collect();
+    let has_changer = happy_hare || status.afc.is_some();
+    if has_changer || tiles.len() > 1 { tiles } else { Vec::new() }
+}
+
+/// The bypass of Happy Hare is the machine's, not a head's: it sits on the unit that has it. Where the units do not
+/// say, it goes to the last unit of gates.
+pub fn bypass_at(status: &PrinterStatus, tiles: &[Lane]) -> BypassAt {
+    let Some(mmu) = status.happy_hare() else { return BypassAt::Nowhere };
+    let last_unit = || tiles.iter().rev().find(|lane| lane.gate.is_some()).and_then(|lane| lane.unit);
+    mmu.bypass_unit().or_else(last_unit).map_or(BypassAt::Nowhere, BypassAt::Unit)
+}
+
+/// The lane in use: the selected gate or bypass of Happy Hare, the lane loaded in AFC.
+pub fn loaded_lane(status: &PrinterStatus, lanes: &[Lane]) -> Option<LaneId> {
+    if let Some(mmu) = status.happy_hare() {
+        return match mmu.gate {
+            _ if mmu.bypass_selected() => Some(LaneId::Bypass),
+            gate => usize::try_from(gate).ok().map(LaneId::Gate),
+        };
+    }
+    tile_lanes(status, lanes).iter().find(|lane| lane.active).and_then(Lane::id)
 }
 
 /// What the split needs of one tile.

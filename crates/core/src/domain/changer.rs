@@ -3,6 +3,8 @@
 
 use crate::sources::PrinterStatus;
 use crate::sources::afc::{HubReturn, ToolLane};
+use crate::sources::compat::afc as afc_compat;
+use crate::sources::klipper::Setup;
 
 /// What the Service tab offers for AFC.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,6 +44,11 @@ pub fn afc_service(status: &PrinterStatus) -> Option<AfcService> {
         virtual_bypass: afc.virtual_bypass,
         hub_returns: afc.hub_returns(),
     })
+}
+
+/// AFC's command that goes back to the tool map of the configuration is there, under its new or its old name.
+pub fn can_reset_tool_map(setup: &Setup) -> bool {
+    afc_compat::reset_tool_map_command(setup).is_some()
 }
 
 #[cfg(test)]

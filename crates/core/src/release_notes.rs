@@ -103,16 +103,18 @@ async fn fetch_body(url: String) -> Result<Option<String>, String> {
     Ok(release.body)
 }
 
-/// Headings and bullets without their markers, empty lines dropped; anything else stays as written.
+/// Headings, bullets, bold text and code without their markers; empty lines and the fences of code blocks are dropped,
+/// anything else stays as written.
 pub fn plain_lines(markdown: &str) -> Vec<NoteLine> {
     markdown.lines().filter_map(plain_line).collect()
 }
 
 fn plain_line(line: &str) -> Option<NoteLine> {
     let line = line.trim();
-    if line.is_empty() {
+    if line.is_empty() || line.starts_with("```") {
         return None;
     }
+    let line = without_pairs(&without_pairs(line, "`"), "**");
     if line.starts_with('#') {
         let text = line.trim_start_matches('#').trim();
         return (!text.is_empty()).then(|| NoteLine { text: text.to_owned(), heading: true });
@@ -120,8 +122,22 @@ fn plain_line(line: &str) -> Option<NoteLine> {
     let text = ["- ", "* ", "+ "]
         .iter()
         .find_map(|marker| line.strip_prefix(marker))
-        .map_or_else(|| line.to_owned(), |item| format!("{BULLET}{}", item.trim_start()));
+        .map_or_else(|| line.clone(), |item| format!("{BULLET}{}", item.trim_start()));
     Some(NoteLine { text, heading: false })
+}
+
+/// `text` without the markers that stand in pairs around a part of it; a single one stays.
+fn without_pairs(text: &str, marker: &str) -> String {
+    let mut plain = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once(marker)
+        && let Some((inside, behind)) = after.split_once(marker)
+    {
+        plain.push_str(before);
+        plain.push_str(inside);
+        rest = behind;
+    }
+    plain + rest
 }
 
 #[cfg(test)]
@@ -138,7 +154,16 @@ mod tests {
         let lines = plain_lines("## Changes\r\n\r\n- Fix the thing\n* Add `x`\nPlain text\n###\n");
 
         let shown: Vec<(&str, bool)> = lines.iter().map(|line| (line.text.as_str(), line.heading)).collect();
-        assert_eq!(shown, [("Changes", true), ("• Fix the thing", false), ("• Add `x`", false), ("Plain text", false)]);
+        assert_eq!(shown, [("Changes", true), ("• Fix the thing", false), ("• Add x", false), ("Plain text", false)]);
+    }
+
+    #[test]
+    fn markers_of_bold_text_and_code_go_in_pairs_only() {
+        let text = |line| plain_lines(line).first().map(|line| line.text.clone()).unwrap_or_default();
+        assert_eq!(text("- **Print page**: tap `Clear` or `**`"), "• Print page: tap Clear or **");
+        assert_eq!(text("**Note**"), "Note");
+        assert_eq!(text("5 ** 2 and a ` alone"), "5 ** 2 and a ` alone");
+        assert!(plain_lines("```bash\n```").is_empty());
     }
 
     #[test]

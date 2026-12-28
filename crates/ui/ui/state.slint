@@ -126,8 +126,6 @@ export global Printer {
     // The swappable heads of a tool changer (Changer › Heads, the head tabs of the Filament page); empty without them (then
     // there is no head level).
     in property <[HeadItem]> heads;
-    // The row of the mounted head in `heads`, -1 while none is mounted.
-    in property <int> mounted-head: -1;
     // The rows of `heads` that are mounted: none, one, or two with IDEX in copy or mirror; one head tab each.
     in property <[int]> mounted-heads;
     // The word for the first tab and its tiles.
@@ -157,7 +155,6 @@ export global Printer {
     in property <float> nozzle-temperature;
     in property <float> nozzle-target;
     in property <bool> has-bed;
-    in property <float> bed-temperature;
     in property <float> bed-target;
     // The temperatures of the status bar, formatted: the reading, with the target only while it is outside the control
     // window (`150° / 215°`).
@@ -433,10 +430,9 @@ export global Printer {
     in property <string> prepared-verdict;
     in property <bool> prepared-nozzle-differs;
     in property <bool> prepared-temperature-differs;
-    // Files marked in the file list; the path and name only when it is a single one, which can be prepared.
+    // Files marked in the file list; the path only when it is a single one, which can be prepared.
     in property <int> marked-file-count;
     in property <string> marked-file-path;
-    in property <string> marked-file-name;
     // Names of all marked files, for the question before deleting them.
     in property <[string]> marked-file-names;
     in property <[ConsoleItem]> console;

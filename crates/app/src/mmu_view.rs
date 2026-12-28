@@ -13,7 +13,7 @@ use crate::{
 };
 use sailhand_core::domain::changer;
 use sailhand_core::domain::filament_match::{self, ToolMatch, Verdict};
-use sailhand_core::domain::gate_pages::{self, BypassAt, GatePage};
+use sailhand_core::domain::gate_pages::{self, BypassAt, GatePage, loaded_lane, tile_lanes};
 use sailhand_core::domain::heads::{self, HeadRow};
 use sailhand_core::domain::lane_filament::{self, SpoolDifference, lane_filament as filament_of};
 use sailhand_core::domain::load_path::{self, BufferSide, LoadPath, PathScope};
@@ -21,7 +21,6 @@ use sailhand_core::domain::machine_tree::LaneId;
 use sailhand_core::domain::machine_tree::SpoolHolder;
 use sailhand_core::domain::spools::{self, FilamentColors, Lane};
 use sailhand_core::sources::PrinterStatus;
-use sailhand_core::sources::compat::afc as afc_compat;
 use sailhand_core::sources::happy_hare::{self, LoadedFilament, MmuStatus, PathSensor};
 use sailhand_core::sources::klipper::Setup;
 use sailhand_core::sources::spoolman::Spool;
@@ -146,7 +145,7 @@ impl MmuView {
     fn show_afc(&self, printer: &Printer, status: &PrinterStatus, lanes: &[Lane], heads: &[HeadRow], klipper: &Setup) {
         let service = changer::afc_service(status);
         printer.set_has_afc(service.is_some());
-        printer.set_afc_can_reset_tool_map(afc_compat::reset_tool_map_command(klipper).is_some());
+        printer.set_afc_can_reset_tool_map(changer::can_reset_tool_map(klipper));
         printer.set_afc_error(service.as_ref().is_some_and(|service| service.error));
         printer.set_afc_quiet_mode(service.as_ref().is_some_and(|service| service.quiet_mode));
         let virtual_bypass = service.as_ref().and_then(|service| service.virtual_bypass);
@@ -235,7 +234,7 @@ impl MmuView {
             return;
         }
         let loaded = tiles.iter().position(|lane| lane.active);
-        let bypass = status.happy_hare().map_or(BypassAt::Nowhere, |mmu| bypass_at(mmu, &tiles));
+        let bypass = gate_pages::bypass_at(status, &tiles);
         let view = paged_gates(&tiles, bypass, loaded);
         let range = MmuPageRange { first: 0, count: view.pages.len() as i32, start: view.start as i32 };
         replace_rows(&self.pages, view.pages.iter().map(|page| page_item(page, heads)).collect());
@@ -345,46 +344,6 @@ impl MmuView {
         printer.set_mmu_match_summary(view::match_summary(matches).into());
         printer.set_mmu_match_verdict(view::combined_verdict(matches.iter().map(|found| &found.verdict)).into());
     }
-}
-
-/// The lanes that are tiles of the first tab, in the order of the tree (head by head): the gates of Happy Hare while
-/// it has the say, else the lanes of AFC, and the direct feeds of swappable heads. Direct feeds alone are tiles only
-/// with more than one of them: one lane needs no tab.
-fn tile_lanes(status: &PrinterStatus, lanes: &[Lane]) -> Vec<Lane> {
-    let happy_hare = status.happy_hare().is_some();
-    let in_charge = |lane: &Lane| match (lane.gate, &lane.name) {
-        (Some(_), _) => happy_hare,
-        (None, Some(_)) => !happy_hare && status.afc.is_some(),
-        (None, None) => lane.head.is_some(),
-    };
-    let tiles: Vec<Lane> = lanes.iter().filter(|lane| in_charge(lane)).cloned().collect();
-    let has_changer = happy_hare || status.afc.is_some();
-    if has_changer || tiles.len() > 1 { tiles } else { Vec::new() }
-}
-
-/// The bypass is the machine's, not a head's: it sits on the unit that has it. Where the units do not say, it goes to
-/// the last unit of gates.
-fn bypass_at(mmu: &MmuStatus, tiles: &[Lane]) -> BypassAt {
-    match mmu.bypass_unit() {
-        Some(unit) => BypassAt::Unit(unit),
-        None => tiles
-            .iter()
-            .rev()
-            .find(|lane| lane.gate.is_some())
-            .and_then(|lane| lane.unit)
-            .map_or(BypassAt::Nowhere, BypassAt::Unit),
-    }
-}
-
-/// The lane in use: the selected gate or bypass of Happy Hare, the lane loaded in AFC.
-fn loaded_lane(status: &PrinterStatus, lanes: &[Lane]) -> Option<LaneId> {
-    if let Some(mmu) = status.happy_hare() {
-        return match mmu.gate {
-            _ if mmu.bypass_selected() => Some(LaneId::Bypass),
-            gate => usize::try_from(gate).ok().map(LaneId::Gate),
-        };
-    }
-    tile_lanes(status, lanes).iter().find(|lane| lane.active).and_then(Lane::id)
 }
 
 /// Sets the path of the tapped lane, keeping the parts model that is shown while the parts are the same.
@@ -504,12 +463,12 @@ fn tile_items(
         .collect()
 }
 
-/// The lane feeds a head that waits in its dock: the tile says which, and where the head is picked up.
 /// The label of the head `lane` feeds where there are several heads, else "".
 fn head_label(heads: &[HeadRow], lane: Option<&Lane>) -> SharedString {
     lane.and_then(|lane| heads::lane_head(heads, lane)).map_or_default(|row| row.label.as_str().into())
 }
 
+/// The lane feeds a head that waits in its dock: the tile says which, and where the head is picked up.
 fn fill_docked_head(item: &mut MmuGateItem, lane: &Lane, heads: &[HeadRow], status: &PrinterStatus, klipper: &Setup) {
     if let Some(row) = heads::docked_head(heads, lane) {
         item.docked_head = row.label.as_str().into();
@@ -859,8 +818,8 @@ mod tests {
             remaining_weight: Some(640.0),
             ..Spool::default()
         };
-        let lanes =
-            sailhand_core::domain::spools::lanes(&status, &spoolman_with(vec![spool(3, "PETG"), spool(4, "PLA")]));
+        let lanes = sailhand_core::domain::machine_tree::MachineTree::build(&status)
+            .lanes(&spoolman_with(vec![spool(3, "PETG"), spool(4, "PLA")]));
         let items = items_of(&status, &tile_lanes(&status, &lanes), &[]);
         // The copy still says PLA; Spoolman's PETG is kept beside it.
         assert_eq!(items[0].material.as_str(), "PLA");
@@ -879,7 +838,7 @@ mod tests {
     #[test]
     fn the_notice_of_the_active_spool_lands_on_the_gate_in_use_only() {
         let status = happy_hare(happy_hare::SpoolmanMode::Push);
-        let lanes = sailhand_core::domain::spools::lanes(&status, &spoolman_with(Vec::new()));
+        let lanes = sailhand_core::domain::machine_tree::MachineTree::build(&status).lanes(&spoolman_with(Vec::new()));
         let context = SpoolContext {
             spoolman_configured: true,
             active: ActiveSpoolNote { differs: true, title: "Teal PETG".into(), ..ActiveSpoolNote::default() },

@@ -10,7 +10,7 @@ use sailhand_core::domain::active_spool::{ActiveSpoolMismatch, active_spool_mism
 use sailhand_core::domain::filament::{self, FilamentHandling};
 use sailhand_core::domain::lane_filament::{SpoolDifference, lane_filament};
 use sailhand_core::domain::load_path::{BufferSide, LOADED, head_path, load_path};
-use sailhand_core::domain::machine_tree::LaneId;
+use sailhand_core::domain::machine_tree::{LaneId, MachineTree};
 use sailhand_core::domain::{changer, heads, job_end, light, pause, spools};
 use sailhand_core::service::{FlowRecording, ServiceFiles};
 use sailhand_core::sources::PrinterStatus;
@@ -526,7 +526,7 @@ async fn the_active_spool_is_set_and_reported_back() {
         }
     };
     assert_eq!(state.spools[&6].material, "PETG");
-    let lanes = spools::lanes(&PrinterStatus::default(), &state);
+    let lanes = MachineTree::build(&PrinterStatus::default()).lanes(&state);
     assert_eq!(spools::active_spool(&lanes).map(|spool| spool.id), Some(6));
 }
 
@@ -1395,7 +1395,7 @@ async fn in_off_the_gates_keep_no_spools_and_the_gate_in_use_holds_the_active_sp
     service.send(Command::SetActiveSpool { spool_id: Some(6) });
     let state = spoolman_until(&mut channels, |state| state.active_spool_id == Some(6)).await;
 
-    let lanes = spools::lanes(&snapshot.status, &state);
+    let lanes = MachineTree::build(&snapshot.status).lanes(&state);
     let in_use = lanes.iter().find(|lane| lane.active).expect("gate 2 is selected");
     assert_eq!(in_use.spool_holder(), Some(spools::SpoolHolder::ActiveSpool));
     assert_eq!(spools::active_spool(&lanes).map(|spool| spool.id), Some(6));
@@ -1411,7 +1411,7 @@ async fn a_gate_whose_copy_differs_from_its_spool_takes_the_values_again() {
     let state = spoolman_until(&mut channels, |state| state.spools.contains_key(&7)).await;
 
     // The fake starts with gate 1 holding PETG in orange, though its spool 7 is a two-colour PLA.
-    let lanes = spools::lanes(&snapshot.status, &state);
+    let lanes = MachineTree::build(&snapshot.status).lanes(&state);
     let differences = lane_filament(&lanes[1], &snapshot.status).spool_differences;
     assert!(differences.iter().any(|difference| matches!(difference, SpoolDifference::Material { .. })));
 
@@ -1420,7 +1420,7 @@ async fn a_gate_whose_copy_differs_from_its_spool_takes_the_values_again() {
         snapshot.status.mmu.as_ref().is_some_and(|mmu| mmu.gates[1].material == "PLA")
     })
     .await;
-    let lanes = spools::lanes(&snapshot.status, &state);
+    let lanes = MachineTree::build(&snapshot.status).lanes(&state);
     let filament = lane_filament(&lanes[1], &snapshot.status);
     assert!(filament.spool_differences.is_empty(), "{:?}", filament.spool_differences);
     assert_eq!(filament.colors.len(), 2, "the copy agrees, so the tile shows both colours of the spool");
@@ -1445,7 +1445,7 @@ async fn a_new_spool_in_the_loaded_gate_is_booked_on_once_it_is_set_as_the_activ
     service.send(Command::AssignLaneSpool { lane: LaneId::Gate(0), spool_id: Some(4) });
     let snapshot = wait_for(&mut channels, |snapshot| gate_spool(snapshot, 0) == Some(4)).await;
     let state = spoolman_until(&mut channels, |state| state.spools.contains_key(&4)).await;
-    let lanes = spools::lanes(&snapshot.status, &state);
+    let lanes = MachineTree::build(&snapshot.status).lanes(&state);
     assert_eq!(
         active_spool_mismatch(&snapshot.status, &lanes, &state),
         Some(ActiveSpoolMismatch { lane_spool: 4, active_spool: Some(1) })
@@ -1468,7 +1468,7 @@ async fn afc_without_spoolman_counts_its_own_grams() {
     .await;
     assert!(!snapshot.sources.moonraker.spoolman);
 
-    let lanes = spools::lanes(&snapshot.status, &SpoolmanState::default());
+    let lanes = MachineTree::build(&snapshot.status).lanes(&SpoolmanState::default());
     let filled = lanes.iter().find(|lane| lane.name.is_some() && !lane.empty).expect("a filled lane");
     let left = lane_filament(filled, &snapshot.status).left.expect("AFC reports its weight");
     assert!(left.estimated && left.grams > 0.0);

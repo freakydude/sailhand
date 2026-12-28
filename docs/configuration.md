@@ -261,7 +261,8 @@ names and file names; the Moonraker address in the header is replaced.
 
 The verbose log adds every command from the screen with Moonraker's answer and duration, changes of the relevant
 Klipper objects (print, homing, Happy Hare, AFC, tool changer, sensors, LED effects; no temperatures or positions),
-Klipper's console lines, selected Moonraker notifications, file names, network names and the Moonraker user name.
+Klipper's console lines, selected Moonraker notifications, file names, network names and the Moonraker user name. With
+the framebuffer fallback it also names touches and writes to the display that take 50 ms or more.
 Turn it on for a bug and off again afterwards; it writes more to the SD card:
 
 ```ini

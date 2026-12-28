@@ -366,6 +366,9 @@ pub(crate) fn tuning_item(value: &TuningValue) -> TuningItem {
     TuningItem {
         id: value.key.id().into(),
         value: view::tuning_value(value.current, &range).into(),
+        number: view::tuning_number(value.current, &range).into(),
+        unit: range.unit.trim_start().into(),
+        note: view::tuning_note(value).into(),
         configured: value.configured.map_or_default(|configured| view::tuning_value(configured, &range)).into(),
         changed: value.is_changed(),
         can_reset: value.is_changed(),

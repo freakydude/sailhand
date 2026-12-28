@@ -2,13 +2,12 @@
 //! [`super::filament_match`].
 
 use super::lane_filament;
-use super::machine_tree::MachineTree;
 pub use super::machine_tree::{Lane, SpoolHolder};
 use crate::color::Rgba;
 use crate::commands::Command;
 use crate::sources::PrinterStatus;
 use crate::sources::klipper::BED_HEATER;
-use crate::sources::spoolman::{Spool, SpoolmanState};
+use crate::sources::spoolman::Spool;
 
 /// A target that is further off than this from the temperature of the spool gets a hint, in °C.
 const TEMPERATURE_TOLERANCE: f64 = 5.0;
@@ -20,9 +19,10 @@ pub struct FilamentColors {
     pub longitudinal: bool,
 }
 
-/// The lanes of the printer, for code that has no tree at hand.
-pub fn lanes(status: &PrinterStatus, state: &SpoolmanState) -> Vec<Lane> {
-    MachineTree::build(status).lanes(state)
+/// The lanes of the printer, for tests that have no tree at hand.
+#[cfg(test)]
+pub(crate) fn lanes(status: &PrinterStatus, state: &crate::sources::spoolman::SpoolmanState) -> Vec<Lane> {
+    super::machine_tree::MachineTree::build(status).lanes(state)
 }
 
 /// The lane in use, if it has a spool.
@@ -116,8 +116,10 @@ pub fn picker_order(mut spools: Vec<Spool>, inserted: &[u32]) -> Vec<Spool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::machine_tree::MachineTree;
     use crate::sources::happy_hare::{MmuGate, MmuStatus, SpoolmanMode};
     use crate::sources::klipper::Heater;
+    use crate::sources::spoolman::SpoolmanState;
     use crate::sources::spoolman::test_spool;
     use crate::sources::tool_macros::ToolSpool;
     use crate::sources::toolchanger::{ToolHead, ToolchangerStatus};

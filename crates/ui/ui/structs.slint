@@ -155,10 +155,14 @@ export struct LedEffectItem {
     enabled: bool,
 }
 
-// A motion or extrusion value of the expert tab; `id` names it (e.g. max_accel), the texts are formatted.
+// A motion or extrusion value of the expert tab; `id` names it (e.g. max_accel), the texts are formatted. For typing it:
+// the `number` without its `unit`, and a `note` with the configured value and what Klipper takes.
 export struct TuningItem {
     id: string,
     value: string,
+    number: string,
+    unit: string,
+    note: string,
     configured: string,
     changed: bool,
     can-reset: bool,

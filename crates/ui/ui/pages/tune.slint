@@ -7,6 +7,7 @@ import { StateIcons } from "../state-icons.slint";
 import { Icons } from "../icons.slint";
 import { Actions, Confirm, Printer, TuningItem, UiSettings, Severity } from "../state.slint";
 import { ButtonKind, Card, IconButton, ScrollList, StepSelector } from "../components/controls.slint";
+import { NumberEntryDialog } from "../components/entry-dialogs.slint";
 import { Adjuster } from "../components/adjuster.slint";
 import { SaveConfigButton } from "../components/save-config-button.slint";
 import { Arrange, MainArea, SplitPane } from "../components/layout.slint";
@@ -27,40 +28,73 @@ global TuningTexts {
         if (id == "unretract_speed") { return @tr("Unretract speed"); }
         return id;
     }
+    // The label where room is short: the title of the number entry.
+    pure public function short-label(id: string) -> string {
+        if (id == "pressure_advance_smooth_time") { return @tr("PA smooth time"); }
+        return self.label(id);
+    }
+}
+
+// The value of a row, drawn as a field like the axis positions: a tap opens the number entry. What stands right in it
+// (configuration, pencil) ends at the same line in every row.
+component TuningField inherits Rectangle {
+    in property <TuningItem> item;
+    callback tapped;
+    border-radius: Theme.radius-small;
+    background: touch.pressed ? Theme.surface-active : Theme.surface-raised;
+    accessible-role: button;
+    accessible-label: TuningTexts.label(root.item.id);
+    touch := TouchArea { clicked => { root.tapped(); } }
+
+    HorizontalLayout {
+        padding-left: Theme.spacing;
+        padding-right: Theme.spacing;
+        spacing: Theme.spacing;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text { text: TuningTexts.label(root.item.id); color: Theme.muted; font-size: Theme.font-small; overflow: elide; }
+            Text {
+                overflow: elide;
+                text: root.item.value;
+                color: root.item.changed ? StateIcons.severity-color(Severity.attention) : Theme.foreground;
+                font-size: Theme.font-large;
+                font-weight: 600;
+            }
+        }
+        // The configuration's value, as a reminder that a change lasts only until the next restart.
+        if root.item.changed: Text {
+            overflow: elide;
+            text: @tr("config {}", root.item.configured);
+            color: Theme.muted;
+            font-size: Theme.font-small;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        Image {
+            cross-axis-self-alignment: center;
+            source: Icons.ui-edit;
+            colorize: Theme.muted;
+            width: Theme.icon-small;
+            height: Theme.icon-small;
+        }
+    }
 }
 
 component TuningRow inherits Rectangle {
     in property <TuningItem> item;
+    callback edit;
     height: Theme.row-height;
     background: Theme.surface;
     border-radius: Theme.radius;
 
     HorizontalLayout {
         padding: Theme.spacing-small;
-        padding-left: Theme.dialog-padding;
         spacing: Theme.spacing;
-        VerticalLayout {
-            alignment: center;
+        TuningField {
             horizontal-stretch: 1;
-            Text { text: TuningTexts.label(root.item.id); color: Theme.muted; font-size: Theme.font-small; overflow: elide; }
-            HorizontalLayout {
-                spacing: Theme.spacing;
-                Text {
-                    overflow: elide;
-                    text: root.item.value;
-                    color: root.item.changed ? StateIcons.severity-color(Severity.attention) : Theme.foreground;
-                    font-size: Theme.font-large;
-                    font-weight: 600;
-                }
-                // The configuration's value, as a reminder that a change lasts only until the next restart.
-                if root.item.changed: Text {
-                    overflow: elide;
-                    text: @tr("config {}", root.item.configured);
-                    color: Theme.muted;
-                    font-size: Theme.font-small;
-                    vertical-alignment: center;
-                }
-            }
+            item: root.item;
+            tapped => { root.edit(); }
         }
         IconButton { width: Theme.button-narrow; icon: Icons.ui-minus; clicked => { Actions.step-tuning(root.item.id, -1); } }
         IconButton { width: Theme.button-narrow; icon: Icons.ui-plus; clicked => { Actions.step-tuning(root.item.id, 1); } }
@@ -76,6 +110,7 @@ component TuningRow inherits Rectangle {
 
 // The values of the configuration that Klipper can change at runtime; they are back after a restart.
 export component TuneExpertTab inherits Rectangle {
+    callback edit(TuningItem);
     property <length> row-step: Theme.row-height + Theme.spacing;
 
     list := ScrollList {
@@ -88,7 +123,28 @@ export component TuneExpertTab inherits Rectangle {
             y: index * root.row-step;
             width: list.row-width;
             item: item;
+            edit => { root.edit(item); }
         }
+    }
+}
+
+// The number entry for a value of the expert tab. Klipper enforces its limits and reports a refusal.
+export component TuningEntryDialog inherits NumberEntryDialog {
+    property <string> id;
+    hint-warning: Actions.tuning-outside(root.id, root.text);
+    accepted(text) => {
+        if (text.is-float()) {
+            Actions.set-tuning(root.id, text.to-float());
+        }
+    }
+
+    public function start(item: TuningItem) {
+        root.id = item.id;
+        root.title = TuningTexts.short-label(item.id);
+        root.unit = item.unit;
+        root.hint = item.note;
+        root.text = item.number;
+        root.open = true;
     }
 }
 

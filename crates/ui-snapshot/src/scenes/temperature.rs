@@ -1,7 +1,8 @@
 //! Heat tabs, nozzle history, PID tuning, stalled fan and taps while temperatures change.
 
 use crate::session::Session;
-use sailhand::{Backlight, HeatTab, Navigation, Page, Printer, RoutinesTab};
+use sailhand::{Backlight, HeatTab, MotionTab, Navigation, Page, Printer, RoutinesTab};
+use sailhand_core::sources::klipper::tuning::TuningKey;
 use sailhand_core::sources::moonraker_server::wled::{self, StripAction};
 use sailhand_core::{Command, Snapshot};
 use slint::ComponentHandle;
@@ -175,7 +176,8 @@ pub(super) fn taps(session: &mut Session) -> Result<(), String> {
     if missed > 0 {
         return Err(format!("{missed} of {TAP_ROUNDS} taps on Cool down were lost while the temperatures changed"));
     }
-    typed_target(session)
+    typed_target(session)?;
+    typed_tuning(session)
 }
 
 /// "Target" of the extruder row in the 800x480 layout.
@@ -212,6 +214,30 @@ fn typed_target(session: &mut Session) -> Result<(), String> {
             return Err(format!("round {round}: the typed target was not taken (target {reached:?})"));
         }
     }
+    Ok(())
+}
+
+/// The value field of "Max. acceleration" on the Expert tab of Motion in the 800x480 layout (fourth row).
+const MAX_ACCEL_FIELD: (f32, f32) = (300.0, 364.0);
+
+/// A value of the Expert tab typed on the number pad reaches the printer as typed, not rounded to the steps.
+fn typed_tuning(session: &mut Session) -> Result<(), String> {
+    session.window.global::<Navigation>().set_motion_tab(MotionTab::Expert);
+    session.window.global::<Navigation>().set_page(Page::Motion);
+    session.pump(Duration::from_millis(300));
+    let (x, y) = MAX_ACCEL_FIELD;
+    session.tap(x, y);
+    session.pump(Duration::from_millis(200));
+    for (x, y) in [KEY_2, KEY_1, KEY_5, KEY_1] {
+        session.tap(x, y);
+    }
+    session.capture("motion-expert-entry")?;
+    let (x, y) = KEY_ENTER;
+    session.tap(x, y);
+    session.wait_until("typed acceleration", |snapshot| snapshot.status.motion.max_accel == 2151.0)?;
+    session.capture("motion-expert-typed")?;
+    session.service.send(Command::ResetTuning { key: TuningKey::MaxAccel });
+    session.window.global::<Navigation>().set_motion_tab(MotionTab::Axes);
     Ok(())
 }
 

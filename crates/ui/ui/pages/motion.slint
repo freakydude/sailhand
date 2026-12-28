@@ -10,7 +10,7 @@ import { StateIcons } from "../state-icons.slint";
 import { ButtonKind, Card, IconButton, StepSelector, TabBar, TabButton } from "../components/controls.slint";
 import { AxesPad, MoveEntryDialog } from "../components/axes-pad.slint";
 import { Arrange, MainArea, SideArea, SplitPane } from "../components/layout.slint";
-import { TuneBasicsTab, TuneExpertTab } from "tune.slint";
+import { TuneBasicsTab, TuneExpertTab, TuningEntryDialog } from "tune.slint";
 
 // One row of the Position card, drawn as a field while tappable; a tap on a homed axis opens the number entry for it.
 component AxisValue inherits Rectangle {
@@ -238,8 +238,12 @@ export component MotionPage inherits Rectangle {
             edit-axis(axis) => { move-entry.start(axis); }
         }
         if root.tab == MotionTab.tune: TuneBasicsTab { vertical-stretch: 1; }
-        if root.tab == MotionTab.expert: TuneExpertTab { vertical-stretch: 1; }
+        if root.tab == MotionTab.expert: TuneExpertTab {
+            vertical-stretch: 1;
+            edit(item) => { tuning-entry.start(item); }
+        }
     }
 
     move-entry := MoveEntryDialog { }
+    tuning-entry := TuningEntryDialog { }
 }

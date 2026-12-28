@@ -28,9 +28,13 @@ fn switch(session: &mut Session, object: &str, enable: bool) -> Result<(), Strin
 }
 
 /// A tap on the card opens the dialog, a tap on a row switches that sensor off; `Printer.filament-sensors` shows it.
-/// Without a sensor of Klipper's own (a printer with Happy Hare) nothing happens.
+/// Without a sensor of Klipper's own (a printer with Happy Hare) nothing happens, nor on a printer with swappable
+/// heads: it has no such card, its sensors are on Changer › Sensors.
 pub(super) fn klipper_sensors(session: &mut Session) -> Result<(), String> {
     let Some(first) = session.window.global::<Printer>().get_filament_sensors().row_data(0) else { return Ok(()) };
+    if session.window.global::<Printer>().get_heads().row_count() > 0 {
+        return Ok(());
+    }
     let object = first.object.to_string();
     session.window.global::<Navigation>().set_filament_tab(FilamentTab::Extruder);
     session.show_page(Page::Filament, "filament-extruder")?;

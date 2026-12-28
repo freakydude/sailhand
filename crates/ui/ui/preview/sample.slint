@@ -57,7 +57,6 @@ export global Sample {
         Printer.nozzle-temperature = 214.6;
         Printer.nozzle-target = 215;
         Printer.has-bed = true;
-        Printer.bed-temperature = 59.8;
         Printer.bed-target = 60;
         // Both hold their target: the status bar shows the reading only.
         Printer.nozzle-bar-text = "215°";
@@ -80,9 +79,10 @@ export global Sample {
         Printer.light-on = true;
         Printer.flow-factor = { id: "flow_factor", value: "100 %", configured: "100 %", changed: false, can-reset: false };
         Printer.tuning = [
-            { id: "max_velocity", value: "300 mm/s", configured: "300 mm/s", changed: false, can-reset: false },
-            { id: "max_accel", value: "3500 mm/s²", configured: "3000 mm/s²", changed: true, can-reset: true },
-            { id: "pressure_advance", value: "0.040", configured: "0.040", changed: false, can-reset: false },
+            { id: "max_velocity", value: "300 mm/s", number: "300", unit: "mm/s", note: "Config 300 mm/s · Klipper: above 0 mm/s", configured: "300 mm/s", changed: false, can-reset: false },
+            { id: "max_accel", value: "3500 mm/s²", number: "3500", unit: "mm/s²", note: "Config 3000 mm/s² · Klipper: above 0 mm/s²", configured: "3000 mm/s²", changed: true, can-reset: true },
+            { id: "pressure_advance", value: "0.0425", number: "0.0425", note: "Config 0.040 · Klipper: from 0", configured: "0.040", changed: true, can-reset: true },
+            { id: "pressure_advance_smooth_time", value: "0.040 s", number: "0.040", unit: "s", note: "Config 0.020 s · Klipper: 0–0.2 s", configured: "0.020 s", changed: true, can-reset: true },
         ];
         Printer.can-extrude = true;
         Printer.can-quad-gantry-level = true;
@@ -445,7 +445,6 @@ export global Sample {
         Printer.changer-head-detected = "T1";
         Printer.changer-note = "";
         Printer.nozzle-head = "T1";
-        Printer.mounted-head = 1;
         Printer.mounted-heads = [1];
         Printer.print-lanes = [
             { tool: "T0", material: "PLA", detail: "812 g", loaded: { first: #ff0000, count: 1 }, tools-row: -1, spool-pick: -2, spool-id: -1 },

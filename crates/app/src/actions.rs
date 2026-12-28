@@ -120,6 +120,13 @@ fn bind_temperatures(
             tuning_service.send(Command::StepTuning { key, direction: f64::from(direction) });
         }
     });
+    let typed_service = service.clone();
+    actions.on_set_tuning(move |id, value| {
+        if let Some(key) = TuningKey::parse(&id) {
+            typed_service.send(Command::SetTuning { key, value: slint_decimal(value) });
+        }
+    });
+    actions.on_tuning_outside(|id, typed| TuningKey::parse(&id).is_some_and(|key| tuning_outside(key, &typed)));
     actions.on_reset_tuning(with(service, |service, id: SharedString| {
         if let Some(key) = TuningKey::parse(&id) {
             service.send(Command::ResetTuning { key });
@@ -225,7 +232,6 @@ fn bind_filament(actions: &Actions, service: &PrinterService) {
 /// Happy Hare: gates, tools, endless spool, bypass and the filament of a gate.
 fn bind_mmu(actions: &Actions, service: &PrinterService) {
     actions.on_mmu_select_gate(with_gate(service, |gate| Command::MmuSelectGate { gate }));
-    actions.on_mmu_load(send(service, || Command::MmuLoad));
     actions.on_mmu_unload(send(service, || Command::MmuUnload));
     actions.on_mmu_home(send(service, || Command::MmuHome));
     actions.on_mmu_recover(send(service, || Command::MmuRecover));
@@ -586,6 +592,11 @@ fn parse_axis(axis: &str) -> Option<Axis> {
         "z" | "Z" => Some(Axis::Z),
         _ => None,
     }
+}
+
+/// Klipper would refuse `typed` as the value of `key`; a text that is no number is not judged.
+fn tuning_outside(key: TuningKey, typed: &str) -> bool {
+    typed.trim().parse::<f64>().is_ok_and(|value| !key.accepts(value))
 }
 
 /// A number from Slint (f32) as the decimal it was written as: 0.025, not 0.02500000037252903, for commands and the
