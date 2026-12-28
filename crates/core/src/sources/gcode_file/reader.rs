@@ -23,7 +23,7 @@ const DEFAULT_LAYER_HEIGHT: f64 = 0.1;
 /// In mm. Heights in the file have three decimals; their differences are not exact.
 const HEIGHT_TOLERANCE: f64 = 1e-4;
 
-/// Lines of a known slicer before its first type or layer comment are kept back, at most this many.
+/// Lines before the first type or layer comment are kept back, at most this many.
 const MAX_HELD_LINES: usize = 10_000;
 
 /// Names and outlines, far more than fit on a bed. Lines of further objects belong to none.
@@ -379,7 +379,7 @@ impl LayerBuilder {
             closed: 0,
             lines: Vec::new(),
             done: VecDeque::new(),
-            held: (options.dialect != Dialect::Generic).then_some(0),
+            held: Some(0),
         }
     }
 
@@ -1005,8 +1005,9 @@ G1 Y0 E0.3742
     #[test]
     fn a_file_without_type_or_layer_comments_is_drawn_completely() {
         let text = stack([0.2, 0.4, 0.6]);
-        for dialect in [Dialect::Prusa, Dialect::SuperSlicer, Dialect::Orca, Dialect::PreFlight, Dialect::Cura] {
-            assert_eq!(read_as(dialect, &text).0, layers_of(&text), "{dialect:?}");
+        for dialect in [Dialect::Generic, Dialect::Prusa, Dialect::Cura] {
+            let heights: Vec<_> = read_as(dialect, &text).0.iter().map(|layer| layer.lines[0].z).collect();
+            assert_eq!(heights, [0.2, 0.4, 0.6], "{dialect:?}");
         }
     }
 

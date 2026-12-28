@@ -18,14 +18,19 @@ pub(super) fn read_comment(comment: &str, line_kind: fn(&str) -> Option<LineKind
     } else if let Some(name) = comment.strip_prefix("TYPE:") {
         Some(Mark::Lines(line_kind(name)))
     } else if let Some(height) = comment.strip_prefix("HEIGHT:") {
-        height.parse().ok().filter(|height: &f32| height.is_finite() && *height > 0.0).map(Mark::Height)
+        self::height(height)
     } else {
         colour_change(comment.strip_prefix("COLOR_CHANGE,T")?)
     }
 }
 
+/// In mm.
+pub(super) fn height(height: &str) -> Option<Mark> {
+    height.parse().ok().filter(|height: &f32| height.is_finite() && *height > 0.0).map(Mark::Height)
+}
+
 /// `<tool>,#RRGGBB`
-fn colour_change(change: &str) -> Option<Mark> {
+pub(super) fn colour_change(change: &str) -> Option<Mark> {
     let (tool, color) = change.split_once(',')?;
     Some(Mark::Colour { tool: tool.parse().ok()?, color: parse_hex(color)? })
 }

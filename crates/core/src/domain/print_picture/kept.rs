@@ -18,7 +18,7 @@ use std::io::Cursor;
 
 /// Goes up with every change of these formats and with every change of the drawing: view, light, canvas, reading of the
 /// lines. What was kept before then counts as not there.
-pub const KEPT_FORMAT: u32 = 2;
+pub const KEPT_FORMAT: u32 = 3;
 
 /// What is worth keeping of a file.
 #[derive(Debug, Clone, PartialEq)]

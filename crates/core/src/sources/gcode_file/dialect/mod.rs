@@ -2,6 +2,7 @@
 //! Commands, also those that change the tool, are read the same way for every slicer; only what counts as travel
 //! differs.
 
+mod bambu;
 mod cura;
 mod generic;
 mod orca;
@@ -16,7 +17,7 @@ use crate::color::Rgba;
 /// Which slicer wrote the file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Dialect {
-    /// An unknown slicer: only the commands count.
+    /// Any other slicer: the comments of all known ones count.
     #[default]
     Generic,
     Prusa,
@@ -62,12 +63,13 @@ impl Dialect {
     /// The text of a comment line after the `;`.
     pub fn read_comment(self, comment: &str) -> Option<Mark> {
         match self {
-            Self::Generic => generic::read_comment(comment),
+            // ElegooSlicer passes its files for the Neptune printers off as Cura's (`GCode.cpp`, `is_elegoo_neptune`), and
+            // Moonraker without a name for ElegooSlicer believes it.
+            Self::Generic | Self::Cura => generic::read_comment(comment),
             Self::Prusa => prusa_family::read_comment(comment, prusa_family::line_kind),
             Self::SuperSlicer => super_slicer::read_comment(comment),
             Self::Orca => orca::read_comment(comment),
             Self::PreFlight => preflight::read_comment(comment),
-            Self::Cura => cura::read_comment(comment),
         }
     }
 
@@ -206,8 +208,6 @@ mod tests {
                 ("LAYER:239\r", LAYER),
                 ("LAYER:-2", RAFT),
                 ("LAYER_COUNT:240", None),
-                ("LAYER_CHANGE", None),
-                ("HEIGHT:0.2", None),
                 ("TYPE:SUPPORT", SUPPORT),
                 ("TYPE:SUPPORT-INTERFACE", SUPPORT),
                 ("TYPE:SKIRT", RIM),
@@ -217,15 +217,74 @@ mod tests {
                 ("TYPE:SKIN", PART),
                 ("TYPE:FILL", PART),
                 ("MESH:cube.stl", None),
-                ("COLOR_CHANGE,T1,#FF8000", None),
             ],
         );
     }
 
+    /// Also of a file that names Cura but comes from ElegooSlicer.
     #[test]
-    fn an_unknown_slicer_says_nothing() {
-        let comments = ["LAYER_CHANGE", "HEIGHT:0.2", "TYPE:Custom", "LAYER:0", "COLOR_CHANGE,T1,#FF8000"];
-        assert_marks(Dialect::Generic, &comments.map(|comment| (comment, None)));
+    fn an_unknown_slicer_may_write_like_any_known_one() {
+        for dialect in [Dialect::Generic, Dialect::Cura] {
+            assert_marks(
+                dialect,
+                &[
+                    ("LAYER_CHANGE", LAYER),
+                    ("LAYER_CHANGE:1", LAYER),
+                    ("LAYER:0", LAYER),
+                    ("LAYER:-2", RAFT),
+                    ("HEIGHT:0.2", HEIGHT),
+                    ("COLOR_CHANGE,T1,#FF8000", ORANGE),
+                    (" MANUAL_TOOL_CHANGE T1", Some(Mark::Tool(1))),
+                    ("TYPE:External perimeter", PART),
+                    ("TYPE:Outer wall", PART),
+                    ("TYPE:WALL-OUTER", PART),
+                    ("TYPE:Something new", PART),
+                    ("TYPE:Support material", SUPPORT),
+                    ("TYPE:Support material interface", SUPPORT),
+                    ("TYPE:Support", SUPPORT),
+                    ("TYPE:Support interface", SUPPORT),
+                    ("TYPE:Support transition\r", SUPPORT),
+                    ("TYPE:SUPPORT-INTERFACE", SUPPORT),
+                    ("TYPE:Skirt/Brim", RIM),
+                    ("TYPE:Skirt", RIM),
+                    ("TYPE:Brim", RIM),
+                    ("TYPE:SKIRT", RIM),
+                    ("TYPE:Wipe tower", SKIPPED),
+                    ("TYPE:Prime tower", SKIPPED),
+                    ("TYPE:PRIME-TOWER", SKIPPED),
+                    ("TYPE:Custom", SKIPPED),
+                    (" layer_height = 0.2", None),
+                    (" FLUSH_START", None),
+                    ("Z:0.2", None),
+                ],
+            );
+        }
+    }
+
+    #[test]
+    fn qidi_studio_writes_the_tags_of_bambu() {
+        assert_marks(
+            Dialect::Generic,
+            &[
+                (" CHANGE_LAYER", LAYER),
+                (" CHANGE_LAYER\r", LAYER),
+                (" LAYER_HEIGHT: 0.2", HEIGHT),
+                (" LAYER_HEIGHT: 0", None),
+                (" Z_HEIGHT: 0.2", None),
+                (" LINE_WIDTH: 0.42", None),
+                (" COLOR_CHANGE,T1,#FF8000", ORANGE),
+                (" FEATURE: Outer wall", PART),
+                (" FEATURE: Floating vertical shell", PART),
+                (" FEATURE: Support", SUPPORT),
+                (" FEATURE: Support interface", SUPPORT),
+                (" FEATURE: Support ironing", SUPPORT),
+                (" FEATURE: Skirt", RIM),
+                (" FEATURE: Brim", RIM),
+                (" FEATURE: Prime tower", SKIPPED),
+                (" FEATURE: Flush", SKIPPED),
+                (" FEATURE: Custom", SKIPPED),
+            ],
+        );
     }
 
     #[test]
@@ -235,7 +294,8 @@ mod tests {
         assert_eq!(Dialect::of_slicer(Some("OrcaSlicer")), Dialect::Orca);
         assert_eq!(Dialect::of_slicer(Some("preFlight")), Dialect::PreFlight);
         assert_eq!(Dialect::of_slicer(Some("Cura")), Dialect::Cura);
-        for name in [None, Some("BambuStudio"), Some("Simplify3D"), Some("Unknown"), Some("")] {
+        for name in [None, Some("SnapmakerOrca"), Some("Creality_Print"), Some("Simplify3D"), Some("Unknown"), Some("")]
+        {
             assert_eq!(Dialect::of_slicer(name), Dialect::Generic, "{name:?}");
         }
     }
