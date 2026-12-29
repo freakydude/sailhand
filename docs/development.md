@@ -1,7 +1,6 @@
 # Development
 
-This document describes how to build Sailhand, try it without a printer and check a change. How pull requests are
-handled: [Contributing](../CONTRIBUTING.md#pull-requests).
+Build Sailhand, try it without a printer and check a change. How pull requests are handled: [Contributing](https://github.com/freakydude/sailhand/blob/main/CONTRIBUTING.md#pull-requests).
 
 ## Build
 

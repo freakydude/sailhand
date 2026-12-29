@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sailhand – a touch screen for Klipper</title>
+  <meta name="description" content="A native touch screen app for Klipper printers, with Happy Hare, AFC, tool changers and Spoolman built in.">
+  <meta name="theme-color" content="#121417">
+  <link rel="icon" href="assets/sailhand.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/tokens.css">
+  <link rel="stylesheet" href="assets/home.css">
+</head>
+<body>
+  <header class="bar">
+    <a class="brand" href="index.html"><img src="assets/sailhand.svg" alt="" width="32" height="32">Sailhand</a>
+    <nav aria-label="Main">
+      <a href="docs/install.html">Install</a>
+      <a href="docs/index.html">Docs</a>
+      <a href="https://github.com/freakydude/sailhand">GitHub</a>
+      <a href="https://discord.gg/Ja2cxCcmJQ">Discord</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <h1>A touch screen for Klipper</h1>
+      <p>Happy Hare, AFC, tool changers and Spoolman are built in. Sailhand runs on the printer host, starts
+        fullscreen at boot and needs no browser and no desktop.</p>
+      <div class="actions">
+        <a class="button primary" href="#install">Install</a>
+        <a class="button" href="docs/features.html">What you can do</a>
+      </div>
+    </section>
+
+    <section class="device" aria-label="Pages of the app">
+      <div class="screen">
+        <img id="shot" src="docs/screenshots/print.png" width="800" height="480" alt="Print page of Sailhand">
+        <div class="rail" id="rail">
+          <button data-shot="print" aria-pressed="true">Print</button>
+          <button data-shot="move" aria-pressed="false">Motion</button>
+          <button data-shot="temperature" aria-pressed="false">Thermal</button>
+          <button data-shot="mmu" aria-pressed="false">Filament</button>
+          <button data-shot="toolchanger-heads" aria-pressed="false">Changer</button>
+          <button data-shot="calibrate" aria-pressed="false">Actions</button>
+          <button data-shot="system" aria-pressed="false">System</button>
+        </div>
+      </div>
+      <p class="caption">Tap the menu on the left of the screen to change the page.</p>
+    </section>
+
+    <section class="features" aria-label="Features">
+      <article>
+        <h2><i style="mask-image:url(assets/icons/print-layers.svg)"></i>Printing</h2>
+        <p>A live picture of the print, drawn from the G-code. Start, pause, cancel, exclude objects or pause at a
+          layer.</p>
+      </article>
+      <article>
+        <h2><i style="mask-image:url(assets/icons/nav-move.svg)"></i>Machine</h2>
+        <p>Jog, home and level. Bed calibration, PID tuning, macros, heaters, fans, light, console, updates and
+          Wi-Fi.</p>
+      </article>
+      <article>
+        <h2><i style="mask-image:url(assets/icons/nav-changer.svg)"></i>Multi-material and tool changers</h2>
+        <p>Happy Hare v4, AFC, klipper-toolchanger and klipper-toolchanger-easy, also combined, on one Changer
+          page.</p>
+      </article>
+      <article>
+        <h2><i style="mask-image:url(assets/icons/filament-spool.svg)"></i>Spoolman</h2>
+        <p>The spool in use, a spool picker with weighing, and hints when file and filament differ.</p>
+      </article>
+    </section>
+    <p class="promise">Sailhand shows only what the printer has. No cloud, no telemetry.</p>
+
+    <section class="install" id="install">
+      <h2>Install</h2>
+      <p>You need Klipper and Moonraker on Debian 12, Raspberry Pi OS Bookworm or Ubuntu 22.04 (or newer), and a
+        display, ideally 5" at 800x480 with touch. Run this on the printer host, as the user that runs Klipper and
+        Moonraker:</p>
+      <div class="code">
+        <pre id="command">curl -fsSLO https://github.com/freakydude/sailhand/releases/latest/download/get-sailhand.sh
+bash get-sailhand.sh -m http://127.0.0.1:7125</pre>
+        <button class="button" id="copy">Copy</button>
+      </div>
+      <p>New versions then appear in the update list of Mainsail, Fluidd and Sailhand itself.
+        <a href="docs/install.html">Packages, Android, desktop and update channels</a></p>
+      <p class="note">Sailhand is a personal project and comes without warranty. Keep an eye on the printer while
+        trying it. If something does not work, please
+        <a href="https://github.com/freakydude/sailhand/issues/new/choose">open an issue</a>.</p>
+    </section>
+  </main>
+
+  <footer>
+    <p>GPL-3.0-or-later. Written in Rust with <a href="https://slint.dev/">Slint</a>.</p>
+    <nav aria-label="Footer">
+      <a href="https://ko-fi.com/freakydude">Ko-fi</a>
+      <a href="https://www.buymeacoffee.com/freakydude">Buy me a coffee</a>
+      <a href="https://blog.freakydu.de/">Blog</a>
+      <a href="https://blog.freakydu.de/about/imprint/">Imprint</a>
+      <a href="https://blog.freakydu.de/about/privacy_policy/">Privacy</a>
+    </nav>
+  </footer>
+
+  <script>
+    const shot = document.getElementById("shot");
+    const rail = document.getElementById("rail");
+    rail.addEventListener("click", (event) => {
+      const button = event.target.closest("button");
+      if (!button) return;
+      for (const other of rail.children) other.setAttribute("aria-pressed", String(other === button));
+      shot.src = `docs/screenshots/${button.dataset.shot}.png`;
+      shot.alt = `${button.textContent} page of Sailhand`;
+    });
+
+    const copy = document.getElementById("copy");
+    copy.addEventListener("click", async () => {
+      await navigator.clipboard.writeText(document.getElementById("command").textContent);
+      copy.textContent = "Copied";
+      setTimeout(() => { copy.textContent = "Copy"; }, 2000);
+    });
+  </script>
+</body>
+</html>

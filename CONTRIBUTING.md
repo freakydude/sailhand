@@ -7,7 +7,7 @@ and feature requests in the GitHub issues.
 ## Bug reports
 
 Please use the issue forms and search the existing issues first. A bug report needs the diagnostic report
-(`sailhand --report`) and the verbose log; [Bug reports](docs/configuration.md#bug-reports) explains how to get
+(`sailhand --report`) and the verbose log; [Bug reports](docs/bug-reports.md) explains how to get
 both. Issues in German are welcome too.
 
 ## How the project is run

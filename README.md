@@ -51,7 +51,8 @@ its own System page. Packages, Android, desktop and update channels: see [Instal
 
 ## Documentation
 
-See the [documentation overview](docs/README.md).
+Read it on the [website](https://freakydude.github.io/sailhand/) or [here on GitHub](docs/README.md): what you can do,
+installation, macros and slicer settings, help.
 
 ## Contact
 

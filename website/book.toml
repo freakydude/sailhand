@@ -1,0 +1,26 @@
+[book]
+title = "Sailhand"
+authors = ["Frank Roth"]
+language = "en"
+# The Markdown files stay where GitHub shows them; mdBook only reads them.
+src = "../docs"
+
+[build]
+build-dir = "../public/docs"
+create-missing = false
+
+[output.html]
+theme = "theme"
+default-theme = "navy"
+preferred-dark-theme = "navy"
+additional-css = ["book.css"]
+additional-js = ["zoom.js"]
+git-repository-url = "https://github.com/freakydude/sailhand"
+edit-url-template = "https://github.com/freakydude/sailhand/edit/main/docs/{path}"
+# The path of the page on the server is not needed: all links are relative, so the site works under any address.
+
+[output.html.print]
+enable = false
+
+[output.html.search]
+limit-results = 15

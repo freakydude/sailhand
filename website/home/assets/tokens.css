@@ -1,0 +1,20 @@
+/* Colours, radii and fonts of the app (crates/ui/ui/theme.slint), shared by the start page and the documentation. */
+@font-face { font-family: "Noto Sans"; font-weight: 400; font-display: swap; src: url("fonts/noto-sans-regular.woff2") format("woff2"); }
+@font-face { font-family: "Noto Sans"; font-weight: 700; font-display: swap; src: url("fonts/noto-sans-bold.woff2") format("woff2"); }
+
+:root {
+  --background: #121417;
+  --surface: #1e2227;
+  --surface-raised: #2a2f36;
+  --surface-active: #3b424b;
+  --border: #343a42;
+  --foreground: #f1f3f5;
+  --muted: #a8b2bc;
+  --accent: #00c8d8;
+  --accent-pressed: #00abb9;
+  --on-accent: #121417;
+  --warning: #fcc419;
+  --radius: 8px;
+  --font: "Noto Sans", system-ui, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
+}
