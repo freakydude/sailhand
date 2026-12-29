@@ -38,7 +38,12 @@ fn fixed_label(id: ActionId) -> &'static str {
         ActionId::CentreNozzle => "Centre nozzle",
         ActionId::CentreSensor => "Centre sensor",
         ActionId::HomeXy => "Home X Y",
-        ActionId::SetZ => "Set Z 25 mm",
+        ActionId::HomeToWorkingHeight => "Home, Z 20",
+        ActionId::HomeToTapHeight => "Home, Z 5",
+        ActionId::ReleaseZ => "Release Z",
+        ActionId::SetZ => "20 mm above bed",
+        ActionId::HomeAndLevel => "Home, level",
+        ActionId::SaveConfig => "Save config",
         ActionId::PaperTest => "Paper test",
         ActionId::TapZHeights => "Tap",
         ActionId::TapGuess => "Guess",
@@ -93,8 +98,9 @@ fn action_icon(id: ActionId) -> &'static str {
     match id {
         ActionId::TwistX | ActionId::TwistY => "probe",
         ActionId::MeasureAdaptive => "mesh",
-        ActionId::HomeXy => "home",
-        ActionId::SetZ => "set",
+        ActionId::HomeXy | ActionId::HomeToWorkingHeight | ActionId::HomeToTapHeight => "home",
+        ActionId::HomeAndLevel => "level",
+        ActionId::ReleaseZ | ActionId::SetZ | ActionId::SaveConfig => "set",
         ActionId::DriftStart | ActionId::Heat => "heat",
         ActionId::HeatOff => "off",
         ActionId::DriftAbort | ActionId::LoadCellAbort => "stop",
@@ -160,10 +166,16 @@ fn confirmation(id: ActionId) -> Option<(&'static str, &'static str, &'static st
             "Start",
         )),
         ActionId::SetZ => Some((
-            "Set Z 25 mm",
-            "Put the nozzle about 20 mm above the bed by hand first. Klipper then takes it as Z 25 mm without \
-             knowing it: avoid moves down until the Z heights are measured.",
+            "20 mm above bed",
+            "The nozzle must stand about 20 mm above the bed now. Klipper takes this as Z 25 mm without measuring it: \
+             take care with moves down until the Z heights are saved.",
             "Set",
+        )),
+        ActionId::ReleaseZ => Some((
+            "Release Z",
+            "Klipper takes the nozzle as being at the top, so it can go all the way down. Nothing stops it at the bed: \
+             watch it and keep the emergency stop at hand.",
+            "Release",
         )),
         ActionId::TapZHeights => Some((
             "Z heights by tap",
@@ -198,9 +210,13 @@ pub fn note_text(note: StepNote) -> &'static str {
     match note {
         StepNote::ProfileNotLoaded => "No profile is loaded. Klipper loads none after a restart.",
         StepNote::TwistPrerequisites => "Probe X/Y offsets must be right first. Not for dockable probes.",
-        StepNote::DriveCurrentHeight => "Nozzle about 20 mm above the middle of the bed.",
-        StepNote::FirstSetupZUnknown => "Z cannot home before the Z heights are measured.",
-        StepNote::FirstSetupNeedsForceMove => "Needs [force_move] enable_force_move: True.",
+        StepNote::DriveCurrentHeight => "Sensor about 20 mm above the middle of the bed.",
+        StepNote::ZCannotHome => "Z cannot home before the Z heights are saved.",
+        StepNote::ZNotMeasured => "Z is not measured: nothing stops the nozzle at the bed.",
+        StepNote::ReleaseOnlyIfWrong => "Release Z only if the saved Z heights are wrong.",
+        StepNote::ReleaseNeedsForceMove => "Releasing Z needs [force_move] enable_force_move: True.",
+        StepNote::PositionFirst => "Z is unknown: do the step Position first.",
+        StepNote::SaveToUse => "Takes effect after Save config, which restarts Klipper.",
         StepNote::TapRisk => "Nozzle clean, over the middle of the bed. Emergency stop at hand.",
         StepNote::TapOrder => "Guess, refine, then verify; only verify keeps the threshold.",
         StepNote::TapHeightOff => "The toolhead is not 3 to 10 mm above the bed.",

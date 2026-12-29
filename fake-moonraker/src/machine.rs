@@ -186,6 +186,8 @@ pub struct MachineProfile {
     /// The Eddy probe was never set up: no `calibrate` table, no `reg_drive_current` (`--eddy-fresh`, the first setup
     /// of `docs/Eddy_Probe.md` l.361-412).
     pub eddy_fresh: bool,
+    /// Z homes on an endstop of its own beside the Eddy probe, which then only measures the bed (`--eddy-z-endstop`).
+    pub eddy_z_endstop: bool,
     /// An encoder on the Happy Hare machine (`mmu.encoder`, `mmu.sensors.encoder`).
     pub encoder: bool,
     /// Moonraker's `[history]` component is loaded (it is by default in a normal install; `server.history.*` exists
@@ -300,6 +302,7 @@ impl MachineProfile {
             eddy: false,
             eddy_tap: false,
             eddy_fresh: false,
+            eddy_z_endstop: false,
             encoder: false,
             history: true,
             gcode_help: true,
@@ -345,6 +348,7 @@ impl MachineProfile {
             eddy: true,
             eddy_tap: false,
             eddy_fresh: false,
+            eddy_z_endstop: false,
             encoder: false,
             history: true,
             gcode_help: true,
@@ -390,6 +394,7 @@ impl MachineProfile {
             eddy: false,
             eddy_tap: false,
             eddy_fresh: false,
+            eddy_z_endstop: false,
             encoder: false,
             history: true,
             gcode_help: true,
@@ -533,6 +538,19 @@ impl MachineProfile {
             return Err("--eddy-fresh only applies to the profile voron".to_owned());
         }
         Ok(Self { eddy_fresh: true, ..self })
+    }
+
+    /// Z homes on an endstop of its own. Only for profiles with an Eddy probe.
+    pub fn with_eddy_z_endstop(self) -> Result<Self, String> {
+        if !self.eddy {
+            return Err("--eddy-z-endstop only applies to the profile voron".to_owned());
+        }
+        Ok(Self { eddy_z_endstop: true, ..self })
+    }
+
+    /// Whether Z homes on the probe (`probe:z_virtual_endstop`).
+    pub fn probe_homes_z(&self) -> bool {
+        (self.eddy && !self.eddy_z_endstop) || self.load_cell
     }
 
     /// Long but realistic names and texts everywhere the UI shows them (`--long-names`).

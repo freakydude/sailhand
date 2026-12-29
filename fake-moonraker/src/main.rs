@@ -12,7 +12,7 @@ const DEFAULT_TIME_SCALE: f64 = 10.0;
 const DEFAULT_MMU_GATES: usize = 4;
 const USAGE: &str = "Usage: fake-moonraker [--port <port>] [--time-scale <factor>] \
     [--profile basic|voron|happy-hare|ercf|happy-hare-encoder|happy-hare-co|happy-hare-to|toolchanger|toolchanger-required|happy-hare-units|toolchanger-mmu|toolchanger-mixed|afc|afc-toolchanger|bltouch|load-cell] \
-    [--gates <1-16>, only for the Happy Hare profiles] [--auth <user>:<password>] [--tls] [--no-history] [--no-gcode-help] [--eddy-tap and --eddy-fresh, only for the profile voron] [--load-cell-fresh, only for the profile load-cell] [--round-bed] \
+    [--gates <1-16>, only for the Happy Hare profiles] [--auth <user>:<password>] [--tls] [--no-history] [--no-gcode-help] [--eddy-tap, --eddy-fresh and --eddy-z-endstop, only for the profile voron] [--load-cell-fresh, only for the profile load-cell] [--round-bed] \
     [--benchy-file <path>, a real benchy sliced with PrusaSlicer or preFlight as benchy.gcode] \
     [--long-names, long but realistic names and texts, with every profile] \
     [--spoolman-mode off|readonly|push|pull, only for the Happy Hare profiles] \
@@ -53,6 +53,7 @@ struct Options {
     benchy_file: Option<PathBuf>,
     eddy_tap: bool,
     eddy_fresh: bool,
+    eddy_z_endstop: bool,
     load_cell_fresh: bool,
 }
 
@@ -71,6 +72,11 @@ impl Options {
         let profile = match (self.eddy_fresh, &self.profile) {
             (true, Profile::Voron) => profile.with_eddy_fresh()?,
             (true, _) => return Err("--eddy-fresh only applies to the profile voron".to_owned()),
+            (false, _) => profile,
+        };
+        let profile = match (self.eddy_z_endstop, &self.profile) {
+            (true, Profile::Voron) => profile.with_eddy_z_endstop()?,
+            (true, _) => return Err("--eddy-z-endstop only applies to the profile voron".to_owned()),
             (false, _) => profile,
         };
         let profile = match (self.load_cell_fresh, &self.profile) {
@@ -124,6 +130,7 @@ fn parse_options(mut args: impl Iterator<Item = String>) -> Result<Options, Stri
         benchy_file: None,
         eddy_tap: false,
         eddy_fresh: false,
+        eddy_z_endstop: false,
         load_cell_fresh: false,
     };
 
@@ -155,6 +162,10 @@ fn parse_options(mut args: impl Iterator<Item = String>) -> Result<Options, Stri
             }
             "--eddy-fresh" => {
                 options.eddy_fresh = true;
+                continue;
+            }
+            "--eddy-z-endstop" => {
+                options.eddy_z_endstop = true;
                 continue;
             }
             "--load-cell-fresh" => {

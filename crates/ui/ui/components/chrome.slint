@@ -3,6 +3,7 @@
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Backlight, Confirm, ConfirmAction, Dialogs, Navigation, Page, Printer, PrinterChoice, Severity } from "../state.slint";
+import { Actions } from "../actions.slint";
 import { StateIcons } from "../state-icons.slint";
 import { BusyWheel } from "busy-wheel.slint";
 
@@ -354,8 +355,15 @@ component StopButton inherits Rectangle {
     accessible-label: @tr("Emergency stop");
     stop-touch := TouchArea {
         clicked => {
-            Dialogs.dismiss();
-            Confirm.ask(@tr("Emergency stop"), @tr("Stops all motors and heaters immediately. Klipper must be restarted afterwards."), ConfirmAction.emergency-stop, "", true);
+            // While the machine works outside a print, a stop must act at once. A print and a machine at rest get a
+            // question, so that a stray tap next to the light or a dialog's ✕ does no harm.
+            if (Printer.is-working) {
+                Actions.emergency-stop();
+                Dialogs.dismiss();
+            } else {
+                Dialogs.dismiss();
+                Confirm.ask(@tr("Emergency stop"), @tr("Stops all motors and heaters immediately. Klipper must be restarted afterwards."), ConfirmAction.emergency-stop, "", true);
+            }
         }
     }
     Image {

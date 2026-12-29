@@ -335,6 +335,14 @@ impl Calibration {
         })
     }
 
+    /// Probing, and so homing Z on the Eddy probe, needs the `calibrate` table (pe l.55-58 `verify_calibrated`).
+    pub fn check_eddy_can_probe(&self) -> Result<(), CommandError> {
+        match &self.eddy {
+            Some(eddy) if !eddy.is_calibrated() => Err(CommandError::new("Must calibrate probe_eddy_current first")),
+            _ => Ok(()),
+        }
+    }
+
     pub fn has_probe(&self) -> bool {
         self.probe
     }

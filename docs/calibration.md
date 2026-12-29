@@ -16,7 +16,7 @@ A topic appears when the printer has the hardware for it.
 | Extruder             | Find the rotation distance: extrude, measure, enter what is left                              |
 | Z height             | Paper test, first layer with babysteps, apply the offset                                      |
 | Probe                | Accuracy, X and Y offset                                                                      |
-| Eddy probe           | Drive current, heights, tap and thermal drift, in the order of Klipper's guide                |
+| Eddy probe           | Position, drive current, heights, tap and thermal drift, each saved before the next needs it  |
 | Load cell            | Diagnose, calibrate with a known weight, test tap                                             |
 | Leveling             | Gantry level, Z tilt, delta calibration, bed screws with the turns for each screw             |
 | Bed mesh             | Measure, also adaptive; see the map; load, save and remove profiles                           |

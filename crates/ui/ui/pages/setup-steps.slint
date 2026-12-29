@@ -7,7 +7,7 @@ import { Theme } from "../theme.slint";
 import { Units } from "../units.slint";
 import { Icons } from "../icons.slint";
 import { StateIcons } from "../state-icons.slint";
-import { Confirm, ConfirmAction, MacroRunState, MeshDialogs, Navigation, Page, MeshMeasureDialog, Printer, ScrewItem, SetupActionItem, SetupInputItem, SetupStepItem, SetupValueItem, UiSettings } from "../state.slint";
+import { Confirm, ConfirmAction, MacroRunState, MeshDialogs, Navigation, Page, MeshMeasureDialog, Printer, ScrewItem, SetupActionItem, SetupInputItem, SetupNav, SetupStepItem, SetupValueItem, UiSettings } from "../state.slint";
 import { Actions } from "../actions.slint";
 import { RunHeader } from "../components/run-header.slint";
 import { JumpArrow } from "../components/jump.slint";
@@ -356,6 +356,7 @@ export component StepPanel inherits Rectangle {
         if (word == "probe") { return Icons.calibration-probe; }
         if (word == "mesh") { return Icons.calibration-bed-mesh; }
         if (word == "home") { return Icons.motion-home; }
+        if (word == "level") { return Icons.calibration-gantry-level; }
         if (word == "heat") { return Icons.thermal-heating; }
         if (word == "off") { return Icons.thermal-off; }
         if (word == "stop") { return Icons.print-cancel; }
@@ -524,6 +525,39 @@ export component StepPanel inherits Rectangle {
                     changed => { UiSettings.steps-changed(); }
                 }
             }
+            // The Z keys, as the nozzle may have a long way down to its place above the bed.
+            if root.step.key == "position": HorizontalLayout {
+                height: Theme.touch;
+                spacing: Theme.spacing;
+                IconButton {
+                    width: Theme.touch;
+                    icon: Icons.ui-minus;
+                    accessible-label: @tr("Z down");
+                    enabled: Printer.homed-z && root.step.available;
+                    clicked => { Actions.jog("z", -SetupNav.z-step); }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                    text: Printer.homed-z ? @tr("Z {}", Units.length(Printer.position-z, 1)) : @tr("Z unknown");
+                    color: Printer.homed-z ? Theme.foreground : Theme.muted;
+                    font-size: Theme.font-large;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                IconButton {
+                    width: Theme.touch;
+                    icon: Icons.ui-plus;
+                    accessible-label: @tr("Z up");
+                    enabled: Printer.homed-z && root.step.available;
+                    clicked => { Actions.jog("z", SetupNav.z-step); }
+                }
+                StepSelector {
+                    values: [1, 10, 50];
+                    selected <=> SetupNav.z-step;
+                }
+            }
             // Read only: the value the button writes into the configuration.
             if root.step.key == "apply_offset": VerticalLayout {
                 Text { text: @tr("Babystep"); color: Theme.muted; font-size: Theme.font-small; overflow: elide; }
@@ -611,7 +645,12 @@ export component StepPanel inherits Rectangle {
                 y: root.cell-y(index);
                 width: root.button-width;
                 height: root.button-height;
-                if action.key != "measure_adaptive": SetupActionButton {
+                // Not greyed with its step: saving is what unlocks it.
+                if action.key == "save_config": SaveConfigButton {
+                    width: parent.width;
+                    height: parent.height;
+                }
+                if action.key != "measure_adaptive" && action.key != "save_config": SetupActionButton {
                     width: parent.width;
                     height: parent.height;
                     action: action;

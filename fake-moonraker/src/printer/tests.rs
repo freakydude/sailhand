@@ -1367,6 +1367,19 @@ fn eddy_fresh_starts_without_a_table_and_a_drive_current() {
     assert!(MachineProfile::basic().with_eddy_fresh().is_err());
 }
 
+#[test]
+fn z_homes_on_the_eddy_probe_only_with_a_table_and_on_its_own_endstop_always() {
+    let fresh = MachineProfile::voron().with_eddy_fresh().unwrap();
+    let mut by_probe = Printer::with_profile(1.0, fresh);
+    assert_eq!(run(&mut by_probe, "G28").unwrap_err().message(), "Must calibrate probe_eddy_current first");
+    let mut by_endstop = Printer::with_profile(1.0, fresh.with_eddy_z_endstop().unwrap());
+    run(&mut by_endstop, "G28").unwrap();
+    assert_eq!(by_endstop.status()["toolhead"]["homed_axes"], "xyz");
+    let stepper_z = settings_of(&by_endstop, "stepper_z");
+    assert_ne!(stepper_z["endstop_pin"], "probe:z_virtual_endstop");
+    assert_eq!(stepper_z["position_endstop"], 0.0);
+}
+
 fn settings_of(printer: &Printer, section: &str) -> Value {
     printer.configfile_json()["settings"][section].clone()
 }

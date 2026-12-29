@@ -16,6 +16,7 @@ macro_rules! all_variants {
 pub mod actions;
 pub mod catalog;
 pub mod changer;
+pub mod eddy;
 pub mod endstop_phase;
 pub mod extruder;
 pub mod hardware;
@@ -32,7 +33,7 @@ pub use actions::{
     mesh_profile_not_loaded, screws_level, step_detail,
 };
 pub use catalog::{
-    Availability, Group, Helper, HelperId, Step, StepId, StepKind, can_apply_z_offset, catalog, needs_first_setup,
+    Availability, Group, Helper, HelperId, Prerequisite, Step, StepId, StepKind, can_apply_z_offset, catalog,
     offers_tap_offset,
 };
 pub use pending::{

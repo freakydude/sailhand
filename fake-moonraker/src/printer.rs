@@ -600,6 +600,10 @@ impl Printer {
         self.inactive_seconds = 0.0;
         match command {
             Command::Home(axes) => {
+                let homes_z = axes.is_empty() || axes.contains(&Axis::Z);
+                if homes_z && self.profile.probe_homes_z() {
+                    self.calibration.check_eddy_can_probe()?;
+                }
                 self.initialize_toolchanger_on_home()?;
                 self.home(&axes)
             }

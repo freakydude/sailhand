@@ -3,6 +3,7 @@
 
 use super::catalog::{Availability, Helper, HelperId, Step, StepId};
 use super::changer::changer_detail;
+use super::eddy::eddy_detail;
 use super::endstop_phase::phase_detail;
 use super::extruder::extruder_detail;
 use super::hardware::hardware_detail;
@@ -14,7 +15,7 @@ use crate::commands::{Command, SetupEffect};
 use crate::domain::macro_runs::macro_name;
 use crate::sources::PrinterStatus;
 use crate::sources::klipper::commands as klipper;
-use crate::sources::klipper::{CentreOf, EddyTap, ScrewAdjustment, Setup, TwistAxis, tap_height_fits};
+use crate::sources::klipper::{ScrewAdjustment, Setup, TwistAxis};
 use std::collections::BTreeMap;
 
 /// A button of a step beside its fixed ones.
@@ -30,8 +31,17 @@ pub enum ActionId {
     CentreNozzle,
     CentreSensor,
     HomeXy,
-    /// `SET_STEPPER_ENABLE STEPPER=stepper_z` and `SET_KINEMATIC_POSITION Z=25` of the first setup.
+    /// `G28`, then the nozzle over the middle of the bed: 20 mm up for the drive current and the paper test, 5 mm for tap.
+    HomeToWorkingHeight,
+    HomeToTapHeight,
+    /// `SET_KINEMATIC_POSITION` with the top of the Z axis: the whole way down is free, without a known height.
+    ReleaseZ,
+    /// `SET_KINEMATIC_POSITION Z=25` where the nozzle stands about 20 mm above the bed.
     SetZ,
+    /// `G28`, then the printer's own leveling.
+    HomeAndLevel,
+    /// Writes what the steps left waiting and restarts Klipper.
+    SaveConfig,
     PaperTest,
     /// `PROBE_EDDY_CURRENT_CALIBRATE … MANUAL_METHOD=tap`.
     TapZHeights,
@@ -100,9 +110,10 @@ pub enum ActionId {
 }
 
 impl ActionId {
-    const ALL: [Self; 59] = all_variants![
+    const ALL: [Self; 64] = all_variants![
         ActionId:
-            TwistX, TwistY, MeasureAdaptive, DriveCurrent, CentreNozzle, CentreSensor, HomeXy, SetZ,
+            TwistX, TwistY, MeasureAdaptive, DriveCurrent, CentreNozzle, CentreSensor, HomeXy,
+            HomeToWorkingHeight, HomeToTapHeight, ReleaseZ, SetZ, HomeAndLevel, SaveConfig,
             PaperTest, TapZHeights, TapGuess, TapRefine, TapVerify, DriftStart, DriftNext, DriftComplete,
             DriftAbort, Heat, HeatOff, Extrude, SetRotation, SetRotationAgain, QueryAccelerometer,
             AxesNoise, ShaperX, ShaperY, QueryEndstops, Buzz, QueryProbe, PinDown, PinUp, TouchMode,
@@ -121,7 +132,12 @@ impl ActionId {
             Self::CentreNozzle => "centre_nozzle",
             Self::CentreSensor => "centre_sensor",
             Self::HomeXy => "home_xy",
+            Self::HomeToWorkingHeight => "home_to_working_height",
+            Self::HomeToTapHeight => "home_to_tap_height",
+            Self::ReleaseZ => "release_z",
             Self::SetZ => "set_z",
+            Self::HomeAndLevel => "home_and_level",
+            Self::SaveConfig => "save_config",
             Self::PaperTest => "paper_test",
             Self::TapZHeights => "tap_z_heights",
             Self::TapGuess => "tap_guess",
@@ -304,11 +320,19 @@ pub enum StepNote {
     TwistPrerequisites,
     /// Drive current: the nozzle about 20 mm above the middle of the bed (`docs/Eddy_Probe.md` l.380-384).
     DriveCurrentHeight,
-    /// First setup: by hand to about 20 mm, then Klipper takes Z as 25 mm without knowing it; moves down can reach the
-    /// bed (`docs/Eddy_Probe.md` l.393-403).
-    FirstSetupZUnknown,
-    /// First setup needs `[force_move] enable_force_move: True` (`docs/Eddy_Probe.md` l.375-377).
-    FirstSetupNeedsForceMove,
+    /// Z homes by the Eddy probe, which has no saved Z heights: bring the nozzle down by hand or with the Z keys
+    /// (`docs/Eddy_Probe.md` l.361-412).
+    ZCannotHome,
+    /// Z counts as homed although nothing measured it: Klipper does not stop the nozzle at the bed.
+    ZNotMeasured,
+    /// Z homes by saved Z heights; releasing it is only for heights that are wrong.
+    ReleaseOnlyIfWrong,
+    /// Releasing Z needs `[force_move] enable_force_move: True` (`docs/Eddy_Probe.md` l.375-377).
+    ReleaseNeedsForceMove,
+    /// The paper test moves Z, which Klipper refuses until Z is homed or set in the step Position.
+    PositionFirst,
+    /// Klipper reads the value only when it starts.
+    SaveToUse,
     /// Tap: nozzle clean, over the middle of the bed, the emergency stop at hand; the height is `TapHeightOff`'s
     /// (`docs/Eddy_Probe.md` l.270-340).
     TapRisk,
@@ -454,7 +478,7 @@ pub fn step_detail(
 ) -> StepDetail {
     let mut detail = StepDetail::default();
     match helper.id {
-        HelperId::EddyProbe => eddy_detail(setup, status, step.id, inputs, &mut detail),
+        HelperId::EddyProbe => eddy_detail(setup, status, helper, step, inputs, &mut detail),
         HelperId::Extruder => extruder_detail(setup, status, step.id, target, inputs, results, &mut detail),
         HelperId::Resonances => resonance_detail(setup, status, step.id, results, &mut detail),
         HelperId::HardwareCheck => hardware_detail(setup, status, step.id, &mut detail),
@@ -504,93 +528,6 @@ fn other_detail(setup: &Setup, status: &PrinterStatus, helper: HelperId, step: S
         }
         _ => {}
     }
-}
-
-/// The Eddy probe's steps in the order of Klipper's guide.
-fn eddy_detail(setup: &Setup, status: &PrinterStatus, step: StepId, inputs: &StepInputs, detail: &mut StepDetail) {
-    let Some(chip) = setup.eddy_probe.as_deref() else { return };
-    let send = |id, command, confirm| command_action(id, command, confirm, status);
-    let centre = |id, over| send(id, Command::MoveToBedCentre { over }, false);
-    let tap = |id, step| send(id, Command::EddyTapCalibrate { step }, false);
-    match step {
-        StepId::DriveCurrent => {
-            detail.actions.push(centre(ActionId::CentreNozzle, CentreOf::Nozzle));
-            detail.actions.push(send(ActionId::DriveCurrent, Command::CalibrateEddyDriveCurrent, false));
-            detail.notes.push(StepNote::DriveCurrentHeight);
-        }
-        StepId::FirstSetup => {
-            detail.actions.push(send(ActionId::HomeXy, Command::Home { x: true, y: true, z: false }, false));
-            detail.actions.push(centre(ActionId::CentreNozzle, CentreOf::Nozzle));
-            if setup.force_move {
-                detail.actions.push(action(ActionId::SetZ, first_setup_script(), SetupEffect::Moves, true, status));
-                detail.notes.push(StepNote::FirstSetupZUnknown);
-            } else {
-                detail.notes.push(StepNote::FirstSetupNeedsForceMove);
-            }
-        }
-        StepId::ZHeights => {
-            detail.actions.push(centre(ActionId::CentreNozzle, CentreOf::Nozzle));
-            detail.actions.push(centre(ActionId::CentreSensor, CentreOf::Sensor));
-            detail.actions.push(send(ActionId::PaperTest, Command::CalibrateZ, false));
-            // Tap needs a calibrated threshold; Klipper offers the method only for an Eddy probe (l.1058-1060).
-            if status.calibration.eddy.as_ref().is_some_and(|eddy| eddy.tap_threshold.current.is_some()) {
-                let script = format!("{} CHIP={chip} MANUAL_METHOD=tap", klipper::EDDY_CALIBRATE);
-                detail.actions.push(action(ActionId::TapZHeights, script, SetupEffect::Moves, true, status));
-                detail.notes.push(StepNote::TapRisk);
-            }
-        }
-        StepId::TapThreshold => {
-            detail.actions.push(centre(ActionId::CentreNozzle, CentreOf::Nozzle));
-            detail.actions.push(tap(ActionId::TapGuess, EddyTap::Guess));
-            detail.actions.push(tap(ActionId::TapRefine, EddyTap::Refine));
-            detail.actions.push(tap(ActionId::TapVerify, EddyTap::Verify));
-            detail.notes.extend([StepNote::TapRisk, StepNote::TapOrder]);
-            if !tap_height_fits(status.motion.live_position[2]) {
-                detail.notes.push(StepNote::TapHeightOff);
-            }
-        }
-        StepId::Drift => drift_detail(setup, status, chip, inputs, detail),
-        _ => {}
-    }
-}
-
-/// The first setup without homing: Z is switched on where the person put it and taken as 25 mm
-/// (`docs/Eddy_Probe.md` l.393-399).
-fn first_setup_script() -> String {
-    format!("SET_STEPPER_ENABLE STEPPER=stepper_z\nSET_KINEMATIC_POSITION Z={FIRST_SETUP_Z_MM}")
-}
-
-/// The Z position the first setup gives the nozzle that stands about 20 mm above the bed (`docs/Eddy_Probe.md` l.397).
-const FIRST_SETUP_Z_MM: u32 = 25;
-/// `TEMPERATURE_PROBE_CALIBRATE` refuses fewer than 3 samples: `int((TARGET - now) / STEP + .5)` with STEP 2 °C
-/// (`temperature_probe.py` l.357-367), so the target lies at least this far above the probe's temperature.
-const DRIFT_MIN_RISE_C: f64 = 5.0;
-
-fn drift_detail(setup: &Setup, status: &PrinterStatus, chip: &str, inputs: &StepInputs, detail: &mut StepDetail) {
-    detail.notes.push(StepNote::DriftSamples);
-    if status.calibration.drift_running {
-        // Between the paper tests the calibration waits; the commands exist only now (l.369-377).
-        let next = klipper::DRIFT_NEXT.to_owned();
-        detail.actions.push(action(ActionId::DriftNext, next, SetupEffect::Moves, false, status));
-        let complete = klipper::DRIFT_COMPLETE.to_owned();
-        detail.actions.push(action(ActionId::DriftComplete, complete, SetupEffect::Moves, false, status));
-        detail.actions.push(action(ActionId::DriftAbort, klipper::ABORT.to_owned(), SetupEffect::Moves, false, status));
-        return;
-    }
-    let key = InputKey { helper: HelperId::EddyProbe, step: StepId::Drift, target: None, input: InputId::DriftTarget };
-    let input = StepInput {
-        id: InputId::DriftTarget,
-        value: inputs.0.get(&key).copied(),
-        min: status.calibration.drift_temperature.map(|now| (now + DRIFT_MIN_RISE_C).ceil()),
-        max: setup.drift_max_temp,
-    };
-    let script = format!("{} PROBE={chip} TARGET={}", klipper::DRIFT_CALIBRATE, input.value.unwrap_or_default());
-    let mut start = action(ActionId::DriftStart, script, SetupEffect::Moves, false, status);
-    if !input.is_valid() && start.availability == Availability::Ready {
-        start.availability = Availability::NeedsInput;
-    }
-    detail.actions.push(start);
-    detail.inputs.push(input);
 }
 
 pub(super) fn action(
@@ -654,7 +591,7 @@ mod tests {
     use super::*;
     use crate::commands::CommandError;
     use crate::domain::setup::catalog;
-    use crate::sources::klipper::{BedMeshState, CalibrationSetup, EddyProbe, KlippyState, PrintState};
+    use crate::sources::klipper::{BedMeshState, CalibrationSetup, KlippyState, PrintState};
 
     fn mesh_setup(calibration: CalibrationSetup) -> Setup {
         Setup { calibration: CalibrationSetup { bed_mesh: true, ..calibration }, ..Setup::default() }
@@ -745,128 +682,8 @@ mod tests {
         assert_eq!(detail_of(&setup, &status, StepId::MeasureScrews).notes, [StepNote::ScrewsMeasureAgain]);
     }
 
-    fn eddy_setup(commands: &[&str]) -> Setup {
-        Setup {
-            probe: true,
-            eddy_probe: Some("btt".into()),
-            known_commands: commands.iter().map(|command| (*command).to_owned()).collect(),
-            ..Setup::default()
-        }
-    }
-
-    fn eddy_status(table: bool, threshold: bool) -> PrinterStatus {
-        let mut eddy = EddyProbe { name: "btt".into(), ..EddyProbe::default() };
-        eddy.calibration_points.current = table.then_some(12);
-        eddy.tap_threshold.current = threshold.then(|| "0.582".to_owned());
-        let mut status = PrinterStatus::default();
-        status.calibration.eddy = Some(eddy);
-        status
-    }
-
-    fn eddy_steps(setup: &Setup, status: &PrinterStatus) -> Vec<StepId> {
-        let helpers = catalog(setup, status);
-        let eddy = helpers.iter().find(|helper| helper.id == HelperId::EddyProbe).unwrap();
-        eddy.steps.iter().map(|step| step.id).collect()
-    }
-
-    #[test]
-    fn the_console_answer_of_a_step_comes_from_the_macros_of_its_scripts() {
-        let mut setup = eddy_setup(&[]);
-        setup.z_homes_by_probe = true;
-        setup.force_move = true;
-        let detail = detail_of(&setup, &eddy_status(false, false), StepId::FirstSetup);
-        assert_eq!(detail.script_macros(), ["SET_STEPPER_ENABLE"]);
-    }
-
-    #[test]
-    fn the_tap_step_hints_when_the_toolhead_is_outside_the_tap_heights() {
-        let setup = eddy_setup(&[klipper::EDDY_TAP_CALIBRATE]);
-        let mut status = eddy_status(true, false);
-        status.motion.live_position[2] = 20.0;
-        assert!(detail_of(&setup, &status, StepId::TapThreshold).notes.contains(&StepNote::TapHeightOff));
-        status.motion.live_position[2] = 5.0;
-        assert!(!detail_of(&setup, &status, StepId::TapThreshold).notes.contains(&StepNote::TapHeightOff));
-    }
-
     fn keys(detail: &StepDetail) -> Vec<ActionId> {
         detail.actions.iter().map(|action| action.id).collect()
-    }
-
-    #[test]
-    fn the_eddy_steps_follow_klippers_guide_and_tap_and_drift_need_their_commands() {
-        let status = eddy_status(true, false);
-        let bare = eddy_setup(&[]);
-        assert_eq!(eddy_steps(&bare, &status), [StepId::DriveCurrent, StepId::ZHeights, StepId::SaveConfig]);
-        let mut full = eddy_setup(&[klipper::EDDY_TAP_CALIBRATE, klipper::DRIFT_CALIBRATE]);
-        full.eddy_drift = true;
-        assert_eq!(
-            eddy_steps(&full, &status),
-            [StepId::DriveCurrent, StepId::ZHeights, StepId::TapThreshold, StepId::Drift, StepId::SaveConfig]
-        );
-        full.eddy_drift = false;
-        assert!(!eddy_steps(&full, &status).contains(&StepId::Drift), "no [temperature_probe btt]");
-    }
-
-    #[test]
-    fn a_probe_that_homes_z_without_z_heights_gets_the_first_setup() {
-        let mut setup = eddy_setup(&[]);
-        setup.z_homes_by_probe = true;
-        let status = eddy_status(false, false);
-        assert_eq!(eddy_steps(&setup, &status)[1], StepId::FirstSetup);
-        assert!(!eddy_steps(&setup, &eddy_status(true, false)).contains(&StepId::FirstSetup));
-        let without = detail_of(&setup, &status, StepId::FirstSetup);
-        assert_eq!(keys(&without), [ActionId::HomeXy, ActionId::CentreNozzle]);
-        assert_eq!(without.notes, [StepNote::FirstSetupNeedsForceMove]);
-        setup.force_move = true;
-        let with = detail_of(&setup, &status, StepId::FirstSetup);
-        let set_z = with.actions.iter().find(|action| action.id == ActionId::SetZ).unwrap();
-        assert!(set_z.confirm);
-        let Command::SetupScript { script, .. } = &set_z.command else { panic!() };
-        assert_eq!(
-            script.lines().collect::<Vec<_>>(),
-            ["SET_STEPPER_ENABLE STEPPER=stepper_z", "SET_KINEMATIC_POSITION Z=25"]
-        );
-    }
-
-    #[test]
-    fn z_heights_offer_tap_only_with_a_threshold() {
-        let setup = eddy_setup(&[]);
-        let paper = detail_of(&setup, &eddy_status(true, false), StepId::ZHeights);
-        assert_eq!(keys(&paper), [ActionId::CentreNozzle, ActionId::CentreSensor, ActionId::PaperTest]);
-        let tap = detail_of(&setup, &eddy_status(true, true), StepId::ZHeights);
-        let Command::SetupScript { script, .. } = &tap.actions[3].command else { panic!() };
-        assert_eq!(script, "PROBE_EDDY_CURRENT_CALIBRATE CHIP=btt MANUAL_METHOD=tap");
-        assert!(tap.notes.contains(&StepNote::TapRisk));
-    }
-
-    #[test]
-    fn drift_starts_with_a_target_far_enough_above_the_probe_and_then_waits_for_next() {
-        let mut setup = eddy_setup(&[klipper::DRIFT_CALIBRATE]);
-        setup.eddy_drift = true;
-        setup.drift_max_temp = Some(120.0);
-        let mut status = eddy_status(true, false);
-        status.calibration.drift_temperature = Some(30.2);
-        let detail = detail_of(&setup, &status, StepId::Drift);
-        assert_eq!(detail.inputs[0].min, Some(36.0), "3 samples at 2 °C steps");
-        assert_eq!(detail.inputs[0].max, Some(120.0));
-        assert_eq!(detail.actions[0].availability, Availability::NeedsInput);
-
-        let mut inputs = StepInputs::default();
-        let key =
-            InputKey { helper: HelperId::EddyProbe, step: StepId::Drift, target: None, input: InputId::DriftTarget };
-        inputs.0.insert(key, 70.0);
-        let helpers = catalog(&setup, &status);
-        let eddy = helpers.iter().find(|helper| helper.id == HelperId::EddyProbe).unwrap();
-        let step = eddy.steps.iter().find(|step| step.id == StepId::Drift).unwrap();
-        let detail = step_detail(&setup, &status, eddy, step, "", &inputs, &SetupResults::default());
-        let Command::SetupScript { script, .. } = &detail.actions[0].command else { panic!() };
-        assert_eq!(script, "TEMPERATURE_PROBE_CALIBRATE PROBE=btt TARGET=70");
-        assert_eq!(detail.actions[0].availability, Availability::Ready);
-
-        status.calibration.drift_running = true;
-        let running = step_detail(&setup, &status, eddy, step, "", &inputs, &SetupResults::default());
-        assert_eq!(keys(&running), [ActionId::DriftNext, ActionId::DriftComplete, ActionId::DriftAbort]);
-        assert!(running.inputs.is_empty());
     }
 
     #[test]

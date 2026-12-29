@@ -30,9 +30,9 @@ use sailhand_core::domain::setup::probe::{
 use sailhand_core::domain::setup::resonance::{MAX_ACCEL_VALUE, SHAPER_FREQ_VALUE, SHAPER_TYPE_VALUE};
 use sailhand_core::domain::setup::stored_screws;
 use sailhand_core::domain::setup::{
-    Availability, Group, Helper, HelperId, InputId, InputKey, PendingStep, ResultKey, SetupResults, Step, StepDetail,
-    StepId, StepInputs, StepResult, TAP_Z_OFFSET, catalog, find_action, is_unnoticed, mesh_profile_not_loaded,
-    offers_tap_offset, pending_steps, step_detail, step_run, waiting_values,
+    Availability, Group, Helper, HelperId, InputId, InputKey, PendingStep, Prerequisite, ResultKey, SetupResults, Step,
+    StepDetail, StepId, StepInputs, StepResult, TAP_Z_OFFSET, catalog, find_action, is_unnoticed,
+    mesh_profile_not_loaded, offers_tap_offset, pending_steps, step_detail, step_run, waiting_values,
 };
 use sailhand_core::domain::setup::{DELTA_RADIUS, DRIFT_MIN_TEMP, DRIVE_CURRENT, TABLE_RANGE, TAP_THRESHOLD};
 use sailhand_core::sources::PrinterStatus;
@@ -366,7 +366,7 @@ fn step_title(step: StepId, setup: &Setup) -> &'static str {
         StepId::FirstLayer => "First layer",
         StepId::ApplyOffset => "Apply offset",
         StepId::DriveCurrent => "Drive current",
-        StepId::FirstSetup => "First setup",
+        StepId::Position => "Position",
         StepId::ZHeights => "Z heights",
         StepId::TapThreshold => "Tap",
         StepId::Drift => "Drift",
@@ -472,6 +472,9 @@ fn lock_text(step: &Step) -> &'static str {
     match step.availability {
         Availability::Ready => "",
         Availability::Locked(_) => LOCKED_TEXT,
+        Availability::Needs(Prerequisite::SavedDriveCurrent) => "Save the drive current first",
+        Availability::Needs(Prerequisite::SavedZHeights) => "Save the Z heights first",
+        Availability::Needs(Prerequisite::ZHeights) => "Measure and save the Z heights first",
         // The open step's buttons and notes show these.
         Availability::NeedsInput | Availability::Blocked => "",
     }

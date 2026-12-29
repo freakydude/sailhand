@@ -14,6 +14,10 @@ const NAV_MOVE: (f32, f32) = (38.0, 121.0);
 /// Measures what the printer can measure, then shows each waiting mode in its dialog and leaves it; at the end the
 /// changes are saved, so the scenes after it start without pending ones.
 pub(super) fn calibrate(session: &mut Session) -> Result<(), String> {
+    // Nothing else can be measured before the probe knows its heights.
+    if eddy_from_scratch(session)? {
+        return Ok(());
+    }
     let offered = session.presenter.snapshot().sources.klipper.calibration;
     if offered.bed_mesh {
         session.open_setup("bed_mesh/measure_mesh/");
@@ -97,6 +101,50 @@ pub(super) fn calibrate(session: &mut Session) -> Result<(), String> {
 /// A drift target the fake's coil (31 °C at the start) accepts: at least 5 °C above it.
 const DRIFT_TARGET_C: f32 = 40.0;
 
+/// The setup of an Eddy probe without any saved value (`-X --eddy-fresh`): Z cannot home, is released and brought
+/// down, then each step waits for the saved value of the one before. `false` without such a probe.
+fn eddy_from_scratch(session: &mut Session) -> Result<bool, String> {
+    let snapshot = session.presenter.snapshot();
+    let without_table =
+        snapshot.status.calibration.eddy.as_ref().is_some_and(|eddy| eddy.calibration_points.current.is_none());
+    if !without_table {
+        return Ok(false);
+    }
+    session.open_setup("eddy_probe/position/");
+    if !snapshot.sources.klipper.z_homes_by_probe {
+        // A Z endstop beside the probe (`--eddy-z-endstop`): Z homes at once.
+        session.capture("setup-eddy-position-endstop")?;
+        session.window.global::<Actions>().invoke_setup_action("home_to_working_height".into());
+        session.wait_until("homed", |snapshot| snapshot.status.motion.homed.all())?;
+        session.pump(Duration::from_millis(300));
+        session.capture("setup-eddy-position-homed")?;
+        return Ok(true);
+    }
+    session.capture("setup-eddy-position-unknown")?;
+    session.service.send(Command::Home { x: true, y: true, z: false });
+    session.wait_until("X and Y homed", |snapshot| snapshot.status.motion.homed.x)?;
+    session.window.global::<Actions>().invoke_setup_action("release_z".into());
+    session.wait_until("Z released", |snapshot| snapshot.status.motion.homed.z)?;
+    session.window.global::<Actions>().invoke_jog("z".into(), -50.0);
+    session.pump(Duration::from_millis(500));
+    session.capture("setup-eddy-position-released")?;
+    session.window.global::<Actions>().invoke_setup_action("set_z".into());
+    session.open_setup("eddy_probe/drive_current/");
+    session.window.global::<Actions>().invoke_setup_action("drive_current".into());
+    session.wait_until("drive current pending", |snapshot| {
+        snapshot.status.calibration.eddy.as_ref().is_some_and(|eddy| eddy.drive_current.pending.is_some())
+    })?;
+    session.pump(Duration::from_millis(300));
+    session.capture("setup-eddy-first-drive-current")?;
+    session.open_setup("eddy_probe/z_heights/");
+    session.capture("setup-eddy-z-heights-locked")?;
+    session.window.global::<Actions>().invoke_setup_action("save_config".into());
+    session.wait_until("saved", |snapshot| !snapshot.status.save_config_pending)?;
+    session.open_setup("eddy_probe/tap_threshold/");
+    session.capture("setup-eddy-tap-locked")?;
+    Ok(true)
+}
+
 /// The Eddy probe's steps that need no paper, each with its result: drive current, then the tap threshold.
 fn eddy_steps(session: &mut Session) -> Result<(), String> {
     session.open_setup("eddy_probe/drive_current/");
@@ -107,7 +155,11 @@ fn eddy_steps(session: &mut Session) -> Result<(), String> {
     session.pump(Duration::from_millis(300));
     session.capture("setup-eddy-drive-current")?;
 
+    session.service.send(Command::SaveConfig);
+    session.wait_until("heights and drive current saved", |snapshot| !snapshot.status.save_config_pending)?;
+
     session.open_setup("eddy_probe/tap_threshold/");
+    session.capture("setup-eddy-tap-ready")?;
     for step in [EddyTap::Guess, EddyTap::Refine, EddyTap::Verify] {
         session.service.send(Command::EddyTapCalibrate { step });
     }

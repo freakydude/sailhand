@@ -153,6 +153,12 @@ pub fn move_axes(planned: &PlannedMove) -> String {
     )
 }
 
+/// Switches Z on where it stands and takes that as `z` mm (`docs/Eddy_Probe.md` l.393-399). `SET_HOMED=Z` leaves X and
+/// Y alone, which count as homed otherwise (`force_move.py` l.125).
+pub fn set_z_position(z: f64) -> String {
+    format!("SET_STEPPER_ENABLE STEPPER=stepper_z\nSET_KINEMATIC_POSITION Z={} SET_HOMED=Z", number(z))
+}
+
 /// The name Klipper registers a `register_mux_command` under for a section `<kind> <name>`: the last word of the
 /// section name (`heaters.py` l.25 and l.67, `fan_generic.py` l.14, `led.py` l.29, `filament_switch_sensor.py` l.11,
 /// all `config.get_name().split()[-1]`). Section names may have several words.

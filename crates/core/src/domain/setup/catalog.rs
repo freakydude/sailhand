@@ -3,6 +3,7 @@
 
 use super::super::pid_tuning::tunable_heaters;
 use super::changer;
+use super::eddy;
 use super::pending::pending_steps;
 use crate::commands::{Command, CommandError, SetupEffect};
 use crate::sources::PrinterStatus;
@@ -66,8 +67,8 @@ pub enum StepId {
     PaperTest,
     FirstLayer,
     ApplyOffset,
+    Position,
     DriveCurrent,
-    FirstSetup,
     ZHeights,
     TapThreshold,
     Drift,
@@ -109,7 +110,7 @@ pub enum StepId {
 impl StepId {
     const ALL: [Self; 41] = all_variants![
         StepId:
-            Home, PaperTest, FirstLayer, ApplyOffset, DriveCurrent, FirstSetup, ZHeights, TapThreshold,
+            Home, PaperTest, FirstLayer, ApplyOffset, Position, DriveCurrent, ZHeights, TapThreshold,
             Drift, Level, MeasureScrews, AxisTwist, AdjustScrews, MeasureMesh, MeshProfiles, Tune, Heat,
             Extrude, RotationDistance, Accelerometer, Shaper, SaveConfig, Endstops, Steppers, ProbeCheck,
             ProbeAccuracy, ProbeOffset, Diagnose, Calibrate, TestTap, BedTilt, DeltaCalibrate,
@@ -124,7 +125,7 @@ impl StepId {
             Self::FirstLayer => "first_layer",
             Self::ApplyOffset => "apply_offset",
             Self::DriveCurrent => "drive_current",
-            Self::FirstSetup => "first_setup",
+            Self::Position => "position",
             Self::ZHeights => "z_heights",
             Self::TapThreshold => "tap_threshold",
             Self::Drift => "drift",
@@ -193,8 +194,22 @@ pub enum Availability {
     Locked(CommandError),
     /// A value the step needs is not entered or out of range.
     NeedsInput,
-    /// The state of the filament changer rules it out; a note of the step says why.
+    /// The state of the printer rules it out; a note of the step says why.
     Blocked,
+    /// An earlier step must be done first.
+    Needs(Prerequisite),
+}
+
+/// What a step builds on: Klipper reads these values only when it starts, so a new one counts after `SAVE_CONFIG`
+/// (`ldc1612.py` l.39, `probe_eddy_current.py` l.38).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Prerequisite {
+    /// A new drive current waits for `SAVE_CONFIG`; heights measured with the old one would not fit it.
+    SavedDriveCurrent,
+    /// New Z heights wait for `SAVE_CONFIG`.
+    SavedZHeights,
+    /// There are no Z heights at all.
+    ZHeights,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -281,7 +296,7 @@ pub fn catalog(setup: &Setup, status: &PrinterStatus) -> Vec<Helper> {
         add(HelperId::ZHeight, Group::Probe, Vec::new(), steps);
     }
     if setup.eddy_probe.is_some() {
-        add(HelperId::EddyProbe, Group::Probe, Vec::new(), eddy_steps(setup, status));
+        add(HelperId::EddyProbe, Group::Probe, Vec::new(), eddy::steps(setup));
     }
     let leveling = leveling_steps(setup);
     if !leveling.is_empty() {
@@ -359,40 +374,15 @@ fn leveling_steps(setup: &Setup) -> Vec<(StepId, StepKind)> {
     steps
 }
 
-/// The order of Klipper's guide: drive current, Z heights (first without homing, if Z homes by the probe), tap, drift
-/// (`docs/Eddy_Probe.md`, as reordered in Klipper3d/klipper#7451). Tap and drift only where Klipper has the commands.
-fn eddy_steps(setup: &Setup, status: &PrinterStatus) -> Vec<(StepId, StepKind)> {
-    let mut steps = vec![(StepId::DriveCurrent, StepKind::Command)];
-    if needs_first_setup(setup, status) {
-        steps.push((StepId::FirstSetup, StepKind::Command));
-    }
-    steps.push((StepId::ZHeights, StepKind::Mode));
-    if setup.knows_command(klipper::EDDY_TAP_CALIBRATE) {
-        steps.push((StepId::TapThreshold, StepKind::Command));
-    }
-    if setup.eddy_drift && setup.knows_command(klipper::DRIFT_CALIBRATE) {
-        steps.push((StepId::Drift, StepKind::Run));
-    }
-    steps.push((StepId::SaveConfig, StepKind::Save));
-    steps
-}
-
-/// Z homes by the Eddy probe, which has no Z heights yet: Z cannot home before they are measured
-/// (`docs/Eddy_Probe.md` l.361-412).
-pub fn needs_first_setup(setup: &Setup, status: &PrinterStatus) -> bool {
-    setup.z_homes_by_probe
-        && status
-            .calibration
-            .eddy
-            .as_ref()
-            .is_some_and(|eddy| eddy.calibration_points.current.is_none() && eddy.calibration_points.pending.is_none())
-}
-
 fn build_step(id: StepId, kind: StepKind, setup: &Setup, status: &PrinterStatus, targets: &[String]) -> Step {
     let builtin = builtin_of(id, setup, status);
     let availability = match command_of(id, targets) {
         Some(command) => command.refusal_during_print(status).map_or(Availability::Ready, Availability::Locked),
         None => Availability::Ready,
+    };
+    let availability = match eddy::prerequisite(id, status) {
+        Some(missing) if availability == Availability::Ready => Availability::Needs(missing),
+        _ => availability,
     };
     let macro_hint = (!builtin.is_empty() && setup.renamed_builtins.contains(builtin)).then(|| builtin.to_owned());
     Step { id, kind, availability, builtin, macro_hint }
@@ -438,7 +428,7 @@ fn command_of(step: StepId, targets: &[String]) -> Option<Command> {
         StepId::Accelerometer => Command::SetupScript { script: String::new(), effect: SetupEffect::Heats },
         StepId::Shaper => Command::SetupScript { script: String::new(), effect: SetupEffect::Moves },
         StepId::DriveCurrent => Command::CalibrateEddyDriveCurrent,
-        StepId::FirstSetup | StepId::ZHeights | StepId::TapThreshold | StepId::Drift => {
+        StepId::Position | StepId::ZHeights | StepId::TapThreshold | StepId::Drift => {
             Command::SetupScript { script: String::new(), effect: SetupEffect::Moves }
         }
         // Only opens the list; what it sends is locked there. The babystep is Tune's, open in a print.
@@ -464,7 +454,7 @@ fn builtin_of(step: StepId, setup: &Setup, status: &PrinterStatus) -> &'static s
         StepId::ZHeights => klipper::EDDY_CALIBRATE,
         StepId::TapThreshold => klipper::EDDY_TAP_CALIBRATE,
         StepId::Drift => klipper::DRIFT_CALIBRATE,
-        StepId::FirstSetup => "",
+        StepId::Position => "",
         StepId::Level if setup.leveling == Some(Leveling::QuadGantry) => klipper::QUAD_GANTRY_LEVEL,
         StepId::Level => klipper::Z_TILT_ADJUST,
         StepId::MeasureScrews => klipper::SCREWS_TILT_CALCULATE,
