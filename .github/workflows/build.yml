@@ -76,7 +76,7 @@ jobs:
         run: bash .github/scripts/setup-android.sh
       - name: Rust target for Android
         run: rustup target add aarch64-linux-android
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
         with:
           tool: cargo-ndk@4.1,cargo-deny@0.21
       - name: Clippy for Android (arm64)
@@ -117,7 +117,7 @@ jobs:
         run: rustup toolchain install
       - *rust-cache
       - run: cargo build --release -p sailhand --no-default-features --bin sailhand
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
         with:
           tool: cargo-about@0.9
       - name: Collect
@@ -160,7 +160,7 @@ jobs:
         with:
           key: aarch64-linux-android
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
         with:
           tool: cargo-ndk@4.1
       - name: Build and sign APK
@@ -250,7 +250,7 @@ jobs:
           # Named after the container: build scripts in the cache are linked against its glibc.
           key: ${{ matrix.target }}-ubuntu-22.04
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
         with:
           tool: cargo-about@0.9
       - name: Build
