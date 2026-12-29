@@ -66,7 +66,19 @@ no gates.
 
 - The emergency stop is always one tap away.
 - The status bar shows temperatures and messages. A tap on a message leads to where it is dealt with.
-- The light symbol switches the lights and their effects.
+- The light symbol opens the [light panel](#light).
+
+## Light
+
+A tap on the light symbol in the status bar opens the light panel.
+
+![Light panel with LEDs and effects](screenshots/light-panel.png)
+
+- Switch the main light. Sailhand finds it by its name, or you [choose it](configuration.md#printer).
+- Switch and dim the LEDs that Klipper controls, and switch
+  [WLED](https://moonraker.readthedocs.io/en/latest/configuration/#wled) strips through Moonraker.
+- Start and stop the effects of [klipper-led_effect](https://github.com/julianschill/klipper-led_effect). Every
+  `[led_effect]` of your configuration appears by its name; there is nothing to set up in Sailhand.
 
 ## With other projects
 
@@ -76,4 +88,4 @@ no gates.
 | [AFC](afc.md)                            | Lanes, filament path, tool map and recovery on the screen      |
 | [klipper-toolchanger](tool-changers.md)  | Heads with nozzle, spool and state; pick up and drop           |
 | [Spoolman](spoolman.md)                  | The spool in use, a spool picker and hints before a print      |
-| klipper-led_effect, WLED                 | Effects and strips in the light panel                          |
+| [klipper-led_effect, WLED](#light)       | Effects and strips in the light panel                          |

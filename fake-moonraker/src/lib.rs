@@ -34,6 +34,7 @@ mod resonances;
 mod rotation_distance;
 pub mod server;
 mod session;
+pub mod sliced_file;
 mod spoolman;
 mod subscription;
 pub mod tls;

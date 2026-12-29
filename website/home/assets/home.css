@@ -1,15 +1,20 @@
 /* Start page. Colours and fonts: tokens.css. */
 * { box-sizing: border-box; }
 html { color-scheme: dark; scroll-behavior: smooth; }
-body { margin: 0; background: var(--background); color: var(--foreground); font: 17px/1.6 var(--font); }
+body { margin: 0; background: var(--background); color: var(--foreground); font: var(--text-weight) 17px/1.6 var(--font); }
+h1, h2 { font-weight: var(--strong-weight); }
 a { color: var(--accent); text-underline-offset: 3px; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.skip { position: fixed; top: 8px; left: 8px; z-index: 10; padding: 8px 16px; border-radius: var(--radius); background: var(--accent);
+  color: var(--on-accent); transform: translateY(-200%); }
+.skip:focus { transform: none; }
 
 /* The status bar of the app. */
 .bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 24px;
   padding: 8px 24px; background: var(--surface); }
 .bar a { color: var(--foreground); text-decoration: none; }
-.brand { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 19px; }
+.brand { display: flex; align-items: center; gap: 12px; font-weight: var(--strong-weight); font-size: 19px; }
 .bar nav { display: flex; }
 .bar nav a { padding: 8px 14px; border-radius: var(--radius); font-size: 16px; }
 .bar nav a:hover { background: var(--surface-raised); color: var(--accent); }
@@ -21,7 +26,7 @@ h1 { margin: 0 0 16px; font-size: clamp(32px, 6vw, 52px); line-height: 1.15; let
 .hero p { max-width: 60ch; margin: 0 auto 28px; color: var(--muted); font-size: 19px; text-wrap: pretty; }
 .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
 .button { display: inline-block; padding: 12px 24px; border: 0; border-radius: var(--radius); background: var(--surface-raised);
-  color: var(--foreground); font: 700 16px/1.5 var(--font); text-decoration: none; cursor: pointer; }
+  color: var(--foreground); font: var(--strong-weight) 16px/1.5 var(--font); text-decoration: none; cursor: pointer; }
 .button:hover { background: var(--surface-active); }
 .button.primary { background: var(--accent); color: var(--on-accent); }
 .button.primary:hover { background: var(--accent-pressed); }
@@ -63,7 +68,7 @@ footer nav { display: flex; flex-wrap: wrap; gap: 8px 24px; }
   .hero { padding-top: 40px; }
   .screen { padding: 8px; border-radius: 12px; }
   .rail { position: static; width: auto; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-  .rail button { flex: 1 0 22%; min-height: 44px; background: var(--surface-raised); color: var(--foreground); font: 700 14px var(--font); }
+  .rail button { flex: 1 0 22%; min-height: 44px; background: var(--surface-raised); color: var(--foreground); font: var(--strong-weight) 14px var(--font); }
   .rail button[aria-pressed="true"] { color: var(--accent); background: var(--surface-active); }
   .caption { display: none; }
   .features { grid-template-columns: 1fr; margin-top: 40px; }

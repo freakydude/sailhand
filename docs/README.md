@@ -24,8 +24,8 @@ What Sailhand offers and what to set up: [Happy Hare](happy-hare.md), [AFC](afc.
 
 ## Something does not work
 
-[Troubleshooting](troubleshooting.md) lists the common problems. For anything else ask on
-[Discord](https://discord.gg/Ja2cxCcmJQ) or send a [bug report](bug-reports.md).
+[Troubleshooting](troubleshooting.md) lists the common problems. For anything else ask in the
+[Discussions](https://github.com/freakydude/sailhand/discussions) or send a [bug report](bug-reports.md).
 
 ## I want to take part
 

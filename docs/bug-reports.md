@@ -14,7 +14,8 @@ With these three parts most bugs can be found without asking back. Issues in Ger
    It writes `sailhand-report.json` to `printer_data/logs` (download it under Machine → logs), else to the current
    folder. `--report <file or folder>` chooses another place.
 2. The verbose log: set `verbose_log: True` (see [Log](#log)), restart Sailhand, reproduce the problem once and
-   download `sailhand.log`. Add `klippy.log` and `moonraker.log` if Klipper or Moonraker show errors.
+   download `sailhand.log`. Add `klippy.log` and `moonraker.log` if Klipper or Moonraker show errors, and
+   `mmu.log` with Happy Hare.
 3. The steps to reproduce, numbered, and what you expected.
 
 On Android, System → Settings → Logs → **Export log** takes the place of the first two.

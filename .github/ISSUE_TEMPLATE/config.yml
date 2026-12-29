@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Questions and help
-    url: https://discord.gg/Ja2cxCcmJQ
-    about: Questions, help and discussions fit best on Discord.
+    url: https://github.com/freakydude/sailhand/discussions
+    about: Questions, help and discussions fit best in the Discussions.
   - name: Happy Hare bugs
     url: https://github.com/moggieuk/Happy-Hare/issues
     about: Use this when the same problem also shows in Mainsail/Fluidd or the console.

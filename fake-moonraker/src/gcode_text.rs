@@ -70,6 +70,39 @@ impl PrintText {
     }
 }
 
+/// Puts a text together from the lines of a file and remembers its extruding moves.
+#[derive(Default)]
+pub struct TextBuilder {
+    text: String,
+    strokes: Vec<Stroke>,
+    layer_starts: Vec<usize>,
+    nozzle: Point,
+}
+
+impl TextBuilder {
+    pub fn start_layer(&mut self) {
+        self.layer_starts.push(self.strokes.len());
+    }
+
+    /// Adds a line that moves the nozzle along the given axes.
+    pub fn push(&mut self, line: &str, to: [Option<f64>; 2], extrudes: bool) {
+        self.text.push_str(line);
+        let from = self.nozzle;
+        self.nozzle = [0, 1].map(|axis| to[axis].unwrap_or(from[axis]));
+        if extrudes && self.nozzle != from {
+            let end = u32::try_from(self.text.len()).unwrap_or(u32::MAX);
+            let [from, to] = [from, self.nozzle].map(|point| point.map(|value| value as f32));
+            self.strokes.push(Stroke { end, from, to });
+        }
+    }
+
+    pub fn finish(self) -> PrintText {
+        let ends = self.layer_starts.iter().skip(1).copied().chain([self.strokes.len()]);
+        let layers = self.layer_starts.iter().copied().zip(ends).map(|(start, end)| start..end).collect();
+        PrintText { text: self.text, strokes: self.strokes, layers }
+    }
+}
+
 /// The text of a demo file; any other name gets the short one of `unread.gcode`.
 pub fn of(path: &str) -> &'static PrintText {
     static BENCHY: LazyLock<PrintText> = LazyLock::new(|| boats(BOAT_LAYERS));

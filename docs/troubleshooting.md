@@ -1,6 +1,6 @@
 # Troubleshooting
 
-If nothing here helps, ask on [Discord](https://discord.gg/Ja2cxCcmJQ) or send a [bug report](bug-reports.md).
+If nothing here helps, ask in the [Discussions](https://github.com/freakydude/sailhand/discussions) or send a [bug report](bug-reports.md).
 
 ## Where is the log?
 

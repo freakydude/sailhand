@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Issues in German are welcome too. Please search the existing issues first. Questions and help are best asked on [Discord](https://discord.gg/Ja2cxCcmJQ).
+        Issues in German are welcome too. Please search the existing issues first. Questions and help are best asked in the [Discussions](https://github.com/freakydude/sailhand/discussions).
 
         Please describe the problem and your workflow, not a finished screen design. Sailhand shows only what the printer reports, gives hints instead of blocking, and follows the hardware. The maintainer decides what goes in and how.
   - type: textarea
@@ -19,9 +19,7 @@ body:
     id: hardware
     attributes:
       label: Hardware
-      description: Printer, components and plugins involved.
-    validations:
-      required: true
+      description: Optional. Printer, components and plugins, if the idea depends on them.
   - type: textarea
     id: today
     attributes:

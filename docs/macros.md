@@ -6,31 +6,37 @@ them into `printer.cfg` or a file it includes, then restart Klipper.
 ## Load and unload filament
 
 With macros named `LOAD_FILAMENT` and `UNLOAD_FILAMENT`, **Load** and **Unload** appear on the Filament page and, in a
-pause, on the print page. Sailhand calls them without parameters, so every parameter needs a default. A simple pair to
-adapt to your printer:
+pause, on the print page. A pair for an extruder on the head:
 
 ```ini
 [gcode_macro LOAD_FILAMENT]
+description: Load filament
+variable_distance: 50   # mm from the extruder gears to the nozzle
 gcode:
-  {% set length = params.LENGTH|default(50)|float %}
-  {% set speed = params.SPEED|default(300)|float %}
   SAVE_GCODE_STATE NAME=load_filament
   M83
-  G1 E{length} F{speed}
+  G1 E{distance} F960   # 16 mm/s, down to the nozzle
+  G1 E40 F120           # 2 mm/s, until the new colour comes out clean
   RESTORE_GCODE_STATE NAME=load_filament
 
 [gcode_macro UNLOAD_FILAMENT]
+description: Unload filament
+variable_distance: 50   # mm, enough to clear the gears
 gcode:
-  {% set length = params.LENGTH|default(50)|float %}
-  {% set speed = params.SPEED|default(300)|float %}
   SAVE_GCODE_STATE NAME=unload_filament
   M83
-  G1 E-{length} F{speed}
+  G1 E10 F120           # 2 mm/s, a little forward for a clean tip
+  G1 E-20 F480          # 8 mm/s, out of the melt zone
+  G1 E-{distance} F960  # 16 mm/s, and out
   RESTORE_GCODE_STATE NAME=unload_filament
 ```
 
-The nozzle has to be hot. For more than 50 mm in one move raise `max_extrude_only_distance` in `[extruder]`. With Happy
-Hare the buttons load and unload through the multi-material unit instead.
+- The speeds are the defaults of Happy Hare. `F` is in mm per minute: `F120` is 2 mm/s.
+- Set both distances to your printer; from the gears to the nozzle it is 50 to 100 mm on most heads. Klipper refuses more than 50 mm in one move until you raise
+  `max_extrude_only_distance` in `[extruder]`, for example with a bowden tube.
+- Heat the nozzle first; Klipper refuses to extrude when it is cold.
+- Sailhand calls the macros without parameters, so parameters of your own need a default.
+- With Happy Hare the buttons use the multi-material unit instead.
 
 ## Pause at a layer
 
@@ -53,45 +59,61 @@ in Sailhand as well.
 ## A form for your own macro
 
 Every macro appears on Actions → Macros. Sailhand reads the parameters from the template and shows a form, with the
-defaults as placeholders:
+defaults as placeholders. This one brings the head to the front, to reach the nozzle; its form has the field `HEIGHT`:
 
 ```ini
-[gcode_macro PARK]
+[gcode_macro SERVICE_POSITION]
+description: Bring the head to the front
 gcode:
-  {% set z = params.Z|default(20)|float %}
-  SAVE_GCODE_STATE NAME=park
-  G91
-  G1 Z{z} F600
-  RESTORE_GCODE_STATE NAME=park
+  {% set height = params.HEIGHT|default(100)|float %}
+  {% set axis_min = printer.toolhead.axis_minimum %}
+  {% set axis_max = printer.toolhead.axis_maximum %}
+  {% if printer.toolhead.homed_axes != "xyz" %}
+    G28
+  {% endif %}
+  SAVE_GCODE_STATE NAME=service_position
+  G90
+  {% if printer.toolhead.position.z < height %}
+    G1 Z{height} F300
+  {% endif %}
+  G1 X{(axis_min.x + axis_max.x) / 2} Y{axis_min.y + 10} F3000
+  RESTORE_GCODE_STATE NAME=service_position
 ```
-
-This macro gets a form with the field `Z` and the placeholder 20.
 
 - **Hide a macro:** start its name with `_`, or switch it off on System → Settings → Macros.
 - Macros that replace a built-in command (`rename_existing`) do not appear.
 
 ## A dialog from a macro
 
-A macro can ask something on the screen. The same dialog appears in Mainsail and Fluidd:
+A macro can show a dialog with buttons. It appears in Mainsail and Fluidd as well. This one is for a filament change:
+slicers write `M600` where the filament is to be changed, the print pauses, and the dialog offers what comes next. It
+uses the two macros [above](#load-and-unload-filament).
 
 ```ini
 [respond]
+[pause_resume]
 
-[gcode_macro ASK_CLEAN]
+[gcode_macro M600]
+description: Change the filament
 gcode:
-  RESPOND TYPE=command MSG="action:prompt_begin Clean nozzle"
-  RESPOND TYPE=command MSG="action:prompt_text Is the nozzle clean?"
-  RESPOND TYPE=command MSG="action:prompt_footer_button Go on|ASK_CLEAN_DONE|primary"
+  PAUSE
+  RESPOND TYPE=command MSG="action:prompt_begin Change filament"
+  RESPOND TYPE=command MSG="action:prompt_text Unload the old filament, then load the new one."
+  RESPOND TYPE=command MSG="action:prompt_button Unload|UNLOAD_FILAMENT"
+  RESPOND TYPE=command MSG="action:prompt_button Load|LOAD_FILAMENT"
+  RESPOND TYPE=command MSG="action:prompt_footer_button Resume|_M600_RESUME|primary"
   RESPOND TYPE=command MSG="action:prompt_show"
 
-[gcode_macro ASK_CLEAN_DONE]
+[gcode_macro _M600_RESUME]
 gcode:
   RESPOND TYPE=command MSG="action:prompt_end"
-  RESPOND MSG="Going on"
+  RESUME
 ```
 
-A button is `label|G-code|colour`. The colour is `primary`, `secondary`, `info`, `warning`, `error`, or a colour of its
-own such as `FD7E14` for a filament. Leave out the `#`: Klipper reads the rest of the line as a comment.
+- Leave out sections and macros your configuration already has; `mainsail.cfg` brings `[respond]` and `[pause_resume]`.
+- The head has to leave the print in a pause. The `PAUSE` of `mainsail.cfg` parks it; Klipper's own does not.
+- A button is `label|G-code|colour`. The colour is `primary`, `secondary`, `info`, `warning`, `error`, or a colour of
+  its own such as `FD7E14` for a filament. Leave out the `#`: Klipper reads the rest of the line as a comment.
 
 ## All names Sailhand knows
 

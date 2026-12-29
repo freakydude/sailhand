@@ -7,21 +7,36 @@
   <meta name="description" content="A native touch screen app for Klipper printers, with Happy Hare, AFC, tool changers and Spoolman built in.">
   <meta name="theme-color" content="#121417">
   <link rel="icon" href="assets/sailhand.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/fonts/noto-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="assets/tokens.css">
   <link rel="stylesheet" href="assets/home.css">
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "SoftwareApplication",
+      "name": "Sailhand",
+      "description": "A native touch screen app for Klipper printers, with Happy Hare, AFC, tool changers and Spoolman built in.",
+      "applicationCategory": "UtilitiesApplication",
+      "operatingSystem": "Linux, Android, Windows",
+      "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+      "codeRepository": "https://github.com/freakydude/sailhand",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" }
+    }
+  </script>
 </head>
 <body>
+  <a class="skip" href="#content">Skip to content</a>
   <header class="bar">
     <a class="brand" href="index.html"><img src="assets/sailhand.svg" alt="" width="32" height="32">Sailhand</a>
     <nav aria-label="Main">
       <a href="docs/install.html">Install</a>
       <a href="docs/index.html">Docs</a>
       <a href="https://github.com/freakydude/sailhand">GitHub</a>
-      <a href="https://discord.gg/Ja2cxCcmJQ">Discord</a>
+      <a href="https://github.com/freakydude/sailhand/discussions">Questions</a>
     </nav>
   </header>
 
-  <main>
+  <main id="content">
     <section class="hero">
       <h1>A touch screen for Klipper</h1>
       <p>Happy Hare, AFC, tool changers and Spoolman are built in. Sailhand runs on the printer host, starts
@@ -34,8 +49,8 @@
 
     <section class="device" aria-label="Pages of the app">
       <div class="screen">
-        <img id="shot" src="docs/screenshots/print.png" width="800" height="480" alt="Print page of Sailhand">
-        <div class="rail" id="rail">
+        <img id="shot" src="docs/screenshots/print.png" fetchpriority="high" width="800" height="480" alt="Print page of Sailhand">
+        <div class="rail" id="rail" role="group" aria-label="Page to show">
           <button data-shot="print" aria-pressed="true">Print</button>
           <button data-shot="move" aria-pressed="false">Motion</button>
           <button data-shot="temperature" aria-pressed="false">Thermal</button>
@@ -77,9 +92,9 @@
         display, ideally 5" at 800x480 with touch. Run this on the printer host, as the user that runs Klipper and
         Moonraker:</p>
       <div class="code">
-        <pre id="command">curl -fsSLO https://github.com/freakydude/sailhand/releases/latest/download/get-sailhand.sh
+        <pre id="command" tabindex="0" aria-label="Install commands">curl -fsSLO https://github.com/freakydude/sailhand/releases/latest/download/get-sailhand.sh
 bash get-sailhand.sh -m http://127.0.0.1:7125</pre>
-        <button class="button" id="copy">Copy</button>
+        <button class="button" id="copy" aria-live="polite">Copy</button>
       </div>
       <p>New versions then appear in the update list of Mainsail, Fluidd and Sailhand itself.
         <a href="docs/install.html">Packages, Android, desktop and update channels</a></p>

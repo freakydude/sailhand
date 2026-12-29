@@ -1,6 +1,5 @@
 /* Colours, radii and fonts of the app (crates/ui/ui/theme.slint), shared by the start page and the documentation. */
-@font-face { font-family: "Noto Sans"; font-weight: 400; font-display: swap; src: url("fonts/noto-sans-regular.woff2") format("woff2"); }
-@font-face { font-family: "Noto Sans"; font-weight: 700; font-display: swap; src: url("fonts/noto-sans-bold.woff2") format("woff2"); }
+@font-face { font-family: "Noto Sans"; font-weight: 300 700; font-display: swap; src: url("fonts/noto-sans.woff2") format("woff2"); }
 
 :root {
   --background: #121417;
@@ -15,6 +14,9 @@
   --on-accent: #121417;
   --warning: #fcc419;
   --radius: 8px;
+  /* A little lighter than regular: light text on a dark ground looks bolder than it is. */
+  --text-weight: 350;
+  --strong-weight: 600;
   --font: "Noto Sans", system-ui, sans-serif;
   --mono: ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
 }

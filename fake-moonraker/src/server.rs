@@ -6,6 +6,7 @@ use crate::downloads::{Download, DownloadDesk};
 use crate::files::GcodeFile;
 use crate::machine::MachineProfile;
 use crate::session::{self, Session};
+use crate::sliced_file::SlicedFile;
 use crate::tls::{TlsIdentity, TlsListener};
 use axum::Router;
 use axum::body::{Body, Bytes, HttpBody};
@@ -39,6 +40,8 @@ pub struct ServerConfig {
     pub tls: Option<TlsIdentity>,
     /// Answers a download with the whole file also when a part was asked for (`Range`), like a proxy that drops it.
     pub ignore_ranges: bool,
+    /// A real sliced file as `benchy.gcode`; it lives as long as the process, like the generated texts.
+    pub benchy: Option<&'static SlicedFile>,
 }
 
 impl Default for ServerConfig {
@@ -50,6 +53,7 @@ impl Default for ServerConfig {
             access: None,
             tls: None,
             ignore_ranges: false,
+            benchy: None,
         }
     }
 }
@@ -77,6 +81,9 @@ pub struct Fake {
 impl Fake {
     pub fn new(config: ServerConfig) -> Self {
         let backend = Backend::with_profile(config.time_scale, config.profile).with_access(config.access);
+        if let Some(file) = config.benchy {
+            backend.catalog().slice_benchy(file);
+        }
         let state = AppState {
             backend: Arc::new(backend),
             status_interval: config.status_interval,

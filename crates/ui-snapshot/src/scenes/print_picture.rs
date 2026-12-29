@@ -103,6 +103,10 @@ fn resume(session: &mut Session) -> Result<(), String> {
     let picture_paused = session.print_picture();
     session.service.send(Command::ResumePrint);
     session.wait_until("print resumed", |snapshot| snapshot.status.job.state == PrintState::Printing)?;
+    session.wait_until("the height of the layer and a hot nozzle", |snapshot| {
+        let is_hot = snapshot.status.heater("extruder").is_some_and(|heater| heater.temperature + 1.0 > heater.target);
+        is_hot && snapshot.status.job.height.is_some_and(|height| height > 1.0)
+    })?;
     session.wait_for_new_picture(&picture_paused)
 }
 
