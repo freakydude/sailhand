@@ -28,17 +28,20 @@ heaters, sensors, fans, LEDs, LED effects and filament sensors.
 - Without a job: the four newest files with their picture, materials, print settings and last result; a tap prepares one.
   Their own pictures are drawn one after the other while the page is in sight and no print runs (not on Android).
 - **Live print picture**, drawn from the G-code in the filament colours on the bed with a grid: the whole part for a
-  prepared file, during the print the finished layers with the current one and the nozzle, afterwards what was printed.
-  Dark and grey filaments get a light edge, so they stand out from the bed. Until the picture is ready, or if it cannot
-  be made, the slicer's thumbnail shows. Finished pictures are kept: the file has its picture at once the next time, and
-  the file list shows it too. On by default,
-  [switched off](configuration.md#sailhand) under Settings → Display.
+  prepared file, during the print the finished layers with the current one and the nozzle, afterwards what was
+  printed. Dark and grey filaments get a light edge, so they stand out from the bed. Until the picture is ready, or if
+  it cannot be made, the slicer's thumbnail shows. Finished pictures are kept: the file has its picture at once the
+  next time, and the file list shows it too. On by default, [switched off](configuration.md#sailhand) under System →
+  Settings → Display.
 - Start, pause, resume and cancel; [pause at a layer](printer-setup.md#pause-at-a-layer); exclude objects, on a map
   of the bed when the slicer defines their outlines.
+- In a pause the page offers what helps to go on: **Recover** and **Unlock** with Happy Hare, else **Unload** and
+  **Load** with the printer's [macros](printer-setup.md#load-and-unload-filament).
 - A print that starts, pauses, resumes or ends, here or from elsewhere, brings up the print page; dialogs opened on
   the display close, a macro's prompt and the message and light panels stay.
-- After the end: when it ended, the time from start to end, the filament used, and how far a cancelled or failed print got. A print lost in a Klipper
-  shutdown stays as failed until the next one. **Clear** takes an ended print or a prepared file off the page.
+- After the end: when it ended, the time from start to end, the filament used, and how far a cancelled or failed print
+  got. A print lost in a Klipper shutdown stays as failed until the next one. **Reprint** starts the file again,
+  **Clear** takes an ended print or a prepared file off the page.
 - File browser with thumbnail, material per tool, nozzle and print time.
 - **Prepare** makes a marked file the job of the print page, with its estimates and the filament each tool needs.
   This happens only in Sailhand; Moonraker and other clients notice nothing. **Delete** removes the marked files.
@@ -63,10 +66,12 @@ heaters, sensors, fans, LEDs, LED effects and filament sensors.
 - A tap on a position opens a number pad to move there; the range Klipper accepts is shown.
 - Moves keep the G-code offset, bed mesh and positioning mode (G90/G91) of whoever moved before.
 
-**Pads** tab: two joystick pads instead of the buttons. Drag to move, faster the further you drag; the head stops about
-half a second after release. The pads keep to the axis range; Z stops at 0, during a pause at the print height.
+**Pads** tab: two joystick pads instead of the buttons. Drag to move, faster the further you drag; the head stops
+about half a second after release. **Max** sets the top speed. The pads keep to the axis range; Z stops at 0, during a
+pause at the print height.
 
-During a print the page opens on Tune; Axes and Pads only show the position.
+While printing, the page opens on Tune; Axes and Pads only show the position. In a pause the axes can be moved, but
+homing, leveling and motors off stay locked.
 
 **Tune** tab: Z offset (babysteps, apply to probe or endstop, save), the Z shift of `z_thermal_adjust`, speed
 factor and flow factor.
@@ -172,7 +177,7 @@ hidden (the thermometer button shows them).
 - `LOAD_FILAMENT` and `UNLOAD_FILAMENT` when present.
 - Filament sensors.
 - Colours with transparency are drawn over a checkerboard.
-- Locked during a print.
+- Locked while printing; in a pause it can be used, e.g. to change the filament.
 
 | ![Filament page](screenshots/filament.png)                |
 | --------------------------------------------------------- |
@@ -182,6 +187,7 @@ hidden (the thermometer button shows them).
 
 The Changer page appears with Happy Hare, AFC or a tool changer. Tabs appear where they have content:
 
+- **Heads:** the heads of a [tool changer](#tool-changers).
 - **Tools:** which gate or lane each tool takes its filament from, with EndlessSpool (Happy Hare). With a prepared
   file each row shows whether the gate fits. A tool changer alone has no Tools tab.
 - **Service:** the rarely needed commands of each changer, below its state.
@@ -215,7 +221,7 @@ Settings for a quieter console are in [Slicer and macros](printer-setup.md#happy
 
 ### AFC
 
-- Lanes as tiles on the Gates tab, one page per unit, with the same dialog as a Happy Hare gate. The temperature is
+- Lanes as tiles on the **Lanes** tab, one page per unit, with the same dialog as a Happy Hare gate. The temperature is
   the lane's own, else the one of its material in `default_material_temps`.
 - The filament path of the selected lane through unit and hub to the head.
 - **Tools:** map tools to lanes (`SET_MAP`), reset the map.
@@ -227,7 +233,7 @@ Settings for a quieter console are in [Slicer and macros](printer-setup.md#happy
 With klipper-toolchanger or klipper-toolchanger-easy the machine has several heads:
 
 - **Changer › Heads** lists the heads: spool colour, `T<n>`, nozzle temperature and state. **Select** (`T<n>`),
-  **Pick up** or **Drop** (`UNSELECT_TOOL`) change the head; locked during a print.
+  **Pick up** or **Drop** (`UNSELECT_TOOL`) change the head; locked while printing.
 - The **Filament page** follows the mounted head. Its first tab shows the lanes of every head as tiles (**Spools** for a
   tool changer alone, **Gates** or **Lanes** with an MMU), the second tab (`Head`, or the name of the mounted head)
   its nozzle, spool and filament path. With no head mounted it says so.
@@ -239,8 +245,8 @@ With klipper-toolchanger or klipper-toolchanger-easy the machine has several hea
   - **AFC** with its own tool changer: **Load** works as on the mounted head. AFC picks the head up itself, and the
     head that was on the carriage keeps its filament.
   - **Happy Hare**: loading waits until the head is picked up.
-- A hint line appears when the changer is not initialized (**Initialize**), reports an error (**Recover**), or
-  selected and detected head differ.
+- A hint line appears when the changer is not initialized (**Initialize**), reports an error (**Recover**), the
+  extruder of the mounted head is not active (**Activate T1**), or selected and detected head differ.
 - The status bar shows the nozzle of the selected head, presets heat it, and Fans lists its part fan first.
 - Spools per head: see [Spools of tool heads](printer-setup.md#spools-of-tool-heads).
 - With an MMU on a head its gates are pages of the first tab ("ERCF · on T0"); heads without a unit are **Direct**.
@@ -264,7 +270,7 @@ Appears when Moonraker has the `spoolman` component:
   correct the weight by weighing.
 - A preset for the spool in use on the Thermal page.
 - Before a print, differences between file and spools (material, weight) as a hint.
-- A warning with **Set as active spool** when the spool in use differs from Moonraker's active spool.
+- A warning **Active spool** when the spool in use differs from Moonraker's active spool; a tap opens the spool picker.
 
 Setup per Happy Hare mode, AFC and tool changer: [Spoolman](printer-setup.md#spoolman).
 

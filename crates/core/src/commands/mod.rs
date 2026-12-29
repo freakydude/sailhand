@@ -355,7 +355,7 @@ pub enum Command {
         material: Option<String>,
         color: Option<[u8; 3]>,
     },
-    // A lane of Happy Hare or AFC alike (`docs/multi-tool.md`, D2); resolved into the commands of its source.
+    // A lane of Happy Hare or AFC alike; resolved into the commands of its source.
     /// Loads the lane into the toolhead (unloading another one first where the source does that).
     LoadLane {
         lane: LaneId,

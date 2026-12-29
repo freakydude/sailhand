@@ -1,4 +1,4 @@
-//! Loading into a docked head (docs/multi-tool.md, D8): the dialog of a lane that hangs at a head which is not mounted.
+//! Loading into a docked head: the dialog of a lane that hangs at a head which is not mounted.
 //! On `toolchanger` (viesturz) the direct feed of T1 offers its nozzle temperature and Retract/Extrude, cold and hot;
 //! on `afc-toolchanger` a lane of a docked head keeps Load enabled. Other profiles skip the scene.
 

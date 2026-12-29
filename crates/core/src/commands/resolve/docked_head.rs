@@ -1,4 +1,4 @@
-//! Extruding with a docked head of viesturz's tool changer or KTC-easy (`docs/multi-tool.md` D8): its extruder turns
+//! Extruding with a docked head of viesturz's tool changer or KTC-easy: its extruder turns
 //! while the head stays in its dock, then the mounted head's extruder is active again.
 
 use crate::commands::{Command, CommandError};

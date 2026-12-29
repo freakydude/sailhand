@@ -34,7 +34,7 @@ For more detail turn on the [verbose log](configuration.md#log).
 - Two kiosks compete for `tty1`, e.g. the installer and a package at the same time. Remove one.
 - Graphics driver trouble: start with `SLINT_BACKEND=winit-software` (see [Command line](configuration.md#command-line)).
 
-## "Cannot connect" or "Moonraker wants a login"
+## "Moonraker not reachable" or "Moonraker wants a login"
 
 - Check the address on System → Printers. On the printer host it is usually `http://127.0.0.1:7125`.
 - Check that Moonraker runs:
@@ -85,7 +85,7 @@ MMU_SPOOLMAN REFRESH=1
 ## Spoolman books on the wrong spool
 
 Moonraker books the extruded filament on one active spool. If the spool in use differs, the tile shows a warning and
-the dialog offers **Set as active spool**. Happy Hare and AFC set the active spool when loading; on a tool changer the
+the dialog shows **Active spool**: tap it, choose the spool and press **Use**. Happy Hare and AFC set the active spool when loading; on a tool changer the
 tool change macro has to call `SET_ACTIVE_SPOOL` (see [Spools of tool heads](printer-setup.md#spools-of-tool-heads)).
 
 ## Sailhand is missing from the update list

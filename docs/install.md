@@ -1,8 +1,7 @@
 # Installation
 
 This document describes how to install, update and remove Sailhand. Check the
-[requirements](hardware.md#requirements) first. Sailhand is young software; the note in the [README](../README.md)
-applies to every build.
+[requirements](hardware.md#requirements) first. The note in the [README](../README.md) applies to every build.
 
 ## Choosing a build
 
@@ -14,8 +13,7 @@ The [releases page](https://github.com/freakydude/sailhand/releases) offers two 
 | Pre-release | The latest `main` (`vX.Y.Z`), one for every merged change.      | `beta`         |
 
 Every change reaches `main` through a reviewed pull request with green checks (tests, builds and packages for all
-targets), and a release was the pre-release before. Testing on real printers is limited to the printers listed in
-[Tested setups](hardware.md#tested-setups).
+targets), and a release was the pre-release before.
 
 Every open pull request is built as well. Its packages, the same files as on a release, are linked in a comment on the
 pull request and listed under Artifacts on the page of its CI run; downloading them needs a GitHub login. Install such a
@@ -136,9 +134,10 @@ sudo bash ~/sailhand/touch-calibrate.sh            # zip installer
 sudo bash /usr/share/sailhand/touch-calibrate.sh   # .deb or Arch package
 ```
 
-The script stops Sailhand and shows five crosshairs; tap their centres (a fingernail is more precise). It stores the
-result as libinput calibration matrix in `/etc/udev/rules.d/99-touch-calibration.rules` and starts Sailhand again. It
-installs tslib's tools (`libts-bin`, on Arch `tslib`) if they are missing.
+The script stops Sailhand and shows five crosshairs; tap their centres (a fingernail is more precise). After you
+confirm with `y`, it stores the result as libinput calibration matrix in
+`/etc/udev/rules.d/99-touch-calibration.rules`; then Sailhand starts again. It installs tslib's tools (`libts-bin`, on
+Arch `tslib`) if they are missing. The option `-f /dev/fb1` chooses another framebuffer than `/dev/fb0`.
 
 The rule belongs to the display and stays when Sailhand is removed. To undo the calibration, delete the file, run the
 following and restart Sailhand:
@@ -149,13 +148,19 @@ sudo udevadm control --reload && sudo udevadm trigger
 
 ## Debian package
 
-Each release contains `sailhand_<version>_<arch>.deb` for `amd64`, `arm64` and `armhf`. apt installs the dependencies;
-Neither Moonraker nor Sailhand updates the package or reports a newer one: install the next file. Use either the installer or a package, not both: both want `tty1`.
+Each release contains `sailhand_<version>_<arch>.deb` for `amd64`, `arm64` and `armhf`. apt installs the dependencies.
+Neither Moonraker nor Sailhand updates the package or reports a newer one: install the next file. Use either the
+installer or a package, not both: both want `tty1`. Displays that need the
+[framebuffer fallback](#framebuffer-fallback) need the installer.
+
+For the brightness of a DDC/CI monitor also install `ddcutil` and add the user to the group `i2c`
+(`sudo usermod -aG i2c $USER`). The same applies to the Arch package.
 
 ```bash
 sudo apt install ./sailhand_<version>_arm64.deb
 sudo systemctl disable getty@tty1             # free tty1 for the kiosk
-sudo usermod -aG video,i2c,netdev $USER       # brightness, DDC/CI monitors, Wi-Fi
+sudo groupadd -f netdev
+sudo usermod -aG video,netdev $USER           # brightness, Wi-Fi
 sudo systemctl enable --now sailhand@$USER    # fullscreen on tty1 as this user
 ```
 
@@ -168,13 +173,14 @@ sudo apt remove sailhand && sudo systemctl enable getty@tty1
 ## Arch Linux package
 
 Each release contains `sailhand-<version>-1-<arch>.pkg.tar.zst` for `x86_64`, `aarch64` and `armv7h` (Arch Linux
-ARM), built from the same binary as the `.deb` with the same service. It has had little testing. There is no
-repository; update by installing the next file.
+ARM), built from the same binary as the `.deb` with the same service. There is no repository;
+update by installing the next file.
 
 ```bash
 sudo pacman -U sailhand-<version>-1-x86_64.pkg.tar.zst
 sudo systemctl disable getty@tty1
-sudo usermod -aG video,i2c,netdev $USER       # brightness, DDC/CI monitors, Wi-Fi
+sudo groupadd -f netdev
+sudo usermod -aG video,netdev $USER           # brightness, Wi-Fi
 sudo systemctl enable --now sailhand@$USER
 ```
 
@@ -209,7 +215,10 @@ The output must contain:
 Signer #1 certificate SHA-256 digest: bd3c83f2cd1096bc1eee5b43ad452781b0888510297b474c842a1b5e255aea16
 ```
 
-For a bug report, Settings → **Export log** writes the log of the last days to one text file, with addresses, host
+The [live print picture](features.md#print) downloads the G-code of the prepared or running file over Wi-Fi; switch it
+off under System → Settings → Display if that is too much.
+
+For a bug report, System → Settings → Logs → **Export log** writes the log of the last days to one text file, with addresses, host
 names, uuids and user names replaced. It lands in `Download/Sailhand` (Android 10 and newer) or in
 `Android/data/de.freakydu.sailhand/files/Download` (Android 7 to 9).
 

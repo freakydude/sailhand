@@ -27,7 +27,7 @@ pub struct ExtruderState {
     /// extruder alone.
     pub max_extrude_only_mm: Option<f64>,
     /// Every extruder section by name, the active one included: what an extruder that is not active would need to
-    /// move alone (a docked head's, `docs/multi-tool.md` D8).
+    /// move alone (a docked head's).
     pub extruders: BTreeMap<String, ExtruderLimits>,
 }
 

@@ -6,7 +6,7 @@
 #
 # All options go to install.sh; -c beta also takes the newest pre-release. The zip is unpacked to a temporary
 # directory, which is removed afterwards: install.sh copies everything it needs to ~/sailhand.
-# Young software: use it with care and at your own risk (see the README).
+# Use it at your own risk, without warranty or liability (see the README).
 
 set -euo pipefail
 

@@ -1,4 +1,4 @@
-//! The machine as a tree, from the bed inwards: carriage → head → nozzle → lane (design: `docs/multi-tool.md`).
+//! The machine as a tree, from the bed inwards: carriage → head → nozzle → lane.
 //!
 //! Every level is a pass-through until a source says there are several. A tool changer brings a head per tool, each
 //! with the nozzle of its extruder; Happy Hare brings a lane per gate (labelled with its unit) on the nozzle of the
@@ -72,7 +72,7 @@ pub enum LaneId {
     Head(String),
 }
 
-/// What the screens call the places for a spool, by the sources the machine has (`docs/multi-tool.md`, D8).
+/// What the screens call the places for a spool, by the sources the machine has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum LaneWord {
     /// Happy Hare alone.
@@ -229,8 +229,7 @@ impl MachineTree {
     }
 
     /// The Klipper extruder of the nozzle in use: that of the mounted head of a tool changer (`None` while no head
-    /// is mounted or the mounted one has no nozzle), else `active`, the extruder Klipper moves (`toolhead.extruder`;
-    /// `docs/multi-tool.md` D3, D4).
+    /// is mounted or the mounted one has no nozzle), else `active`, the extruder Klipper moves (`toolhead.extruder`).
     pub fn selected_extruder<'a>(&'a self, active: &'a str) -> Option<&'a str> {
         if self.has_swappable_heads() { self.mounted_extruder() } else { Some(active) }
     }

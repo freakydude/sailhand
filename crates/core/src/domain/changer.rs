@@ -1,4 +1,4 @@
-//! What the Changer page shows of AFC (`docs/multi-tool.md`, D7): its tool map on Tools and its service on Service.
+//! What the Changer page shows of AFC: its tool map on Tools and its service on Service.
 //! Happy Hare keeps its own tabs; the tool changer's state card comes from `toolchanger` (see [`super::heads`]).
 
 use crate::sources::PrinterStatus;

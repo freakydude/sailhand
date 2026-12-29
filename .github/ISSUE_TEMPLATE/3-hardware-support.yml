@@ -8,7 +8,7 @@ body:
       value: |
         Issues in German are welcome too. Please search the existing issues first. Questions and help are best asked on [Discord](https://discord.gg/Ja2cxCcmJQ).
 
-        Sailhand is tested against simulated printers built from diagnostic reports. Testers with real hardware make support possible.
+        Your diagnostic report and your help with testing make support for new hardware possible.
   - type: dropdown
     id: kind
     attributes:
