@@ -1,0 +1,75 @@
+name: Website
+
+# The website on GitHub Pages: the start page (website/home) and the documentation (docs/, built with mdBook).
+# Runs only when one of its files changes: on main it publishes, in a pull request it only builds. Changes that touch
+# nothing else make no prerelease, see "paths-ignore" in ci.yml.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - docs/**
+      - website/**
+      - assets/logo/sailhand.svg
+      - .github/workflows/pages.yml
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+concurrency:
+  group: pages-${{ github.ref }}
+  # A deployment that has begun is finished.
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  MDBOOK_VERSION: 0.5.4
+  MDBOOK_SHA256: 3f28de05dafca9d0f2eab99c662116b0e37b89b1d96a08f8f430b9eeae958cd7
+
+jobs:
+  build:
+    name: Build website
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install mdBook
+        run: |
+          archive="mdbook-v$MDBOOK_VERSION-x86_64-unknown-linux-gnu.tar.gz"
+          curl -fsSLO "https://github.com/rust-lang/mdBook/releases/download/v$MDBOOK_VERSION/$archive"
+          echo "$MDBOOK_SHA256  $archive" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Install the WebP encoder
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq webp
+      # The address from the Pages settings, also when a domain of its own is set there later.
+      - id: pages
+        uses: actions/configure-pages@v6
+        if: github.event_name != 'pull_request'
+      - run: website/build.sh
+        env:
+          SITE_URL: ${{ steps.pages.outputs.base_url }}
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: public
+
+  deploy:
+    name: Publish website
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5

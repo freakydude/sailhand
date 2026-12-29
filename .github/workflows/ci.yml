@@ -1,15 +1,23 @@
 name: CI
 
-# Every push to main and every pull request: tests, builds and packages for all platforms (see build.yml). Each build
+# Pushes to main and every pull request: tests, builds and packages for all platforms (see build.yml). Each build
 # stands on its own: a failed one does not stop the others.
 # Pull requests get a comment listing the packages that were built (with download links) and the jobs that failed.
-# Every push to main becomes the prerelease vX.Y.<commits since the last release>: the builds attach their packages to
-# a draft, and the last job publishes it with a note on what is missing and the commits since the previous one.
+# Every push to main that changes more than documentation becomes the prerelease vX.Y.<commits since the last release>:
+# the builds attach their packages to a draft, and the last job publishes it with a note on what is missing and the
+# commits since the previous one.
 # Releases: workflow "Release". Branches without a pull request: start the workflow manually ("Run workflow").
 on:
   push:
     # Only main: a branch push with an open pull request would otherwise run twice (push and pull_request).
     branches: [main]
+    # A push that changes only these makes no prerelease: nothing of them is in a package. Pull requests stay
+    # unfiltered, because the ruleset of main waits for the build jobs and would block a pull request without them.
+    paths-ignore:
+      - docs/**
+      - website/**
+      - "*.md"
+      - .github/workflows/pages.yml
   pull_request:
   workflow_dispatch:
 

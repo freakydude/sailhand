@@ -6,9 +6,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Issues in German are welcome too. Please search the existing issues first. Questions and help are best asked on [Discord](https://discord.gg/Ja2cxCcmJQ).
+        Issues in German are welcome too. Please search the existing issues first. Questions and help are best asked in the [Discussions](https://github.com/freakydude/sailhand/discussions).
 
-        Your diagnostic report and your help with testing make support for new hardware possible.
+        A diagnostic report from a printer with this hardware and your help with testing make support possible.
   - type: dropdown
     id: kind
     attributes:
@@ -40,18 +40,8 @@ body:
     attributes:
       label: Diagnostic report
       description: |
-        On the printer host run `~/sailhand/sailhand --report` (installed with `install.sh`) or `sailhand --report` (`.deb` package).
-        This writes `sailhand-report.json` to `printer_data/logs`, so you can download it in Mainsail or Fluidd under Machine → logs.
-        Drag the file into this field (drag and drop). The report lets us build a simulated printer from it.
-    validations:
-      required: true
-  - type: textarea
-    id: config
-    attributes:
-      label: Klipper configuration of this hardware
-      description: Paste it or drag the file into this field.
-    validations:
-      required: true
+        If the hardware is already on your printer: run `~/sailhand/sailhand --report` (package: `sailhand --report`) on the printer host and drag `sailhand-report.json` (Machine → logs) into this field.
+        It holds the Klipper configuration and the state of all objects, with addresses and credentials removed. A simulated printer is built from it.
   - type: dropdown
     id: test
     attributes:

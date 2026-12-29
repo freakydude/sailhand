@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// Of the nozzle and the filament on a line being printed, in mm/s (made up: 0.45 x 0.2 mm lines at 120 mm/s).
+const PRINT_VELOCITIES: (f64, f64) = (120.0, 4.5);
+
 impl Printer {
     pub fn object_names(&self) -> Vec<String> {
         match self.status() {
@@ -151,6 +154,7 @@ impl Printer {
     }
 
     fn core_status(&self) -> Map<String, Value> {
+        let (live_velocity, live_extruder_velocity) = if self.nozzle.is_some() { PRINT_VELOCITIES } else { (0.0, 0.0) };
         let Value::Object(mut objects) = json!({
             "webhooks": { "state": self.klippy.as_str(), "state_message": self.klippy.message() },
             "idle_timeout": { "state": self.idle_state(), "printing_time": 0.0 },
@@ -169,8 +173,8 @@ impl Printer {
             "display_status": { "progress": round(self.progress(), 4), "message": self.display_message },
             "motion_report": {
                 "live_position": self.live_position(),
-                "live_velocity": 0.0,
-                "live_extruder_velocity": 0.0,
+                "live_velocity": live_velocity,
+                "live_extruder_velocity": live_extruder_velocity,
                 "steppers": ["stepper_x", "stepper_y", "stepper_z", "extruder"],
                 "trapq": ["toolhead", "extruder"],
             },

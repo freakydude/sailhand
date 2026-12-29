@@ -2,6 +2,7 @@
 
 use crate::gcode_text::{self, BOAT_LAYERS, CUBE_LAYERS, LONG_JOB_LAYERS, PrintText, UNREAD_LAYERS};
 use crate::print_objects::Definitions;
+use crate::sliced_file::SlicedFile;
 use serde_json::{Value, json};
 use std::borrow::Cow;
 
@@ -71,6 +72,8 @@ pub struct GcodeFile {
     /// Print duration of the last completed print; `None` if the file was never printed.
     pub last_print_duration: Option<f64>,
     pub layer_count: u32,
+    /// A real file in place of the generated text.
+    sliced: Option<&'static SlicedFile>,
     pub first_layer_extruder_temperature: f64,
     pub first_layer_bed_temperature: f64,
     /// `nozzle_diameter` of the slicer's profile in mm.
@@ -88,11 +91,33 @@ impl GcodeFile {
             estimated_time,
             last_print_duration: None,
             layer_count,
+            sliced: None,
             first_layer_extruder_temperature: 210.0,
             first_layer_bed_temperature: 60.0,
             nozzle_diameter: NOZZLE_DIAMETER,
             has_metadata: true,
         }
+    }
+
+    fn sliced_as(self, file: &'static SlicedFile) -> Self {
+        Self {
+            estimated_time: file.estimated_time,
+            last_print_duration: Some(file.estimated_time),
+            layer_count: file.layer_count,
+            sliced: Some(file),
+            ..self
+        }
+    }
+
+    /// The top of the `layer` (from 1) in mm.
+    pub fn layer_top(&self, layer: u32) -> f64 {
+        let (first, others) = self.layer_heights();
+        first + f64::from(layer.max(1) - 1) * others
+    }
+
+    /// Of the first layer and the others, in mm.
+    fn layer_heights(&self) -> (f64, f64) {
+        self.sliced.map_or((LAYER_HEIGHT, LAYER_HEIGHT), |file| (file.first_layer_height, file.layer_height))
     }
 
     fn without_metadata(mut self) -> Self {
@@ -131,6 +156,9 @@ impl GcodeFile {
     /// What the slicer defined for `exclude_object`: the cube was sliced with label objects off, the long job by a
     /// slicer that only names them.
     pub fn object_definitions(&self) -> Definitions {
+        if self.sliced.is_some() {
+            return Definitions::None;
+        }
         match self.content.as_str() {
             "calibration_cube.gcode" => Definitions::None,
             "long_job.gcode" => Definitions::NamesOnly,
@@ -139,7 +167,7 @@ impl GcodeFile {
     }
 
     pub fn filament_total(&self) -> f64 {
-        self.estimated_time * 2.5
+        self.sliced.map_or(self.estimated_time * 2.5, |file| file.filament_total)
     }
 
     /// The G-code as `GET /server/files/gcodes/<file>` serves it.
@@ -148,7 +176,7 @@ impl GcodeFile {
     }
 
     pub fn print_text(&self) -> &'static PrintText {
-        gcode_text::of(&self.content)
+        self.sliced.map_or_else(|| gcode_text::of(&self.content), |file| &file.text)
     }
 
     fn size(&self) -> u64 {
@@ -156,7 +184,10 @@ impl GcodeFile {
     }
 
     /// As Moonraker names it (`metadata.py`); it says how the comments of the text are meant.
-    fn slicer(&self) -> &'static str {
+    fn slicer(&self) -> &str {
+        if let Some(file) = self.sliced {
+            return &file.slicer;
+        }
         if self.content == "calibration_cube.gcode" { "Cura" } else { "OrcaSlicer" }
     }
 
@@ -232,9 +263,9 @@ impl GcodeFile {
             "slicer_version": "1.0.0",
             "estimated_time": self.estimated_time,
             "layer_count": self.layer_count,
-            "layer_height": LAYER_HEIGHT,
-            "first_layer_height": LAYER_HEIGHT,
-            "object_height": f64::from(self.layer_count) * LAYER_HEIGHT,
+            "layer_height": self.layer_heights().1,
+            "first_layer_height": self.layer_heights().0,
+            "object_height": self.layer_top(self.layer_count),
             "nozzle_diameter": self.nozzle_diameter,
             // Moonraker reports several filaments as a JSON list in text, one as the plain value.
             "filament_name": if self.content == "long_job.gcode" { r#"["Fake PLA", "Fake PETG"]"# } else { "Fake PLA" },
@@ -272,6 +303,13 @@ impl Catalog {
                     .sliced_beyond_the_printer(),
                 GcodeFile::sample("unread.gcode", 1_700_300_000.0, 600.0, UNREAD_LAYERS).without_metadata(),
             ],
+        }
+    }
+
+    /// `benchy.gcode` as a real sliced file.
+    pub fn slice_benchy(&mut self, sliced: &'static SlicedFile) {
+        for file in self.files.iter_mut().filter(|file| file.path == "benchy.gcode") {
+            *file = file.clone().sliced_as(sliced);
         }
     }
 

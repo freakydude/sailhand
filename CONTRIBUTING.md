@@ -1,19 +1,19 @@
 # Contributing
 
 Bug reports, ideas and pull requests are welcome. Sailhand is a hobby project that I maintain in my spare time,
-so replies may take a while. Questions and discussions fit best on [Discord](https://discord.gg/Ja2cxCcmJQ), bugs
-and feature requests in the GitHub issues.
+so replies may take a while. Questions and discussions fit best on
+[GitHub Discussions](https://github.com/freakydude/sailhand/discussions), bugs and feature requests in the GitHub issues.
 
 ## Bug reports
 
 Please use the issue forms and search the existing issues first. A bug report needs the diagnostic report
-(`sailhand --report`) and the verbose log; [Bug reports](docs/configuration.md#bug-reports) explains how to get
+(`sailhand --report`) and the verbose log; [Bug reports](docs/bug-reports.md) explains how to get
 both. Issues in German are welcome too.
 
 ## How the project is run
 
 I maintain Sailhand and decide what goes in and where it is heading. Before you start on a bigger change, please
-open an issue or ask on Discord, so we can agree on the approach first and your work does not go to waste. Small
+open an issue or a discussion, so we can agree on the approach first and your work does not go to waste. Small
 fixes (typos, an obvious bug) can go straight to a pull request.
 
 A few principles shape every change:
@@ -27,7 +27,8 @@ A few principles shape every change:
 
 ## Pull requests
 
-If you want to work on the code, tell me on Discord; I am happy to help you get started.
+If you want to work on the code, tell me in a [discussion](https://github.com/freakydude/sailhand/discussions); I am
+happy to help you get started.
 
 1. **Fork** the repository and branch off `main`. [Development](docs/development.md) explains how to build Sailhand and
    try it without a printer.

@@ -3,7 +3,7 @@
 use crate::afc::Afc;
 use crate::calibration::{Calibration, CalibrationCommand, ExcludeObjects, ProbeVariant};
 use crate::devices::{DeviceInputs, Devices};
-use crate::files::{GcodeFile, LAYER_HEIGHT};
+use crate::files::GcodeFile;
 use crate::gcode::{
     AfcCommand, Axis, Command, CommandError, DeviceCommand, MmuCommand, Move, RetractionChange, VelocityLimit,
 };
@@ -222,6 +222,8 @@ struct PrintJob {
     /// Klipper keeps the objects of the last file until the next one starts.
     object_definitions: Definitions,
     text: &'static PrintText,
+    /// The top of each layer in mm.
+    layer_tops: Vec<f64>,
 }
 
 /// `[printer]` limits, changed by `SET_VELOCITY_LIMIT` until the next restart.
@@ -692,6 +694,7 @@ impl Printer {
             filament_total: file.filament_total(),
             object_definitions: file.object_definitions(),
             text: file.print_text(),
+            layer_tops: (1..=file.layer_count).map(|layer| file.layer_top(layer)).collect(),
         });
         self.print_state = PrintState::Printing;
         self.follow_file();
@@ -1174,10 +1177,8 @@ impl Printer {
     /// The position in the file's coordinates: while a job runs the nozzle is at the top of the current layer.
     fn gcode_position(&self) -> [f64; 4] {
         let mut position = self.rounded_position();
-        position[2] = match self.layers() {
-            (Some(layer), _) if self.print_state.is_active() => f64::from(layer) * LAYER_HEIGHT,
-            _ => position[2] - self.z_offset,
-        };
+        let layer_top = self.layers().0.zip(self.job.as_ref()).map(|(layer, job)| job.layer_tops[layer as usize - 1]);
+        position[2] = layer_top.filter(|_| self.print_state.is_active()).unwrap_or(position[2] - self.z_offset);
         position.map(|value| round(value, 3))
     }
 

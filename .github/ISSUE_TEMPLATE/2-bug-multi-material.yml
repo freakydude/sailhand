@@ -6,18 +6,13 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting! The more of the fields below you fill in, the faster a bug can be fixed without follow-up questions.
-        Issues in German are welcome too.
-
-        This form is for Happy Hare, AFC, tool changers and IDEX. Sailhand only reads these systems and starts their commands; the question about Mainsail/Fluidd below helps to separate Sailhand bugs from bugs in those projects.
-
-        Please search the existing issues first. Questions and help are best asked on [Discord](https://discord.gg/Ja2cxCcmJQ).
+        Thanks for reporting! Issues in German are welcome too. Questions and help are best asked in the [Discussions](https://github.com/freakydude/sailhand/discussions).
   - type: input
     id: version
     attributes:
       label: Sailhand version
-      description: Shown on the Settings page and at the top of `sailhand.log`.
-      placeholder: "0.5.1"
+      description: System → Settings → About, or at the top of `sailhand.log`.
+      placeholder: "0.10.0"
     validations:
       required: true
   - type: dropdown
@@ -27,28 +22,18 @@ body:
       options:
         - install.sh
         - .deb package
+        - Android app
+        - Windows
         - Built from source
         - Other
-    validations:
-      required: true
-  - type: input
-    id: host
-    attributes:
-      label: Board and OS
-      placeholder: "Raspberry Pi 4, Raspberry Pi OS Bookworm 64-bit"
-    validations:
-      required: true
-  - type: input
-    id: display
-    attributes:
-      label: Display and resolution
-      placeholder: "BTT HDMI5, 800x480"
     validations:
       required: true
   - type: dropdown
     id: system
     attributes:
       label: Which system?
+      description: Select everything that is on the printer.
+      multiple: true
       options:
         - Happy Hare
         - AFC
@@ -57,81 +42,50 @@ body:
         - Other
     validations:
       required: true
-  - type: textarea
-    id: hardware
-    attributes:
-      label: Hardware
-      description: Unit type (e.g. ERCF, Tradrack, Box Turtle, Night Owl), number of gates or lanes, number of tool heads, buffers and sensors.
-    validations:
-      required: true
   - type: dropdown
     id: elsewhere
     attributes:
-      label: Does the same happen in Mainsail/Fluidd or the console?
-      description: If yes, the bug is likely in the other project. Please report it there as well (see the links on the new-issue page).
+      label: Does the same happen in Mainsail, Fluidd or the console?
+      description: If yes, the bug is probably in the other project; the new-issue page links to them.
       options:
-        - Yes, also there
-        - No, only in Sailhand
+        - "Yes, there too"
+        - "No, only in Sailhand"
         - Not checked
     validations:
       required: true
   - type: textarea
     id: what-happened
     attributes:
-      label: What happened?
-    validations:
-      required: true
-  - type: textarea
-    id: expected
-    attributes:
-      label: What did you expect to happen?
+      label: What happened, and what did you expect?
+      description: Name the unit (e.g. ERCF, Box Turtle) and the gate, lane or tool. A photo of the screen helps.
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
       label: Steps to reproduce
-      description: Numbered steps, starting from a fresh start of Sailhand if possible.
+      description: If you know them.
       placeholder: |
         1. ...
         2. ...
-        3. ...
-    validations:
-      required: true
   - type: textarea
-    id: config
+    id: files
     attributes:
-      label: Configuration
+      label: Report and logs
       description: |
-        Drag the configuration files into this field.
-        Happy Hare: `mmu/base/mmu_parameters.cfg` and `mmu/base/mmu_hardware.cfg`. AFC: the files in `config/AFC/`. Tool changer: the tool sections.
-    validations:
-      required: true
-  - type: textarea
-    id: report
-    attributes:
-      label: Diagnostic report
-      description: |
-        On the printer host run `~/sailhand/sailhand --report` (installed with `install.sh`) or `sailhand --report` (`.deb` package).
-        This writes `sailhand-report.json` to `printer_data/logs`, so you can download it in Mainsail or Fluidd under Machine → logs.
-        Drag the file into this field (drag and drop).
+        Drag the files into this field. Without them a bug can rarely be found.
 
-        The report contains versions, system and setup, the Klipper configuration and object status, the last console lines and what Sailhand detects.
-        It leaves out Moonraker's configuration (API keys, passwords), network addresses, host name, serial numbers and user names.
-    validations:
-      required: true
-  - type: textarea
-    id: log
+        - **Report:** run `~/sailhand/sailhand --report` (package: `sailhand --report`) on the printer host. It writes `sailhand-report.json` next to the logs and already holds board, versions and the Klipper configuration, with addresses and credentials removed.
+        - **Log:** set `verbose_log: True` in `sailhand.conf`, restart Sailhand, let the bug happen once, then take `sailhand.log`.
+        - **`klippy.log`**, and with Happy Hare also `mmu.log`.
+        - **Android:** System → Settings → Logs → Export log instead of the first two.
+
+        Mainsail and Fluidd list all of them under Machine → logs. More in [Bug reports](https://github.com/freakydude/sailhand/blob/main/docs/bug-reports.md).
+  - type: checkboxes
+    id: checklist
     attributes:
-      label: Verbose log and klippy.log
-      description: |
-        Set `verbose_log = true` in `sailhand.conf` (Mainsail: Machine → config) and restart Sailhand (`sudo systemctl restart sailhand`, with the `.deb` `sudo systemctl restart sailhand@<user>`).
-        Reproduce the bug once, then drag `sailhand.log` (Machine → logs) into this field. Set `verbose_log` back to `false` afterwards.
-        Also attach `klippy.log` (required here), and `moonraker.log` when Moonraker shows errors.
-    validations:
-      required: true
-  - type: textarea
-    id: screenshot
-    attributes:
-      label: Photo or screenshot
-      description: Optional. Drag an image of the screen into this field.
+      label: Checklist
+      options:
+        - label: I searched the existing issues
+          required: true
+        - label: It also happens with the latest release

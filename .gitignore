@@ -12,3 +12,5 @@ target/
 /android/app/build/
 /android/local.properties
 /docs/sailhand-sponsor-posts
+# Built website (website/build.sh)
+/public/

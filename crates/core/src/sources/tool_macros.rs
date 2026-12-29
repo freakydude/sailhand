@@ -1,5 +1,5 @@
 //! The tool macros `T0` … `Tn` and the variables they may declare by the convention of Fluidd and Mainsail. Like every
-//! macro they are black boxes; only a variable declared under exactly this name is read (see `docs/printer-setup.md`,
+//! macro they are black boxes; only a variable declared under exactly this name is read (see `docs/tool-changers.md`,
 //! "Spools of tool heads").
 //!
 //! `spool_id` holds the Spoolman spool of a tool: both clients assign it with `SET_GCODE_VARIABLE` and, if the printer

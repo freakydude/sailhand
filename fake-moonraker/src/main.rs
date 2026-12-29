@@ -1,7 +1,9 @@
 use fake_moonraker::access::AccessConfig;
 use fake_moonraker::machine::{MachineProfile, SpoolmanMode};
 use fake_moonraker::server::{ServerConfig, serve};
+use fake_moonraker::sliced_file::SlicedFile;
 use fake_moonraker::tls::TlsIdentity;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use tokio::net::TcpListener;
 
@@ -11,6 +13,7 @@ const DEFAULT_MMU_GATES: usize = 4;
 const USAGE: &str = "Usage: fake-moonraker [--port <port>] [--time-scale <factor>] \
     [--profile basic|voron|happy-hare|ercf|happy-hare-encoder|happy-hare-co|happy-hare-to|toolchanger|toolchanger-required|happy-hare-units|toolchanger-mmu|toolchanger-mixed|afc|afc-toolchanger|bltouch|load-cell] \
     [--gates <1-16>, only for the Happy Hare profiles] [--auth <user>:<password>] [--tls] [--no-history] [--no-gcode-help] [--eddy-tap and --eddy-fresh, only for the profile voron] [--load-cell-fresh, only for the profile load-cell] [--round-bed] \
+    [--benchy-file <path>, a real benchy sliced with PrusaSlicer or preFlight as benchy.gcode] \
     [--long-names, long but realistic names and texts, with every profile] \
     [--spoolman-mode off|readonly|push|pull, only for the Happy Hare profiles] \
     [--no-spoolman, only for the profiles afc, afc-toolchanger, toolchanger and toolchanger-required]";
@@ -47,6 +50,7 @@ struct Options {
     spoolman_mode: Option<SpoolmanMode>,
     no_spoolman: bool,
     long_names: bool,
+    benchy_file: Option<PathBuf>,
     eddy_tap: bool,
     eddy_fresh: bool,
     load_cell_fresh: bool,
@@ -117,6 +121,7 @@ fn parse_options(mut args: impl Iterator<Item = String>) -> Result<Options, Stri
         spoolman_mode: None,
         no_spoolman: false,
         long_names: false,
+        benchy_file: None,
         eddy_tap: false,
         eddy_fresh: false,
         load_cell_fresh: false,
@@ -172,6 +177,7 @@ fn parse_options(mut args: impl Iterator<Item = String>) -> Result<Options, Stri
                 options.spoolman_mode =
                     Some(SpoolmanMode::parse(&value).ok_or_else(|| format!("invalid spoolman mode '{value}'"))?);
             }
+            "--benchy-file" => options.benchy_file = Some(value.into()),
             "--auth" => options.access = Some(parse_access(&value)?),
             _ => return Err(format!("unknown option '{flag}'")),
         }
@@ -227,6 +233,8 @@ fn parse_time_scale(value: &str) -> Result<f64, String> {
 async fn run() -> Result<(), String> {
     let options = parse_options(std::env::args().skip(1))?;
     let profile = options.machine_profile()?;
+    let benchy = options.benchy_file.as_deref().map(SlicedFile::read).transpose()?;
+    let benchy = benchy.map(|file| &*Box::leak(Box::new(file)));
     let listener = TcpListener::bind(("127.0.0.1", options.port))
         .await
         .map_err(|error| format!("cannot listen on port {}: {error}", options.port))?;
@@ -253,6 +261,7 @@ async fn run() -> Result<(), String> {
         profile,
         access: options.access.clone(),
         tls,
+        benchy,
         ..ServerConfig::default()
     };
     serve(listener, config).await.map_err(|error| error.to_string())

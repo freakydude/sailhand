@@ -51,15 +51,14 @@ its own System page. Packages, Android, desktop and update channels: see [Instal
 
 ## Documentation
 
-See the [documentation overview](docs/README.md).
+Read it on the [website](https://freakydude.github.io/sailhand/) or [here on GitHub](docs/README.md): what you can do,
+installation, macros and slicer settings, help.
 
 ## Contact
 
-Questions, ideas or a printer to show: join the Discord. Bugs and feature requests:
-[GitHub issues](https://github.com/freakydude/sailhand/issues/new/choose). Pull requests: see
-[Contributing](CONTRIBUTING.md).
-
-<a href="https://discord.gg/Ja2cxCcmJQ"><img src="https://img.shields.io/badge/Discord-join%20the%20chat-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join the Discord" height="40"></a>
+Questions, ideas or a printer to show: [GitHub Discussions](https://github.com/freakydude/sailhand/discussions).
+Bugs and feature requests: [GitHub issues](https://github.com/freakydude/sailhand/issues/new/choose). Pull requests:
+see [Contributing](CONTRIBUTING.md).
 
 Sailhand is a spare-time project, so answers may take a while. If you want to say thanks:
 
