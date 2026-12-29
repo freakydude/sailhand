@@ -1,6 +1,6 @@
 //! The head level of the Filament page: the heads of a tool changer with what the page needs of each, how a head that
-//! is not mounted is brought to the carriage, and the deviations of the changer that are worth a line
-//! (`docs/multi-tool.md`, D1). Only a printer with swappable heads has rows.
+//! is not mounted is brought to the carriage, and the deviations of the changer that are worth a line.
+//! Only a printer with swappable heads has rows.
 
 use super::machine_tree::{Lane, LaneId, MachineTree};
 use crate::sources::klipper::{Setup, commands as klipper_commands};

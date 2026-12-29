@@ -40,9 +40,8 @@ export component SpoolDialog inherits Rectangle {
                 preferred-height: self.content-height;
                 content-height: Printer.spools.length * (Theme.touch + Theme.spacing);
                 for spool[index] in Printer.spools: Rectangle {
-                    x: 8px;
                     y: index * (Theme.touch + Theme.spacing);
-                    width: spools-list.row-width - 16px;
+                    width: spools-list.row-width;
                     height: Theme.touch;
                     background: spool.id == root.selected ? Theme.surface-active : Theme.surface-raised;
                     border-radius: Theme.radius;
@@ -85,7 +84,7 @@ export component SpoolDialog inherits Rectangle {
                             TextWithValue {
                                 text: spool.material;
                                 value: spool.remaining;
-                                color: spool.low ? StateIcons.severity-color(Severity.attention) : Theme.muted;
+                                value-color: spool.low ? StateIcons.severity-color(Severity.attention) : Theme.muted;
                             }
                         }
                         Text {
@@ -165,7 +164,7 @@ export component SpoolDialog inherits Rectangle {
 
     // The weight of the spool with its core, as the scale shows it; Spoolman subtracts the empty spool.
     weigh := NumberEntryDialog {
-        title: @tr("Weight with the empty spool");
+        title: @tr("Weight incl. empty spool");
         unit: "g";
         refusal: Actions.spool-weight-refusal(self.text);
         accepted(text) => { Actions.measure-spool(root.selected, text); }

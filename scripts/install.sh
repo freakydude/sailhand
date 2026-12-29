@@ -10,7 +10,7 @@
 # Moonraker's updates do not touch; without -m and -d it keeps the values of the existing installation. -r turns
 # picture and touch clockwise and only writes `rotation` to the settings; the service (sailhand-start.sh) turns the
 # display from that value at every start. Without -r the script asks in a terminal and otherwise keeps `rotation`.
-# Young software: use it with care and at your own risk (see the README).
+# Use it at your own risk, without warranty or liability (see the README).
 
 set -euo pipefail
 

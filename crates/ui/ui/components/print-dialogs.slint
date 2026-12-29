@@ -55,9 +55,8 @@ export component ExcludeObjectsDialog inherits Dialog {
                 preferred-height: self.content-height;
                 content-height: Printer.print-objects.length * (Theme.touch + Theme.spacing);
                 for item[index] in Printer.print-objects: Rectangle {
-                    x: Theme.padding;
                     y: index * (Theme.touch + Theme.spacing);
-                    width: objects-list.row-width - 2 * Theme.padding;
+                    width: objects-list.row-width;
                     height: Theme.touch;
                     background: item.excluded ? Theme.background : Theme.surface-raised;
                     border-radius: Theme.radius;

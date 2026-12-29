@@ -126,7 +126,7 @@ impl Printer {
     }
 
     /// What `SET_FILAMENT_SENSOR` did: `enabled` of the sensor object, and `None` in `mmu.sensors` for a sensor of
-    /// the selected gate that Happy Hare then treats as absent (`check_sensor`, `docs/multi-tool.md`).
+    /// the selected gate that Happy Hare then treats as absent (`check_sensor`).
     fn apply_sensor_switches(&self, objects: &mut Map<String, Value>) {
         for object in &self.sensors_off {
             if let Some(Value::Object(sensor)) = objects.get_mut(object) {

@@ -1,5 +1,5 @@
 //! The load path of one lane: its measuring points from the spool to the nozzle and where the filament is on it, the
-//! same for a gate of Happy Hare and a lane of AFC (`docs/multi-tool.md`, D2). A point that is not fitted, or not tied
+//! same for a gate of Happy Hare and a lane of AFC. A point that is not fitted, or not tied
 //! to this lane by the printer, is [`PathSensor::Absent`] and not drawn.
 //!
 //! Happy Hare reports the sensors of the selected gate in `mmu.sensors`; those of the other gates only as Klipper

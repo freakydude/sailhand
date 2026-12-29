@@ -71,7 +71,7 @@ mod tests {
         let entries = axis_entries(&motion());
         assert_eq!(entries[0].now, "149.60 mm");
         assert_eq!(entries[2].now, "10.00 mm");
-        assert_eq!(entries[2].range, "-2.1–319.9 mm");
+        assert_eq!(entries[2].range, "−2.1–319.9 mm");
         assert_eq!(entries[0].range, "0.0–301.0 mm");
     }
 }

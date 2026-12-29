@@ -151,7 +151,8 @@ General settings.
 #print_picture_cache_mb: 50
 #   Space in MB for the pictures already drawn, so that a file shows
 #   its picture at once the next time; enough for some 200 files.
-#   The longest unused ones go first. 0 keeps none.
+#   The longest unused ones go first, those of deleted or changed
+#   files at once. 0 keeps none.
 #verbose_log: False
 #   Write the verbose log, see "Log" below.
 #rotation: 0
@@ -393,8 +394,7 @@ screen shows both fingerprints and asks again. To forget a certificate, delete i
 
 The layout is made for 800x480 and works best on 5" or more. In fullscreen other resolutions show the same layout
 scaled, e.g. 1024x600 on 7" or 480x272 on 4.3". A desktop window is at least 800x480; a larger one shows more room
-instead of scaling. Tested displays are listed under [Tested setups](hardware.md#tested-setups). Own layouts for 7"
-and 4.3" are planned.
+instead of scaling. Own layouts for 7" and 4.3" are planned.
 
 ## Network settings
 
@@ -408,6 +408,7 @@ including WPA3 and hidden networks, forget, on and off) and Ethernet (connect, d
 The installer sets up both. With a package add the user yourself and restart Sailhand:
 
 ```bash
+sudo groupadd -f netdev
 sudo usermod -aG netdev $USER
 ```
 

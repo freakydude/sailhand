@@ -8,8 +8,9 @@ what they do; where a macro is missing, its button does not appear.
 
 ### Thumbnails
 
-The file list and the print page show the slicer's thumbnail in a square. Sailhand takes the sharpest thumbnail of the
-file, so a small one for the list and a square one for the print page are enough. In PrusaSlicer or OrcaSlicer:
+The file list and the print page show the slicer's thumbnail until Sailhand has drawn its own
+[picture](features.md#print) of the file, or always when that is switched off. Sailhand takes the sharpest thumbnail
+of the file, so a small one and a square one are enough. In PrusaSlicer or OrcaSlicer:
 
 ```text
 32x32/PNG, 300x300/PNG
@@ -87,8 +88,8 @@ placeholder); none is treated as required.
 
 ### Load and unload filament
 
-Without Happy Hare, **Load** and **Unload** on the Filament page run `LOAD_FILAMENT` and `UNLOAD_FILAMENT` without
-parameters, so every parameter needs a default. KlipperScreen has
+Without Happy Hare, **Load** and **Unload** on the Filament page, and in a pause on the print page, run
+`LOAD_FILAMENT` and `UNLOAD_FILAMENT` without parameters, so every parameter needs a default. KlipperScreen has
 [example macros](https://klipperscreen.readthedocs.io/en/latest/macros/). With Happy Hare the buttons load and unload
 through the MMU.
 
@@ -190,9 +191,6 @@ Sailhand shows the copy the printer works with and adds what only Spoolman knows
 multi-colour spool). It never overwrites the copy by itself. If spool and copy differ, the dialog shows both and offers
 **Take from Spoolman**.
 
-Spoolman with Happy Hare in `push` and `readonly` runs on a real printer; the other modes, AFC and tool changers were
-checked against the simulated printer.
-
 ### Happy Hare
 
 `spoolman_support` in `[mmu_parameters]` decides who leads. `push` is recommended:
@@ -249,7 +247,7 @@ klipper-toolchanger and klipper-toolchanger-easy have no Spoolman support of the
 
 With Spoolman connected, filament loaded and the printer at rest, Sailhand compares the spool in use (the loaded
 gate, the loaded lane or the mounted head) with Moonraker's active spool. If they differ, the tile shows a warning and
-the dialog offers **Set as active spool**.
+the dialog shows **Active spool**: tap it, choose the spool and press **Use**.
 
 ### Limits
 

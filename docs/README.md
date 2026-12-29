@@ -3,7 +3,7 @@
 ## Overview
 
 - [Features](features.md): What each page of Sailhand does.
-- [Requirements and hardware](hardware.md): Host, display, supported plugins and tested setups.
+- [Requirements and hardware](hardware.md): Host, display and supported plugins.
 - [Troubleshooting](troubleshooting.md): Common problems and where to look first.
 
 ## Installation and configuration
@@ -17,6 +17,4 @@
 ## Development
 
 - [Contributing](../CONTRIBUTING.md): From an idea to a merged pull request.
-- [Development](development.md): Build, simulated printer, checks, CI and releases.
-- [Architecture](architecture.md): Crates, layers and data flow.
-- [Multi-tool printers](multi-tool.md): Design notes for changers, tool changers and units.
+- [Development](development.md): Build, simulated printer and checks.

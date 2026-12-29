@@ -21,17 +21,14 @@ Sailhand also runs as a window on [Linux and Windows](install.md#desktop-linux-w
 
 Every plugin is optional and detected automatically.
 
-| Plugin | What Sailhand does with it | Typical hardware | Tested on |
-| ------ | -------------------------- | ---------------- | --------- |
-| [Happy Hare](https://github.com/moggieuk/Happy-Hare), current v4 | Gates, filament path, buffer, FlowGuard, flow rate; select, load, eject; tool-to-gate map, EndlessSpool, service; several units | ERCF, Tradrack, Box Turtle, Night Owl, QuattroBox, BTT ViViD, HTLF, EMU, Angry Beaver, 3MS, 3D Chameleon, Pico MMU, MMX, KMS, QIDI Box, custom designs | real printers with one unit; several units against the simulator |
-| [AFC](https://github.com/AFCProject/AFC-Klipper-Add-On) | Lanes, lane in use, tool map, service; AFC's own tool changer | Box Turtle, Night Owl, QuattroBox, HTLF, EMU, ViViD, Claymore, OpenAMS; Snapmaker U1 through `AFC_Toolchanger` | simulator |
-| [klipper-toolchanger](https://github.com/viesturz/klipper-toolchanger), [klipper-toolchanger-easy](https://github.com/jwellman80/klipper-toolchanger-easy) | Heads with nozzle, spool and state; select, pick up, drop; initialize and recover; also with Happy Hare or AFC | [StealthChanger](https://github.com/DraftShift/StealthChanger), [TapChanger](https://github.com/viesturz/tapchanger) | simulator |
-| [Spoolman](https://github.com/Donkie/Spoolman) (Moonraker's `spoolman` component) | Spool in use, spool per gate or head, spool picker with weighing, preset, hints before a print | any spools | real printers |
-| [klipper-led_effect](https://github.com/julianschill/klipper-led_effect) | Effects on and off | Neopixel, WS2812, SK6812 | real printer |
-| Moonraker's `wled` and `power` components | WLED strips and power devices on and off | WLED controllers, smart plugs, relays | real printers |
-
-The simulated printer used for testing (see [Development](development.md#try-it-without-a-printer)) follows the
-source code of Happy Hare and AFC at the versions named in [multi-tool.md](multi-tool.md#what-each-source-reports).
+| Plugin | What Sailhand does with it | Typical hardware |
+| ------ | -------------------------- | ---------------- |
+| [Happy Hare](https://github.com/moggieuk/Happy-Hare), current v4 | Gates, filament path, buffer, FlowGuard, flow rate; select, load, eject; tool-to-gate map, EndlessSpool, service; several units | ERCF, Tradrack, Box Turtle, Night Owl, QuattroBox, BTT ViViD, HTLF, EMU, Angry Beaver, 3MS, 3D Chameleon, Pico MMU, MMX, KMS, QIDI Box, custom designs |
+| [AFC](https://github.com/AFCProject/AFC-Klipper-Add-On) | Lanes, lane in use, tool map, service; AFC's own tool changer | Box Turtle, Night Owl, QuattroBox, HTLF, EMU, ViViD, Claymore, OpenAMS; Snapmaker U1 through `AFC_Toolchanger` |
+| [klipper-toolchanger](https://github.com/viesturz/klipper-toolchanger), [klipper-toolchanger-easy](https://github.com/jwellman80/klipper-toolchanger-easy) | Heads with nozzle, spool and state; select, pick up, drop; initialize and recover; also with Happy Hare or AFC | [StealthChanger](https://github.com/DraftShift/StealthChanger), [TapChanger](https://github.com/viesturz/tapchanger) |
+| [Spoolman](https://github.com/Donkie/Spoolman) (Moonraker's `spoolman` component) | Spool in use, spool per gate or head, spool picker with weighing, preset, hints before a print | any spools |
+| [klipper-led_effect](https://github.com/julianschill/klipper-led_effect) | Effects on and off | Neopixel, WS2812, SK6812 |
+| Moonraker's `wled` and `power` components | WLED strips and power devices on and off | WLED controllers, smart plugs, relays |
 
 Without a plugin Sailhand follows these conventions (see [Slicer and macros](printer-setup.md)):
 
@@ -41,22 +38,6 @@ Without a plugin Sailhand follows these conventions (see [Slicer and macros](pri
   extruders, IDEX or a nozzle changer built from macros.
 
 Klipper's `[extruder1]` and `[dual_carriage]` need no plugin; Sailhand shows the heater of every extruder.
-
-## Tested setups
-
-| Printer                         | Plugins                                                                         |
-| ------------------------------- | ------------------------------------------------------------------------------- |
-| Voron 2.4 R2                    | Happy Hare (custom type-B unit, one gate), Spoolman, led_effect, a power device |
-| Artillery Sidewinder (modified) | Spoolman, a power device                                                        |
-| Voron 2.4 R2                    | Happy Hare with an ERCF of 8 gates, WLED                                        |
-
-| Display                          | Size and connection                                    |
-| -------------------------------- | ------------------------------------------------------ |
-| BTT HDMI5                        | 5", 800x480, HDMI                                      |
-| Raspberry Pi Touch Display v1    | 7", 800x480, DSI                                       |
-| TFT35                            | 3.5", SPI, framebuffer fallback (on the Sidewinder)    |
-
-Everything else was tried against the simulated printer only.
 
 ## Not supported yet
 

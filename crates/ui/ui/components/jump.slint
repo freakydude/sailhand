@@ -59,8 +59,6 @@ export component JumpArrow inherits Image {
 export component Note inherits Rectangle {
     in property <Severity> severity;
     in property <string> text;
-    // A smaller text for a narrow place (beside tabs); it may wrap to two lines.
-    in property <bool> narrow;
     // Leads somewhere: the whole row is the touch area and ends in the arrow. No button of its own: the place it leads
     // to has the controls.
     in property <bool> jumps;
@@ -90,7 +88,7 @@ export component Note inherits Rectangle {
             min-width: 0px;
             text: root.text;
             color: Theme.foreground;
-            font-size: root.narrow ? Theme.font-small : Theme.font-normal;
+            font-size: Theme.font-normal;
         }
         if root.jumps: JumpArrow { cross-axis-self-alignment: center; }
     }

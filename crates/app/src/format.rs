@@ -46,6 +46,17 @@ pub fn filament_weight_of(needed_grams: f64, left_grams: f64) -> String {
     quantity_pair(needed_grams.max(0.0), left_grams.max(0.0), WEIGHT, FILAMENT_WEIGHT)
 }
 
+/// A number as Klipper writes it with a real minus sign, a span of two numbers with a dash; other text as it is:
+/// `−0.050`, `0.050–7.100`.
+pub fn typographic(text: &str) -> String {
+    let is_number = |text: &str| text.parse::<f64>().is_ok();
+    match text.split_once('-') {
+        Some(("", digits)) if digits.starts_with(|first: char| first.is_ascii_digit()) => format!("−{digits}"),
+        Some((low, high)) if is_number(low) && is_number(high) => format!("{low}–{high}"),
+        _ => text.to_owned(),
+    }
+}
+
 /// Where the filament is on its path: to a tenth of a millimetre while it fits, metres once printing adds up
 /// (`412.6 mm`, `4821 mm`, `48.21 m`).
 pub fn path_distance(millimetres: f64) -> String {
@@ -233,6 +244,15 @@ mod tests {
 
     fn sample_fingerprint() -> String {
         (0..32).map(|index| format!("{:02X}", index * 7 + 3)).collect::<Vec<_>>().join(":")
+    }
+
+    #[test]
+    fn klippers_hyphens_become_signs_and_dashes_only_in_numbers() {
+        assert_eq!(typographic("-0.050"), "−0.050");
+        assert_eq!(typographic("0.050-7.100"), "0.050–7.100");
+        for text in ["0.050", "mzv", "pei-textured", "-", "0.01, 0, -0.01"] {
+            assert_eq!(typographic(text), text);
+        }
     }
 
     #[test]

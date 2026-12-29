@@ -13,7 +13,8 @@ browser and no desktop.
 
 ## Features
 
-- **Printing:** files with thumbnails, start, pause, cancel, exclude objects, pause at a layer.
+- **Printing:** a live picture of the print drawn from the G-code, recent files at a glance, start, pause, cancel,
+  exclude objects, pause at a layer.
 - **Machine:** jog, move to a position or with joystick pads, home, level; bed calibration, PID tuning, macros;
   heaters, fans, light, console, updates and Wi-Fi.
 - **Multi-material and tool changers:** current [Happy Hare](https://github.com/moggieuk/Happy-Hare) v4,
@@ -29,13 +30,11 @@ browser and no desktop.
 | ![Files](docs/screenshots/files.png)          | ![Motion](docs/screenshots/move.png)                          | ![Thermal](docs/screenshots/temperature.png)       |
 | ![Happy Hare gates](docs/screenshots/mmu.png) | ![Tool changer heads](docs/screenshots/toolchanger-heads.png) | ![Spool picker](docs/screenshots/spool-picker.png) |
 
-> [!IMPORTANT]
-> **Young software, tested on a few printers:** a modified Artillery Sidewinder and two Voron 2.4, one with Happy
-> Hare and one with an ERCF ([Tested setups](docs/hardware.md#tested-setups)). Tool changers, AFC and several Happy
-> Hare units were built from the source code of these projects and tried against a simulated printer. I am fairly
-> confident that it works on your printer too; if not, please [tell me](#contact).
-> Sailhand moves motors, heats and restarts services: do not leave the printer unattended while trying it. It comes
-> without warranty or liability, as far as the law allows (sections 15 and 16 of the [GPL](LICENSE)).
+> [!NOTE]
+> Sailhand is a personal project. I do not expect it to harm your printer, but you use it at your own risk: it comes
+> without warranty or liability, as far as the law allows (sections 15 and 16 of the [GPL](LICENSE)). As with any
+> printer software, keep an eye on the printer while trying it. If something does not work on your printer, please
+> [tell me](#contact).
 
 ## Installation
 

@@ -5,8 +5,8 @@ use super::status::label;
 use crate::sources::fields::{flag, section};
 use crate::sources::objects::ObjectStore;
 
-/// Who created a sensor, which decides what switching it off means (`docs/multi-tool.md`, "Functions that can be
-/// switched"). Klipper's own section in `configfile.settings` states it: a sensor with one is Klipper's, one without
+/// Who created a sensor, which decides what switching it off means.
+/// Klipper's own section in `configfile.settings` states it: a sensor with one is Klipper's, one without
 /// was created by a plugin (Happy Hare, AFC) with `add_object`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SensorOwner {

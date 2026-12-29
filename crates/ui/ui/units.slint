@@ -32,9 +32,14 @@ export global Units {
         round(fraction * 100) + " %"
     }
 
+    // `−0.025` with a real minus sign like in Rust; what rounds to 0 has no sign.
+    public pure function number(value: float, decimals: int) -> string {
+        (value.to-fixed(decimals).to-float() < 0 ? "−" : "") + abs(value).to-fixed(decimals)
+    }
+
     // `0.025 mm`
     public pure function length(millimetres: float, decimals: int) -> string {
-        millimetres.to-fixed(decimals) + " mm"
+        self.number(millimetres, decimals) + " mm"
     }
 
     // `182 mm/s`

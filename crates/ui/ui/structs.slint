@@ -49,7 +49,7 @@ export struct SetupHelperItem {
 }
 
 // A step of the open helper. `result` and `time` are the last result ("z_offset 0.550", "12:43"), `available` says
-// whether the step can run now, `lock` why not ("Locked during a print") and `hint` a note on what runs ("Runs your
+// whether the step can run now, `lock` why not ("Locked while printing") and `hint` a note on what runs ("Runs your
 // macro BED_MESH_CALIBRATE"); the core decides all of it.
 export struct SetupStepItem {
     key: string,

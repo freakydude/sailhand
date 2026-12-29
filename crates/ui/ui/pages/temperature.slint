@@ -204,6 +204,7 @@ component HeatersTab inherits Rectangle {
         ActionBar {
             row: Arrange.pane-row(1);
             col: Arrange.pane-col(1);
+            // Wider than `Theme.action-bar-width`: a preset shows its material beside both temperatures.
             size: 120px;
             // With the spool preset there are six buttons, which only fit above the step selector with narrow gaps.
             gap: Printer.has-spool-preset ? 4px : Theme.spacing;

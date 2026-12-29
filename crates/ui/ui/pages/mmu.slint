@@ -196,7 +196,7 @@ export component MmuGatesTab inherits Rectangle {
                     // Moving the filament waits for the end of the print.
                     if Printer.motion-locked: Text {
                         overflow: elide;
-                        text: @tr("Not while printing");
+                        text: @tr("Locked while printing");
                         color: Theme.muted;
                         font-size: Theme.font-small;
                         horizontal-alignment: center;

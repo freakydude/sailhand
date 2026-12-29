@@ -48,9 +48,9 @@ Suggests: network-manager
 Section: misc
 Priority: optional
 Homepage: https://github.com/freakydude/sailhand
-Description: Touch screen UI for Klipper printers via Moonraker (experimental)
+Description: Touch screen UI for Klipper printers via Moonraker
  Native Rust + Slint UI for small displays on the printer host.
- UNTESTED EXPERIMENT: use at your own risk, no warranty, no liability.
+ A personal project: use it at your own risk, without warranty or liability.
  Start in kiosk mode on tty1 with: systemctl enable --now sailhand@<user>
 EOF
 

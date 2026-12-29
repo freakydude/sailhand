@@ -1,5 +1,5 @@
 //! The pages of the first Filament tab: five tiles at a time, one unit per page group, the bypass as the last tile of the
-//! unit that has it, else of the last unit (`docs/multi-tool.md`, D6, D8). The tiles of all heads form one list; direct
+//! unit that has it, else of the last unit. The tiles of all heads form one list; direct
 //! feeds stand together as "Direct" beside units. Only the split is decided here; the tiles stay in the order of the
 //! lanes, so a page is a run of rows.
 

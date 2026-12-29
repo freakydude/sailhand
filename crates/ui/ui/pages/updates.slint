@@ -46,7 +46,7 @@ component UpdateRow inherits Rectangle {
             }
             if !root.update.up-to-date: Text {
                 text: root.update.detail;
-                color: root.update.has-update ? StateIcons.severity-color(Severity.attention) : Theme.muted;
+                color: root.update.has-update ? Theme.foreground : Theme.muted;
                 font-size: Theme.font-small;
                 overflow: elide;
             }

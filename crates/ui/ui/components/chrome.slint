@@ -452,7 +452,7 @@ component NavItem inherits Rectangle {
     // accent beside a state colour (Frank 2026-11-28). Not chosen, the label stays light.
     // The turning wheel is in the colour of running.
     property <Severity> shown-severity: root.busy ? Severity.running : root.severity;
-    property <color> label-color: root.enabled && root.active && root.shown-severity != Severity.neutral
+    property <color> label-color: root.enabled && root.active && root.shown-severity != Severity.neutral && root.shown-severity != Severity.calm
         ? StateIcons.severity-color(root.shown-severity) : root.content;
     // Size of the wheel's drawing (48 units, the wheel itself about 37 high around (24, 22)): as tall as a symbol
     // with a little more, as its drawing is finer.
@@ -483,7 +483,7 @@ component NavItem inherits Rectangle {
             Image {
                 visible: !root.busy;
                 source: root.icon;
-                colorize: root.severity == Severity.neutral ? root.content : StateIcons.severity-color(root.severity);
+                colorize: root.severity == Severity.neutral || (root.severity == Severity.calm && root.active) ? root.content : StateIcons.severity-color(root.severity);
                 width: 100%;
                 height: 100%;
             }
