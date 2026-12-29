@@ -65,7 +65,7 @@ export component IconButton inherits Rectangle {
     border-radius: Theme.radius;
     // A disabled button keeps its tile (on a card as well as on the page); only its content turns grey.
     background: !root.enabled ? Theme.surface-raised : touch.pressed ? root.pressed : root.base;
-    border-width: root.marked && root.kind == ButtonKind.normal ? 2px : 0px;
+    border-width: root.marked && root.kind == ButtonKind.normal && (root.enabled || root.checked) ? 2px : 0px;
     border-color: root.checked ? Theme.accent : StateIcons.severity-color(Severity.fine);
     accessible-role: button;
     accessible-label: root.text;
@@ -149,7 +149,8 @@ export component Switch inherits Rectangle {
     width: 48px;
     height: 28px;
     border-radius: self.height / 2;
-    background: root.checked && root.enabled ? Theme.accent : Theme.surface;
+    // Locked it keeps its track: whether it is on must still be seen.
+    background: !root.checked ? Theme.surface : root.enabled ? Theme.accent : Theme.disabled-foreground;
     border-width: root.checked ? 0px : 1px;
     border-color: Theme.border;
     animate background { duration: 120ms; }
@@ -158,7 +159,7 @@ export component Switch inherits Rectangle {
         width: 22px;
         height: 22px;
         border-radius: self.height / 2;
-        background: !root.enabled ? Theme.disabled-foreground : root.checked ? Theme.on-accent : Theme.foreground;
+        background: root.checked ? (root.enabled ? Theme.on-accent : Theme.surface-raised) : root.enabled ? Theme.foreground : Theme.disabled-foreground;
         animate x { duration: 120ms; }
     }
 }
@@ -174,7 +175,8 @@ export component ToggleRow inherits Rectangle {
 
     min-height: Theme.row-height-small;
     border-radius: Theme.radius;
-    background: !root.enabled ? Theme.surface : touch.pressed ? Theme.surface-active : Theme.surface-raised;
+    // Locked it keeps its tile like a button; only the content turns grey.
+    background: touch.pressed ? Theme.surface-active : Theme.surface-raised;
     accessible-role: switch;
     accessible-label: root.text;
     accessible-checked: root.checked;
@@ -245,14 +247,14 @@ export component StepSelector inherits HorizontalLayout {
     if root.label != "": Text {
         overflow: elide;
         min-width: self.preferred-width;
-        text: root.label;
+        text: root.unit != "" ? root.label + " " + root.unit : root.label;
         color: Theme.muted;
         font-size: Theme.font-small;
         vertical-alignment: center;
     }
     for value in root.values: Rectangle {
-        min-width: 52px;
-        height: Theme.row-height-small;
+        min-width: Theme.touch;
+        height: Theme.touch;
         border-radius: Theme.radius;
         // The chosen one is framed like a chosen button (IconButton.checked), not filled like the main action.
         background: value == root.selected || (step-touch.pressed && value <= root.max-enabled) ? Theme.surface-active : Theme.surface-raised;
@@ -275,9 +277,9 @@ export component StepSelector inherits HorizontalLayout {
             Text {
                 overflow: elide;
                 min-width: self.preferred-width;
-                text: root.unit != "" ? value + " " + root.unit : value;
+                text: value;
                 color: value <= root.max-enabled ? Theme.foreground : Theme.disabled-foreground;
-                font-size: Theme.font-small;
+                font-size: Theme.font-normal;
                 font-weight: 600;
                 horizontal-alignment: center;
                 vertical-alignment: center;

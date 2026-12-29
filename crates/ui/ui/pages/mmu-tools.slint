@@ -238,7 +238,8 @@ component GroupRow inherits Rectangle {
             Text {
                 text: @tr("Gate {}", root.gate.index);
                 color: Theme.foreground;
-                font-size: Theme.font-small;
+                font-size: Theme.font-normal;
+                font-weight: 700;
                 overflow: elide;
             }
             Text {
@@ -260,7 +261,7 @@ component GroupRow inherits Rectangle {
             text: root.gate.group >= 0 ? @tr("Group {}", root.gate.group) : "-";
             color: root.gate.group >= 0 ? Theme.foreground : Theme.disabled-foreground;
             overflow: elide;
-            font-size: Theme.font-small;
+            font-size: Theme.font-normal;
         }
     }
     touch := TouchArea {

@@ -42,7 +42,7 @@ export component GateAvailabilityLabel inherits IconLabel {
 
     icon: root.has-filament ? Icons.mmu-gate-available : root.availability == "empty" ? Icons.mmu-gate-empty : Icons.mmu-gate-unknown;
     text: MmuTexts.availability(root.availability);
-    color: StateIcons.severity-color(root.availability == "empty" ? Severity.attention : Severity.calm);
+    color: StateIcons.severity-color(Severity.calm);
     font-size: Theme.font-small;
 }
 
@@ -117,9 +117,11 @@ export component GateTile inherits SlotTile {
         }
         VerticalLayout {
             horizontal-stretch: 1;
-            padding-top: Theme.spacing-medium;
-            padding-bottom: Theme.spacing-medium;
-            padding-right: Theme.spacing-medium;
+            // Less the border of the selection, so the text does not move when the tile is chosen.
+            property <length> text-padding: Theme.spacing-medium - root.content-padding;
+            padding-top: self.text-padding;
+            padding-bottom: self.text-padding;
+            padding-right: self.text-padding;
             spacing: Theme.spacing-tight;
             HorizontalLayout {
                 spacing: Theme.spacing-small;

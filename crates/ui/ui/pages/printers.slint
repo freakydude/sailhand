@@ -55,13 +55,6 @@ component PrinterRow inherits ListRow {
                 value: root.printer.address;
             }
         }
-        if root.printer.active: Image {
-            cross-axis-self-alignment: center;
-            source: Icons.ui-check;
-            colorize: Theme.accent;
-            width: Theme.icon-small;
-            height: Theme.icon-small;
-        }
         if root.printer.saved: IconButton {
             width: Theme.touch;
             min-height: Theme.row-height-small;

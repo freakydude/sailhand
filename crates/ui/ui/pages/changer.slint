@@ -76,7 +76,7 @@ component ToolchangerCard inherits Card {
             spacing: Theme.spacing-small;
             alignment: center;
             if root.status != "error": IconLabel {
-                icon: root.status == "ready" ? Icons.ui-check : Icons.ui-info;
+                icon: root.status == "ready" ? Icons.ui-check : StateIcons.severity-icon(root.severity);
                 color: StateIcons.severity-color(root.severity);
                 text: root.status-text;
             }
@@ -106,7 +106,7 @@ component ToolchangerCard inherits Card {
             }
             if Printer.motion-locked: Text {
                 overflow: elide;
-                text: @tr("Not while printing");
+                text: @tr("Locked while printing");
                 color: Theme.muted;
                 font-size: Theme.font-small;
             }

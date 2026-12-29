@@ -82,7 +82,11 @@ fn decimals(scaled: f64, unit: &Unit, fit: Fit) -> u32 {
 pub(super) fn fixed(value: f64, decimals: u32) -> String {
     let text = format!("{value:.0$}", decimals as usize);
     // `-0.0` rounds to `-0`; a value that small is no direction.
-    if text.trim_start_matches(['-', '0', '.']).is_empty() { text.trim_start_matches('-').to_owned() } else { text }
+    if text.trim_start_matches(['-', '0', '.']).is_empty() {
+        text.trim_start_matches('-').to_owned()
+    } else {
+        super::typographic(&text)
+    }
 }
 
 fn digits(text: &str) -> u32 {
@@ -135,7 +139,7 @@ mod tests {
 
     #[test]
     fn negative_values_keep_their_sign_and_a_rounded_zero_loses_it() {
-        assert_eq!(quantity(-12.34, LENGTH, PATH), "-12.3 mm");
+        assert_eq!(quantity(-12.34, LENGTH, PATH), "−12.3 mm");
         assert_eq!(quantity(-0.01, LENGTH, PATH), "0.0 mm");
     }
 

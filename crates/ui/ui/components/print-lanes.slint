@@ -80,9 +80,9 @@ component PrintLaneTile inherits Rectangle {
                     vertical-alignment: center;
                     overflow: elide;
                 }
-                if root.lane.verdict != "" || root.trouble: VerdictIcon {
+                if root.lane.verdict != "" || root.lane.detail-warns || root.trouble: VerdictIcon {
                     cross-axis-self-alignment: center;
-                    verdict: root.trouble ? "differs" : root.lane.verdict;
+                    verdict: root.trouble || root.lane.detail-warns ? "differs" : root.lane.verdict;
                 }
             }
             if root.lane.detail != "": Text {

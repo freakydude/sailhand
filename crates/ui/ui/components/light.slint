@@ -67,6 +67,8 @@ export component LightPanel inherits Rectangle {
                     checked: Printer.light-on;
                     toggled => { Actions.toggle-light(); }
                 }
+                // Keeps the close button at the right.
+                if !Printer.has-light: Rectangle { horizontal-stretch: 1; }
                 IconButton {
                     width: Theme.touch;
                     icon: Icons.ui-close;

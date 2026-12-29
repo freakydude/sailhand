@@ -145,11 +145,22 @@ export component GateDialog inherits Rectangle {
                                     overflow: elide;
                                 }
                                 // With a spool its temperature comes from Spoolman and is only shown.
-                                TextWithValue {
-                                    text: root.item.name;
-                                    value: root.sets-filament || root.temperature-text == "" ? root.item.spool-text
-                                        : root.item.spool-text == "" ? root.temperature-text : root.item.spool-text + " · " + root.temperature-text;
-                                    color: root.item.spool-low ? StateIcons.severity-color(Severity.attention) : Theme.muted;
+                                spool-line := HorizontalLayout {
+                                    alignment: start;
+                                    property <string> temperature: root.sets-filament ? "" : root.temperature-text;
+                                    TextWithValue {
+                                        text: root.item.name;
+                                        value: root.item.spool-text;
+                                        value-color: root.item.spool-low ? StateIcons.severity-color(Severity.attention) : Theme.muted;
+                                    }
+                                    if spool-line.temperature != "": Text {
+                                        overflow: elide;
+                                        min-width: self.preferred-width;
+                                        text: (root.item.name != "" || root.item.spool-text != "" ? " · " : "") + spool-line.temperature;
+                                        color: Theme.muted;
+                                        font-size: Theme.font-small;
+                                        vertical-alignment: center;
+                                    }
                                 }
                             }
                             if root.item.can-pick-spool: Image {
@@ -171,7 +182,7 @@ export component GateDialog inherits Rectangle {
                         text: root.temperature-text == "" ? "- " + Units.celsius-symbol : root.temperature-text;
                         horizontal: true;
                         clicked => {
-                            temperature-entry.title = @tr("Nozzle temperature · {}", root.item.title);
+                            temperature-entry.title = @tr("Temperature · {}", root.item.title);
                             temperature-entry.text = root.item.temperature > 0 ? root.item.temperature : "";
                             temperature-entry.open = true;
                         }
@@ -262,7 +273,7 @@ export component GateDialog inherits Rectangle {
             // What moves filament waits for the end of the print; the settings below stay.
             if Printer.motion-locked: Text {
                 overflow: elide;
-                text: @tr("Not while printing");
+                text: @tr("Locked while printing");
                 color: Theme.muted;
                 font-size: Theme.font-small;
             }
@@ -511,7 +522,7 @@ export component BypassDialog inherits Dialog {
         }
         if Printer.motion-locked: Text {
             overflow: elide;
-            text: @tr("Not while printing");
+            text: @tr("Locked while printing");
             color: Theme.muted;
             font-size: Theme.font-small;
         }

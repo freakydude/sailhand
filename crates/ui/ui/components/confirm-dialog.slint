@@ -118,7 +118,7 @@ export component ConfirmDialog inherits Dialog {
         IconButton {
             height: Theme.touch;
             icon: Confirm.danger ? Icons.ui-warning : Icons.ui-check;
-            text: Confirm.confirm-text != "" ? Confirm.confirm-text : @tr("Confirm");
+            text: Confirm.confirm-text != "" ? Confirm.confirm-text : Confirm.title;
             kind: Confirm.danger ? ButtonKind.danger : ButtonKind.accent;
             horizontal: true;
             clicked => { Confirm.execute(); }

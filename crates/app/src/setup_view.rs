@@ -44,7 +44,7 @@ use std::cell::RefCell;
 use std::fmt::Display;
 use std::rc::Rc;
 
-const LOCKED_TEXT: &str = "Locked during a print";
+const LOCKED_TEXT: &str = "Locked while printing";
 const PENDING_TEXT: &str = "pending";
 const NAME_SEPARATOR: char = '/';
 /// Name of the babystep in a step line (the value of `SET_GCODE_OFFSET Z`).
@@ -120,7 +120,7 @@ impl SetupView {
         let detail = open.map_or_default(|helper| self.detail(helper, &choice, setup, status, results));
         // What the core worked out is the step's answer; the measured values behind it follow.
         let computed = detail.computed.iter().map(|(name, value)| computed_item(name, value, setup, &choice.target));
-        let values: Vec<SetupValueItem> = computed.chain(values).collect();
+        let values: Vec<SetupValueItem> = computed.chain(values).map(shown_value).collect();
         replace_rows(&self.actions, detail.actions.iter().map(setup_detail::action_item).collect());
         replace_rows(&self.input_fields, detail.inputs.iter().map(setup_detail::input_item).collect());
         replace_rows(&self.notes, detail.notes.iter().map(|note| setup_detail::note_text(*note).into()).collect());
@@ -450,7 +450,12 @@ fn live_babystep_item<Tz: TimeZone>(index: usize, step: &Step, context: &Context
         key: step.id.key().into(),
         number: i32::try_from(index + 1).unwrap_or(i32::MAX),
         title: step_title(step.id, context.setup).into(),
-        result: if babystep == 0.0 { String::new() } else { format!("{BABYSTEP} {babystep:.3}") }.into(),
+        result: if babystep == 0.0 {
+            String::new()
+        } else {
+            format!("{BABYSTEP} {}", format::typographic(&format!("{babystep:.3}")))
+        }
+        .into(),
         time: SharedString::new(),
         available: step.availability == Availability::Ready,
         lock: lock_text(step).into(),
@@ -545,7 +550,7 @@ fn result_text(step: StepId, result: &StepResult) -> String {
             .map(|(stepper, phase)| format!("{} {phase}", klipper_label(stepper)))
             .collect::<Vec<_>>()
             .join(" · "),
-        _ => result.values.first().map_or_default(|(name, value)| format!("{name} {value}")),
+        _ => result.values.first().map_or_default(|(name, value)| format!("{name} {}", format::typographic(value))),
     }
 }
 
@@ -677,6 +682,12 @@ fn z_config_name(setup: &Setup, status: &PrinterStatus, step: StepId) -> Option<
         ZReference::Endstop => Some("position_endstop"),
         ZReference::Eddy => (step == StepId::ApplyOffset && offers_tap_offset(setup, status)).then_some(TAP_Z_OFFSET),
     }
+}
+
+/// A row of the table with its numbers as they are shown everywhere: Klipper's hyphens become signs and dashes.
+fn shown_value(item: SetupValueItem) -> SetupValueItem {
+    let shown = |text: &str| format::typographic(text).into();
+    SetupValueItem { result: shown(&item.result), config: shown(&item.config), ..item }
 }
 
 /// The Result | Config table of the chosen step.
@@ -1277,7 +1288,7 @@ mod tests {
         };
         assert_eq!(line(&status).as_str(), "");
         status.motion.homing_origin[2] = -0.05;
-        assert_eq!(line(&status).as_str(), "babystep -0.050");
+        assert_eq!(line(&status).as_str(), "babystep −0.050");
     }
 
     #[test]

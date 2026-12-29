@@ -95,7 +95,9 @@ fn action_icon(id: ActionId) -> &'static str {
         ActionId::MeasureAdaptive => "mesh",
         ActionId::HomeXy => "home",
         ActionId::SetZ => "set",
-        ActionId::DriftStart | ActionId::Heat | ActionId::HeatOff => "heat",
+        ActionId::DriftStart | ActionId::Heat => "heat",
+        ActionId::HeatOff => "off",
+        ActionId::DriftAbort | ActionId::LoadCellAbort => "stop",
         ActionId::Extrude | ActionId::MoveFilament => "extrude",
         ActionId::SetRotation | ActionId::SetRotationAgain | ActionId::SetGear => "set",
         ActionId::QueryAccelerometer
@@ -108,7 +110,6 @@ fn action_icon(id: ActionId) -> &'static str {
         | ActionId::NozzleHere
         | ActionId::LoadCellDiagnose
         | ActionId::LoadCellCalibrate
-        | ActionId::LoadCellAbort
         | ActionId::PhaseReport
         | ActionId::SelectGate
         | ActionId::MeasureEncoder
@@ -139,8 +140,7 @@ fn action_icon(id: ActionId) -> &'static str {
         | ActionId::TapRefine
         | ActionId::TapVerify
         | ActionId::DriftNext
-        | ActionId::DriftComplete
-        | ActionId::DriftAbort => "probe",
+        | ActionId::DriftComplete => "probe",
     }
 }
 

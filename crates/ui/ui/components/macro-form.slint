@@ -29,9 +29,8 @@ export component MacroFormDialog inherits Rectangle {
                 preferred-height: self.content-height;
                 content-height: Printer.macro-form.length * (Theme.touch + Theme.spacing);
                 for param[index] in Printer.macro-form: Rectangle {
-                    x: 8px;
                     y: index * (Theme.touch + Theme.spacing);
-                    width: params-list.row-width - 16px;
+                    width: params-list.row-width;
                     height: Theme.touch;
                     background: Theme.surface-raised;
                     border-radius: Theme.radius;

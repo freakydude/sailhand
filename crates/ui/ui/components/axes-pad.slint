@@ -205,7 +205,7 @@ component XyPad inherits Rectangle {
         x: root.pad-x + clamp(root.head-x - self.width / 2, 0px, root.pad-width - self.width);
         y: root.pad-height + PadStyle.ruler-gap + PadStyle.marker + 1px;
         width: root.x-label-width;
-        text: "X " + Printer.position-x.to-fixed(1);
+        text: "X " + Units.number(Printer.position-x, 1);
         color: Theme.foreground;
         font-size: Theme.font-label;
         font-weight: 700;
@@ -236,7 +236,7 @@ component XyPad inherits Rectangle {
         }
         Text {
             overflow: elide;
-            text: Printer.position-y.to-fixed(1);
+            text: Units.number(Printer.position-y, 1);
             color: Theme.foreground;
             font-size: Theme.font-label;
             font-weight: 700;
@@ -360,7 +360,7 @@ component ZPad inherits Rectangle {
         }
         Text {
             overflow: elide;
-            text: Printer.position-z.to-fixed(2);
+            text: Units.number(Printer.position-z, 2);
             color: Theme.foreground;
             font-size: Theme.font-label;
             font-weight: 700;

@@ -86,7 +86,7 @@ component SectionRow inherits ListRow {
         if root.attention: Image {
             cross-axis-self-alignment: center;
             source: Icons.system-update;
-            colorize: StateIcons.severity-color(Severity.attention);
+            colorize: Theme.accent;
             width: Theme.icon-compact;
             height: Theme.icon-compact;
         }
@@ -444,7 +444,7 @@ component AboutCard inherits Card {
     if UiSettings.app-update-offered && UiSettings.app-update-available: Rectangle {
         height: Theme.row-height-small;
         border-radius: Theme.radius;
-        background: StateIcons.severity-tint(Severity.attention);
+        background: StateIcons.severity-tint(Severity.info);
         HorizontalLayout {
             x: 0;
             y: 0;
@@ -453,8 +453,8 @@ component AboutCard inherits Card {
             spacing: Theme.spacing;
             Image {
                 cross-axis-self-alignment: center;
-                source: StateIcons.severity-icon(Severity.attention);
-                colorize: StateIcons.severity-color(Severity.attention);
+                source: Icons.system-update;
+                colorize: StateIcons.severity-color(Severity.info);
                 width: Theme.icon-small;
                 height: Theme.icon-small;
             }

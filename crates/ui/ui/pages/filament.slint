@@ -11,7 +11,7 @@ import { FilamentSensorGrid, FilamentSensorsDialog } from "../components/sensor-
 import { FilamentPath } from "../components/filament-path.slint";
 import { ActiveSpoolNotice } from "../components/active-spool-notice.slint";
 import { SpoolStrip } from "../components/spool-strip.slint";
-import { AfcHint, ChangerHint } from "../components/changer-hint.slint";
+import { ChangerHint } from "../components/changer-hint.slint";
 import { Highlight } from "../components/jump.slint";
 import { ActionBar, Arrange, BarSpace, MainArea, SplitPane } from "../components/layout.slint";
 import { MmuGatesTab } from "mmu.slint";
@@ -88,7 +88,7 @@ component ExtruderTab inherits Rectangle {
                             Rectangle { horizontal-stretch: 1; }
                             if Printer.motion-locked: Text {
                                 overflow: elide;
-                                text: @tr("Not while printing");
+                                text: @tr("Locked while printing");
                                 color: Theme.muted;
                                 font-size: Theme.font-small;
                                 vertical-alignment: center;
@@ -137,11 +137,12 @@ component ExtruderTab inherits Rectangle {
                 }
             }
 
-            ActionBar {
+            // With Happy Hare, loading and unloading belong to the Gates tab; without buttons there is no column, as an
+            // empty one would still cost its spacing.
+            if Printer.has-load-macro || Printer.has-unload-macro: ActionBar {
                 row: Arrange.pane-row(1);
                 col: Arrange.pane-col(1);
-                // With Happy Hare, loading and unloading belong to the Gates tab; without buttons the column goes away.
-                size: Printer.has-load-macro || Printer.has-unload-macro ? 120px : 0px;
+                size: Theme.action-bar-width;
                 if Printer.has-load-macro: IconButton {
                     row: Arrange.bar-row(0);
                     col: Arrange.bar-col(0);
@@ -194,7 +195,7 @@ component NoHeadTab inherits Rectangle {
 
 // The first tab shows every lane of the machine (named by `Printer.lane-word`), the head tab the path of what is mounted,
 // one tab per mounted head (IDEX in copy or mirror has two); without a mounted head it says so. Heads are changed on
-// the Changer page. The dialogs of a gate and the bypass cover the whole page. The hint of the tool changer or AFC sits
+// the Changer page. The dialogs of a gate and the bypass cover the whole page. The hint of the tool changer sits
 // in the tab row.
 export component FilamentPage inherits Rectangle {
     property <bool> has-heads: Printer.heads.length > 0;
@@ -209,12 +210,13 @@ export component FilamentPage inherits Rectangle {
     property <string> head-label-1: root.mounted-count > 1 ? Printer.heads[Printer.mounted-heads[1]].label : "";
     // Only the mounted head has a mismatch; a head with several lanes shows it in the dialog of its lane.
     property <bool> shows-active-spool-notice: root.head-row >= 0 && Printer.heads[root.head-row].lanes <= 1 && Printer.heads[root.head-row].active-spool-differs;
-    property <bool> has-hint: Printer.afc-error || (root.has-heads && Printer.changer-note != "");
+    // An error is not repeated here: the status bar says it on every page.
+    property <bool> has-hint: root.has-heads && Printer.changer-note != "" && Printer.changer-note != "error";
     property <bool> shows-spoolman-offline: root.tab == FilamentTab.gates && Printer.has-spoolman && Printer.spoolman-offline;
 
     VerticalLayout {
-        // Tabs keep their width, the hint of AFC or the tool changer fills the rest.
-        if root.has-heads || Printer.has-lanes || Printer.afc-error: TabBar {
+        // Tabs keep their width, the hint of the tool changer fills the rest.
+        if root.has-heads || Printer.has-lanes: TabBar {
             alignment: stretch;
             if Printer.has-lanes: TabButton {
                 horizontal-stretch: 0;
@@ -249,10 +251,7 @@ export component FilamentPage inherits Rectangle {
                     Navigation.filament-head-tab = 1;
                 }
             }
-            if root.has-hint && Printer.afc-error: AfcHint {
-                horizontal-stretch: 1;
-            }
-            if root.has-hint && !Printer.afc-error: ChangerHint {
+            if root.has-hint: ChangerHint {
                 horizontal-stretch: 1;
                 narrow: Printer.has-lanes;
             }

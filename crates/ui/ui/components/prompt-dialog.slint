@@ -96,14 +96,25 @@ export component MacroPrompt inherits Dialog {
     // Room left beside the panel (both sides together).
     property <length> side-margin: 40px;
     property <length> panel-max-width: 560px;
-    // The body starts at the top of its list and is as wide as the list less its scroll bar (36 px and a gap).
-    property <length> bar-reserve: 40px;
+    property <length> body-width: root.panel-width - 2 * Theme.dialog-padding;
+    // Whether the body scrolls is measured on a hidden copy beside the bar: the height of the shown one depends on its
+    // width, and that on whether the bar shows.
+    property <bool> scrolls: measured.preferred-height > body.height;
     property <length> footer-button-width: 140px;
     property <bool> has-footer: PromptDialog.footer.length > 0;
 
     visible: PromptDialog.open;
     // As high as its content, up to the content area; a longer body scrolls.
     panel-width: min(root.width - root.side-margin, root.panel-max-width);
+
+    measured := VerticalLayout {
+        visible: false;
+        x: 0;
+        y: 0;
+        width: root.body-width - body.bar-room;
+        spacing: Theme.spacing;
+        for line in PromptDialog.rows: PromptRow { line: line; }
+    }
 
     VerticalLayout {
         padding: Theme.dialog-padding;
@@ -115,12 +126,12 @@ export component MacroPrompt inherits Dialog {
 
         body := ScrollList {
             vertical-stretch: 1;
-            preferred-height: content.preferred-height;
+            preferred-height: measured.preferred-height;
             content-height: content.preferred-height;
             content := VerticalLayout {
                 x: 0;
                 y: 0;
-                width: root.panel-width - 2 * Theme.dialog-padding - root.bar-reserve;
+                width: root.body-width - (root.scrolls ? body.bar-room : 0px);
                 spacing: Theme.spacing;
                 for line in PromptDialog.rows: PromptRow {
                     line: line;

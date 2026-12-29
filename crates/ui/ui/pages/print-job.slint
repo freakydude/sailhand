@@ -99,7 +99,7 @@ component Note inherits HorizontalLayout {
                 min-width: 0px;
                 max-lines: root.max-lines;
                 text: root.text;
-                color: root.severity == Severity.attention ? StateIcons.severity-color(root.severity) : Theme.foreground;
+                color: Theme.foreground;
                 font-size: Theme.font-label;
                 wrap: word-wrap;
                 overflow: elide;
@@ -308,7 +308,8 @@ export component PrintJob inherits Rectangle {
         if Shown.job && Printer.progress-known: Rectangle {
             x: 0;
             width: parent.width * clamp(Printer.progress, 0, 1);
-            background: root.severity == Severity.attention || root.severity == Severity.error ? StateIcons.severity-color(root.severity) : Theme.accent;
+            background: root.severity == Severity.attention || root.severity == Severity.error ? StateIcons.severity-color(root.severity)
+                : Printer.print-state == "complete" ? Theme.success : Printer.print-state == "cancelled" ? Theme.muted : Theme.accent;
         }
     }
     Band {

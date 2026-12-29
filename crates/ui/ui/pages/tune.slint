@@ -65,7 +65,7 @@ component TuningField inherits Rectangle {
         // The configuration's value, as a reminder that a change lasts only until the next restart.
         if root.item.changed: Text {
             overflow: elide;
-            text: @tr("config {}", root.item.configured);
+            text: @tr("Config {}", root.item.configured);
             color: Theme.muted;
             font-size: Theme.font-small;
             horizontal-alignment: right;
