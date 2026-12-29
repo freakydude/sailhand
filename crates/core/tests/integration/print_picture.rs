@@ -206,14 +206,15 @@ async fn a_server_that_ignores_ranges_sends_the_file_once_per_round() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_that_ignores_ranges_is_read_from_the_start_after_a_break() {
+    const IN_THE_SECOND_BLOCK: u32 = 1_500_000;
     let mut stage = Stage::with(ServerConfig { ignore_ranges: true, ..fast_config() }).await;
-    // In the second block of the one answer.
-    stage.fake.cut_next_download(1_500_000);
+    stage.fake.cut_next_download(IN_THE_SECOND_BLOCK as usize);
     stage.service.set_print_picture(prepared(LONG_FILE));
 
     let picture = stage.picture_of(LONG_FILE).await;
 
-    assert_eq!(stage.offsets(), [0, BLOCK, 0]);
+    // Asked for the rest, it sends everything again; what is there already is skipped.
+    assert_eq!(stage.offsets(), [0, IN_THE_SECOND_BLOCK.into(), 0]);
     let mut unbroken = Stage::new().await;
     unbroken.service.set_print_picture(prepared(LONG_FILE));
     assert_eq!(picture, unbroken.picture_of(LONG_FILE).await);
@@ -279,10 +280,13 @@ async fn a_deleted_file_loses_its_picture() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn after_a_break_the_same_block_is_asked_for_once_per_pause() {
+async fn without_progress_a_block_is_asked_for_once_per_longer_pause() {
     let mut stage = Stage::new().await;
-    stage.cut_in_the_second_block().await;
-    stage.fake.cut_next_download(1000);
+    stage.fake.cut_next_download(UNCUT);
+    stage.fake.cut_next_download(0);
+    stage.fake.cut_next_download(0);
+    stage.service.set_print_picture(prepared(LONG_FILE));
+    stage.requests(2).await;
 
     let since = Instant::now();
     stage.requests(3).await;
@@ -294,6 +298,24 @@ async fn after_a_break_the_same_block_is_asked_for_once_per_pause() {
     assert_eq!(stage.offsets(), [0, BLOCK, BLOCK, BLOCK, 0, BLOCK]);
 }
 
+/// A line that breaks more often than a block takes would never get one otherwise.
+#[tokio::test(flavor = "multi_thread")]
+async fn after_a_break_a_block_goes_on_where_it_broke_off_and_the_pause_stays_short() {
+    let mut stage = Stage::new().await;
+    stage.cut_in_the_second_block().await;
+    stage.fake.cut_next_download(1000);
+    stage.requests(3).await;
+
+    let since = Instant::now();
+    let picture = stage.picture_of(LONG_FILE).await;
+
+    assert!(since.elapsed() < FIRST_PAUSE * 3 / 2, "the pause got longer: {:?}", since.elapsed());
+    assert_eq!(stage.offsets(), [0, BLOCK, BLOCK + 1000, BLOCK + 2000, 0, BLOCK]);
+    let mut unbroken = Stage::new().await;
+    unbroken.service.set_print_picture(prepared(LONG_FILE));
+    assert_eq!(picture, unbroken.picture_of(LONG_FILE).await);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn after_a_reconnect_the_file_is_read_on_where_it_was() {
     let mut stage = Stage::new().await;
@@ -302,7 +324,7 @@ async fn after_a_reconnect_the_file_is_read_on_where_it_was() {
     stage.service.reconnect();
 
     stage.picture_of(LONG_FILE).await;
-    assert_eq!(stage.offsets(), [0, BLOCK, BLOCK, 0, BLOCK]);
+    assert_eq!(stage.offsets(), [0, BLOCK, BLOCK + 1000, 0, BLOCK]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

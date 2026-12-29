@@ -1592,7 +1592,10 @@ impl Presenter {
     }
 
     fn ask_for_missing_details(&self) {
-        let missing = self.cache.borrow_mut().files.catalog.take_needing_details();
+        let missing = {
+            let files = &mut self.cache.borrow_mut().files;
+            files.catalog.take_needing_details(|path| files.thumbnails.contains_key(path))
+        };
         for filename in missing {
             self.service.query(Query::FileDetails { filename });
         }

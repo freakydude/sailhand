@@ -109,6 +109,11 @@ impl Fake {
         self.state.desk.cut_next(bytes);
     }
 
+    /// The same for the next thumbnail.
+    pub fn cut_next_thumbnail(&self, bytes: usize) {
+        self.state.desk.cut_next_thumbnail(bytes);
+    }
+
     /// Uploads the file `path` again, now with the content of the demo file `like`. Like Moonraker it tells the clients
     /// once the metadata is there (`file_manager.py`, `InotifyObserver._finish_gcode_create_from_move`,
     /// `notify_filelist_changed`).
@@ -262,7 +267,11 @@ async fn download(
     let path = state.backend.names().path_to_short(&path);
     let catalog = state.backend.catalog();
     if let Some(image) = catalog.thumbnail(&path) {
-        return ([(header::CONTENT_TYPE, image.content_type())], image.into_bytes()).into_response();
+        let response = ([(header::CONTENT_TYPE, image.content_type())], image.into_bytes()).into_response();
+        return match state.desk.enter_thumbnail() {
+            Some(bytes) => break_off(response, bytes),
+            None => response,
+        };
     }
     let text = catalog.find(&path).map(GcodeFile::text);
     drop(catalog);

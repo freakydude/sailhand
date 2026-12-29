@@ -1,34 +1,37 @@
 //! One block of a file over HTTP.
 
 use crate::domain::print_picture::BlockWanted;
-use crate::service::downloads::Downloads;
+use crate::service::downloads::{Downloads, LoadError, unless_silent};
 use crate::sources::moonraker_server::files;
 use reqwest::header::{CONTENT_RANGE, HeaderMap, RANGE};
 use reqwest::{Response, StatusCode};
-use std::time::Duration;
-use thiserror::Error;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-/// A server that sends nothing for so long does not count as slow any more.
-const SILENCE_LIMIT: Duration = Duration::from_secs(20);
+/// What has arrived of a block. It outlives a request that breaks off, so that the next one goes on there.
+#[derive(Clone, Default)]
+pub(super) struct Received(Arc<Mutex<Vec<u8>>>);
 
-#[derive(Debug, Error)]
-pub(super) enum LoadError {
-    #[error("the file is gone")]
-    Gone,
-    #[error("{0}")]
-    Failed(String),
-}
-
-impl LoadError {
-    fn failed(reason: impl ToString) -> Self {
-        Self::Failed(reason.to_string())
+impl Received {
+    pub fn count(&self) -> usize {
+        self.lock().len()
     }
-}
 
-impl From<reqwest::Error> for LoadError {
-    /// Without the URL: it holds the one-time token and the name of the file.
-    fn from(error: reqwest::Error) -> Self {
-        Self::failed(error.without_url())
+    fn append(&self, bytes: &[u8]) {
+        self.lock().extend_from_slice(bytes);
+    }
+
+    fn take(&self) -> Vec<u8> {
+        std::mem::take(&mut self.lock())
+    }
+
+    /// The part of `wanted` still to come.
+    fn missing_of(&self, wanted: &BlockWanted) -> BlockWanted {
+        let count = u32::try_from(self.count()).unwrap_or(u32::MAX).min(wanted.length);
+        BlockWanted { offset: wanted.offset + u64::from(count), length: wanted.length - count, ..wanted.clone() }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Vec<u8>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -39,40 +42,52 @@ pub(super) struct Block {
     pub rest: Option<WholeFile>,
 }
 
-/// Loads `wanted`, from `rest` of the last block if it goes on there.
+/// Loads what `received` lacks of `wanted`, from `rest` of the last block if it goes on there.
 pub(super) async fn load(
     downloads: &Downloads,
     wanted: &BlockWanted,
     rest: Option<WholeFile>,
+    received: &Received,
 ) -> Result<Block, LoadError> {
-    let length = wanted.length as usize;
-    if let Some(mut file) = rest.filter(|rest| rest.goes_on_at(wanted)) {
-        let data = file.body.read(length).await?;
-        return Ok(Block { data, rest: file.unless_at_end() });
+    let missing = received.missing_of(wanted);
+    let rest = if missing.length == 0 { None } else { load_missing(downloads, &missing, rest, received).await? };
+    Ok(Block { data: received.take(), rest })
+}
+
+async fn load_missing(
+    downloads: &Downloads,
+    missing: &BlockWanted,
+    rest: Option<WholeFile>,
+    received: &Received,
+) -> Result<Option<WholeFile>, LoadError> {
+    let length = missing.length as usize;
+    if let Some(mut file) = rest.filter(|rest| rest.goes_on_at(missing)) {
+        file.body.read(length, received).await?;
+        return Ok(file.unless_at_end());
     }
-    let response = within_limit(request(downloads, wanted).await?.send()).await?;
+    let response = unless_silent(request(downloads, missing).await?.send()).await?;
     match response.status() {
-        StatusCode::PARTIAL_CONTENT if starts_at(response.headers(), wanted.offset) => {
-            Ok(Block { data: Body::new(response).read(length).await?, rest: None })
+        StatusCode::PARTIAL_CONTENT if starts_at(response.headers(), missing.offset) => {
+            Body::new(response).read(length, received).await?;
+            Ok(None)
         }
         StatusCode::PARTIAL_CONTENT => Err(LoadError::failed("the server sent another part of the file")),
         // The range was ignored, or it covers the whole file: Moonraker's `FileRequestHandler.get` (`application.py`)
         // answers that with 200 like Tornado's `StaticFileHandler`.
         StatusCode::OK => {
-            let mut file = WholeFile { of: wanted.clone(), body: Body::new(response) };
-            file.body.skip(wanted.offset).await?;
-            let data = file.body.read(length).await?;
-            Ok(Block { data, rest: file.unless_at_end() })
+            let mut file = WholeFile { of: missing.clone(), body: Body::new(response) };
+            file.body.skip(missing.offset).await?;
+            file.body.read(length, received).await?;
+            Ok(file.unless_at_end())
         }
-        StatusCode::RANGE_NOT_SATISFIABLE => Ok(Block { data: Vec::new(), rest: None }),
-        StatusCode::NOT_FOUND => Err(LoadError::Gone),
-        status => Err(LoadError::failed(format!("the server answered {status}"))),
+        StatusCode::RANGE_NOT_SATISFIABLE => Ok(None),
+        status => Err(LoadError::of_status(status)),
     }
 }
 
 async fn request(downloads: &Downloads, wanted: &BlockWanted) -> Result<reqwest::RequestBuilder, LoadError> {
     let last = wanted.offset + u64::from(wanted.length).max(1) - 1;
-    let request = downloads.request(&files::download_path(&wanted.filename)).await.map_err(LoadError::failed)?;
+    let request = downloads.request(&files::download_path(&wanted.filename)).await?;
     Ok(request.header(RANGE, format!("bytes={}-{last}", wanted.offset)))
 }
 
@@ -80,13 +95,6 @@ fn starts_at(headers: &HeaderMap, offset: u64) -> bool {
     let range = headers.get(CONTENT_RANGE).and_then(|value| value.to_str().ok());
     let start = range.and_then(|range| range.strip_prefix("bytes ")?.split('-').next()?.parse().ok());
     start == Some(offset)
-}
-
-async fn within_limit<T>(answer: impl Future<Output = reqwest::Result<T>>) -> Result<T, LoadError> {
-    match tokio::time::timeout(SILENCE_LIMIT, answer).await {
-        Ok(answer) => Ok(answer?),
-        Err(_) => Err(LoadError::failed("the server sent nothing for too long")),
-    }
 }
 
 /// A file on its way from its first byte on, read block by block.
@@ -127,12 +135,13 @@ impl Body {
     }
 
     /// Less than `length` only at the end.
-    async fn read(&mut self, length: usize) -> Result<Vec<u8>, LoadError> {
-        let mut data = Vec::with_capacity(length);
-        while data.len() < length && self.fill().await? {
-            self.take(length - data.len(), |bytes| data.extend_from_slice(bytes));
+    async fn read(&mut self, length: usize, received: &Received) -> Result<(), LoadError> {
+        let end = self.position + length as u64;
+        while self.position < end && self.fill().await? {
+            let left = usize::try_from(end - self.position).unwrap_or(usize::MAX);
+            self.take(left, |bytes| received.append(bytes));
         }
-        Ok(data)
+        Ok(())
     }
 
     async fn skip(&mut self, bytes: u64) -> Result<(), LoadError> {
@@ -153,7 +162,7 @@ impl Body {
     /// Waits for bytes if none are there; false at the end.
     async fn fill(&mut self) -> Result<bool, LoadError> {
         while self.pending.is_empty() && !self.is_at_end() {
-            match within_limit(self.response.chunk()).await? {
+            match unless_silent(self.response.chunk()).await? {
                 Some(chunk) => self.pending.extend_from_slice(&chunk),
                 None => self.has_ended = true,
             }
@@ -166,17 +175,6 @@ impl Body {
 mod tests {
     use super::*;
     use reqwest::header::HeaderValue;
-    use std::assert_matches;
-
-    #[tokio::test(start_paused = true)]
-    async fn a_silent_server_is_given_up_after_twenty_seconds() {
-        let since = tokio::time::Instant::now();
-
-        let answer = within_limit(std::future::pending::<reqwest::Result<()>>()).await;
-
-        assert_matches!(answer, Err(LoadError::Failed(_)));
-        assert_eq!(since.elapsed().as_secs(), 20);
-    }
 
     #[test]
     fn a_part_counts_only_if_it_starts_where_it_was_asked_for() {

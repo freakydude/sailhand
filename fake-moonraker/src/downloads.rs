@@ -21,9 +21,20 @@ struct Desk {
     downloads: Vec<Download>,
     /// Bytes after which each of the next answers breaks off.
     cuts: VecDeque<usize>,
+    /// The same for the thumbnails.
+    thumbnail_cuts: VecDeque<usize>,
 }
 
 impl DownloadDesk {
+    /// `Some` if the thumbnail asked for has to break off after so many bytes.
+    pub fn enter_thumbnail(&self) -> Option<usize> {
+        self.lock().thumbnail_cuts.pop_front()
+    }
+
+    pub fn cut_next_thumbnail(&self, bytes: usize) {
+        self.lock().thumbnail_cuts.push_back(bytes);
+    }
+
     /// Notes the request; `Some` if the answer has to break off after so many bytes.
     pub fn enter(&self, download: Download) -> Option<usize> {
         let mut desk = self.lock();

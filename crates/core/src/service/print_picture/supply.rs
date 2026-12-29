@@ -1,13 +1,13 @@
 //! Gets the worker what it needs from Moonraker, one request at a time, and hands its pictures on. While the worker
 //! draws a block, the next one is loaded in advance.
 
-use super::blocks::{self, Block, LoadError, WholeFile};
+use super::blocks::{self, Block, Received, WholeFile};
 use super::showcase::Showcase;
 use super::worker::Message;
 use crate::color::parse_hex;
 use crate::domain::print_picture::{BlockWanted, FileFacts, PictureImage, PrintPicture};
 use crate::service::Event;
-use crate::service::downloads::Downloads;
+use crate::service::downloads::{Downloads, LoadError};
 use crate::service::retry::RetryDelay;
 use crate::sources::gcode_file::Dialect;
 use crate::sources::moonraker_server::files::{self, FileMetadata, ThumbnailImage};
@@ -45,7 +45,14 @@ type Job = Pin<Box<dyn Future<Output = Answer> + Send>>;
 
 enum Answer {
     Facts(Result<Option<FileFacts>, String>),
-    Block(BlockWanted, Result<Block, LoadError>),
+    Block(BlockWanted, Result<Block, BrokenOff>),
+}
+
+/// A block that did not arrive completely.
+struct BrokenOff {
+    error: LoadError,
+    /// A part of it came this time.
+    has_progress: bool,
 }
 
 pub(super) struct Supply {
@@ -64,6 +71,8 @@ pub(super) struct Supply {
     /// Loaded in advance, until the worker asks for it.
     in_advance: Option<(BlockWanted, Vec<u8>)>,
     rest: Option<WholeFile>,
+    /// Of the block asked for last.
+    received: Option<(BlockWanted, Received)>,
     facts_pause: Pause,
     block_pause: Pause,
 }
@@ -86,6 +95,7 @@ impl Supply {
             is_awaited: false,
             in_advance: None,
             rest: None,
+            received: None,
             facts_pause: Pause::default(),
             block_pause: Pause::default(),
         }
@@ -189,11 +199,22 @@ impl Supply {
             }));
         }
         let (wanted, rest, pause) = (self.wanted.clone()?, self.rest.take(), self.block_pause.until);
+        let received = self.received_of(&wanted);
         Some(Box::pin(async move {
             wait_until(pause).await;
-            let block = blocks::load(&access.downloads, &wanted, rest).await;
+            let count = received.count();
+            let block = blocks::load(&access.downloads, &wanted, rest, &received).await;
+            let block = block.map_err(|error| BrokenOff { error, has_progress: received.count() > count });
             Answer::Block(wanted, block)
         }))
+    }
+
+    /// What is there of this block already; another one starts empty.
+    fn received_of(&mut self, wanted: &BlockWanted) -> Received {
+        match &self.received {
+            Some((block, received)) if block == wanted => received.clone(),
+            _ => self.received.insert((wanted.clone(), Received::default())).1.clone(),
+        }
     }
 
     fn take(&mut self, answer: Answer) {
@@ -217,6 +238,7 @@ impl Supply {
             Answer::Block(wanted, Ok(block)) => {
                 self.block_pause = Pause::default();
                 self.wanted = None;
+                self.received = None;
                 self.rest = block.rest;
                 if self.is_awaited {
                     self.hand_over(wanted, block.data);
@@ -224,10 +246,13 @@ impl Supply {
                     self.in_advance = Some((wanted, block.data));
                 }
             }
-            Answer::Block(wanted, Err(error)) => {
+            Answer::Block(wanted, Err(BrokenOff { error, has_progress })) => {
                 // Without metadata any more it is really gone.
                 self.are_facts_due |= matches!(error, LoadError::Gone);
                 let is_first = self.block_pause.until.is_none();
+                if has_progress {
+                    self.block_pause = Pause::default();
+                }
                 let delay = self.block_pause.lengthen();
                 let level = if is_first { log::Level::Info } else { log::Level::Debug };
                 log::log!(
@@ -245,6 +270,7 @@ impl Supply {
         self.is_awaited = false;
         self.in_advance = None;
         self.rest = None;
+        self.received = None;
     }
 
     fn tell(&self, message: Message) {

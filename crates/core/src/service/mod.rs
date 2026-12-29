@@ -40,8 +40,9 @@ use std::time::Duration;
 use tokio::sync::{mpsc, watch};
 
 const KLIPPY_POLL_INTERVAL: Duration = Duration::from_secs(2);
-const QUERY_TIMEOUT: Duration = Duration::from_secs(15);
-/// File details (metadata and thumbnail) fetched at the same time; the file list asks for up to 40 at once.
+/// Nobody awaits a query inline, so its answers may take long over a thin line; so may the one to the subscription.
+const QUERY_TIMEOUT: Duration = Duration::from_mins(1);
+/// Metadata, and apart from them thumbnails, fetched at the same time; the file list asks for up to 40 at once.
 const PARALLEL_FILE_DETAILS: usize = 4;
 /// Moonraker reports the active spool and the connection itself; the weights of the spools it does not, so they are read again now and then.
 const SPOOLMAN_POLL_INTERVAL: Duration = Duration::from_mins(1);

@@ -1,8 +1,9 @@
 //! End-to-end test of the service against the fake Moonraker in the same process.
 
-use crate::common::{self, WAIT_LIMIT};
+use crate::common::{self, WAIT_LIMIT, fast_config, serve_fake};
 use fake_moonraker::access::{AccessConfig, HostCheck};
 use fake_moonraker::machine::{MachineProfile, SpoolmanMode as FakeSpoolmanMode};
+use fake_moonraker::server::Fake;
 use futures_util::{SinkExt, StreamExt};
 use sailhand_core::commands::{CommandError, SetupEffect};
 use sailhand_core::credentials::Credential;
@@ -27,7 +28,7 @@ use sailhand_core::{
 };
 use serde_json::{Value, json};
 use std::assert_matches;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::Message;
@@ -630,6 +631,23 @@ async fn runs_print_job_and_loads_file_details() {
 
     service.send(Command::CancelPrint);
     wait_for(&mut channels, |snapshot| snapshot.status.job.state == PrintState::Cancelled).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_thumbnail_that_breaks_off_comes_later_and_the_metadata_does_not_wait_for_it() {
+    let fake = Fake::new(fast_config());
+    let endpoint = Endpoint::parse(&serve_fake(&fake).await.to_string()).unwrap();
+    let (service, mut channels) = start_service(endpoint, CredentialStore::in_memory());
+    wait_for(&mut channels, ready).await;
+    fake.cut_next_thumbnail(1000);
+
+    let since = Instant::now();
+    service.query(Query::FileDetails { filename: "benchy.gcode".into() });
+
+    next_event(&mut channels, |event| matches!(event, Event::FileMetadata(_))).await;
+    assert!(since.elapsed() < Duration::from_secs(1), "metadata after {:?}", since.elapsed());
+    next_event(&mut channels, |event| matches!(event, Event::Thumbnail { .. })).await;
+    assert!(since.elapsed() > Duration::from_secs(1), "without a pause: {:?}", since.elapsed());
 }
 
 #[tokio::test(flavor = "multi_thread")]
