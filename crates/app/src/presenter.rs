@@ -637,7 +637,7 @@ impl Presenter {
         printer.set_can_quad_gantry_level(klipper.leveling == Some(Leveling::QuadGantry));
         printer.set_can_z_tilt(klipper.leveling == Some(Leveling::ZTilt));
         printer.set_has_probe(klipper.probe);
-        self.calibration.show(printer, klipper, &status.calibration);
+        self.calibration.show(printer, &status.calibration);
         self.show_setup(snapshot);
         let macros = match filament::handling(&snapshot.sources, status) {
             FilamentHandling::Macros(macros) => Some(macros),

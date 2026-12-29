@@ -1071,6 +1071,26 @@ fn z_offset_apply_probe_moves_the_probe_z_offset_by_the_babystep() {
 }
 
 #[test]
+fn a_z_endstop_and_the_probe_beside_it_keep_separate_heights() {
+    let mut printer = Printer::with_profile(1.0, MachineProfile::bltouch());
+    run(&mut printer, "G28").unwrap();
+    let pending = |printer: &Printer| printer.configfile_json()["save_config_pending_items"].clone();
+
+    run(&mut printer, "Z_ENDSTOP_CALIBRATE\nTESTZ Z=-0.2\nACCEPT").unwrap();
+    assert_eq!(pending(&printer), json!({ "stepper_z": { "position_endstop": "0.200" } }));
+    run(&mut printer, "PROBE_CALIBRATE\nTESTZ Z=-0.3\nACCEPT").unwrap();
+    assert_eq!(pending(&printer)["stepper_z"], json!({ "position_endstop": "0.200" }));
+    assert_eq!(pending(&printer)["bltouch"], json!({ "z_offset": "1.300" }));
+
+    run(&mut printer, "SAVE_CONFIG").unwrap();
+    assert_eq!(printer.configfile_json()["settings"]["stepper_z"]["position_endstop"], 0.2);
+    assert_eq!(printer.configfile_json()["settings"]["bltouch"]["z_offset"], 1.3);
+
+    run(&mut printer, "SET_GCODE_OFFSET Z_ADJUST=-0.05\nZ_OFFSET_APPLY_ENDSTOP").unwrap();
+    assert_eq!(pending(&printer), json!({ "stepper_z": { "position_endstop": "0.250" } }), "the probe keeps its own");
+}
+
+#[test]
 fn z_offset_apply_probe_is_allowed_during_a_print_and_unknown_without_a_probe() {
     let mut printer = Printer::with_profile(1.0, MachineProfile::basic());
     let file = Catalog::demo().find("calibration_cube.gcode").unwrap().clone();

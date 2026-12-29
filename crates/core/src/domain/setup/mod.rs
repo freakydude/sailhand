@@ -27,6 +27,7 @@ pub mod resonance;
 pub mod results;
 pub mod run;
 pub mod stored;
+pub mod z_height;
 
 pub use actions::{
     ActionId, InputId, InputKey, StepAction, StepDetail, StepInput, StepInputs, StepNote, action_key, find_action,

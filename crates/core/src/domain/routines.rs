@@ -37,6 +37,7 @@ pub fn routine_of(command: &Command, mode: Option<&CalibrationMode>, setup: &Set
             Routine::setup(BedMesh, MeasureMesh)
         }
         Command::SaveBedMesh { .. } | Command::RemoveBedMesh { .. } => Routine::setup(BedMesh, MeshProfiles),
+        Command::ProbeCalibrate if setup.probe_beside_endstop() => Routine::setup(ZHeight, ProbePaperTest),
         Command::CalibrateZ | Command::ProbeCalibrate | Command::ZEndstopCalibrate | Command::TestZ { .. } => {
             z_offset_routine(setup.z_reference() == Some(ZReference::Eddy))
         }
@@ -151,6 +152,16 @@ mod tests {
         assert_eq!(routine_of(&Command::ZEndstopCalibrate, None, &printer), paper);
         let eddy = setup(HelperId::EddyProbe, StepId::ZHeights);
         assert_eq!(routine_of(&Command::AcceptCalibration, Some(&manual_probe()), &printer), eddy);
+    }
+
+    #[test]
+    fn a_probe_beside_a_z_endstop_has_its_own_paper_test() {
+        let mut printer = Setup { probe: true, ..Setup::default() };
+        printer.calibration.z_endstop = true;
+        let own = setup(HelperId::ZHeight, StepId::ProbePaperTest);
+        assert_eq!(routine_of(&Command::ProbeCalibrate, None, &printer), own);
+        let endstop = setup(HelperId::ZHeight, StepId::PaperTest);
+        assert_eq!(routine_of(&Command::ZEndstopCalibrate, None, &printer), endstop);
     }
 
     #[test]

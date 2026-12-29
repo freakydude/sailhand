@@ -130,7 +130,6 @@ impl SetupView {
         let printer = window.global::<Printer>();
         printer.set_setup_screws_measured(measured.into());
         printer.set_setup_has_config(values.iter().any(|value| !value.config.is_empty()));
-        printer.set_z_offset_tap(offers_tap_offset(setup, status));
         replace_rows(&self.steps, steps);
         replace_rows(&self.values, values);
         let labels = targets.iter().map(|target| target_label(open, status, target).into()).collect();
@@ -362,7 +361,9 @@ where
 fn step_title(step: StepId, setup: &Setup) -> &'static str {
     match step {
         StepId::Home => "Home",
+        StepId::PaperTest if setup.probe_beside_endstop() => "Paper test endstop",
         StepId::PaperTest => "Paper test",
+        StepId::ProbePaperTest => "Paper test probe",
         StepId::FirstLayer => "First layer",
         StepId::ApplyOffset => "Apply offset",
         StepId::DriveCurrent => "Drive current",
@@ -681,6 +682,7 @@ fn config_value(setup: &Setup, status: &PrinterStatus, name: &str) -> String {
 /// single value describes.
 fn z_config_name(setup: &Setup, status: &PrinterStatus, step: StepId) -> Option<&'static str> {
     match setup.z_reference()? {
+        _ if step == StepId::ProbePaperTest => Some("z_offset"),
         ZReference::Probe => Some("z_offset"),
         ZReference::Endstop => Some("position_endstop"),
         ZReference::Eddy => (step == StepId::ApplyOffset && offers_tap_offset(setup, status)).then_some(TAP_Z_OFFSET),
@@ -717,6 +719,7 @@ where
     if !matches!(
         step.id,
         StepId::PaperTest
+            | StepId::ProbePaperTest
             | StepId::ApplyOffset
             | StepId::DriveCurrent
             | StepId::ZHeights
@@ -740,7 +743,7 @@ where
         let stored = context.results.get(&key);
         values = stored.map_or_default(|result| result.values.clone());
     }
-    if values.is_empty() && matches!(step.id, StepId::PaperTest | StepId::ApplyOffset) {
+    if values.is_empty() && matches!(step.id, StepId::PaperTest | StepId::ProbePaperTest | StepId::ApplyOffset) {
         // Nothing found yet: the configured value stands alone.
         let name = z_config_name(context.setup, context.status, step.id);
         if let Some(name) = name.filter(|name| !config_value(context.setup, context.status, name).is_empty()) {

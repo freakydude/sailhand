@@ -5,6 +5,7 @@
 use crate::session::Session;
 use sailhand::Actions;
 use sailhand_core::Command;
+use sailhand_core::sources::klipper::TestZ;
 use slint::ComponentHandle;
 use std::time::Duration;
 
@@ -25,6 +26,9 @@ pub(super) fn setup_steps(session: &mut Session) -> Result<(), String> {
         session.wait_until("manual probe left", |snapshot| snapshot.status.calibration.mode.is_none())?;
         session.open_setup("z_height/apply_offset/");
         session.capture("setup-apply-offset")?;
+        if klipper.probe_beside_endstop() {
+            both_paper_tests(session)?;
+        }
     }
     if klipper.leveling.is_some() {
         session.open_setup("leveling/level/");
@@ -43,6 +47,45 @@ pub(super) fn setup_steps(session: &mut Session) -> Result<(), String> {
     }
     if klipper.calibration.bed_mesh {
         save_config(session)?;
+    }
+    Ok(())
+}
+
+/// A probe beside a Z endstop: each paper test, started by its button, leaves only its own value for `SAVE_CONFIG`.
+fn both_paper_tests(session: &mut Session) -> Result<(), String> {
+    let tests = [
+        ("z_height/paper_test/", "stepper_z", "position_endstop", "setup-paper-test-endstop"),
+        ("z_height/probe_paper_test/", "bltouch", "z_offset", "setup-paper-test-probe"),
+    ];
+    for (step, section, option, picture) in tests {
+        session.open_setup(step);
+        session.window.global::<Actions>().invoke_setup_action("paper_test".into());
+        session.wait_until("manual probe", |snapshot| snapshot.status.calibration.mode.is_some())?;
+        session.service.send(Command::TestZ { step: TestZ::By(-0.2) });
+        session.service.send(Command::AcceptCalibration);
+        session.wait_until("paper test accepted", |snapshot| {
+            snapshot.status.calibration.mode.is_none() && snapshot.status.save_config_pending
+        })?;
+        session.pump(Duration::from_millis(500));
+        let pending = session.presenter.snapshot().status.calibration.pending;
+        let found: Vec<(&str, &str)> = pending
+            .iter()
+            .flat_map(|waiting| {
+                waiting.options.iter().flatten().map(|(option, _)| (waiting.section.as_str(), option.as_str()))
+            })
+            .collect();
+        if found != [(section, option)] {
+            return Err(format!("{step} left {found:?} instead of {section} {option}"));
+        }
+        session.capture(picture)?;
+        if section == "stepper_z" {
+            session.open_setup("z_height/first_layer/");
+            session.capture("setup-first-layer-unsaved")?;
+        }
+        session.service.send(Command::SaveConfig);
+        session.wait_until("saved", |snapshot| !snapshot.status.save_config_pending)?;
+        session.service.send(Command::Home { x: true, y: true, z: true });
+        session.wait_until("homed", |snapshot| snapshot.status.motion.homed.all())?;
     }
     Ok(())
 }

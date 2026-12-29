@@ -45,6 +45,9 @@ fn fixed_label(id: ActionId) -> &'static str {
         ActionId::HomeAndLevel => "Home, level",
         ActionId::SaveConfig => "Save config",
         ActionId::PaperTest => "Paper test",
+        ActionId::ApplyOffset => "Apply offset",
+        ActionId::ApplyToProbe => "Apply to probe",
+        ActionId::ApplyToTap => "Apply to tap",
         ActionId::TapZHeights => "Tap",
         ActionId::TapGuess => "Guess",
         ActionId::TapRefine => "Refine",
@@ -100,7 +103,9 @@ fn action_icon(id: ActionId) -> &'static str {
         ActionId::MeasureAdaptive => "mesh",
         ActionId::HomeXy | ActionId::HomeToWorkingHeight | ActionId::HomeToTapHeight => "home",
         ActionId::HomeAndLevel => "level",
-        ActionId::ReleaseZ | ActionId::SetZ | ActionId::SaveConfig => "set",
+        ActionId::ReleaseZ | ActionId::SetZ | ActionId::SaveConfig | ActionId::ApplyOffset | ActionId::ApplyToTap => {
+            "set"
+        }
         ActionId::DriftStart | ActionId::Heat => "heat",
         ActionId::HeatOff => "off",
         ActionId::DriftAbort | ActionId::LoadCellAbort => "stop",
@@ -141,6 +146,7 @@ fn action_icon(id: ActionId) -> &'static str {
         | ActionId::CentreNozzle
         | ActionId::CentreSensor
         | ActionId::PaperTest
+        | ActionId::ApplyToProbe
         | ActionId::TapZHeights
         | ActionId::TapGuess
         | ActionId::TapRefine
@@ -210,6 +216,9 @@ pub fn note_text(note: StepNote) -> &'static str {
     match note {
         StepNote::ProfileNotLoaded => "No profile is loaded. Klipper loads none after a restart.",
         StepNote::TwistPrerequisites => "Probe X/Y offsets must be right first. Not for dockable probes.",
+        StepNote::TwistRedoZOffset => "Measure the Z offset again afterwards.",
+        StepNote::PaperTestNotSaved => "The paper test counts only after Save config.",
+        StepNote::ApplyReplacesPaperTest => "Applying replaces the paper test that is not saved yet.",
         StepNote::DriveCurrentHeight => "Sensor about 20 mm above the middle of the bed.",
         StepNote::ZCannotHome => "Z cannot home before the Z heights are saved.",
         StepNote::ZNotMeasured => "Z is not measured: nothing stops the nozzle at the bed.",

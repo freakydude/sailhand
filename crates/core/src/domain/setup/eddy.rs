@@ -5,7 +5,7 @@
 //! height without homing first.
 
 use super::actions::{
-    ActionId, InputId, InputKey, StepDetail, StepInput, StepInputs, StepNote, action, command_action,
+    ActionId, InputId, InputKey, StepDetail, StepInput, StepInputs, StepNote, action, command_action, offer_save_config,
 };
 use super::catalog::{Availability, Helper, HelperId, Prerequisite, Step, StepId, StepKind};
 use crate::commands::{Command, SetupEffect};
@@ -125,11 +125,8 @@ pub(super) fn eddy_detail(
         // Why it cannot run says it all.
         detail.notes.clear();
     }
-    if step.id != StepId::Position && helper.pending && !status.calibration.drift_running {
-        detail.actions.push(command_action(ActionId::SaveConfig, Command::SaveConfig, true, status));
-        if step.availability == Availability::Ready {
-            detail.notes.push(StepNote::SaveToUse);
-        }
+    if step.id != StepId::Position && !status.calibration.drift_running {
+        offer_save_config(helper, step, status, detail);
     }
 }
 

@@ -14,7 +14,7 @@ A topic appears when the printer has the hardware for it.
 | Check                | Test endstops, steppers, probe and accelerometer before the first move                        |
 | Heaters              | PID tuning of every heater                                                                    |
 | Extruder             | Find the rotation distance: extrude, measure, enter what is left                              |
-| Z height             | Paper test, first layer with babysteps, apply the offset                                      |
+| Z height             | Paper test for the Z endstop and the probe, first layer with babysteps, apply the offset      |
 | Probe                | Accuracy, X and Y offset                                                                      |
 | Eddy probe           | Position, drive current, heights, tap and thermal drift, each saved before the next needs it  |
 | Load cell            | Diagnose, calibrate with a known weight, test tap                                             |

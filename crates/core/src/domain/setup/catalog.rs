@@ -65,6 +65,8 @@ impl HelperId {
 pub enum StepId {
     Home,
     PaperTest,
+    /// The probe's `z_offset` where a Z endstop sets the zero.
+    ProbePaperTest,
     FirstLayer,
     ApplyOffset,
     Position,
@@ -108,9 +110,9 @@ pub enum StepId {
 }
 
 impl StepId {
-    const ALL: [Self; 41] = all_variants![
+    const ALL: [Self; 42] = all_variants![
         StepId:
-            Home, PaperTest, FirstLayer, ApplyOffset, Position, DriveCurrent, ZHeights, TapThreshold,
+            Home, PaperTest, ProbePaperTest, FirstLayer, ApplyOffset, Position, DriveCurrent, ZHeights, TapThreshold,
             Drift, Level, MeasureScrews, AxisTwist, AdjustScrews, MeasureMesh, MeshProfiles, Tune, Heat,
             Extrude, RotationDistance, Accelerometer, Shaper, SaveConfig, Endstops, Steppers, ProbeCheck,
             ProbeAccuracy, ProbeOffset, Diagnose, Calibrate, TestTap, BedTilt, DeltaCalibrate,
@@ -122,6 +124,7 @@ impl StepId {
         match self {
             Self::Home => "home",
             Self::PaperTest => "paper_test",
+            Self::ProbePaperTest => "probe_paper_test",
             Self::FirstLayer => "first_layer",
             Self::ApplyOffset => "apply_offset",
             Self::DriveCurrent => "drive_current",
@@ -285,6 +288,10 @@ pub fn catalog(setup: &Setup, status: &PrinterStatus) -> Vec<Helper> {
     if !setup.load_cells.is_empty() {
         add(HelperId::LoadCell, Group::Probe, setup.load_cells.clone(), load_cell_steps(setup));
     }
+    // An Eddy probe measures nothing before its own setup.
+    if setup.eddy_probe.is_some() {
+        add(HelperId::EddyProbe, Group::Probe, Vec::new(), eddy::steps(setup));
+    }
     if setup.probe || setup.probe_kind.is_some() {
         add(HelperId::Probe, Group::Probe, Vec::new(), probe_steps(setup));
     }
@@ -292,11 +299,12 @@ pub fn catalog(setup: &Setup, status: &PrinterStatus) -> Vec<Helper> {
         // An Eddy probe registers no `PROBE_CALIBRATE`; its paper test is part of the Eddy probe helper.
         let mut steps =
             if reference == ZReference::Eddy { Vec::new() } else { vec![(Home, Command), (PaperTest, Mode)] };
-        steps.extend([(FirstLayer, Live), (ApplyOffset, Command), (SaveConfig, Save)]);
+        if setup.probe_beside_endstop() {
+            steps.push((ProbePaperTest, Mode));
+        }
+        // Each step saves its own value: the first layer needs the paper test's in use.
+        steps.extend([(FirstLayer, Live), (ApplyOffset, Command)]);
         add(HelperId::ZHeight, Group::Probe, Vec::new(), steps);
-    }
-    if setup.eddy_probe.is_some() {
-        add(HelperId::EddyProbe, Group::Probe, Vec::new(), eddy::steps(setup));
     }
     let leveling = leveling_steps(setup);
     if !leveling.is_empty() {
@@ -403,6 +411,7 @@ fn command_of(step: StepId, targets: &[String]) -> Option<Command> {
         StepId::Diagnose | StepId::Calibrate | StepId::TestTap => scripts(SetupEffect::Heats),
         StepId::Home => Command::Home { x: true, y: true, z: true },
         StepId::PaperTest => Command::CalibrateZ,
+        StepId::ProbePaperTest => Command::ProbeCalibrate,
         StepId::ApplyOffset => Command::ApplyZOffset,
         StepId::Level => Command::Level,
         StepId::MeasureScrews => Command::CalculateScrewsTilt,
@@ -447,6 +456,7 @@ fn builtin_of(step: StepId, setup: &Setup, status: &PrinterStatus) -> &'static s
         StepId::Home => klipper::HOME,
         StepId::PaperTest if setup.z_reference() == Some(ZReference::Probe) => klipper::PROBE_CALIBRATE,
         StepId::PaperTest => klipper::Z_ENDSTOP_CALIBRATE,
+        StepId::ProbePaperTest => klipper::PROBE_CALIBRATE,
         StepId::FirstLayer => klipper::SET_GCODE_OFFSET,
         StepId::ApplyOffset if setup.z_reference() == Some(ZReference::Endstop) => klipper::APPLY_Z_OFFSET_TO_ENDSTOP,
         StepId::ApplyOffset => klipper::APPLY_Z_OFFSET_TO_PROBE,
@@ -763,7 +773,7 @@ mod tests {
 
     #[test]
     fn z_height_has_the_first_layer_and_applying_and_a_paper_test_where_klipper_offers_one() {
-        let later = [StepId::FirstLayer, StepId::ApplyOffset, StepId::SaveConfig];
+        let later = [StepId::FirstLayer, StepId::ApplyOffset];
         let probe = Setup { probe: true, ..Setup::default() };
         let helpers = catalog(&probe, &PrinterStatus::default());
         let z_height = helper_of(&helpers, HelperId::ZHeight);
@@ -777,6 +787,18 @@ mod tests {
         let z_height = helper_of(&helpers, HelperId::ZHeight);
         assert_eq!(z_height.steps[1].builtin, "Z_ENDSTOP_CALIBRATE");
         assert_eq!(z_height.steps[3].builtin, "Z_OFFSET_APPLY_ENDSTOP");
+
+        let mut probe_and_endstop = Setup { probe: true, ..Setup::default() };
+        probe_and_endstop.calibration.z_endstop = true;
+        let helpers = catalog(&probe_and_endstop, &PrinterStatus::default());
+        let z_height = helper_of(&helpers, HelperId::ZHeight);
+        assert_eq!(
+            steps_of(z_height),
+            [&[StepId::Home, StepId::PaperTest, StepId::ProbePaperTest][..], &later].concat()
+        );
+        assert_eq!(z_height.steps[1].builtin, "Z_ENDSTOP_CALIBRATE");
+        assert_eq!(z_height.steps[2].builtin, "PROBE_CALIBRATE");
+        assert_eq!(z_height.steps[4].builtin, "Z_OFFSET_APPLY_ENDSTOP");
     }
 
     #[test]
@@ -784,14 +806,13 @@ mod tests {
         let setup = Setup { probe: true, eddy_probe: Some("eddy".into()), ..Setup::default() };
         let helpers = catalog(&setup, &printing(PrintState::Printing));
         let ids: Vec<HelperId> = helpers.iter().map(|helper| helper.id).collect();
-        assert_eq!(ids, [HelperId::Probe, HelperId::ZHeight, HelperId::EddyProbe]);
-        assert_eq!(steps_of(&helpers[0]), [StepId::Home, StepId::ProbeAccuracy], "no mark for an Eddy probe");
-        let z_height = &helpers[1];
-        assert_eq!(steps_of(z_height), [StepId::FirstLayer, StepId::ApplyOffset, StepId::SaveConfig]);
-        assert!(z_height.steps[..2].iter().all(|step| step.availability == Availability::Ready));
-        assert_eq!(z_height.steps[2].availability, Availability::Locked(CommandError::PrintRunning));
+        assert_eq!(ids, [HelperId::EddyProbe, HelperId::Probe, HelperId::ZHeight]);
+        assert_eq!(steps_of(&helpers[1]), [StepId::Home, StepId::ProbeAccuracy], "no mark for an Eddy probe");
+        let z_height = &helpers[2];
+        assert_eq!(steps_of(z_height), [StepId::FirstLayer, StepId::ApplyOffset]);
+        assert!(z_height.steps.iter().all(|step| step.availability == Availability::Ready));
         assert_eq!(
-            helpers[2].steps[0].availability,
+            helpers[0].steps[0].availability,
             Availability::Locked(CommandError::PrintMovesMachine),
             "drive current"
         );

@@ -46,8 +46,6 @@ export global Actions {
     callback adjust-z-offset(float);
     callback reset-z-offset();
     callback apply-z-offset();
-    // The same babystep into the `tap_z_offset` of an Eddy probe with tap.
-    callback apply-z-offset-to-tap();
     callback save-config();
     callback calibrate-bed-mesh();
     // A button of the open Setup step that the core added (`Printer.setup-actions`), by its key.
@@ -66,8 +64,6 @@ export global Actions {
     pure callback bed-mesh-name-refusal(string) -> string;
     callback calculate-screws-tilt();
     callback adjust-bed-screws();
-    // PROBE_CALIBRATE, PROBE_EDDY_CURRENT_CALIBRATE or Z_ENDSTOP_CALIBRATE, whichever the printer has.
-    callback calibrate-z();
     // Within the manual probe: a relative move in mm; test-z-tried takes Klipper's steps towards the heights tried:
     // "+"/"-" halfway, "++"/"--" all the way.
     callback test-z(float);

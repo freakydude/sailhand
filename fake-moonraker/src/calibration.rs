@@ -77,6 +77,9 @@ const SAVED_MESHES: [(&str, f64); 2] = [(DEFAULT_MESH, 0.0), ("pei-textured", 0.
 #[derive(Debug, Clone, PartialEq)]
 pub enum CalibrationCommand {
     ProbeCalibrate,
+    /// `Z_ENDSTOP_CALIBRATE` and `Z_OFFSET_APPLY_ENDSTOP`: only with a Z endstop (`manual_probe.py` l.60-75).
+    ZEndstopCalibrate,
+    ZOffsetApplyEndstop,
     EddyDriveCurrent {
         chip: String,
     },
@@ -154,10 +157,16 @@ impl TestZ {
     }
 }
 
+/// Where a Z endstop keeps its height.
+const Z_STEPPER_SECTION: &str = "stepper_z";
+const POSITION_ENDSTOP: &str = "position_endstop";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ProbePurpose {
     /// `PROBE_CALIBRATE`: on `ACCEPT` the probe's `z_offset` becomes pending.
     ProbeOffset,
+    /// `Z_ENDSTOP_CALIBRATE`: on `ACCEPT` `position_endstop` of `[stepper_z]` becomes pending.
+    EndstopPosition,
     /// `PROBE_EDDY_CURRENT_CALIBRATE`: on `ACCEPT` the measurement of the Z heights follows and the `calibrate` table
     /// becomes pending (pe l.118-132; Klipper takes minutes, here it is instant).
     EddyHeights,
@@ -246,6 +255,8 @@ pub struct Calibration {
     drift: Option<DriftProbe>,
     /// The `z_offset` of `[probe]` as the file holds it (`SAVE_CONFIG` changes it).
     probe_z_offset: f64,
+    /// `position_endstop` of `[stepper_z]` as the file holds it; `None` where the probe homes Z.
+    position_endstop: Option<f64>,
     variant: ProbeVariant,
     bed_mesh: bool,
     screws: bool,
@@ -300,6 +311,16 @@ impl Calibration {
     pub fn with_probe_variant(mut self, variant: ProbeVariant) -> Self {
         self.variant = variant;
         self
+    }
+
+    /// A Z endstop of its own at height 0 (made up).
+    pub fn with_z_endstop(mut self) -> Self {
+        self.position_endstop = Some(0.0);
+        self
+    }
+
+    pub fn position_endstop(&self) -> Option<f64> {
+        self.position_endstop
     }
 
     /// What `exclude_object` holds right now; the printer sets it before every command.
@@ -383,6 +404,9 @@ impl Calibration {
         match command {
             CalibrationCommand::ProbeCalibrate if self.probe && self.eddy.is_none() => {
                 self.start_probe(ProbePurpose::ProbeOffset, homed)?
+            }
+            CalibrationCommand::ZEndstopCalibrate if self.position_endstop.is_some() => {
+                self.start_probe(ProbePurpose::EndstopPosition, homed)?
             }
             CalibrationCommand::EddyDriveCurrent { chip } if self.eddy.is_some() => {
                 EddyProbe::check_chip(&chip)?;
@@ -519,6 +543,20 @@ impl Calibration {
         let table = eddy.shifted_table(babystep);
         self.set_eddy_pending(table);
         Ok(SAVE_CONFIG_HINT_EDDY.to_owned())
+    }
+
+    /// `Z_OFFSET_APPLY_ENDSTOP`: `position_endstop - offset` (`manual_probe.py` l.120-134).
+    pub fn apply_z_offset_to_endstop(&mut self, babystep: f64) -> Result<String, CommandError> {
+        let Some(position) = self.position_endstop else {
+            return Err(CommandError::new("Unknown command:\"Z_OFFSET_APPLY_ENDSTOP\""));
+        };
+        if babystep == 0.0 {
+            return Ok("Nothing to do: Z Offset is 0".to_owned());
+        }
+        let position = format!("{:.3}", position - babystep);
+        let text = format!("{Z_STEPPER_SECTION}: position_endstop: {position}\n{SAVE_CONFIG_HINT_RESTART}");
+        self.set_pending(Z_STEPPER_SECTION, Map::from_iter([(POSITION_ENDSTOP.to_owned(), json!(position))]));
+        Ok(text)
     }
 
     /// Puts options of a section on the list of `SAVE_CONFIG` (`configfile.set`), keeping what is there.
@@ -745,6 +783,11 @@ impl Calibration {
         if probe.purpose == ProbePurpose::AxisTwist {
             self.accept_axis_twist(probe.z);
         }
+        if let (ProbePurpose::EndstopPosition, Some(position)) = (probe.purpose, self.position_endstop) {
+            // `position_endstop - z` (`manual_probe.py` l.106-118); the start height stands for Z 0 here.
+            let position = format!("{:.3}", position + START_HEIGHT - probe.z);
+            self.set_pending(Z_STEPPER_SECTION, Map::from_iter([(POSITION_ENDSTOP.to_owned(), json!(position))]));
+        }
         if probe.purpose == ProbePurpose::ProbeOffset {
             // The probe triggered at the start height; the nozzle touched the paper at `z`.
             let z_offset = PROBE_Z_OFFSET + START_HEIGHT - probe.z;
@@ -779,6 +822,11 @@ impl Calibration {
             .and_then(|options| options.get("z_offset"));
         if let Some(z_offset) = probe_z_offset.and_then(Value::as_str).and_then(|text| text.parse().ok()) {
             self.probe_z_offset = z_offset;
+        }
+        let position = self.pending.get(Z_STEPPER_SECTION).and_then(Option::as_ref);
+        let position = position.and_then(|options| options.get(POSITION_ENDSTOP)).and_then(Value::as_str);
+        if let Some(position) = position.and_then(|text| text.parse().ok()) {
+            self.position_endstop = Some(position);
         }
         let written = self.pending.remove(EddyProbe::section_name()).flatten();
         if let (Some(eddy), Some(options)) = (self.eddy.as_mut(), written) {
@@ -955,6 +1003,8 @@ fn must_be_homed(homed: bool) -> Result<(), CommandError> {
 fn command_name(command: &CalibrationCommand) -> &'static str {
     match command {
         CalibrationCommand::ProbeCalibrate => "PROBE_CALIBRATE",
+        CalibrationCommand::ZEndstopCalibrate => "Z_ENDSTOP_CALIBRATE",
+        CalibrationCommand::ZOffsetApplyEndstop => "Z_OFFSET_APPLY_ENDSTOP",
         CalibrationCommand::EddyDriveCurrent { .. } => "LDC_CALIBRATE_DRIVE_CURRENT",
         CalibrationCommand::EddyCalibrate { .. } => "PROBE_EDDY_CURRENT_CALIBRATE",
         CalibrationCommand::EddyTap(_) => "PROBE_EDDY_CURRENT_TAP_CALIBRATE",

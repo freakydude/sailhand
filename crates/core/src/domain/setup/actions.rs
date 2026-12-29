@@ -11,6 +11,7 @@ use super::load_cell::load_cell_detail;
 use super::probe::probe_detail;
 use super::resonance::resonance_detail;
 use super::results::{ResultKey, SetupResults};
+use super::z_height::z_height_detail;
 use crate::commands::{Command, SetupEffect};
 use crate::domain::macro_runs::macro_name;
 use crate::sources::PrinterStatus;
@@ -86,6 +87,11 @@ pub enum ActionId {
     LoadCellAccept,
     LoadCellAbort,
     TestTap,
+    /// The babystep into the configuration: where the Z zero comes from, or, with an Eddy probe set up for tap, into its
+    /// table or `tap_z_offset`.
+    ApplyOffset,
+    ApplyToProbe,
+    ApplyToTap,
     /// `BED_TILT_CALIBRATE`, `DELTA_CALIBRATE`.
     BedTilt,
     DeltaCalibrate,
@@ -110,11 +116,11 @@ pub enum ActionId {
 }
 
 impl ActionId {
-    const ALL: [Self; 64] = all_variants![
+    const ALL: [Self; 67] = all_variants![
         ActionId:
             TwistX, TwistY, MeasureAdaptive, DriveCurrent, CentreNozzle, CentreSensor, HomeXy,
             HomeToWorkingHeight, HomeToTapHeight, ReleaseZ, SetZ, HomeAndLevel, SaveConfig,
-            PaperTest, TapZHeights, TapGuess, TapRefine, TapVerify, DriftStart, DriftNext, DriftComplete,
+            ApplyOffset, ApplyToProbe, ApplyToTap, PaperTest, TapZHeights, TapGuess, TapRefine, TapVerify, DriftStart, DriftNext, DriftComplete,
             DriftAbort, Heat, HeatOff, Extrude, SetRotation, SetRotationAgain, QueryAccelerometer,
             AxesNoise, ShaperX, ShaperY, QueryEndstops, Buzz, QueryProbe, PinDown, PinUp, TouchMode,
             ProbeAccuracy, ProbePoint, LiftZ, NozzleHere, LoadCellDiagnose, LoadCellCalibrate,
@@ -139,6 +145,9 @@ impl ActionId {
             Self::HomeAndLevel => "home_and_level",
             Self::SaveConfig => "save_config",
             Self::PaperTest => "paper_test",
+            Self::ApplyOffset => "apply_offset",
+            Self::ApplyToProbe => "apply_to_probe",
+            Self::ApplyToTap => "apply_to_tap",
             Self::TapZHeights => "tap_z_heights",
             Self::TapGuess => "tap_guess",
             Self::TapRefine => "tap_refine",
@@ -318,6 +327,13 @@ pub enum StepNote {
     /// (`docs/Axis_Twist_Compensation.md` l.19-20, l.24-54). The question before the start says that it clears the
     /// axis's compensation at once, which an abort leaves off until a restart (`axis_twist_compensation.py` l.174, l.201).
     TwistPrerequisites,
+    /// The twist changes what the probe measures at the point of the Z offset (`docs/Axis_Twist_Compensation.md`
+    /// l.41-43).
+    TwistRedoZOffset,
+    /// The paper test's height waits for `SAVE_CONFIG`; Klipper prints with the old one until then.
+    PaperTestNotSaved,
+    /// Applying the babystep writes over the paper test's height that waits.
+    ApplyReplacesPaperTest,
     /// Drive current: the nozzle about 20 mm above the middle of the bed (`docs/Eddy_Probe.md` l.380-384).
     DriveCurrentHeight,
     /// Z homes by the Eddy probe, which has no saved Z heights: bring the nozzle down by hand or with the Z keys
@@ -486,13 +502,14 @@ pub fn step_detail(
         HelperId::LoadCell => load_cell_detail(status, step.id, target, inputs, &mut detail),
         HelperId::FilamentChanger => changer_detail(status, step.id, target, inputs, results, &mut detail),
         HelperId::EndstopPhase => phase_detail(setup, status, step.id, results, &mut detail),
-        _ => other_detail(setup, status, helper.id, step.id, &mut detail),
+        HelperId::ZHeight => z_height_detail(setup, status, helper, step, results, &mut detail),
+        _ => other_detail(setup, status, helper, step, &mut detail),
     }
     detail
 }
 
-fn other_detail(setup: &Setup, status: &PrinterStatus, helper: HelperId, step: StepId, detail: &mut StepDetail) {
-    match (helper, step) {
+fn other_detail(setup: &Setup, status: &PrinterStatus, helper: &Helper, step: &Step, detail: &mut StepDetail) {
+    match (helper.id, step.id) {
         (HelperId::BedMesh, StepId::AxisTwist) => {
             for axis in &setup.calibration.axis_twist {
                 let id = match axis {
@@ -502,7 +519,7 @@ fn other_detail(setup: &Setup, status: &PrinterStatus, helper: HelperId, step: S
                 let script = format!("{} AXIS={}", klipper::AXIS_TWIST_CALIBRATE, axis.letter());
                 detail.actions.push(action(id, script, SetupEffect::Moves, true, status));
             }
-            detail.notes.push(StepNote::TwistPrerequisites);
+            detail.notes.extend([StepNote::TwistPrerequisites, StepNote::TwistRedoZOffset]);
         }
         (HelperId::BedMesh, StepId::MeasureMesh) => {
             if setup.calibration.exclude_object {
@@ -524,7 +541,12 @@ fn other_detail(setup: &Setup, status: &PrinterStatus, helper: HelperId, step: S
         (HelperId::Leveling, StepId::DeltaCalibrate) => {
             let script = klipper::DELTA_CALIBRATE.to_owned();
             detail.actions.push(action(ActionId::DeltaCalibrate, script, SetupEffect::Moves, false, status));
-            detail.notes.extend([StepNote::DeltaAfterSave, StepNote::TiltRedoZOffset]);
+            detail.notes.push(StepNote::TiltRedoZOffset);
+            if helper.pending {
+                offer_save_config(helper, step, status, detail);
+            } else {
+                detail.notes.push(StepNote::DeltaAfterSave);
+            }
         }
         _ => {}
     }
@@ -555,6 +577,19 @@ pub(super) fn subject_action(
 pub(super) fn command_action(id: ActionId, command: Command, confirm: bool, status: &PrinterStatus) -> StepAction {
     let availability = command.refusal_during_print(status).map_or(Availability::Ready, Availability::Locked);
     StepAction { id, subject: None, command, availability, confirm }
+}
+
+/// `SAVE_CONFIG` at the step that found something, as Klipper reads the value only when it starts.
+pub(super) fn offer_save_config(helper: &Helper, step: &Step, status: &PrinterStatus, detail: &mut StepDetail) {
+    if !helper.pending {
+        return;
+    }
+    detail.actions.push(command_action(ActionId::SaveConfig, Command::SaveConfig, true, status));
+    // A step that says more about the waiting value already does not need the general note.
+    let explained = [StepNote::PaperTestNotSaved, StepNote::ApplyReplacesPaperTest];
+    if step.availability == Availability::Ready && !detail.notes.iter().any(|note| explained.contains(note)) {
+        detail.notes.push(StepNote::SaveToUse);
+    }
 }
 
 /// Whether profiles are saved but none is active.
@@ -591,7 +626,7 @@ mod tests {
     use super::*;
     use crate::commands::CommandError;
     use crate::domain::setup::catalog;
-    use crate::sources::klipper::{BedMeshState, CalibrationSetup, KlippyState, PrintState};
+    use crate::sources::klipper::{BedMeshState, CalibrationSetup, KlippyState, PendingSection, PrintState};
 
     fn mesh_setup(calibration: CalibrationSetup) -> Setup {
         Setup { calibration: CalibrationSetup { bed_mesh: true, ..calibration }, ..Setup::default() }
@@ -623,7 +658,7 @@ mod tests {
         assert!(detail.actions[0].confirm, "an abort drops the compensation");
         let Command::SetupScript { script, .. } = &detail.actions[0].command else { panic!() };
         assert_eq!(script, "AXIS_TWIST_COMPENSATION_CALIBRATE AXIS=X");
-        assert_eq!(detail.notes, [StepNote::TwistPrerequisites]);
+        assert_eq!(detail.notes, [StepNote::TwistPrerequisites, StepNote::TwistRedoZOffset]);
     }
 
     #[test]
@@ -730,7 +765,12 @@ mod tests {
         let delta = detail_of(&setup, &status, StepId::DeltaCalibrate);
         let Command::SetupScript { script, effect } = &delta.actions[0].command else { panic!() };
         assert_eq!((script.as_str(), *effect), ("DELTA_CALIBRATE", SetupEffect::Moves));
-        assert_eq!(delta.notes, [StepNote::DeltaAfterSave, StepNote::TiltRedoZOffset]);
+        assert_eq!(delta.notes, [StepNote::TiltRedoZOffset, StepNote::DeltaAfterSave]);
+        let options = Some(vec![("delta_radius".to_owned(), "140.1".to_owned())]);
+        status.calibration.pending = vec![PendingSection { section: "printer".into(), options }];
+        let measured = detail_of(&setup, &status, StepId::DeltaCalibrate);
+        assert_eq!(keys(&measured), [ActionId::DeltaCalibrate, ActionId::SaveConfig]);
+        assert_eq!(measured.notes, [StepNote::TiltRedoZOffset, StepNote::SaveToUse]);
         status.job.state = PrintState::Paused;
         let locked = detail_of(&setup, &status, StepId::BedTilt);
         assert_eq!(locked.actions[0].availability, Availability::Locked(CommandError::PrintNeedsPosition));

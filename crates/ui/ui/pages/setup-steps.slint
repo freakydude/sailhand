@@ -385,8 +385,7 @@ export component StepPanel inherits Rectangle {
     // its step, the only one where the core offers it), then the step's own.
     property <int> core-count: root.step.key == "measure_mesh" ? 0 : Printer.setup-actions.length;
     property <int> own-count: root.step.key == "measure_mesh" ? 2
-        : root.step.key == "apply_offset" ? (Printer.z-offset-tap ? 2 : 1)
-        : (root.step.key == "home" || root.step.key == "paper_test" || root.step.key == "level"
+        : (root.step.key == "home" || root.step.key == "level"
             || root.step.key == "measure_screws" || root.step.key == "adjust_screws" || root.step.key == "save_config") ? 1 : 0;
     property <int> button-count: root.core-count + root.own-count;
     // Up to four buttons in two columns, from five on in three; every button has the width of a column.
@@ -671,17 +670,6 @@ export component StepPanel inherits Rectangle {
                 enabled: root.step.available;
                 clicked => { Actions.home(true, true, true); }
             }
-            if root.step.key == "paper_test": IconButton {
-                x: root.cell-x(root.core-count);
-                y: root.cell-y(root.core-count);
-                width: root.button-width;
-                height: root.button-height;
-                horizontal: true;
-                icon: Printer.z-calibration == "probe" ? Icons.calibration-probe : Icons.calibration-z-offset;
-                text: Printer.z-calibration == "probe" ? @tr("Probe Z offset") : @tr("Z endstop");
-                enabled: root.step.available;
-                clicked => { Actions.calibrate-z(); }
-            }
             if root.step.key == "level": IconButton {
                 x: root.cell-x(root.core-count);
                 y: root.cell-y(root.core-count);
@@ -754,39 +742,6 @@ export component StepPanel inherits Rectangle {
                         clicked => { MeshMeasureDialog.open = true; }
                     }
                 }
-            }
-            if root.step.key == "apply_offset" && Printer.z-offset-tap: IconButton {
-                x: root.cell-x(root.core-count);
-                y: root.cell-y(root.core-count);
-                width: root.button-width;
-                height: root.button-height;
-                horizontal: true;
-                icon: Icons.calibration-probe;
-                text: @tr("Apply to probe");
-                enabled: root.step.available && Printer.can-apply-z-offset;
-                clicked => { Actions.apply-z-offset(); }
-            }
-            if root.step.key == "apply_offset" && Printer.z-offset-tap: IconButton {
-                x: root.cell-x(root.core-count + 1);
-                y: root.cell-y(root.core-count + 1);
-                width: root.button-width;
-                height: root.button-height;
-                horizontal: true;
-                icon: Icons.calibration-z-offset;
-                text: @tr("Apply to tap");
-                enabled: root.step.available && Printer.can-apply-z-offset;
-                clicked => { Actions.apply-z-offset-to-tap(); }
-            }
-            if root.step.key == "apply_offset" && !Printer.z-offset-tap: IconButton {
-                x: root.cell-x(root.core-count);
-                y: root.cell-y(root.core-count);
-                width: root.button-width;
-                height: root.button-height;
-                horizontal: true;
-                icon: Printer.has-probe ? Icons.calibration-probe : Icons.calibration-z-offset;
-                text: @tr("Apply offset");
-                enabled: root.step.available && Printer.can-apply-z-offset;
-                clicked => { Actions.apply-z-offset(); }
             }
             if root.step.key == "save_config": SaveConfigButton {
                 x: root.cell-x(root.core-count);
