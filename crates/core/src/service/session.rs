@@ -10,7 +10,8 @@ use super::retry::RetryDelay;
 use super::trail;
 use super::{
     ACCESS_CHECK_INTERVAL, Access, CLIENT_NAME, EmergencyLine, Event, KLIPPY_POLL_INTERVAL, Outputs,
-    PARALLEL_FILE_DETAILS, Query, Request, SPOOLMAN_POLL_INTERVAL, ServiceFiles, SessionEnd, WLED_POLL_INTERVAL,
+    PARALLEL_FILE_DETAILS, QUERY_TIMEOUT, Query, Request, SPOOLMAN_POLL_INTERVAL, ServiceFiles, SessionEnd,
+    WLED_POLL_INTERVAL,
 };
 use crate::clock;
 use crate::commands::CommandError;
@@ -394,8 +395,10 @@ pub(super) struct Session<'a> {
     pub(super) watches: &'a mut PrintWatches,
     /// The spools the lanes keep (gates, tool macros) at the last look; `None` until Spoolman was asked once.
     pub(super) spoolman_lane_spools: Option<Vec<u32>>,
-    /// Limits the file details in flight, so a long file list does not flood Moonraker.
+    /// Limits the metadata in flight, so a long file list does not flood Moonraker.
     pub(super) file_details: Arc<Semaphore>,
+    /// The same for the thumbnails; of their own, so that slow ones do not hold up the metadata of other files.
+    pub(super) thumbnails: Arc<Semaphore>,
     /// The queries in flight; their answers end with the session.
     pub(super) queries: SessionQueries,
     /// Moonraker's WLED strips; part of the snapshot's lights.
@@ -465,6 +468,7 @@ impl<'a> Session<'a> {
             watches,
             spoolman_lane_spools: None,
             file_details: Arc::new(Semaphore::new(PARALLEL_FILE_DETAILS)),
+            thumbnails: Arc::new(Semaphore::new(PARALLEL_FILE_DETAILS)),
             queries: SessionQueries::new(),
             wled: Vec::new(),
             wled_answers: answers.wled,
@@ -752,7 +756,7 @@ impl<'a> Session<'a> {
 
     pub(super) fn downloads(&self) -> Downloads {
         Downloads {
-            connection: self.connection.clone(),
+            connection: self.connection.waiting_up_to(QUERY_TIMEOUT),
             http: self.http.clone(),
             endpoint: self.endpoint.clone(),
             is_authorized: self.access.is_authorized(),

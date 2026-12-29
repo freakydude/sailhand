@@ -24,7 +24,8 @@ const KEEPALIVE: Keepalive = Keepalive {
     idle_timeout: Duration::from_secs(15),
 };
 /// A Moonraker whose Klippy hangs keeps the socket open and pongs, but leaves requests unanswered; whoever awaits a
-/// reply inline (the session, ahead of an emergency stop) must not wait for it forever.
+/// reply inline (the session, ahead of an emergency stop) must not wait for it forever. Others may wait longer:
+/// [`Connection::waiting_up_to`].
 const CALL_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -81,6 +82,7 @@ pub struct Connection {
     outgoing: mpsc::UnboundedSender<String>,
     pending: Pending,
     next_id: Arc<AtomicU64>,
+    call_timeout: Duration,
 }
 
 impl Connection {
@@ -137,19 +139,20 @@ impl Connection {
             lock(&reader_pending).take();
         });
 
-        let connection = Self { outgoing, pending, next_id: Arc::new(AtomicU64::new(1)) };
+        let connection = Self { outgoing, pending, next_id: Arc::new(AtomicU64::new(1)), call_timeout: CALL_TIMEOUT };
         Ok((connection, notifications_rx))
     }
 
-    /// A request whose reply is awaited at most [`CALL_TIMEOUT`]; requests that may run longer (G-code, updates) are
-    /// started with [`Self::start_call`] instead.
-    pub async fn call(&self, method: &str, params: Option<Value>) -> Result<Value, CallError> {
-        self.call_within(method, params, CALL_TIMEOUT).await
+    /// The same connection for calls that nobody awaits inline: their replies may take up to `limit`.
+    pub fn waiting_up_to(&self, limit: Duration) -> Self {
+        Self { call_timeout: limit, ..self.clone() }
     }
 
-    async fn call_within(&self, method: &str, params: Option<Value>, limit: Duration) -> Result<Value, CallError> {
+    /// A request whose reply is awaited at most [`CALL_TIMEOUT`], unless this handle waits longer; requests that may run longer (G-code, updates) are
+    /// started with [`Self::start_call`] instead.
+    pub async fn call(&self, method: &str, params: Option<Value>) -> Result<Value, CallError> {
         let pending = self.start_call(method, params)?;
-        tokio::time::timeout(limit, pending.response()).await.unwrap_or(Err(CallError::TimedOut))
+        tokio::time::timeout(self.call_timeout, pending.response()).await.unwrap_or(Err(CallError::TimedOut))
     }
 
     /// Puts the request on the wire right away; only the reply is awaited. Requests started one after another
@@ -234,7 +237,7 @@ mod tests {
         });
 
         let (connection, _notifications) = Connection::open_with(&url, &Tls::new(None), SHORT).await.unwrap();
-        let answer = connection.call_within("printer.objects.list", None, Duration::from_millis(200)).await;
+        let answer = connection.waiting_up_to(Duration::from_millis(200)).call("printer.objects.list", None).await;
 
         assert_matches!(answer, Err(CallError::TimedOut));
         assert!(!connection.is_closed());

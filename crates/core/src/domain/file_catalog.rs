@@ -102,13 +102,18 @@ impl FileCatalog {
         &self.entries
     }
 
-    /// Files at the top of the list whose metadata is neither loaded nor asked for yet; they count as asked for now.
-    pub fn take_needing_details(&mut self) -> Vec<String> {
+    /// Files at the top of the list whose metadata or thumbnail is neither there nor asked for yet; they count as asked
+    /// for now. `has_picture` tells for which files one arrived: over a bad line it may be missing.
+    pub fn take_needing_details(&mut self, has_picture: impl Fn(&str) -> bool) -> Vec<String> {
+        let is_complete = |path: &str| {
+            let metadata = self.metadata.get(path);
+            metadata.is_some_and(|metadata| has_picture(path) || metadata.thumbnail_path().is_none())
+        };
         let needed: Vec<String> = self
             .entries
             .iter()
             .take(DETAILS_LIMIT)
-            .filter(|entry| !self.metadata.contains_key(&entry.path) && !self.requested.contains(&entry.path))
+            .filter(|entry| !is_complete(&entry.path) && !self.requested.contains(&entry.path))
             .map(|entry| entry.path.clone())
             .collect();
         self.requested.extend(needed.iter().cloned());
@@ -183,6 +188,7 @@ fn is_of_version(start_time: f64, modified: Option<f64>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sources::moonraker_server::files::Thumbnail;
 
     fn entry(path: &str) -> FileEntry {
         FileEntry { path: path.to_owned(), modified: 1.0, size: 10 }
@@ -227,12 +233,12 @@ mod tests {
         catalog.set_entries(newest_first.collect(), "");
         catalog.store_metadata(metadata("f0.gcode"));
 
-        let needing = catalog.take_needing_details();
+        let needing = catalog.take_needing_details(|_| false);
 
         assert_eq!(needing.len(), DETAILS_LIMIT - 1);
         assert!(!needing.contains(&"f0.gcode".to_owned()));
         assert!(!needing.contains(&format!("f{DETAILS_LIMIT}.gcode")));
-        assert!(catalog.take_needing_details().is_empty(), "asked for once until the next file list");
+        assert!(catalog.take_needing_details(|_| false).is_empty(), "asked for once until the next file list");
     }
 
     #[test]
@@ -257,7 +263,7 @@ mod tests {
         let changed = catalog.set_entries(vec![FileEntry { modified: 2.0, ..entry("a.gcode") }, entry("b.gcode")], "");
 
         assert_eq!(changed, ["a.gcode"]);
-        assert_eq!(catalog.take_needing_details(), ["a.gcode"]);
+        assert_eq!(catalog.take_needing_details(|_| false), ["a.gcode"]);
         assert!(catalog.metadata("b.gcode").is_some());
     }
 
@@ -265,11 +271,28 @@ mod tests {
     fn a_file_without_metadata_is_asked_again_with_the_next_list() {
         let mut catalog = FileCatalog::default();
         catalog.set_entries(vec![entry("a.gcode")], "");
-        assert_eq!(catalog.take_needing_details(), ["a.gcode"]);
-        assert!(catalog.take_needing_details().is_empty());
+        assert_eq!(catalog.take_needing_details(|_| false), ["a.gcode"]);
+        assert!(catalog.take_needing_details(|_| false).is_empty());
 
         catalog.set_entries(vec![entry("a.gcode")], "");
-        assert_eq!(catalog.take_needing_details(), ["a.gcode"]);
+        assert_eq!(catalog.take_needing_details(|_| false), ["a.gcode"]);
+    }
+
+    #[test]
+    fn a_thumbnail_that_did_not_arrive_is_asked_for_again_with_the_next_list() {
+        let mut catalog = FileCatalog::default();
+        let files = || vec![entry("arrived.gcode"), entry("missing.gcode"), entry("without.gcode")];
+        catalog.set_entries(files(), "");
+        catalog.take_needing_details(|_| false);
+        let thumbnail = Thumbnail { width: 300, height: 300, relative_path: ".thumbs/a.png".into() };
+        for path in ["arrived.gcode", "missing.gcode"] {
+            catalog.store_metadata(FileMetadata { thumbnails: vec![thumbnail.clone()], ..metadata(path) });
+        }
+        catalog.store_metadata(metadata("without.gcode"));
+
+        catalog.set_entries(files(), "");
+
+        assert_eq!(catalog.take_needing_details(|path| path == "arrived.gcode"), ["missing.gcode"]);
     }
 
     #[test]
@@ -294,7 +317,7 @@ mod tests {
         catalog.store_metadata(metadata("running.gcode"));
 
         assert!(catalog.metadata("running.gcode").is_some());
-        assert!(catalog.take_needing_details().is_empty());
+        assert!(catalog.take_needing_details(|_| false).is_empty());
     }
 
     #[test]

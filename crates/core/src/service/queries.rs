@@ -1,7 +1,8 @@
 //! Queries the display asks Moonraker for: files, history, Spoolman, power devices and more.
 
-use super::downloads::Downloads;
+use super::downloads::LoadError;
 use super::print_picture::{FileAccess, PrinterArchive, facts_of};
+use super::retry::RetryDelay;
 use super::session::Session;
 use super::{Event, QUERY_TIMEOUT, Query};
 use crate::moonraker::{Call, Connection};
@@ -17,8 +18,13 @@ use crate::sources::spoolman;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use tokio::sync::mpsc;
-use tokio::task::JoinSet;
+use std::time::Duration;
+use tokio::sync::{Semaphore, mpsc};
+use tokio::task::{AbortHandle, JoinSet};
+
+/// Then the thumbnail is left out until the file is asked for again: with the next list or at the start of its print.
+const THUMBNAIL_ATTEMPTS: u32 = 5;
+const LONGEST_THUMBNAIL_PAUSE: Duration = Duration::from_mins(1);
 
 impl Session<'_> {
     pub(super) fn answer(&self, query: Query) {
@@ -26,30 +32,119 @@ impl Session<'_> {
             log::debug!("{query:?} not asked: Moonraker has no {component} component");
             return;
         }
-        let connection = self.connection.clone();
-        let files = self.file_access();
+        if let Query::FileDetails { filename } = &query {
+            self.answer_file_details(filename, &query);
+            return;
+        }
+        let connection = self.connection.waiting_up_to(QUERY_TIMEOUT);
         let archive = self.watches.pictures.archive().cloned();
         let events = self.outputs.events.clone();
         let gate = self.queries.pass(&query);
         let lane_spools = self.spoolman_lane_spools.clone().unwrap_or_default();
-        let file_details = matches!(query, Query::FileDetails { .. });
-        let permits = file_details.then(|| self.file_details.clone());
-        // A file's name only goes to the verbose log.
-        let failure_level = if file_details { log::Level::Debug } else { log::Level::Info };
         self.queries.spawn(async move {
-            // The timeout starts once it is this query's turn.
-            let _permit = match permits {
-                Some(permits) => permits.acquire_owned().await.ok(),
-                None => None,
-            };
-            let answer = fetch(&connection, &files, archive.as_ref(), &query, &lane_spools);
-            let fetched = tokio::time::timeout(QUERY_TIMEOUT, answer).await;
-            match fetched {
+            let answer = fetch(&connection, archive.as_ref(), &query, &lane_spools);
+            match tokio::time::timeout(QUERY_TIMEOUT, answer).await {
                 Ok(Ok(results)) => gate.send(&events, results),
-                Ok(Err(error)) => log::log!(failure_level, "query {query:?} failed: {error}"),
-                Err(_) => log::log!(failure_level, "query {query:?} timed out"),
+                Ok(Err(error)) => log::info!("query {query:?} failed: {error}"),
+                Err(_) => log::info!("query {query:?} timed out"),
             }
         });
+    }
+
+    /// The metadata go out as soon as they are there: print time and filaments must not wait for a picture that takes
+    /// long over a thin line.
+    fn answer_file_details(&self, filename: &str, query: &Query) {
+        let details = FileDetails {
+            filename: filename.to_owned(),
+            access: self.file_access(),
+            archive: self.watches.pictures.archive().cloned(),
+            thumbnail_turns: self.thumbnails.clone(),
+        };
+        let turns = self.file_details.clone();
+        let events = self.outputs.events.clone();
+        let gate = self.queries.pass(query);
+        self.queries.spawn_for_file(filename, async move {
+            let turn = turns.acquire().await;
+            // A file's name only goes to the verbose log.
+            let metadata = match files::fetch_metadata(&details.access.downloads.connection, &details.filename).await {
+                Ok(Some(metadata)) => metadata,
+                Ok(None) => {
+                    return gate.send(&events, vec![Event::FileWithoutMetadata { filename: details.filename }]);
+                }
+                Err(error) => return log::debug!("no metadata of {}: {error}", details.filename),
+            };
+            drop(turn);
+            gate.send(&events, vec![Event::FileMetadata(Box::new(metadata.clone()))]);
+            if let Some(picture) = details.picture(&metadata).await {
+                gate.send(&events, vec![picture]);
+            }
+        });
+    }
+}
+
+/// What it takes to answer [`Query::FileDetails`].
+struct FileDetails {
+    filename: String,
+    access: FileAccess,
+    archive: Option<PrinterArchive>,
+    thumbnail_turns: Arc<Semaphore>,
+}
+
+impl FileDetails {
+    /// [`Event::Thumbnail`] with the own picture of the file if one is kept, else with the slicer's.
+    async fn picture(&self, metadata: &FileMetadata) -> Option<Event> {
+        let thumbnail = |image, is_own| Event::Thumbnail { filename: self.filename.clone(), image, is_own };
+        if let Some(own) = self.own_picture(metadata).await {
+            return Some(thumbnail(own, true));
+        }
+        let slicers = self.slicers_picture(metadata).await;
+        // The own one may have been drawn during the download; then the slicer's must not come after it.
+        match self.own_picture(metadata).await {
+            Some(own) => Some(thumbnail(own, true)),
+            None => Some(thumbnail(slicers?, false)),
+        }
+    }
+
+    async fn own_picture(&self, metadata: &FileMetadata) -> Option<ThumbnailImage> {
+        let (archive, facts) = (self.archive.clone()?, facts_of(metadata, self.access.filament_diameter));
+        on_disk(move || archive.portrait(&facts)).await.ok().flatten()
+    }
+
+    async fn slicers_picture(&self, metadata: &FileMetadata) -> Option<ThumbnailImage> {
+        let path = metadata.thumbnail_path()?;
+        let data = match self.thumbnail(&path).await {
+            Ok(data) => data,
+            Err(error) => {
+                log::debug!("thumbnail of {} unavailable: {error}", self.filename);
+                return None;
+            }
+        };
+        let image = ThumbnailImage::decode(&data);
+        if image.is_none() {
+            log::debug!("thumbnail of {} cannot be decoded", self.filename);
+        }
+        image
+    }
+
+    /// Tries again after a break, but not for a thumbnail that is gone.
+    async fn thumbnail(&self, path: &str) -> Result<Vec<u8>, LoadError> {
+        let mut pause = RetryDelay::up_to(LONGEST_THUMBNAIL_PAUSE);
+        let mut attempt = 1;
+        loop {
+            match self.thumbnail_in_turn(path).await {
+                Err(LoadError::Failed(error)) if attempt < THUMBNAIL_ATTEMPTS => {
+                    log::debug!("thumbnail of {} broke off, trying again: {error}", self.filename);
+                }
+                result => return result,
+            }
+            attempt += 1;
+            tokio::time::sleep(pause.take()).await;
+        }
+    }
+
+    async fn thumbnail_in_turn(&self, path: &str) -> Result<Vec<u8>, LoadError> {
+        let _turn = self.thumbnail_turns.acquire().await;
+        self.access.downloads.get(path).await
     }
 }
 
@@ -61,6 +156,8 @@ impl Session<'_> {
 pub(super) struct SessionQueries {
     answers: Arc<Mutex<Answers>>,
     tasks: Mutex<JoinSet<()>>,
+    /// Per file the run that fetches its details.
+    files: Mutex<HashMap<String, AbortHandle>>,
 }
 
 #[derive(Default)]
@@ -73,7 +170,7 @@ struct Answers {
 
 impl SessionQueries {
     pub(super) fn new() -> Self {
-        Self { answers: Arc::default(), tasks: Mutex::default() }
+        Self { answers: Arc::default(), tasks: Mutex::default(), files: Mutex::default() }
     }
 
     /// Call when the query starts: its number orders it against other runs of the same query.
@@ -83,10 +180,19 @@ impl SessionQueries {
         AnswerPass { answers: self.answers.clone(), query: query.clone(), started: answers.last_started }
     }
 
-    fn spawn(&self, query: impl Future<Output = ()> + Send + 'static) {
+    fn spawn(&self, query: impl Future<Output = ()> + Send + 'static) -> AbortHandle {
         let mut tasks = lock(&self.tasks);
         while tasks.try_join_next().is_some() {}
-        tasks.spawn(query);
+        tasks.spawn(query)
+    }
+
+    /// Ends an earlier run for the same file: its thumbnail would be loaded twice, and dropped by the gate.
+    fn spawn_for_file(&self, filename: &str, query: impl Future<Output = ()> + Send + 'static) {
+        let mut files = lock(&self.files);
+        files.retain(|_, run| !run.is_finished());
+        if let Some(earlier) = files.insert(filename.to_owned(), self.spawn(query)) {
+            earlier.abort();
+        }
     }
 }
 
@@ -140,7 +246,6 @@ fn missing_component(query: &Query, components: &ServerComponents) -> Option<&'s
 
 async fn fetch(
     connection: &Connection,
-    access: &FileAccess,
     archive: Option<&PrinterArchive>,
     query: &Query,
     lane_spools: &[u32],
@@ -159,13 +264,8 @@ async fn fetch(
             }
             vec![Event::Files(files)]
         }
-        Query::FileDetails { filename } => {
-            let Some(metadata) = files::fetch_metadata(connection, filename).await? else {
-                return Ok(vec![Event::FileWithoutMetadata { filename: filename.clone() }]);
-            };
-            let thumbnail = file_picture(access, archive, &metadata).await;
-            [Event::FileMetadata(Box::new(metadata))].into_iter().chain(thumbnail).collect()
-        }
+        // Answered in two parts, see `answer_file_details`.
+        Query::FileDetails { .. } => Vec::new(),
         Query::PrintHistory => {
             vec![Event::PrintHistory(history::parse_print_history(&call(history::list_call()).await?))]
         }
@@ -188,39 +288,6 @@ async fn fetch(
         ))],
     };
     Ok(events)
-}
-
-/// [`Event::Thumbnail`] with the own picture of the file if one is kept, else with the slicer's.
-async fn file_picture(access: &FileAccess, archive: Option<&PrinterArchive>, metadata: &FileMetadata) -> Option<Event> {
-    let thumbnail = |image, is_own| Event::Thumbnail { filename: metadata.filename.clone(), image, is_own };
-    let own = || async {
-        let (archive, facts) = (archive?.clone(), facts_of(metadata, access.filament_diameter));
-        let image = on_disk(move || archive.portrait(&facts)).await.ok().flatten()?;
-        Some(thumbnail(image, true))
-    };
-    if let Some(own) = own().await {
-        return Some(own);
-    }
-    let slicers = slicer_picture(&access.downloads, metadata).await;
-    // It may have been drawn during the download; then the slicer's must not come after it.
-    own().await.or_else(|| Some(thumbnail(slicers?, false)))
-}
-
-async fn slicer_picture(downloads: &Downloads, metadata: &FileMetadata) -> Option<ThumbnailImage> {
-    let filename = &metadata.filename;
-    match downloads.get(&metadata.thumbnail_path()?).await {
-        Ok(data) => {
-            let image = ThumbnailImage::decode(&data);
-            if image.is_none() {
-                log::debug!("thumbnail of {filename} cannot be decoded");
-            }
-            image
-        }
-        Err(error) => {
-            log::debug!("thumbnail of {filename} unavailable: {error}");
-            None
-        }
-    }
 }
 
 /// Away from the threads of the runtime, which the connection needs.
@@ -286,6 +353,27 @@ mod tests {
         assert_eq!(received.try_recv(), Ok(Event::UpdateManagerBusy(false)));
         assert_eq!(received.try_recv(), Ok(Event::Files(Vec::new())), "another query keeps its answer");
         assert!(received.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn a_later_run_for_the_same_file_ends_the_earlier_one() {
+        let queries = SessionQueries::new();
+        let run_for = |filename| {
+            let (alive, ended) = tokio::sync::oneshot::channel::<()>();
+            queries.spawn_for_file(filename, async move {
+                std::future::pending::<()>().await;
+                drop(alive);
+            });
+            ended
+        };
+        let earlier = run_for("a.gcode");
+        let mut other = run_for("b.gcode");
+        let mut later = run_for("a.gcode");
+
+        assert!(earlier.await.is_err());
+        for goes_on in [&mut other, &mut later] {
+            assert_eq!(goes_on.try_recv(), Err(tokio::sync::oneshot::error::TryRecvError::Empty));
+        }
     }
 
     #[tokio::test]
