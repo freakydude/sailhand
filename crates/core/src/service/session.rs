@@ -731,7 +731,9 @@ impl<'a> Session<'a> {
         let heaters = self.connection.call("printer.objects.query", Some(Sources::heaters_query())).await?;
         sources.apply_heaters(heaters.pointer("/status/heaters"));
         let parameters = sources.subscription(&available);
-        let result = self.connection.call("printer.objects.subscribe", Some(parameters)).await?;
+        // By far the longest answer (Klipper's whole configuration); that Klippy answers, the calls before have shown.
+        let patient = self.connection.waiting_up_to(QUERY_TIMEOUT);
+        let result = patient.call("printer.objects.subscribe", Some(parameters)).await?;
         sources.apply_settings(result.pointer("/status/configfile/settings"));
         sources.apply_config(result.pointer("/status/configfile/config"));
         self.log_detected(&sources, &result).await;

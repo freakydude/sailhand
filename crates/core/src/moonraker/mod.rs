@@ -5,6 +5,7 @@ mod call;
 mod connection;
 mod endpoint;
 mod rpc;
+mod silence;
 mod tls;
 
 pub use call::Call;

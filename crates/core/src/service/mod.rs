@@ -40,7 +40,7 @@ use std::time::Duration;
 use tokio::sync::{mpsc, watch};
 
 const KLIPPY_POLL_INTERVAL: Duration = Duration::from_secs(2);
-/// Nobody awaits a query inline, so its answers may take long over a thin line.
+/// Nobody awaits a query inline, so its answers may take long over a thin line; so may the one to the subscription.
 const QUERY_TIMEOUT: Duration = Duration::from_mins(1);
 /// Metadata, and apart from them thumbnails, fetched at the same time; the file list asks for up to 40 at once.
 const PARALLEL_FILE_DETAILS: usize = 4;

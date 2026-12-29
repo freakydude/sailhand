@@ -1,6 +1,7 @@
 //! WebSocket connection to Moonraker: matches responses to their requests and forwards notifications.
 
 use super::rpc::{self, Incoming, RpcError};
+use super::silence::{LastArrival, WatchedLine};
 use super::tls::Tls;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
@@ -9,9 +10,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use thiserror::Error;
+use tokio::net::TcpStream;
 use tokio::sync::{mpsc, oneshot};
-use tokio_tungstenite::Connector;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::error::UrlError;
+use tokio_tungstenite::tungstenite::http::Uri;
 use tokio_tungstenite::tungstenite::{self, Message};
+use tokio_tungstenite::{Connector, MaybeTlsStream, WebSocketStream};
+
+type Socket = WebSocketStream<MaybeTlsStream<WatchedLine<TcpStream>>>;
 
 type Replies = HashMap<u64, oneshot::Sender<Result<Value, RpcError>>>;
 /// Open requests; `None` once the connection has ended.
@@ -47,7 +54,7 @@ pub enum ConnectionState {
 struct Keepalive {
     connect_timeout: Duration,
     ping_interval: Duration,
-    /// Without any message (pongs included) for this long the connection counts as lost.
+    /// Without a single byte (pongs included) for this long the connection counts as lost.
     idle_timeout: Duration,
 }
 
@@ -100,9 +107,7 @@ impl Connection {
         tls: &Tls,
         keepalive: Keepalive,
     ) -> Result<(Self, mpsc::UnboundedReceiver<Notification>), tungstenite::Error> {
-        let connector = Connector::Rustls(tls.client_config());
-        let handshake = tokio_tungstenite::connect_async_tls_with_config(url, None, false, Some(connector));
-        let (socket, _) = tokio::time::timeout(keepalive.connect_timeout, handshake)
+        let (socket, last_arrival) = tokio::time::timeout(keepalive.connect_timeout, connect(url, tls))
             .await
             .map_err(|_| tungstenite::Error::Io(std::io::ErrorKind::TimedOut.into()))??;
         let (mut sink, mut stream) = socket.split();
@@ -129,7 +134,14 @@ impl Connection {
 
         let reader_pending = Arc::clone(&pending);
         tokio::spawn(async move {
-            while let Ok(Some(Ok(message))) = tokio::time::timeout(keepalive.idle_timeout, stream.next()).await {
+            let silence = last_arrival.silent_for(keepalive.idle_timeout);
+            tokio::pin!(silence);
+            loop {
+                let message = tokio::select! {
+                    message = stream.next() => message,
+                    () = &mut silence => break,
+                };
+                let Some(Ok(message)) = message else { break };
                 match message {
                     Message::Text(text) => dispatch(text.as_str(), &reader_pending, &notifications),
                     Message::Close(_) => break,
@@ -148,8 +160,8 @@ impl Connection {
         Self { call_timeout: limit, ..self.clone() }
     }
 
-    /// A request whose reply is awaited at most [`CALL_TIMEOUT`], unless this handle waits longer; requests that may run longer (G-code, updates) are
-    /// started with [`Self::start_call`] instead.
+    /// A request whose reply is awaited at most [`CALL_TIMEOUT`], unless this handle waits longer; requests that may
+    /// run longer (G-code, updates) are started with [`Self::start_call`] instead.
     pub async fn call(&self, method: &str, params: Option<Value>) -> Result<Value, CallError> {
         let pending = self.start_call(method, params)?;
         tokio::time::timeout(self.call_timeout, pending.response()).await.unwrap_or(Err(CallError::TimedOut))
@@ -175,6 +187,23 @@ impl Connection {
     }
 }
 
+/// Like `tokio_tungstenite::connect_async_tls_with_config`, but over a line that tells when bytes arrive.
+async fn connect(url: &str, tls: &Tls) -> Result<(Socket, LastArrival), tungstenite::Error> {
+    let request = url.into_client_request()?;
+    let line = WatchedLine::new(TcpStream::connect(socket_address(request.uri())?).await?);
+    let last_arrival = line.last_arrival();
+    let connector = Connector::Rustls(tls.client_config());
+    let (socket, _) = tokio_tungstenite::client_async_tls_with_config(request, line, None, Some(connector)).await?;
+    Ok((socket, last_arrival))
+}
+
+/// `host:port`, with the default port of the scheme when the URL has none.
+fn socket_address(url: &Uri) -> Result<String, UrlError> {
+    let host = url.host().ok_or(UrlError::NoHostName)?;
+    let default_port = if url.scheme_str() == Some("wss") { 443 } else { 80 };
+    Ok(format!("{host}:{}", url.port_u16().unwrap_or(default_port)))
+}
+
 fn dispatch(text: &str, pending: &Pending, notifications: &mpsc::UnboundedSender<Notification>) {
     match rpc::decode(text) {
         Some(Incoming::Response { id, result }) => {
@@ -196,7 +225,9 @@ fn lock(pending: &Pending) -> std::sync::MutexGuard<'_, Option<Replies>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use std::assert_matches;
+    use tokio::io::AsyncWriteExt;
     use tokio::net::TcpListener;
 
     const SHORT: Keepalive = Keepalive {
@@ -204,6 +235,16 @@ mod tests {
         ping_interval: Duration::from_millis(50),
         idle_timeout: Duration::from_millis(300),
     };
+
+    #[test]
+    fn the_address_has_a_port_also_when_the_url_has_none() {
+        let address = |url: &str| socket_address(&url.parse().unwrap()).unwrap();
+
+        assert_eq!(address("ws://printer.local:7125/websocket"), "printer.local:7125");
+        assert_eq!(address("ws://printer.local/websocket"), "printer.local:80");
+        assert_eq!(address("wss://printer.local/websocket"), "printer.local:443");
+        assert_eq!(address("ws://[::1]:7125/websocket"), "[::1]:7125");
+    }
 
     #[tokio::test]
     async fn detects_a_server_that_stops_answering() {
@@ -222,6 +263,35 @@ mod tests {
 
         assert_eq!(ended.expect("connection loss not detected"), None);
         assert_matches!(connection.call("server.info", None).await, Err(CallError::Closed));
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn a_long_message_over_a_slow_line_is_no_silence() {
+        const PIECES: usize = 10;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}/websocket", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut line = tokio_tungstenite::accept_async(stream).await.unwrap().into_inner();
+            let text = json!({ "method": "notify_test", "params": "x".repeat(1000) }).to_string();
+            // One unmasked text frame with a length of two bytes (RFC 6455, 5.2); no pong fits in between.
+            let mut frame = vec![0x81, 126];
+            frame.extend(u16::try_from(text.len()).unwrap().to_be_bytes());
+            frame.extend(text.as_bytes());
+            for piece in frame.chunks(frame.len().div_ceil(PIECES)) {
+                line.write_all(piece).await.unwrap();
+                tokio::time::sleep(SHORT.idle_timeout / 5).await;
+            }
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        });
+
+        let (_connection, mut notifications) = Connection::open_with(&url, &Tls::new(None), SHORT).await.unwrap();
+
+        assert_eq!(notifications.recv().await.map(|notification| notification.method).as_deref(), Some("notify_test"));
+        // Afterwards silence counts again.
+        let ended = tokio::time::timeout(Duration::from_secs(2), notifications.recv()).await;
+        assert_eq!(ended.expect("connection loss not detected"), None);
         server.abort();
     }
 
