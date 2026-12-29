@@ -138,6 +138,12 @@ impl Setup {
         }
     }
 
+    /// Whether a probe with a `z_offset` of its own stands beside a Z endstop: `position_endstop` sets the zero, and the
+    /// `z_offset` shifts what the probe measures, such as the whole bed mesh (`manual_probe.py` l.18-22).
+    pub fn probe_beside_endstop(&self) -> bool {
+        self.z_reference() == Some(ZReference::Endstop) && self.probe && self.eddy_probe.is_none()
+    }
+
     pub fn from_objects<'a>(names: impl IntoIterator<Item = &'a str>) -> Self {
         let mut setup = Self::default();
         let mut leveling_objects = Vec::new();

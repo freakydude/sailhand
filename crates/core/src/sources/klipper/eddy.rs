@@ -59,6 +59,8 @@ pub struct EddyProbe {
     /// The section name after `probe_eddy_current `, the value of `CHIP`.
     pub name: String,
     pub drive_current: EddyOption<String>,
+    /// `reg_drive_current` of `configfile.settings`: the value Klipper uses, its default (15) where the file has none.
+    pub drive_current_in_use: Option<f64>,
     /// The number of points of the `calibrate` table, not the table itself.
     pub calibration_points: EddyOption<usize>,
     pub tap_threshold: EddyOption<String>,
@@ -94,6 +96,7 @@ impl EddyProbe {
         Some(Self {
             name: name.to_owned(),
             drive_current: text("reg_drive_current"),
+            drive_current_in_use: configured_number(configfile, name, "reg_drive_current"),
             calibration_points: EddyOption {
                 current: option("calibrate").map(points).filter(|count| *count > 0),
                 pending: pending_option("calibrate").map(points).filter(|count| *count > 0),
@@ -103,6 +106,16 @@ impl EddyProbe {
             table_shift: option("calibrate").zip(pending_option("calibrate")).and_then(|(c, p)| table_shift(c, p)),
             offset: configured_offset(configfile, name),
         })
+    }
+
+    /// Whether a drive current waits for `SAVE_CONFIG` that differs from the one in use.
+    pub fn new_drive_current_waits(&self) -> bool {
+        self.drive_current.pending.as_ref().is_some_and(|pending| pending.parse().ok() != self.drive_current_in_use)
+    }
+
+    /// Whether newly measured Z heights wait for `SAVE_CONFIG`; a babystep applied to the table is no measurement.
+    pub fn new_z_heights_wait(&self) -> bool {
+        self.calibration_points.pending.is_some() && self.table_shift.is_none()
     }
 
     /// Whether the sensor sits away from the nozzle, so "sensor over the centre" differs from "nozzle over the centre".

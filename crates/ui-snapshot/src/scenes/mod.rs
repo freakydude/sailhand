@@ -213,13 +213,21 @@ pub fn run(session: &mut Session, chosen: &[Scene], keep_going: bool) -> Result<
     session.wait_until("printer ready", |snapshot| {
         snapshot.connection == ConnectionState::Connected && snapshot.status.klippy_state == KlippyState::Ready
     })?;
-    session.service.send(Command::Home { x: true, y: true, z: true });
+    // Without saved Z heights an Eddy probe cannot home Z (`-X --eddy-fresh`).
+    let snapshot = session.presenter.snapshot();
+    let without_table =
+        snapshot.status.calibration.eddy.as_ref().is_some_and(|eddy| eddy.calibration_points.current.is_none());
+    let homes_z = !(snapshot.sources.klipper.z_homes_by_probe && without_table);
+    session.service.send(Command::Home { x: true, y: true, z: homes_z });
     session.service.query(Query::PowerDevices);
     session.service.query(Query::Updates);
     session.service.query(Query::ConsoleHistory);
     session.service.send(Command::RunGcode { script: "STATUS".into() });
     session.service.send(Command::RunGcode { script: "HELP".into() });
-    session.wait_until("homing", |snapshot| snapshot.status.motion.homed.all())?;
+    session.wait_until("homing", |snapshot| {
+        let homed = snapshot.status.motion.homed;
+        homed.x && homed.y && (homed.z || !homes_z)
+    })?;
     // The first pictures show the printer at rest, not still "Busy" with the commands above.
     session.wait_until("printer at rest", |snapshot| snapshot.status.activity != Activity::Busy)?;
 

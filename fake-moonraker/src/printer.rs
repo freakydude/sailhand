@@ -412,6 +412,8 @@ impl Printer {
                     (_, true) => calibration.with_probe_variant(ProbeVariant::LoadCell),
                     _ => calibration,
                 };
+                let has_z_endstop = profile.bltouch || profile.eddy_z_endstop;
+                let calibration = if has_z_endstop { calibration.with_z_endstop() } else { calibration };
                 if profile.round_bed { calibration.with_round_mesh() } else { calibration }
             },
             pid_config: PidConfig::new(),
@@ -600,6 +602,10 @@ impl Printer {
         self.inactive_seconds = 0.0;
         match command {
             Command::Home(axes) => {
+                let homes_z = axes.is_empty() || axes.contains(&Axis::Z);
+                if homes_z && self.profile.probe_homes_z() {
+                    self.calibration.check_eddy_can_probe()?;
+                }
                 self.initialize_toolchanger_on_home()?;
                 self.home(&axes)
             }
@@ -648,6 +654,10 @@ impl Printer {
             }
             Command::Calibration(CalibrationCommand::ZOffsetApplyProbe { tap }) => {
                 let text = self.calibration.apply_z_offset(self.z_offset, tap)?;
+                self.responses.push(text);
+            }
+            Command::Calibration(CalibrationCommand::ZOffsetApplyEndstop) => {
+                let text = self.calibration.apply_z_offset_to_endstop(self.z_offset)?;
                 self.responses.push(text);
             }
             Command::Calibration(command) => match self.apply_load_cell_tool(&command) {

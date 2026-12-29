@@ -10,5 +10,7 @@ export component SetupZFirstLayerPreview inherits AppWindow {
         Sample.z-height-steps();
         SetupNav.step = "first_layer";
         Printer.z-offset = -0.05;
+        Printer.setup-actions = [{ key: "save_config", label: "Save config", icon: "set", enabled: true }];
+        Printer.setup-notes = ["The paper test counts only after Save config."];
     }
 }

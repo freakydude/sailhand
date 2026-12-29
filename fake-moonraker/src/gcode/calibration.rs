@@ -6,6 +6,8 @@ use super::*;
 pub(super) fn parse(name: &str, args: &[&str]) -> Result<Option<Command>, CommandError> {
     let command: Result<Command, CommandError> = match name {
         "PROBE_CALIBRATE" => Ok(Command::Calibration(CalibrationCommand::ProbeCalibrate)),
+        "Z_ENDSTOP_CALIBRATE" => Ok(Command::Calibration(CalibrationCommand::ZEndstopCalibrate)),
+        "Z_OFFSET_APPLY_ENDSTOP" => Ok(Command::Calibration(CalibrationCommand::ZOffsetApplyEndstop)),
         // The mux commands take the probe by `CHIP` (pe l.112; ldc l.43-74); the tap step takes `TAP` (pe l.340).
         "LDC_CALIBRATE_DRIVE_CURRENT" => {
             Ok(Command::Calibration(CalibrationCommand::EddyDriveCurrent { chip: required_text(args, "CHIP")? }))

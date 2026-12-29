@@ -3,6 +3,7 @@
 
 use super::super::pid_tuning::tunable_heaters;
 use super::changer;
+use super::eddy;
 use super::pending::pending_steps;
 use crate::commands::{Command, CommandError, SetupEffect};
 use crate::sources::PrinterStatus;
@@ -64,10 +65,12 @@ impl HelperId {
 pub enum StepId {
     Home,
     PaperTest,
+    /// The probe's `z_offset` where a Z endstop sets the zero.
+    ProbePaperTest,
     FirstLayer,
     ApplyOffset,
+    Position,
     DriveCurrent,
-    FirstSetup,
     ZHeights,
     TapThreshold,
     Drift,
@@ -107,9 +110,9 @@ pub enum StepId {
 }
 
 impl StepId {
-    const ALL: [Self; 41] = all_variants![
+    const ALL: [Self; 42] = all_variants![
         StepId:
-            Home, PaperTest, FirstLayer, ApplyOffset, DriveCurrent, FirstSetup, ZHeights, TapThreshold,
+            Home, PaperTest, ProbePaperTest, FirstLayer, ApplyOffset, Position, DriveCurrent, ZHeights, TapThreshold,
             Drift, Level, MeasureScrews, AxisTwist, AdjustScrews, MeasureMesh, MeshProfiles, Tune, Heat,
             Extrude, RotationDistance, Accelerometer, Shaper, SaveConfig, Endstops, Steppers, ProbeCheck,
             ProbeAccuracy, ProbeOffset, Diagnose, Calibrate, TestTap, BedTilt, DeltaCalibrate,
@@ -121,10 +124,11 @@ impl StepId {
         match self {
             Self::Home => "home",
             Self::PaperTest => "paper_test",
+            Self::ProbePaperTest => "probe_paper_test",
             Self::FirstLayer => "first_layer",
             Self::ApplyOffset => "apply_offset",
             Self::DriveCurrent => "drive_current",
-            Self::FirstSetup => "first_setup",
+            Self::Position => "position",
             Self::ZHeights => "z_heights",
             Self::TapThreshold => "tap_threshold",
             Self::Drift => "drift",
@@ -193,8 +197,22 @@ pub enum Availability {
     Locked(CommandError),
     /// A value the step needs is not entered or out of range.
     NeedsInput,
-    /// The state of the filament changer rules it out; a note of the step says why.
+    /// The state of the printer rules it out; a note of the step says why.
     Blocked,
+    /// An earlier step must be done first.
+    Needs(Prerequisite),
+}
+
+/// What a step builds on: Klipper reads these values only when it starts, so a new one counts after `SAVE_CONFIG`
+/// (`ldc1612.py` l.39, `probe_eddy_current.py` l.38).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Prerequisite {
+    /// A new drive current waits for `SAVE_CONFIG`; heights measured with the old one would not fit it.
+    SavedDriveCurrent,
+    /// New Z heights wait for `SAVE_CONFIG`.
+    SavedZHeights,
+    /// There are no Z heights at all.
+    ZHeights,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -270,6 +288,10 @@ pub fn catalog(setup: &Setup, status: &PrinterStatus) -> Vec<Helper> {
     if !setup.load_cells.is_empty() {
         add(HelperId::LoadCell, Group::Probe, setup.load_cells.clone(), load_cell_steps(setup));
     }
+    // An Eddy probe measures nothing before its own setup.
+    if setup.eddy_probe.is_some() {
+        add(HelperId::EddyProbe, Group::Probe, Vec::new(), eddy::steps(setup));
+    }
     if setup.probe || setup.probe_kind.is_some() {
         add(HelperId::Probe, Group::Probe, Vec::new(), probe_steps(setup));
     }
@@ -277,11 +299,12 @@ pub fn catalog(setup: &Setup, status: &PrinterStatus) -> Vec<Helper> {
         // An Eddy probe registers no `PROBE_CALIBRATE`; its paper test is part of the Eddy probe helper.
         let mut steps =
             if reference == ZReference::Eddy { Vec::new() } else { vec![(Home, Command), (PaperTest, Mode)] };
-        steps.extend([(FirstLayer, Live), (ApplyOffset, Command), (SaveConfig, Save)]);
+        if setup.probe_beside_endstop() {
+            steps.push((ProbePaperTest, Mode));
+        }
+        // Each step saves its own value: the first layer needs the paper test's in use.
+        steps.extend([(FirstLayer, Live), (ApplyOffset, Command)]);
         add(HelperId::ZHeight, Group::Probe, Vec::new(), steps);
-    }
-    if setup.eddy_probe.is_some() {
-        add(HelperId::EddyProbe, Group::Probe, Vec::new(), eddy_steps(setup, status));
     }
     let leveling = leveling_steps(setup);
     if !leveling.is_empty() {
@@ -359,40 +382,15 @@ fn leveling_steps(setup: &Setup) -> Vec<(StepId, StepKind)> {
     steps
 }
 
-/// The order of Klipper's guide: drive current, Z heights (first without homing, if Z homes by the probe), tap, drift
-/// (`docs/Eddy_Probe.md`, as reordered in Klipper3d/klipper#7451). Tap and drift only where Klipper has the commands.
-fn eddy_steps(setup: &Setup, status: &PrinterStatus) -> Vec<(StepId, StepKind)> {
-    let mut steps = vec![(StepId::DriveCurrent, StepKind::Command)];
-    if needs_first_setup(setup, status) {
-        steps.push((StepId::FirstSetup, StepKind::Command));
-    }
-    steps.push((StepId::ZHeights, StepKind::Mode));
-    if setup.knows_command(klipper::EDDY_TAP_CALIBRATE) {
-        steps.push((StepId::TapThreshold, StepKind::Command));
-    }
-    if setup.eddy_drift && setup.knows_command(klipper::DRIFT_CALIBRATE) {
-        steps.push((StepId::Drift, StepKind::Run));
-    }
-    steps.push((StepId::SaveConfig, StepKind::Save));
-    steps
-}
-
-/// Z homes by the Eddy probe, which has no Z heights yet: Z cannot home before they are measured
-/// (`docs/Eddy_Probe.md` l.361-412).
-pub fn needs_first_setup(setup: &Setup, status: &PrinterStatus) -> bool {
-    setup.z_homes_by_probe
-        && status
-            .calibration
-            .eddy
-            .as_ref()
-            .is_some_and(|eddy| eddy.calibration_points.current.is_none() && eddy.calibration_points.pending.is_none())
-}
-
 fn build_step(id: StepId, kind: StepKind, setup: &Setup, status: &PrinterStatus, targets: &[String]) -> Step {
     let builtin = builtin_of(id, setup, status);
     let availability = match command_of(id, targets) {
         Some(command) => command.refusal_during_print(status).map_or(Availability::Ready, Availability::Locked),
         None => Availability::Ready,
+    };
+    let availability = match eddy::prerequisite(id, status) {
+        Some(missing) if availability == Availability::Ready => Availability::Needs(missing),
+        _ => availability,
     };
     let macro_hint = (!builtin.is_empty() && setup.renamed_builtins.contains(builtin)).then(|| builtin.to_owned());
     Step { id, kind, availability, builtin, macro_hint }
@@ -413,6 +411,7 @@ fn command_of(step: StepId, targets: &[String]) -> Option<Command> {
         StepId::Diagnose | StepId::Calibrate | StepId::TestTap => scripts(SetupEffect::Heats),
         StepId::Home => Command::Home { x: true, y: true, z: true },
         StepId::PaperTest => Command::CalibrateZ,
+        StepId::ProbePaperTest => Command::ProbeCalibrate,
         StepId::ApplyOffset => Command::ApplyZOffset,
         StepId::Level => Command::Level,
         StepId::MeasureScrews => Command::CalculateScrewsTilt,
@@ -438,7 +437,7 @@ fn command_of(step: StepId, targets: &[String]) -> Option<Command> {
         StepId::Accelerometer => Command::SetupScript { script: String::new(), effect: SetupEffect::Heats },
         StepId::Shaper => Command::SetupScript { script: String::new(), effect: SetupEffect::Moves },
         StepId::DriveCurrent => Command::CalibrateEddyDriveCurrent,
-        StepId::FirstSetup | StepId::ZHeights | StepId::TapThreshold | StepId::Drift => {
+        StepId::Position | StepId::ZHeights | StepId::TapThreshold | StepId::Drift => {
             Command::SetupScript { script: String::new(), effect: SetupEffect::Moves }
         }
         // Only opens the list; what it sends is locked there. The babystep is Tune's, open in a print.
@@ -457,6 +456,7 @@ fn builtin_of(step: StepId, setup: &Setup, status: &PrinterStatus) -> &'static s
         StepId::Home => klipper::HOME,
         StepId::PaperTest if setup.z_reference() == Some(ZReference::Probe) => klipper::PROBE_CALIBRATE,
         StepId::PaperTest => klipper::Z_ENDSTOP_CALIBRATE,
+        StepId::ProbePaperTest => klipper::PROBE_CALIBRATE,
         StepId::FirstLayer => klipper::SET_GCODE_OFFSET,
         StepId::ApplyOffset if setup.z_reference() == Some(ZReference::Endstop) => klipper::APPLY_Z_OFFSET_TO_ENDSTOP,
         StepId::ApplyOffset => klipper::APPLY_Z_OFFSET_TO_PROBE,
@@ -464,7 +464,7 @@ fn builtin_of(step: StepId, setup: &Setup, status: &PrinterStatus) -> &'static s
         StepId::ZHeights => klipper::EDDY_CALIBRATE,
         StepId::TapThreshold => klipper::EDDY_TAP_CALIBRATE,
         StepId::Drift => klipper::DRIFT_CALIBRATE,
-        StepId::FirstSetup => "",
+        StepId::Position => "",
         StepId::Level if setup.leveling == Some(Leveling::QuadGantry) => klipper::QUAD_GANTRY_LEVEL,
         StepId::Level => klipper::Z_TILT_ADJUST,
         StepId::MeasureScrews => klipper::SCREWS_TILT_CALCULATE,
@@ -773,7 +773,7 @@ mod tests {
 
     #[test]
     fn z_height_has_the_first_layer_and_applying_and_a_paper_test_where_klipper_offers_one() {
-        let later = [StepId::FirstLayer, StepId::ApplyOffset, StepId::SaveConfig];
+        let later = [StepId::FirstLayer, StepId::ApplyOffset];
         let probe = Setup { probe: true, ..Setup::default() };
         let helpers = catalog(&probe, &PrinterStatus::default());
         let z_height = helper_of(&helpers, HelperId::ZHeight);
@@ -787,6 +787,18 @@ mod tests {
         let z_height = helper_of(&helpers, HelperId::ZHeight);
         assert_eq!(z_height.steps[1].builtin, "Z_ENDSTOP_CALIBRATE");
         assert_eq!(z_height.steps[3].builtin, "Z_OFFSET_APPLY_ENDSTOP");
+
+        let mut probe_and_endstop = Setup { probe: true, ..Setup::default() };
+        probe_and_endstop.calibration.z_endstop = true;
+        let helpers = catalog(&probe_and_endstop, &PrinterStatus::default());
+        let z_height = helper_of(&helpers, HelperId::ZHeight);
+        assert_eq!(
+            steps_of(z_height),
+            [&[StepId::Home, StepId::PaperTest, StepId::ProbePaperTest][..], &later].concat()
+        );
+        assert_eq!(z_height.steps[1].builtin, "Z_ENDSTOP_CALIBRATE");
+        assert_eq!(z_height.steps[2].builtin, "PROBE_CALIBRATE");
+        assert_eq!(z_height.steps[4].builtin, "Z_OFFSET_APPLY_ENDSTOP");
     }
 
     #[test]
@@ -794,14 +806,13 @@ mod tests {
         let setup = Setup { probe: true, eddy_probe: Some("eddy".into()), ..Setup::default() };
         let helpers = catalog(&setup, &printing(PrintState::Printing));
         let ids: Vec<HelperId> = helpers.iter().map(|helper| helper.id).collect();
-        assert_eq!(ids, [HelperId::Probe, HelperId::ZHeight, HelperId::EddyProbe]);
-        assert_eq!(steps_of(&helpers[0]), [StepId::Home, StepId::ProbeAccuracy], "no mark for an Eddy probe");
-        let z_height = &helpers[1];
-        assert_eq!(steps_of(z_height), [StepId::FirstLayer, StepId::ApplyOffset, StepId::SaveConfig]);
-        assert!(z_height.steps[..2].iter().all(|step| step.availability == Availability::Ready));
-        assert_eq!(z_height.steps[2].availability, Availability::Locked(CommandError::PrintRunning));
+        assert_eq!(ids, [HelperId::EddyProbe, HelperId::Probe, HelperId::ZHeight]);
+        assert_eq!(steps_of(&helpers[1]), [StepId::Home, StepId::ProbeAccuracy], "no mark for an Eddy probe");
+        let z_height = &helpers[2];
+        assert_eq!(steps_of(z_height), [StepId::FirstLayer, StepId::ApplyOffset]);
+        assert!(z_height.steps.iter().all(|step| step.availability == Availability::Ready));
         assert_eq!(
-            helpers[2].steps[0].availability,
+            helpers[0].steps[0].availability,
             Availability::Locked(CommandError::PrintMovesMachine),
             "drive current"
         );

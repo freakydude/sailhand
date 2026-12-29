@@ -383,7 +383,7 @@ impl Printer {
 
     /// `query_endstops` (listed because Klipper gives it a `get_status`).
     pub(super) fn add_setup_status(&self, objects: &mut Map<String, Value>) {
-        let virtual_z = self.profile.eddy || self.profile.load_cell;
+        let virtual_z = self.profile.probe_homes_z();
         objects.insert(
             "query_endstops".to_owned(),
             hardware_check::endstops_status(self.setup.endstops_queried, virtual_z),

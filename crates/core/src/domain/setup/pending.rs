@@ -9,7 +9,8 @@ use crate::sources::klipper::{DRIFT_PREFIX, PendingSection, Setup, table_span};
 
 /// Where the paper test writes its offset: `PROBE_CALIBRATE` under the probe's own section name (klippy `probe.py`
 /// `probe_calibrate_finalize`, `config.get_name()`), `Z_ENDSTOP_CALIBRATE` under the Z stepper.
-const Z_OFFSET_SECTIONS: [&str; 5] = ["probe", "bltouch", "smart_effector", "load_cell_probe", "stepper_z"];
+const Z_OFFSET_SECTIONS: [&str; 5] = ["probe", "bltouch", "smart_effector", "load_cell_probe", Z_STEPPER_SECTION];
+const Z_STEPPER_SECTION: &str = "stepper_z";
 /// The section `AXIS_TWIST_COMPENSATION_CALIBRATE` leaves its values in (`axis_twist_compensation.py` l.330-348).
 const AXIS_TWIST_SECTION: &str = "axis_twist_compensation";
 /// The section `SHAPER_CALIBRATE` leaves `shaper_type_<axis>` and `shaper_freq_<axis>` in (`shaper_calibrate.py`
@@ -93,7 +94,8 @@ impl PendingStep {
     /// Whether the paper test and applying a babystep both write this option (`Z_OFFSET_APPLY_*`): it stands here once
     /// for each of them, and only Klipper's `manual_probe` tells which one it was.
     pub(super) fn is_shared_z_value(&self) -> bool {
-        self.key.helper == HelperId::ZHeight && Z_OFFSET_SECTIONS.contains(&self.section.as_str())
+        matches!(self.key.step, StepId::PaperTest | StepId::ApplyOffset)
+            && Z_OFFSET_SECTIONS.contains(&self.section.as_str())
     }
 }
 
@@ -126,7 +128,12 @@ fn section_steps(setup: &Setup, status: &PrinterStatus, section: &str, options: 
         steps.push(step(HelperId::LoadCell, StepId::Calibrate, cell.clone()).for_target(section));
     }
     if Z_OFFSET_SECTIONS.contains(&section) {
-        if cell.is_empty() || !others.is_empty() {
+        if section != Z_STEPPER_SECTION && setup.probe_beside_endstop() {
+            // The Z endstop sets the zero: only the probe's own paper test writes here.
+            if cell.is_empty() || !others.is_empty() {
+                steps.push(step(HelperId::ZHeight, StepId::ProbePaperTest, others));
+            }
+        } else if cell.is_empty() || !others.is_empty() {
             steps.push(step(HelperId::ZHeight, StepId::PaperTest, others.clone()));
             steps.push(step(HelperId::ZHeight, StepId::ApplyOffset, others));
         }

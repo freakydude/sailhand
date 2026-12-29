@@ -114,8 +114,6 @@ export global Printer {
     in property <float> thermal-z;
     // The babystep can go into the configuration (it is not 0; Klipper allows it during a print as well).
     in property <bool> can-apply-z-offset;
-    // An Eddy probe with tap is configured: the babystep can go into `tap_z_offset` as well as into `z_offset`.
-    in property <bool> z-offset-tap;
     in property <float> speed-factor: 100;
     in property <float> live-velocity;
     in property <float> live-flow;
@@ -348,8 +346,6 @@ export global Printer {
     in property <string> leveling-state;
 
     // Calibration (see CalibrationSetup and CalibrationState in the core)
-    // How the Z height is found by paper test: probe | endstop, empty if neither.
-    in property <string> z-calibration;
     // The active mesh profile, empty without one.
     in property <string> bed-mesh-active;
     in property <[string]> bed-mesh-profiles;
@@ -476,6 +472,9 @@ export global Printer {
     in property <length> messages-earlier-top;
 
     out property <bool> is-printing: print-state == "printing" || print-state == "paused";
+    // Outside a print something moves, or a calibration waits for its next move. idle_timeout is "Ready" while a paper
+    // test waits; the running command (known after a second) covers long commands without a move.
+    out property <bool> is-working: !is-printing && (activity == "busy" || running-command != "" || calibration-mode != "");
     // Moving and extruding are allowed while paused, e.g. to change the filament; a running print locks them.
     out property <bool> motion-locked: print-state == "printing";
     // Homing, leveling, calibrating and motors off would change the position a paused print resumes from; the core
@@ -778,6 +777,8 @@ export global SetupNav {
     in-out property <string> helper;
     in-out property <string> step;
     in-out property <string> target;
+    // The step in mm of the Z keys of the Position step.
+    in-out property <float> z-step: 10;
 
     // The first step of the helper is meant: the step stays empty until Rust has chosen it.
     public function choose-helper(key: string) {

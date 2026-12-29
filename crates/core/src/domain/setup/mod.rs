@@ -16,6 +16,7 @@ macro_rules! all_variants {
 pub mod actions;
 pub mod catalog;
 pub mod changer;
+pub mod eddy;
 pub mod endstop_phase;
 pub mod extruder;
 pub mod hardware;
@@ -26,13 +27,14 @@ pub mod resonance;
 pub mod results;
 pub mod run;
 pub mod stored;
+pub mod z_height;
 
 pub use actions::{
     ActionId, InputId, InputKey, StepAction, StepDetail, StepInput, StepInputs, StepNote, action_key, find_action,
     mesh_profile_not_loaded, screws_level, step_detail,
 };
 pub use catalog::{
-    Availability, Group, Helper, HelperId, Step, StepId, StepKind, can_apply_z_offset, catalog, needs_first_setup,
+    Availability, Group, Helper, HelperId, Prerequisite, Step, StepId, StepKind, can_apply_z_offset, catalog,
     offers_tap_offset,
 };
 pub use pending::{

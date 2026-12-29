@@ -30,9 +30,9 @@ use sailhand_core::domain::setup::probe::{
 use sailhand_core::domain::setup::resonance::{MAX_ACCEL_VALUE, SHAPER_FREQ_VALUE, SHAPER_TYPE_VALUE};
 use sailhand_core::domain::setup::stored_screws;
 use sailhand_core::domain::setup::{
-    Availability, Group, Helper, HelperId, InputId, InputKey, PendingStep, ResultKey, SetupResults, Step, StepDetail,
-    StepId, StepInputs, StepResult, TAP_Z_OFFSET, catalog, find_action, is_unnoticed, mesh_profile_not_loaded,
-    offers_tap_offset, pending_steps, step_detail, step_run, waiting_values,
+    Availability, Group, Helper, HelperId, InputId, InputKey, PendingStep, Prerequisite, ResultKey, SetupResults, Step,
+    StepDetail, StepId, StepInputs, StepResult, TAP_Z_OFFSET, catalog, find_action, is_unnoticed,
+    mesh_profile_not_loaded, offers_tap_offset, pending_steps, step_detail, step_run, waiting_values,
 };
 use sailhand_core::domain::setup::{DELTA_RADIUS, DRIFT_MIN_TEMP, DRIVE_CURRENT, TABLE_RANGE, TAP_THRESHOLD};
 use sailhand_core::sources::PrinterStatus;
@@ -130,7 +130,6 @@ impl SetupView {
         let printer = window.global::<Printer>();
         printer.set_setup_screws_measured(measured.into());
         printer.set_setup_has_config(values.iter().any(|value| !value.config.is_empty()));
-        printer.set_z_offset_tap(offers_tap_offset(setup, status));
         replace_rows(&self.steps, steps);
         replace_rows(&self.values, values);
         let labels = targets.iter().map(|target| target_label(open, status, target).into()).collect();
@@ -362,11 +361,13 @@ where
 fn step_title(step: StepId, setup: &Setup) -> &'static str {
     match step {
         StepId::Home => "Home",
+        StepId::PaperTest if setup.probe_beside_endstop() => "Paper test endstop",
         StepId::PaperTest => "Paper test",
+        StepId::ProbePaperTest => "Paper test probe",
         StepId::FirstLayer => "First layer",
         StepId::ApplyOffset => "Apply offset",
         StepId::DriveCurrent => "Drive current",
-        StepId::FirstSetup => "First setup",
+        StepId::Position => "Position",
         StepId::ZHeights => "Z heights",
         StepId::TapThreshold => "Tap",
         StepId::Drift => "Drift",
@@ -472,6 +473,9 @@ fn lock_text(step: &Step) -> &'static str {
     match step.availability {
         Availability::Ready => "",
         Availability::Locked(_) => LOCKED_TEXT,
+        Availability::Needs(Prerequisite::SavedDriveCurrent) => "Save the drive current first",
+        Availability::Needs(Prerequisite::SavedZHeights) => "Save the Z heights first",
+        Availability::Needs(Prerequisite::ZHeights) => "Measure and save the Z heights first",
         // The open step's buttons and notes show these.
         Availability::NeedsInput | Availability::Blocked => "",
     }
@@ -678,6 +682,7 @@ fn config_value(setup: &Setup, status: &PrinterStatus, name: &str) -> String {
 /// single value describes.
 fn z_config_name(setup: &Setup, status: &PrinterStatus, step: StepId) -> Option<&'static str> {
     match setup.z_reference()? {
+        _ if step == StepId::ProbePaperTest => Some("z_offset"),
         ZReference::Probe => Some("z_offset"),
         ZReference::Endstop => Some("position_endstop"),
         ZReference::Eddy => (step == StepId::ApplyOffset && offers_tap_offset(setup, status)).then_some(TAP_Z_OFFSET),
@@ -714,6 +719,7 @@ where
     if !matches!(
         step.id,
         StepId::PaperTest
+            | StepId::ProbePaperTest
             | StepId::ApplyOffset
             | StepId::DriveCurrent
             | StepId::ZHeights
@@ -737,7 +743,7 @@ where
         let stored = context.results.get(&key);
         values = stored.map_or_default(|result| result.values.clone());
     }
-    if values.is_empty() && matches!(step.id, StepId::PaperTest | StepId::ApplyOffset) {
+    if values.is_empty() && matches!(step.id, StepId::PaperTest | StepId::ProbePaperTest | StepId::ApplyOffset) {
         // Nothing found yet: the configured value stands alone.
         let name = z_config_name(context.setup, context.status, step.id);
         if let Some(name) = name.filter(|name| !config_value(context.setup, context.status, name).is_empty()) {

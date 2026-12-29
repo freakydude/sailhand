@@ -102,10 +102,7 @@ impl Printer {
             sections.insert(format!("gcode_macro {name}"), json!({ "gcode": gcode, "rename_existing": renamed }));
         }
         // Z homes over the probe where the Eddy or load cell probe is (`hardware_check::endstops_status` agrees).
-        sections.extend(crate::rails::config_sections(
-            self.profile.quad_gantry_level,
-            self.profile.eddy || self.profile.load_cell,
-        ));
+        sections.extend(crate::rails::config_sections(self.profile.quad_gantry_level, self.profile.probe_homes_z()));
         sections.extend(self.filament_sensor_sections());
         sections.extend(self.calibration.config_sections());
         for (name, section) in self.setup_config_sections() {
@@ -116,6 +113,10 @@ impl Printer {
                     sections.insert(name, section);
                 }
             }
+        }
+        if let Some(position) = self.calibration.position_endstop() {
+            // A Z endstop has a height (`stepper.py` l.340-343).
+            sections["stepper_z"]["position_endstop"] = json!(position);
         }
         if let Some(toolchanger) = &self.toolchanger {
             sections.extend(toolchanger.config_sections());

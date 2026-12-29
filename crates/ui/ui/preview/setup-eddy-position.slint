@@ -1,0 +1,32 @@
+// Preview: Actions › Setup, Eddy probe, step Position with a released Z axis: the Z keys and the four buttons; the steps
+// that need saved Z heights are locked.
+
+import { AppWindow } from "../app.slint";
+import { Printer, SetupNav } from "../state.slint";
+import { Sample } from "sample.slint";
+
+export component SetupEddyPositionPreview inherits AppWindow {
+    init => {
+        Sample.calibration();
+        SetupNav.helper = "eddy_probe";
+        SetupNav.step = "position";
+        Printer.setup-helpers = [{ key: "eddy_probe", group: "Probe", title: "Eddy probe", state: "" }];
+        Printer.setup-steps = [
+            { key: "position", number: 1, title: "Position", available: true },
+            { key: "drive_current", number: 2, title: "Drive current", available: true },
+            { key: "z_heights", number: 3, title: "Z heights", available: true },
+            { key: "tap_threshold", number: 4, title: "Tap", available: false, lock: "Measure and save the Z heights first" },
+            { key: "drift", number: 5, title: "Drift", available: false, lock: "Measure and save the Z heights first" },
+        ];
+        Printer.setup-values = [];
+        Printer.homed-z = true;
+        Printer.position-z = 236;
+        Printer.setup-actions = [
+            { key: "home_xy", label: "Home X Y", icon: "home", enabled: true },
+            { key: "centre_nozzle", label: "Centre nozzle", icon: "probe", enabled: true },
+            { key: "release_z", label: "Release Z", icon: "set", enabled: true },
+            { key: "set_z", label: "20 mm above bed", icon: "set", enabled: true },
+        ];
+        Printer.setup-notes = ["Z is not measured: nothing stops the nozzle at the bed."];
+    }
+}

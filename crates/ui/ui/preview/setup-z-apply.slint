@@ -13,5 +13,9 @@ export component SetupZApplyPreview inherits AppWindow {
         Printer.can-apply-z-offset = true;
         Printer.setup-values = [{ name: "z_offset", result: "0.500", config: "0.550" }];
         Printer.setup-has-config = true;
+        Printer.setup-actions = [
+            { key: "apply_offset", label: "Apply offset", icon: "set", enabled: true },
+            { key: "save_config", label: "Save config", icon: "set", enabled: true },
+        ];
     }
 }

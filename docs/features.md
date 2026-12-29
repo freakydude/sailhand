@@ -64,7 +64,7 @@ no gates.
 
 ## On every page
 
-- The emergency stop is always one tap away.
+- The emergency stop is always one tap away; it acts at once while the machine moves or calibrates, and asks first during a print or at rest.
 - The status bar shows temperatures and messages. A tap on a message leads to where it is dealt with.
 - The light symbol opens the [light panel](#light).
 

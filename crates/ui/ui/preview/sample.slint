@@ -162,9 +162,14 @@ export global Sample {
             { key: "paper_test", number: 2, title: "Paper test", result: "z_offset 0.550", time: "12:43", available: true },
             { key: "first_layer", number: 3, title: "First layer", available: true },
             { key: "apply_offset", number: 4, title: "Apply offset", result: "z_offset 0.500", time: "12:58", available: true },
-            { key: "save_config", number: 5, title: "Save config", available: true },
         ];
         Printer.setup-values = [{ name: "z_offset", result: "0.550", config: "0.480" }];
+        Printer.setup-actions = [
+            { key: "paper_test", label: "Paper test", icon: "probe", enabled: true },
+            { key: "save_config", label: "Save config", icon: "set", enabled: true },
+        ];
+        Printer.setup-notes = ["Takes effect after Save config, which restarts Klipper."];
+        Printer.save-config-pending = true;
         Printer.setup-has-config = true;
     }
 
@@ -221,7 +226,6 @@ export global Sample {
         self.leveling-steps();
         Printer.can-quad-gantry-level = false;
         Printer.has-probe = true;
-        Printer.z-calibration = "probe";
         Printer.bed-mesh-active = "default";
         Printer.bed-mesh-profiles = ["default", "hot-bed-100", "pei-textured"];
         Printer.setup-screws = [

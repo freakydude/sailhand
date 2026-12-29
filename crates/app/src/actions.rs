@@ -72,7 +72,6 @@ fn bind_motion(window: &AppWindow, actions: &Actions, service: &PrinterService, 
     }));
     actions.on_reset_z_offset(send(service, || Command::ResetZOffset));
     actions.on_apply_z_offset(send(service, || Command::ApplyZOffset));
-    actions.on_apply_z_offset_to_tap(send(service, || Command::ApplyZOffsetToTap));
     actions.on_save_config(send(service, || Command::SaveConfig));
     actions.on_set_speed_factor(with(service, |service, percent: f32| {
         service.send(Command::SetSpeedFactor { percent: f64::from(percent) })
@@ -169,7 +168,6 @@ fn bind_calibration(actions: &Actions, service: &PrinterService, presenter: &Rc<
     }));
     actions.on_calculate_screws_tilt(send(service, || Command::CalculateScrewsTilt));
     actions.on_adjust_bed_screws(send(service, || Command::AdjustBedScrews));
-    actions.on_calibrate_z(send(service, || Command::CalibrateZ));
     actions.on_test_z(with(service, |service, distance: f32| {
         service.send(Command::TestZ { step: TestZ::By(slint_decimal(distance)) })
     }));
