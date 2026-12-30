@@ -11,6 +11,13 @@ targets = [
     "aarch64-linux-android",
 ]
 
+# Checked by the workflow "Security advisories". Exceptions only with a reason; cargo-deny warns when one is not needed
+# any more.
+[advisories]
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, no vulnerability; it only comes with Slint" },
+]
+
 [licenses]
 allow = [
     "0BSD",
