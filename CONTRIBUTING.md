@@ -46,7 +46,7 @@ happy to help you get started.
 - Format with `cargo fmt`, no Clippy warnings (`-D warnings`), tests for logic in the core.
 - Comments, names, log and error texts in English.
 - New dependencies need a license compatible with GPL-3.0-or-later; CI checks this with `cargo deny` (allowed
-  licenses in `deny.toml`). Please mention a new dependency in the pull request.
+  licenses in `deny.toml`) and looks for known vulnerabilities. Please mention a new dependency in the pull request.
 
 ## Contributor License Agreement
 
