@@ -148,11 +148,22 @@ pub fn saved_values_query() -> Value {
     json!({ "objects": { SAVE_VARIABLES_OBJECT: [VARIABLES] } })
 }
 
-/// Parameters of `printer.objects.query` for what a calibration changed, with the gate it ran on.
+/// Parameters of `printer.objects.query` for what a calibration changed, with the gate it ran on and its encoder.
 pub fn query_after_calibration() -> Value {
     json!({ "objects": {
-        SAVE_VARIABLES_OBJECT: [VARIABLES], "mmu": ["gate"], "mmu_machine": null
+        SAVE_VARIABLES_OBJECT: [VARIABLES], "mmu": ["gate", "encoder"], "mmu_machine": null
     } })
+}
+
+/// The encoder's position in an answer of [`query_after_calibration`]; `None` without an encoder.
+pub fn encoder_position(status: &Value) -> Option<f64> {
+    read_encoder_position(status.get("mmu")?)
+}
+
+/// `encoder.encoder_pos` of the object `mmu`; `encoder` is `null` without one (`unit/mmu_encoder.py` `get_status`
+/// L471-473 at 9961fb4f).
+pub(super) fn read_encoder_position(mmu: &Value) -> Option<f64> {
+    mmu.get("encoder")?.get("encoder_pos")?.as_f64()
 }
 
 /// The saved values of an answer, as the change of the subscribed object they are.
@@ -235,5 +246,14 @@ mod tests {
         assert_eq!(values_of_gate(&status, 2), Some(expected));
         assert_eq!(values_of_gate(&status, 9), None);
         assert_eq!(selected_gate(&json!({ "mmu": { "gate": -2 } })), None, "the bypass is no gate");
+    }
+
+    #[test]
+    fn the_encoder_position_is_asked_with_the_gate_and_read() {
+        assert_eq!(query_after_calibration()["objects"]["mmu"], json!(["gate", "encoder"]));
+        let status = json!({ "mmu": { "gate": 0, "encoder": { "encoder_pos": 449.8 } } });
+        assert_eq!(encoder_position(&status), Some(449.8));
+        assert_eq!(encoder_position(&json!({ "mmu": { "gate": 0, "encoder": null } })), None);
+        assert_eq!(encoder_position(&json!({})), None);
     }
 }

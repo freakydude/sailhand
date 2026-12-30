@@ -20,12 +20,19 @@ pub const VORON_MAX_EXTRUDE_ONLY_DISTANCE: f64 = 150.0;
 #[derive(Debug, Clone, PartialEq)]
 pub struct RotationDistances {
     configured: f64,
+    /// Extruder steppers whose config has another value, by name.
+    own: BTreeMap<String, f64>,
     runtime: BTreeMap<String, f64>,
 }
 
 impl RotationDistances {
     pub fn new(configured: f64) -> Self {
-        Self { configured, runtime: BTreeMap::new() }
+        Self { configured, own: BTreeMap::new(), runtime: BTreeMap::new() }
+    }
+
+    pub fn with_own<'a>(mut self, own: impl IntoIterator<Item = (&'a str, f64)>) -> Self {
+        self.own.extend(own.into_iter().map(|(name, value)| (name.to_owned(), value)));
+        self
     }
 
     /// `rotation_distance` in the config of every extruder.
@@ -43,7 +50,7 @@ impl RotationDistances {
             }
             self.runtime.insert(extruder.to_owned(), distance);
         }
-        let current = self.runtime.get(extruder).copied().unwrap_or(self.configured);
+        let current = self.runtime.get(extruder).or_else(|| self.own.get(extruder)).copied().unwrap_or(self.configured);
         Ok(format!("// Extruder '{extruder}' rotation distance set to {current:.6}"))
     }
 }

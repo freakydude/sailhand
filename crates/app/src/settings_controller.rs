@@ -83,6 +83,13 @@ impl SettingsController {
         });
         controller.presenter.set_hide_temperature_reports(controller.settings.borrow().hide_temperature_reports);
         controller.presenter.set_live_print_picture(controller.settings.borrow().live_print_picture);
+        controller.presenter.set_measure_speed(controller.settings.borrow().steps.measure_speed_mm_s);
+        let weak = Rc::downgrade(&controller);
+        controller.presenter.on_measure_speed(move |speed| {
+            if let Some(controller) = weak.upgrade() {
+                controller.update(|settings| settings.steps.measure_speed_mm_s = Some(speed));
+            }
+        });
         let weak = Rc::downgrade(&controller);
         controller.presenter.on_macros_loaded(move |macros| {
             if let Some(controller) = weak.upgrade() {

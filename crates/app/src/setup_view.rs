@@ -7,6 +7,7 @@ use crate::history_view::label;
 use crate::items::replace_rows;
 use crate::macro_view::run_item;
 use crate::setup_detail;
+use crate::setup_measure::{MeasureView, SPEED_KEY, measurement_id, rotation_text};
 use crate::{
     AppWindow, MacroRun as MacroRunItem, Printer, ScrewItem, SetupActionItem, SetupHelperItem, SetupInputItem,
     SetupNav, SetupStepItem, SetupValueItem,
@@ -19,20 +20,18 @@ use sailhand_core::domain::setup::changer::{
     BEFORE_VALUE, BOWDEN_VALUE, ENCODER_VALUE, HUB_BOWDEN_VALUE, HubReset, LANE_VALUE, TD1_VALUE, back_to_hub,
 };
 use sailhand_core::domain::setup::endstop_phase::RANGE_SUFFIX;
-use sailhand_core::domain::setup::extruder::{
-    EXTRUDED_VALUE, LENGTH_VALUE, MARK_VALUE, ROTATION_DECIMALS, ROTATION_DISTANCE_VALUE,
-};
 use sailhand_core::domain::setup::hardware::PROBE_VALUE;
 use sailhand_core::domain::setup::probe::{
     AVERAGE_VALUE, DEVIATION_VALUE, MAXIMUM_VALUE, MEDIAN_VALUE, MINIMUM_VALUE, NOZZLE_X_VALUE, NOZZLE_Y_VALUE,
     PROBE_X_VALUE, PROBE_Y_VALUE, RANGE_VALUE, SAMPLES_VALUE, X_OFFSET_VALUE, Y_OFFSET_VALUE, xy_offset,
 };
 use sailhand_core::domain::setup::resonance::{MAX_ACCEL_VALUE, SHAPER_FREQ_VALUE, SHAPER_TYPE_VALUE};
+use sailhand_core::domain::setup::rotation::{Gear, ROTATION_DISTANCE_VALUE, gears};
 use sailhand_core::domain::setup::stored_screws;
 use sailhand_core::domain::setup::{
     Availability, Group, Helper, HelperId, InputId, InputKey, PendingStep, Prerequisite, ResultKey, SetupResults, Step,
     StepDetail, StepId, StepInputs, StepResult, TAP_Z_OFFSET, catalog, find_action, is_unnoticed,
-    mesh_profile_not_loaded, offers_tap_offset, pending_steps, step_detail, step_run, waiting_values,
+    mesh_profile_not_loaded, offers_tap_offset, pending_steps, step_applies, step_detail, step_run, waiting_values,
 };
 use sailhand_core::domain::setup::{DELTA_RADIUS, DRIFT_MIN_TEMP, DRIVE_CURRENT, TABLE_RANGE, TAP_THRESHOLD};
 use sailhand_core::sources::PrinterStatus;
@@ -75,6 +74,7 @@ pub struct SetupView {
     /// The macros the open step's scripts call: their newest run is the step's run.
     output_macros: RefCell<Vec<String>>,
     inputs: RefCell<StepInputs>,
+    measure: MeasureView,
     /// The reset AFC offered after a calibration this display started failed.
     hub_reset: RefCell<Option<HubReset>>,
 }
@@ -91,15 +91,15 @@ impl SetupView {
         printer.set_setup_inputs(ModelRc::from(self.input_fields.clone()));
         printer.set_setup_notes(ModelRc::from(self.notes.clone()));
         printer.set_setup_answer(ModelRc::from(self.answer.clone()));
+        self.measure.bind(printer);
     }
 
     /// Shows what this printer offers and corrects the choice where it points at something that is gone.
     pub fn show(&self, window: &AppWindow, setup: &Setup, status: &PrinterStatus, results: &SetupResults) {
         let helpers = catalog(setup, status);
         let nav = window.global::<SetupNav>();
-        let chosen =
-            Choice { helper: nav.get_helper().into(), step: nav.get_step().into(), target: nav.get_target().into() };
-        let choice = corrected(&helpers, chosen.clone());
+        let chosen = chosen_in(window);
+        let choice = corrected(setup, &helpers, chosen.clone());
         if choice != chosen {
             nav.set_helper(choice.helper.as_str().into());
             nav.set_step(choice.step.as_str().into());
@@ -119,20 +119,24 @@ impl SetupView {
         };
         let detail = open.map_or_default(|helper| self.detail(helper, &choice, setup, status, results));
         // What the core worked out is the step's answer; the measured values behind it follow.
-        let computed = detail.computed.iter().map(|(name, value)| computed_item(name, value, setup, &choice.target));
+        let computed = detail.computed.iter().map(|(name, value)| computed_item(name, value, setup));
         let values: Vec<SetupValueItem> = computed.chain(values).map(shown_value).collect();
         replace_rows(&self.actions, detail.actions.iter().map(setup_detail::action_item).collect());
-        replace_rows(&self.input_fields, detail.inputs.iter().map(setup_detail::input_item).collect());
-        replace_rows(&self.notes, detail.notes.iter().map(|note| setup_detail::note_text(*note).into()).collect());
+        replace_rows(&self.input_fields, self.measure.input_items(&detail));
+        let notes = detail.notes.iter().map(|note| setup_detail::note_text(*note, &detail).into()).collect();
+        replace_rows(&self.notes, notes);
         *self.output_macros.borrow_mut() = detail.script_macros();
         let (screws, measured) = screw_rows(&context);
         replace_rows(&self.screws, screws.iter().map(screw_item).collect());
         let printer = window.global::<Printer>();
+        let gear = open.filter(|helper| helper.id == HelperId::RotationDistance).map(|_| choice.target.as_str());
+        self.measure.open_gear(gear);
+        self.measure.show(&printer, &detail);
         printer.set_setup_screws_measured(measured.into());
         printer.set_setup_has_config(values.iter().any(|value| !value.config.is_empty()));
         replace_rows(&self.steps, steps);
         replace_rows(&self.values, values);
-        let labels = targets.iter().map(|target| target_label(open, status, target).into()).collect();
+        let labels = targets.iter().map(|target| target_label(open, setup, status, target).into()).collect();
         replace_rows(&self.targets, targets.into_iter().map(Into::into).collect());
         replace_rows(&self.target_labels, labels);
     }
@@ -155,16 +159,59 @@ impl SetupView {
         replace_rows(&self.answer, shown.answer.into_iter().map(Into::into).collect());
     }
 
-    /// Keeps a number entered at the open step; an unknown key or a step without helper is ignored.
-    pub fn set_input(&self, window: &AppWindow, key: &str, value: f64) {
-        let nav = window.global::<SetupNav>();
-        let (Some(input), Some(helper), Some(step)) =
-            (InputId::from_key(key), HelperId::from_key(&nav.get_helper()), StepId::from_key(&nav.get_step()))
-        else {
-            return;
-        };
-        let target = Some(nav.get_target().to_string()).filter(|target| !target.is_empty());
-        self.inputs.borrow_mut().0.insert(InputKey { helper, step, target, input }, value);
+    /// Keeps a number entered at the open step; an unknown key or a step without helper is ignored. Returns the speed
+    /// to measure with if that was chosen: it is a setting.
+    pub fn set_input(&self, window: &AppWindow, key: &str, value: f64) -> Option<f64> {
+        self.keep_input(&chosen_in(window), key, value)
+    }
+
+    fn keep_input(&self, choice: &Choice, key: &str, value: f64) -> Option<f64> {
+        let mut inputs = self.inputs.borrow_mut();
+        if key == SPEED_KEY {
+            inputs.measure_speed = Some(value);
+            return inputs.measure_speed;
+        }
+        if let Some(id) = measurement_id(key) {
+            inputs.measurements.set_left(&choice.target, id, value);
+        } else if let (Some(input), Some(helper), Some(step)) =
+            (InputId::from_key(key), HelperId::from_key(&choice.helper), StepId::from_key(&choice.step))
+        {
+            let target = Some(choice.target.clone()).filter(|target| !target.is_empty());
+            inputs.numbers.insert(InputKey { helper, step, target, input }, value);
+        }
+        None
+    }
+
+    /// The speed to measure with, as the settings keep it.
+    pub fn set_measure_speed(&self, speed: Option<f64>) {
+        self.inputs.borrow_mut().measure_speed = speed;
+    }
+
+    /// Deletes a measurement of the open gear.
+    pub fn remove_measurement(&self, window: &AppWindow, id: i32) {
+        if let Ok(id) = u32::try_from(id) {
+            self.inputs.borrow_mut().measurements.remove(&chosen_in(window).target, id);
+        }
+    }
+
+    /// A script has ended; whether that changes what the rotation distance helper shows.
+    pub fn run_finished(&self, run: &MacroRun) -> bool {
+        self.inputs.borrow_mut().rotation_run_ended(run)
+    }
+
+    /// A command was not carried out; whether that changes what the rotation distance helper shows.
+    pub fn command_refused(&self, command: &Command) -> bool {
+        self.inputs.borrow_mut().rotation_refused(command)
+    }
+
+    /// Klipper is not there, so nothing sent before is answered any more.
+    pub fn cut_off(&self) {
+        self.inputs.borrow_mut().rotation_cut_off();
+    }
+
+    /// Whether the open step shows this run of one of its [`SetupView::output_macros`].
+    pub fn shows_run(&self, run: &MacroRun) -> bool {
+        self.measure.shows_run(run)
     }
 
     /// A step has a new result: what was entered for the measurement before it no longer counts.
@@ -172,9 +219,12 @@ impl SetupView {
         self.inputs.borrow_mut().result_arrived(key);
     }
 
-    /// Another printer was chosen: the numbers entered belong to the previous one, even where the names match.
+    /// Another printer was chosen: what was entered and measured belongs to the previous one, even where the names
+    /// match. The speed to measure with is a setting and stays.
     pub fn forget(&self) {
-        *self.inputs.borrow_mut() = StepInputs::default();
+        let measure_speed = self.inputs.borrow().measure_speed;
+        *self.inputs.borrow_mut() = StepInputs { measure_speed, ..StepInputs::default() };
+        self.measure.forget();
         self.set_hub_reset(None);
     }
 
@@ -183,9 +233,10 @@ impl SetupView {
         *self.hub_reset.borrow_mut() = reset;
     }
 
-    /// Whether the filament changer helper is open.
-    pub fn changer_in_view(window: &AppWindow) -> bool {
-        window.global::<SetupNav>().get_helper() == HelperId::FilamentChanger.key()
+    /// Whether the open helper shows what the filament changer saved, such as its gates' rotation distances.
+    pub fn changer_values_in_view(window: &AppWindow) -> bool {
+        let helper = window.global::<SetupNav>().get_helper();
+        [HelperId::FilamentChanger, HelperId::RotationDistance].iter().any(|shown| helper == shown.key())
     }
 
     /// The command of the open step's action `key`, if the step has it and a print allows it now.
@@ -197,14 +248,28 @@ impl SetupView {
         results: &SetupResults,
         key: &str,
     ) -> Option<Command> {
-        let nav = window.global::<SetupNav>();
-        let choice =
-            Choice { helper: nav.get_helper().into(), step: nav.get_step().into(), target: nav.get_target().into() };
+        self.command_for(chosen_in(window), setup, status, results, key)
+    }
+
+    /// The command is handed out to be sent: an extrusion is remembered for its row.
+    fn command_for(
+        &self,
+        chosen: Choice,
+        setup: &Setup,
+        status: &PrinterStatus,
+        results: &SetupResults,
+        key: &str,
+    ) -> Option<Command> {
         let helpers = catalog(setup, status);
+        let choice = corrected(setup, &helpers, chosen);
         let helper = helpers.iter().find(|helper| helper.id.key() == choice.helper)?;
         let detail = self.detail(helper, &choice, setup, status, results);
-        let action = find_action(&detail, key)?;
-        (action.availability == Availability::Ready).then(|| action.command.clone())
+        let action = find_action(&detail, key).filter(|action| action.availability == Availability::Ready)?;
+        if helper.id == HelperId::RotationDistance {
+            self.measure.sent(&action.command, &choice.target);
+            self.inputs.borrow_mut().rotation_sent(action, &detail, &choice.target, status);
+        }
+        Some(action.command.clone())
     }
 
     fn detail(
@@ -216,9 +281,7 @@ impl SetupView {
         results: &SetupResults,
     ) -> StepDetail {
         let inputs = self.inputs.borrow();
-        let mut detail = helper
-            .steps
-            .iter()
+        let mut detail = shown_steps(setup, helper, &choice.target)
             .find(|step| step.id.key() == choice.step)
             .map_or_default(|step| step_detail(setup, status, helper, step, &choice.target, &inputs, results));
         let reset = self.hub_reset.borrow();
@@ -264,19 +327,30 @@ fn choice_of_name(name: &str) -> Choice {
     }
 }
 
-/// The choice with what is gone left out: an unknown helper means the list, an unknown step the first one, an
-/// unknown target the first one (none for a helper without targets).
-fn corrected(helpers: &[Helper], mut choice: Choice) -> Choice {
+fn chosen_in(window: &AppWindow) -> Choice {
+    let nav = window.global::<SetupNav>();
+    Choice { helper: nav.get_helper().into(), step: nav.get_step().into(), target: nav.get_target().into() }
+}
+
+/// The choice with what is gone left out: an unknown helper means the list, an unknown target the first one (none for
+/// a helper without targets), a step that is not there for the target the first one that is.
+fn corrected(setup: &Setup, helpers: &[Helper], mut choice: Choice) -> Choice {
     let Some(helper) = helpers.iter().find(|helper| helper.id.key() == choice.helper) else {
         return Choice::default();
     };
-    if !helper.steps.iter().any(|step| step.id.key() == choice.step) {
-        choice.step = helper.steps.first().map_or_default(|step| step.id.key().to_owned());
-    }
     if !helper.targets.contains(&choice.target) {
         choice.target = helper.targets.first().cloned().unwrap_or_default();
     }
+    if !shown_steps(setup, helper, &choice.target).any(|step| step.id.key() == choice.step) {
+        let first = shown_steps(setup, helper, &choice.target).next();
+        choice.step = first.map_or_default(|step| step.id.key().to_owned());
+    }
     choice
+}
+
+/// The steps of `helper` that are there for `target`.
+fn shown_steps<'a>(setup: &'a Setup, helper: &'a Helper, target: &'a str) -> impl Iterator<Item = &'a Step> {
+    helper.steps.iter().filter(move |step| step_applies(setup, step.id, target))
 }
 
 fn helper_items<Tz: TimeZone>(
@@ -308,14 +382,27 @@ fn group_title(group: Group) -> &'static str {
     }
 }
 
-fn target_label(helper: Option<&Helper>, status: &PrinterStatus, target: &str) -> String {
+fn target_label(helper: Option<&Helper>, setup: &Setup, status: &PrinterStatus, target: &str) -> String {
     match helper.map(|helper| helper.id) {
         Some(HelperId::LoadCell) => klipper_label(target),
-        Some(HelperId::FilamentChanger) if status.happy_hare().is_some() => format!("Gate {target}"),
+        Some(HelperId::FilamentChanger) if status.happy_hare().is_some() => gate_label(target),
         // AFC's lanes as they are named in its config.
         Some(HelperId::FilamentChanger) => target.to_owned(),
+        Some(HelperId::RotationDistance) => gear_label(setup, status, target),
         _ => label(status, target),
     }
+}
+
+fn gear_label(setup: &Setup, status: &PrinterStatus, target: &str) -> String {
+    match gears(setup, status).into_iter().find(|(name, _)| name == target) {
+        Some((_, Gear::Gate { .. })) => gate_label(target),
+        Some((_, Gear::Lane(_))) => target.to_owned(),
+        _ => label(status, target),
+    }
+}
+
+fn gate_label(gate: &str) -> String {
+    format!("Gate {gate}")
 }
 
 fn helper_title(helper: HelperId) -> &'static str {
@@ -325,7 +412,7 @@ fn helper_title(helper: HelperId) -> &'static str {
         HelperId::EddyProbe => "Eddy probe",
         HelperId::Leveling => "Leveling",
         HelperId::BedMesh => "Bed mesh",
-        HelperId::Extruder => "Extruder",
+        HelperId::RotationDistance => "Rotation distance",
         HelperId::Resonances => "Resonances",
         HelperId::HardwareCheck => "Check",
         HelperId::Probe => "Probe",
@@ -345,10 +432,10 @@ where
     Tz::Offset: Display,
 {
     match helper.id {
-        HelperId::Heaters => match helper.targets.len() {
-            1 => "1 heater".to_owned(),
-            count => format!("{count} heaters"),
-        },
+        HelperId::Heaters => counted(helper.targets.len() as f64, "heater"),
+        HelperId::RotationDistance if results.latest_of(helper.id).is_none() => {
+            counted(helper.targets.len() as f64, "gear")
+        }
         HelperId::BedMesh => match status.calibration.bed_mesh.as_ref().map(|mesh| mesh.active.as_str()) {
             Some(active) if !active.is_empty() => active.to_owned(),
             _ if mesh_profile_not_loaded(status) => "Profile not loaded".to_owned(),
@@ -376,12 +463,10 @@ fn step_title(step: StepId, setup: &Setup) -> &'static str {
         StepId::MeasureScrews => "Measure screws",
         StepId::AdjustScrews => "Adjust screws",
         StepId::AxisTwist => "Axis twist",
-        StepId::MeasureMesh => "Measure",
+        StepId::MeasureMesh | StepId::Measure => "Measure",
         StepId::MeshProfiles => "Profiles",
         StepId::Tune => "Tune",
         StepId::Heat => "Heat",
-        StepId::Extrude => "Extrude",
-        StepId::RotationDistance => "Rotation distance",
         StepId::Accelerometer => "Accelerometer",
         StepId::Shaper => "Input shaper",
         StepId::SaveConfig => "Save config",
@@ -397,8 +482,6 @@ fn step_title(step: StepId, setup: &Setup) -> &'static str {
         StepId::DeltaCalibrate => "Delta calibrate",
         StepId::PhaseReport => "Phases",
         StepId::PhaseCalibrate => "Keep phase",
-        StepId::FilamentMove => "Move",
-        StepId::GearDistance => "Gear",
         StepId::EncoderResolution => "Encoder",
         StepId::OtherGates => "Other gates",
         StepId::LaneLength => "Lane to hub",
@@ -411,9 +494,7 @@ fn step_items<Tz: TimeZone>(helper: &Helper, target: &str, context: &Context<Tz>
 where
     Tz::Offset: Display,
 {
-    helper
-        .steps
-        .iter()
+    shown_steps(context.setup, helper, target)
         .enumerate()
         .map(|(index, step)| {
             if step.id == StepId::FirstLayer {
@@ -505,13 +586,7 @@ fn result_text(step: StepId, result: &StepResult) -> String {
             .or_else(|| twist_text(value("zy_compensations"), "Y"))
             .unwrap_or_default(),
         StepId::Level => "applied".to_owned(),
-        StepId::Extrude => match (number(value(LENGTH_VALUE)), value(ROTATION_DISTANCE_VALUE)) {
-            (Some(length), Some(used)) => format!("{} at {}", format::path_distance(length), rotation(used)),
-            _ => String::new(),
-        },
-        StepId::RotationDistance | StepId::GearDistance | StepId::OtherGates => {
-            value(ROTATION_DISTANCE_VALUE).map_or_default(rotation)
-        }
+        StepId::Measure | StepId::OtherGates => value(ROTATION_DISTANCE_VALUE).map_or_default(rotation),
         StepId::Shaper => ["x", "y"]
             .iter()
             .filter_map(|axis| {
@@ -521,7 +596,7 @@ fn result_text(step: StepId, result: &StepResult) -> String {
             .collect::<Vec<_>>()
             .join(" · "),
         StepId::EncoderResolution => value(ENCODER_VALUE).map_or_default(str::to_owned),
-        StepId::FilamentMove | StepId::LaneLength | StepId::BowdenLength | StepId::Td1Length => {
+        StepId::LaneLength | StepId::BowdenLength | StepId::Td1Length => {
             let length = result.values.first().and_then(|(_, value)| number(Some(value)));
             length.map_or_default(format::path_distance)
         }
@@ -591,7 +666,7 @@ fn number(text: Option<&str>) -> Option<f64> {
 
 /// A rotation distance with as many decimals as the core works them out.
 fn rotation(text: &str) -> String {
-    number(Some(text)).map_or_else(|| text.to_owned(), |value| format!("{value:.ROTATION_DECIMALS$}"))
+    number(Some(text)).map_or_else(|| text.to_owned(), rotation_text)
 }
 
 /// The lowest and highest height of an Eddy table as the core keeps them, `0.500-4.000`.
@@ -601,12 +676,9 @@ fn height_span(range: &str) -> String {
 }
 
 /// A value the core worked out for the open step, with the configured one beside it where there is one.
-fn computed_item(name: &str, value: &str, setup: &Setup, target: &str) -> SetupValueItem {
+fn computed_item(name: &str, value: &str, setup: &Setup) -> SetupValueItem {
     let parsed = number(Some(value));
     let (shown_name, shown) = match name {
-        MARK_VALUE => ("Mark", parsed.map(format::path_distance)),
-        LENGTH_VALUE => ("Length", parsed.map(format::path_distance)),
-        EXTRUDED_VALUE => ("Extruded", parsed.map(format::path_distance)),
         BOWDEN_VALUE | LANE_VALUE | HUB_BOWDEN_VALUE | TD1_VALUE => ("Length", parsed.map(format::path_distance)),
         BEFORE_VALUE => ("Before", parsed.map(format::path_distance)),
         ENCODER_VALUE => ("Resolution", None),
@@ -617,11 +689,6 @@ fn computed_item(name: &str, value: &str, setup: &Setup, target: &str) -> SetupV
         _ => (name, None),
     };
     let config = match name {
-        ROTATION_DISTANCE_VALUE => setup
-            .extruders
-            .iter()
-            .find(|extruder| extruder.name == target)
-            .map(|extruder| rotation(&extruder.rotation_distance.to_string())),
         MAX_ACCEL_VALUE => setup.tuning.get(TuningKey::MaxAccel, "").map(format::acceleration),
         X_OFFSET_VALUE => setup.probe_xy_offset.map(|[x, _]| format!("{x:.3}")),
         Y_OFFSET_VALUE => setup.probe_xy_offset.map(|[_, y]| format!("{y:.3}")),
@@ -879,9 +946,13 @@ where
 mod tests {
     use super::*;
     use chrono::{FixedOffset, Utc};
+    use sailhand_core::domain::macro_runs::MacroRuns;
+    use sailhand_core::sources::happy_hare::{MmuStatus, UnitCalibration};
     use sailhand_core::sources::klipper::{
-        CalibrationSetup, ExtruderConfig, Heater, PendingSection, PidValues, ProbeKind, TwistAxis,
+        CalibrationSetup, ExtruderConfig, Heater, KlippyState, LaneDrive, PendingSection, PidValues, ProbeKind,
+        TwistAxis,
     };
+    use sailhand_core::sources::moonraker_server::gcode_store::{ConsoleKind, ConsoleLine};
 
     fn now() -> DateTime<FixedOffset> {
         FixedOffset::east_opt(0).unwrap().with_ymd_and_hms(2026, 12, 7, 14, 0, 0).unwrap()
@@ -930,12 +1001,12 @@ mod tests {
     fn worked_out_values_have_units_and_the_configured_value_beside() {
         let extruder =
             ExtruderConfig { name: "extruder".into(), rotation_distance: 22.6789, max_extrude_only_mm: 50.0 };
-        let setup = Setup { extruders: vec![extruder], ..Setup::default() };
-        let mark = computed_item(MARK_VALUE, "120", &setup, "extruder");
-        assert_eq!((mark.name.as_str(), mark.result.as_str()), ("Mark", format::path_distance(120.0).as_str()));
-        let rotation = computed_item(ROTATION_DISTANCE_VALUE, "21.999", &setup, "extruder");
-        assert_eq!((rotation.result.as_str(), rotation.config.as_str()), ("21.999", "22.679"));
-        let frequency = computed_item("shaper_freq_x", "53.8", &setup, "");
+        let setup = Setup { extruders: vec![extruder], probe_xy_offset: Some([1.5, 2.0]), ..Setup::default() };
+        let offset = computed_item(X_OFFSET_VALUE, "1.6", &setup);
+        assert_eq!((offset.name.as_str(), offset.config.as_str()), ("x_offset", "1.500"));
+        let rotation = computed_item(ROTATION_DISTANCE_VALUE, "21.9994", &setup);
+        assert_eq!((rotation.result.as_str(), rotation.config.as_str()), ("21.999", ""));
+        let frequency = computed_item("shaper_freq_x", "53.8", &setup);
         assert_eq!(frequency.result, format::frequency(53.8));
     }
 
@@ -1338,11 +1409,12 @@ mod tests {
         let helpers = catalog(&setup, &status);
         let choice = Choice { helper: "heaters".into(), step: "gone".into(), target: "heater_generic chamber".into() };
 
-        let corrected = corrected(&helpers, choice);
+        let corrected = corrected(&setup, &helpers, choice);
 
         assert_eq!(corrected, Choice { helper: "heaters".into(), step: "tune".into(), target: "extruder".into() });
         let unknown = Choice { helper: "bed_mesh".into(), ..Choice::default() };
-        assert_eq!(super::corrected(&helpers, unknown), Choice::default(), "a helper this printer lacks is the list");
+        let list = super::corrected(&setup, &helpers, unknown);
+        assert_eq!(list, Choice::default(), "a helper this printer lacks is the list");
     }
 
     #[test]
@@ -1384,7 +1456,7 @@ mod tests {
     #[test]
     fn changer_values_have_units_and_say_when_they_are_missing() {
         let shown = |name: &str, value: &str| {
-            let item = computed_item(name, value, &Setup::default(), "0");
+            let item = computed_item(name, value, &Setup::default());
             (item.name.to_string(), item.result.to_string())
         };
         assert_eq!(shown(BOWDEN_VALUE, "700.5"), ("Length".into(), format::path_distance(700.5)));
@@ -1397,9 +1469,175 @@ mod tests {
     #[test]
     fn changer_results_are_short_lines() {
         let line = |step, name: &str, value: &str| result_text(step, &result(0, &[(name, value), (BEFORE_VALUE, "1")]));
-        assert_eq!(line(StepId::FilamentMove, LENGTH_VALUE, "100"), format::path_distance(100.0));
+        assert_eq!(line(StepId::LaneLength, LANE_VALUE, "100"), format::path_distance(100.0));
         assert_eq!(line(StepId::Td1Length, TD1_VALUE, "900.5"), format::path_distance(900.5));
-        assert_eq!(line(StepId::GearDistance, ROTATION_DISTANCE_VALUE, "22.1625"), rotation("22.1625"));
+        assert_eq!(line(StepId::Measure, ROTATION_DISTANCE_VALUE, "22.1625"), rotation("22.1625"));
         assert_eq!(line(StepId::EncoderResolution, ENCODER_VALUE, "0.9000"), "0.9000");
+    }
+
+    /// Two extruders, a changer with two gates of their own gear and an AFC lane.
+    fn gear_setup() -> Setup {
+        let extruder =
+            |name: &str| ExtruderConfig { name: name.into(), rotation_distance: 22.679, max_extrude_only_mm: 500.0 };
+        let lane = LaneDrive { lane: "lane1".into(), section: "AFC_stepper lane1".into(), rotation_distance: 4.65 };
+        Setup {
+            extruders: vec![extruder("extruder"), extruder("extruder1")],
+            lane_drives: vec![lane],
+            known_commands: ["MMU_CALIBRATE_GEAR".to_owned()].into_iter().collect(),
+            ..Setup::default()
+        }
+    }
+
+    /// Hot, with gate 0 selected.
+    fn gear_status() -> PrinterStatus {
+        let unit = UnitCalibration {
+            unit: "T".into(),
+            num_gates: 2,
+            gear: vec![Some(22.679), None],
+            encoder: vec![None; 2],
+            gear_per_gate: true,
+            ..UnitCalibration::default()
+        };
+        let mmu = MmuStatus {
+            version: "4.1.0".into(),
+            enabled: true,
+            gate: 0,
+            calibration: vec![unit],
+            ..MmuStatus::default()
+        };
+        let mut status = PrinterStatus { klippy_state: KlippyState::Ready, mmu: Some(mmu), ..PrinterStatus::default() };
+        status.extruder.can_extrude = true;
+        status.motion.extrude_factor = 1.0;
+        status
+    }
+
+    fn measure_of(target: &str) -> Choice {
+        Choice { helper: "rotation_distance".into(), step: "measure".into(), target: target.into() }
+    }
+
+    /// Presses Extrude at the gear and returns the run of its script, finished well.
+    fn extruded(view: &SetupView, target: &str) -> MacroRun {
+        let (setup, status) = (gear_setup(), gear_status());
+        let results = SetupResults::default();
+        let command = view.command_for(measure_of(target), &setup, &status, &results, "extrude");
+        let Some(Command::SetupScript { script, .. }) = command else { panic!("no script: {command:?}") };
+        let mut runs = MacroRuns::default();
+        runs.start(1, &script, 0.0);
+        let message = format!("// Extruder '{target}' rotation distance set to 22.679000");
+        runs.add_line(&ConsoleLine { kind: ConsoleKind::Response, message, time: 1.0 });
+        runs.finish(1, None, 2.0, Some(serde_json::json!({ "mmu": { "gate": 0 } })));
+        runs.last(script.split_whitespace().next().unwrap()).unwrap().clone()
+    }
+
+    fn row_count(view: &SetupView, target: &str) -> usize {
+        view.inputs.borrow().measurements.of(target).len()
+    }
+
+    fn rows_at_the_extruder_and_the_gate() -> SetupView {
+        let view = SetupView::default();
+        for target in ["extruder", "0"] {
+            assert!(view.run_finished(&extruded(&view, target)), "{target}");
+        }
+        view
+    }
+
+    #[test]
+    fn saving_or_setting_clears_the_rows_of_its_gear_only() {
+        let view = rows_at_the_extruder_and_the_gate();
+        let key = |target: &str| ResultKey {
+            helper: HelperId::RotationDistance,
+            step: StepId::Measure,
+            target: Some(target.into()),
+        };
+
+        view.result_arrived(&key("0"));
+        assert_eq!((row_count(&view, "extruder"), row_count(&view, "0")), (1, 0));
+        view.result_arrived(&key("extruder"));
+        assert_eq!(row_count(&view, "extruder"), 0);
+    }
+
+    #[test]
+    fn another_printer_forgets_the_rows() {
+        let view = rows_at_the_extruder_and_the_gate();
+        view.set_measure_speed(Some(10.0));
+        let running = extruded(&view, "extruder");
+
+        view.forget();
+
+        assert_eq!((row_count(&view, "extruder"), row_count(&view, "0")), (0, 0));
+        assert!(!view.run_finished(&running), "the start belonged to the other printer");
+        assert_eq!(view.inputs.borrow().measure_speed, Some(10.0), "the speed is a setting");
+    }
+
+    #[test]
+    fn a_rest_and_the_speed_are_entered_by_their_keys() {
+        let view = rows_at_the_extruder_and_the_gate();
+        let id = view.inputs.borrow().measurements.of("0")[0].id;
+        let rest = |view: &SetupView, target: &str| view.inputs.borrow().measurements.of(target)[0].left;
+
+        assert_eq!(view.keep_input(&measure_of("0"), &format!("left:{id}"), 41.5), None);
+        assert_eq!((rest(&view, "0"), rest(&view, "extruder")), (Some(41.5), None));
+        assert_eq!(view.keep_input(&measure_of("0"), "measure_speed", 3.0), Some(3.0));
+        assert_eq!(view.keep_input(&measure_of("0"), "mark_at", 500.0), None);
+        let inputs = view.inputs.borrow();
+        assert_eq!(inputs.measure_speed, Some(3.0));
+        assert_eq!(inputs.numbers.values().copied().collect::<Vec<_>>(), [500.0]);
+    }
+
+    #[test]
+    fn only_an_extruder_is_heated() {
+        let (setup, status) = (gear_setup(), gear_status());
+        let helpers = catalog(&setup, &status);
+        let helper = the_helper(&setup, &status, HelperId::RotationDistance);
+        let results = SetupResults::default();
+        let context = Context {
+            setup: &setup,
+            status: &status,
+            pending: pending_steps(&setup, &status),
+            results: &results,
+            now: &now(),
+        };
+        let steps = |target: &str| {
+            step_items(&helper, target, &context)
+                .iter()
+                .map(|step| (step.number, step.title.to_string()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(steps("extruder"), [(1, "Heat".into()), (2, "Measure".into())]);
+        assert_eq!(steps("0"), [(1, "Measure".into())]);
+        assert_eq!(steps("lane1"), [(1, "Measure".into())]);
+
+        let heat = |target: &str| Choice { step: "heat".into(), ..measure_of(target) };
+        assert_eq!(corrected(&setup, &helpers, heat("extruder1")), heat("extruder1"));
+        assert_eq!(corrected(&setup, &helpers, heat("0")), measure_of("0"));
+        let view = SetupView::default();
+        let command = view.command_for(heat("0"), &setup, &status, &results, "extrude");
+        assert!(command.is_some(), "the buttons are those of the step shown: {command:?}");
+    }
+
+    #[test]
+    fn rotation_distance_names_its_gears_and_counts_them_until_one_has_a_result() {
+        let (setup, status) = (gear_setup(), gear_status());
+        let helper = the_helper(&setup, &status, HelperId::RotationDistance);
+        let item = |results: &SetupResults, setup: &Setup, status: &PrinterStatus| {
+            let items = helper_items(&catalog(setup, status), status, results, &now());
+            items.into_iter().find(|item| item.key == "rotation_distance").unwrap()
+        };
+        let mut results = SetupResults::default();
+        let shown = item(&results, &setup, &status);
+        assert_eq!(
+            (shown.group.as_str(), shown.title.as_str(), shown.state.as_str()),
+            ("Hardware", "Rotation distance", "5 gears")
+        );
+        let one = Setup { extruders: setup.extruders[..1].to_vec(), ..Setup::default() };
+        assert_eq!(item(&results, &one, &PrinterStatus::default()).state, "1 gear");
+
+        let key = ResultKey { helper: HelperId::RotationDistance, step: StepId::Measure, target: Some("0".into()) };
+        results.0.insert(key, result(at(12, 7), &[("rotation_distance", "22.1625")]));
+        assert_eq!(item(&results, &setup, &status).state, "12:43");
+
+        let labels: Vec<String> =
+            helper.targets.iter().map(|target| target_label(Some(&helper), &setup, &status, target)).collect();
+        assert_eq!(labels, ["extruder", "extruder1", "Gate 0", "Gate 1", "lane1"]);
     }
 }

@@ -2,10 +2,10 @@
 
 import { Icons } from "icons.slint";
 import { Theme } from "theme.slint";
-import { Severity, LaneWord, Page, Place, AxesAreaItem, AxisEntryItem, HeaterItem, HeadItem, SensorItem, FanItem, LedItem, LedEffectItem, TuningItem, FilamentSensorItem, PathSensorRow, BarColors, PrintLane, MmuGateItem, MmuGatePage, MmuPageRange, ToolMatchItem, ChartLabel, SetupHelperItem, SetupStepItem, SetupValueItem, SetupActionItem, SetupInputItem, FilamentPathItem, PathPartItem, PathPartKind, SpoolItem, MmuSensorItem, AfcHubReturnItem, AfcToolItem, PrintObjectItem, BedMapItem, BedMeshMap, MeshCellItem, MeshFrameItem, ScrewItem, FileItem, FileMaterialItem, ConsoleItem, MessageItem, MacroItem, MacroRun, MacroRunState, MacroParamItem, PowerItem, UpdateItem, UpdateChangeItem, UpdateNoteItem, PresetItem, ChoiceItem, PrinterItem, WifiItem, AdapterStatus, AdapterItem, HostInterfaceItem } from "structs.slint";
+import { Severity, LaneWord, Page, Place, AxesAreaItem, AxisEntryItem, HeaterItem, HeadItem, SensorItem, FanItem, LedItem, LedEffectItem, TuningItem, FilamentSensorItem, PathSensorRow, BarColors, PrintLane, MmuGateItem, MmuGatePage, MmuPageRange, ToolMatchItem, ChartLabel, SetupHelperItem, SetupStepItem, SetupValueItem, SetupActionItem, SetupInputItem, SetupMeasurementItem, FilamentPathItem, PathPartItem, PathPartKind, SpoolItem, MmuSensorItem, AfcHubReturnItem, AfcToolItem, PrintObjectItem, BedMapItem, BedMeshMap, MeshCellItem, MeshFrameItem, ScrewItem, FileItem, FileMaterialItem, ConsoleItem, MessageItem, MacroItem, MacroRun, MacroRunState, MacroParamItem, PowerItem, UpdateItem, UpdateChangeItem, UpdateNoteItem, PresetItem, ChoiceItem, PrinterItem, WifiItem, AdapterStatus, AdapterItem, HostInterfaceItem } from "structs.slint";
 import { Actions } from "actions.slint";
 
-export { Severity, LaneWord, Page, Place, AxesAreaItem, AxisEntryItem, HeaterItem, HeadItem, SensorItem, FanItem, LedItem, LedEffectItem, TuningItem, FilamentSensorItem, PathSensorRow, BarColors, PrintLane, MmuGateItem, MmuGatePage, MmuPageRange, ToolMatchItem, ChartLabel, SetupHelperItem, SetupStepItem, SetupValueItem, SetupActionItem, SetupInputItem, FilamentPathItem, PathPartItem, PathPartKind, SpoolItem, MmuSensorItem, AfcHubReturnItem, AfcToolItem, PrintObjectItem, BedMapItem, BedMeshMap, MeshCellItem, MeshFrameItem, ScrewItem, FileItem, FileMaterialItem, ConsoleItem, MessageItem, MacroItem, MacroRun, MacroRunState, MacroParamItem, PowerItem, UpdateItem, UpdateChangeItem, UpdateNoteItem, PresetItem, ChoiceItem, PrinterItem, WifiItem, AdapterStatus, AdapterItem, HostInterfaceItem } from "structs.slint";
+export { Severity, LaneWord, Page, Place, AxesAreaItem, AxisEntryItem, HeaterItem, HeadItem, SensorItem, FanItem, LedItem, LedEffectItem, TuningItem, FilamentSensorItem, PathSensorRow, BarColors, PrintLane, MmuGateItem, MmuGatePage, MmuPageRange, ToolMatchItem, ChartLabel, SetupHelperItem, SetupStepItem, SetupValueItem, SetupActionItem, SetupInputItem, SetupMeasurementItem, FilamentPathItem, PathPartItem, PathPartKind, SpoolItem, MmuSensorItem, AfcHubReturnItem, AfcToolItem, PrintObjectItem, BedMapItem, BedMeshMap, MeshCellItem, MeshFrameItem, ScrewItem, FileItem, FileMaterialItem, ConsoleItem, MessageItem, MacroItem, MacroRun, MacroRunState, MacroParamItem, PowerItem, UpdateItem, UpdateChangeItem, UpdateNoteItem, PresetItem, ChoiceItem, PrinterItem, WifiItem, AdapterStatus, AdapterItem, HostInterfaceItem } from "structs.slint";
 export { Actions } from "actions.slint";
 
 
@@ -196,6 +196,11 @@ export global Printer {
     in property <[SetupActionItem]> setup-actions;
     in property <[SetupInputItem]> setup-inputs;
     in property <[string]> setup-notes;
+    // The step Measure of Rotation distance: its measurements, oldest first, the rotation distance in use and the one
+    // the measurements give (empty: none yet).
+    in property <[SetupMeasurementItem]> setup-measurements;
+    in property <string> setup-rotation-used;
+    in property <string> setup-rotation-new;
     // The last run of the open step's scripts from this display, like a macro's (`script` is the command's first line;
     // state `none` before the first run), and Klipper's answer to it without `//` and the error: while it runs, and
     // once it ended without a result the step could take from it (then the answer is the result). Empty once the

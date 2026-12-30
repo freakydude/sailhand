@@ -1,4 +1,4 @@
-//! The filament changer helper: the lengths and the gear of Happy Hare's gates and of AFC's lanes. Both projects write
+//! The filament changer helper: encoder, bowden and lane lengths of Happy Hare and AFC (their gears: `rotation`). Both projects write
 //! what they measured into their own files at once, so there is no `SAVE_CONFIG` step.
 //!
 //! Sources: Happy Hare `main` at b7c0a35 (`extras/mmu/commands/mmu_calibration_commands.py`), AFC at 790e74d
@@ -8,8 +8,8 @@ use super::actions::{
     ActionId, InputId, InputKey, StepAction, StepDetail, StepInput, StepInputs, StepNote, action, command_action,
 };
 use super::catalog::{Availability, HelperId, StepId, StepKind};
-use super::extruder::{LENGTH_VALUE, ROTATION_DISTANCE_VALUE};
 use super::results::{ResultKey, SetupResults, StepResult};
+use super::rotation::{self, ROTATION_DISTANCE_VALUE};
 use crate::commands::{Command, SetupEffect};
 use crate::sources::PrinterStatus;
 use crate::sources::afc::{self, AfcStatus, LaneCalibration};
@@ -27,21 +27,13 @@ pub const TD1_VALUE: &str = "td1_bowden_length";
 /// The value before the last calibration, where the changer names it.
 pub const BEFORE_VALUE: &str = "before";
 
-/// Happy Hare takes `LENGTH=` only above 50 mm (`mmu_calibration_commands.py` L81) and moves 100 mm by default.
-const MIN_MOVE_MM: f64 = 51.0;
-const DEFAULT_MOVE_MM: f64 = 100.0;
-/// Longer moves only cost filament (assumed; Happy Hare sets no limit).
-const MAX_MOVE_MM: f64 = 500.0;
-/// A measured length beyond twice the asked one is a typing error (assumed).
-const MAX_MEASURED_FACTOR: f64 = 2.0;
-const MIN_MEASURED_MM: f64 = 1.0;
 const MIN_BOWDEN_MM: f64 = 1.0;
 /// Step size of AFC's own TD-1 button (`AFC_unit.py` L469).
 const TD1_STEP_MM: u32 = 50;
 
 /// These commands end well although they refused or failed, and only write a `!!` line (`mmu_logger.py` L141-144,
 /// `AFC_logger.py` L224-240).
-const REPORT_ERRORS_AS_LINES: [&str; 7] = [
+const REPORT_ERRORS_AS_LINES: [&str; 8] = [
     mmu::TEST_MOVE,
     mmu::CALIBRATE_GEAR,
     mmu::CALIBRATE_ENCODER,
@@ -49,6 +41,7 @@ const REPORT_ERRORS_AS_LINES: [&str; 7] = [
     mmu::CALIBRATE_BOWDEN,
     afc::CALIBRATE,
     afc::LANE_RESET,
+    afc::LANE_MOVE,
 ];
 
 /// Whether a `!!` line during `command` means that it failed.
@@ -77,8 +70,6 @@ pub(super) fn steps(setup: &Setup, status: &PrinterStatus) -> Vec<(StepId, StepK
     let present: Vec<(StepId, bool)> = if let Some(mmu) = status.happy_hare() {
         let any = |test: fn(&UnitCalibration) -> bool| mmu.calibration.iter().any(test);
         vec![
-            (StepId::FilamentMove, setup.knows_command(mmu::CALIBRATE_GEAR)),
-            (StepId::GearDistance, setup.knows_command(mmu::CALIBRATE_GEAR)),
             (
                 StepId::EncoderResolution,
                 any(UnitCalibration::has_encoder) && setup.knows_command(mmu::CALIBRATE_ENCODER),
@@ -117,7 +108,10 @@ struct Open<'a> {
 impl Open<'_> {
     fn entered(&self, input: InputId) -> Option<f64> {
         let target = Some(self.target.to_owned());
-        self.inputs.0.get(&InputKey { helper: HelperId::FilamentChanger, step: self.step, target, input }).copied()
+        self.inputs
+            .numbers
+            .get(&InputKey { helper: HelperId::FilamentChanger, step: self.step, target, input })
+            .copied()
     }
 
     fn result(&self, step: StepId) -> Option<&StepResult> {
@@ -176,8 +170,6 @@ fn gate_detail(open: &Open, mmu: &MmuStatus, unit: &UnitCalibration, gate: usize
         detail.actions.push(command_action(ActionId::SelectGate, Command::MmuSelectGate { gate }, false, open.status));
     } else {
         match open.step {
-            StepId::FilamentMove => move_detail(open, mmu, detail),
-            StepId::GearDistance => gear_detail(open, detail),
             StepId::EncoderResolution => {
                 detail.actions.push(open.script(ActionId::MeasureEncoder, mmu::CALIBRATE_ENCODER.to_owned()));
                 detail.notes.push(StepNote::EncoderNeedsFilament);
@@ -195,9 +187,7 @@ fn gate_detail(open: &Open, mmu: &MmuStatus, unit: &UnitCalibration, gate: usize
 
 fn show_gate_value(step: StepId, unit: &UnitCalibration, gate: usize, detail: &mut StepDetail) {
     let (name, value, decimals, per_gate) = match step {
-        StepId::GearDistance | StepId::OtherGates => {
-            (ROTATION_DISTANCE_VALUE, unit.gear_of(gate), 4, unit.gear_per_gate)
-        }
+        StepId::OtherGates => (ROTATION_DISTANCE_VALUE, unit.gear_of(gate), 4, unit.gear_per_gate),
         StepId::EncoderResolution => (ENCODER_VALUE, unit.encoder_of(gate), 4, true),
         StepId::BowdenLength => (BOWDEN_VALUE, unit.bowden_of(gate), 1, unit.bowden_per_gate),
         _ => return,
@@ -206,42 +196,6 @@ fn show_gate_value(step: StepId, unit: &UnitCalibration, gate: usize, detail: &m
     if !per_gate && unit.num_gates > 1 {
         detail.notes.push(StepNote::CountsForUnit);
     }
-}
-
-fn move_detail(open: &Open, mmu: &MmuStatus, detail: &mut StepDetail) {
-    let input = StepInput {
-        id: InputId::FilamentLength,
-        value: Some(open.entered(InputId::FilamentLength).unwrap_or(DEFAULT_MOVE_MM)),
-        min: Some(MIN_MOVE_MM),
-        max: Some(MAX_MOVE_MM),
-    };
-    // GRIP keeps the filament held for the measurement (`mmu_test_move.py` L46).
-    let script = format!("{} MOVE={:.0} GRIP=1", mmu::TEST_MOVE, input.value.unwrap_or_default());
-    detail.actions.push(with_input(open.script(ActionId::MoveFilament, script), &input));
-    detail.inputs.push(input);
-    // Happy Hare does not refuse it.
-    detail.notes.push(if mmu.is_filament_loaded() { StepNote::MovePushesOn } else { StepNote::CutFilamentFlush });
-}
-
-/// Happy Hare multiplies the value in use by measured / asked: the same measurement counts once, so after setting it
-/// the filament has to be moved again.
-fn gear_detail(open: &Open, detail: &mut StepDetail) {
-    let set = open.result(StepId::GearDistance);
-    let moved = open.result(StepId::FilamentMove).filter(|moved| set.is_none_or(|set| moved.at > set.at));
-    let Some(length) = moved.and_then(|moved| moved.number(LENGTH_VALUE)) else {
-        detail.notes.push(StepNote::MoveFilamentFirst);
-        return;
-    };
-    let input = StepInput {
-        id: InputId::MeasuredLength,
-        value: open.entered(InputId::MeasuredLength),
-        min: Some(MIN_MEASURED_MM),
-        max: Some(length * MAX_MEASURED_FACTOR),
-    };
-    detail.computed.push((LENGTH_VALUE.to_owned(), format!("{length:.1}")));
-    let script = format!("{} LENGTH={length:.0} MEASURED={:.1}", mmu::CALIBRATE_GEAR, input.value.unwrap_or_default());
-    detail.actions.push(with_input(open.script(ActionId::SetGear, script), &input));
-    detail.inputs.push(input);
 }
 
 fn other_gates_detail(open: &Open, unit: &UnitCalibration, gate: usize, detail: &mut StepDetail) {
@@ -400,8 +354,10 @@ pub(super) fn gate_result(command: &str, script: &str, status: &Value, now: i64)
     };
     let saved = || happy_hare::values_of_gate(status, gate);
     let (step, name, value) = match command {
-        mmu::TEST_MOVE => (StepId::FilamentMove, LENGTH_VALUE, parameter(script, "MOVE")?.to_owned()),
-        mmu::CALIBRATE_GEAR => (StepId::GearDistance, ROTATION_DISTANCE_VALUE, format!("{:.4}", saved()?.gear?)),
+        mmu::CALIBRATE_GEAR => {
+            let values = vec![(ROTATION_DISTANCE_VALUE.to_owned(), format!("{:.4}", saved()?.gear?))];
+            return Some((rotation::result_key(&gate.to_string()), StepResult { at: now, section: None, values }));
+        }
         mmu::CALIBRATE_GATE => (StepId::OtherGates, ROTATION_DISTANCE_VALUE, format!("{:.4}", saved()?.gear?)),
         mmu::CALIBRATE_ENCODER => (StepId::EncoderResolution, ENCODER_VALUE, format!("{:.4}", saved()?.encoder?)),
         mmu::CALIBRATE_BOWDEN => (StepId::BowdenLength, BOWDEN_VALUE, format!("{:.1}", saved()?.bowden?)),

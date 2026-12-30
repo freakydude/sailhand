@@ -11,6 +11,7 @@ pub(super) fn parse(line: &str, name: &str, args: &[&str]) -> Option<Command> {
         "SET_EXTRUDER_ROTATION_DISTANCE" => {
             SetupCommand::ExtruderRotationDistance { line, extruder: text("EXTRUDER"), distance: text("DISTANCE") }
         }
+        "FORCE_MOVE" => force_move(line),
         "ACCELEROMETER_QUERY" => SetupCommand::AccelerometerQuery { chip: text("CHIP") },
         "MEASURE_AXES_NOISE" => SetupCommand::MeasureAxesNoise { line, measurement_time: text("MEAS_TIME") },
         "SHAPER_CALIBRATE" => SetupCommand::ShaperCalibrate {
@@ -40,6 +41,15 @@ pub(super) fn parse(line: &str, name: &str, args: &[&str]) -> Option<Command> {
         _ => return None,
     };
     Some(Command::Setup(command))
+}
+
+/// The stepper is a full section name, which has a space for `AFC_stepper <lane>` and is quoted then: Klipper reads
+/// the parameters of such a command shell-like (`gcode.py` l.266-281).
+fn force_move(line: String) -> SetupCommand {
+    let parameters = super::respond::parameters(line.split_once(char::is_whitespace).map_or("", |(_, rest)| rest));
+    let text = |key: &str| parameters.iter().find(|(name, _)| name == key).map(|(_, value)| value.clone());
+    let (stepper, distance, velocity, accel) = (text("STEPPER"), text("DISTANCE"), text("VELOCITY"), text("ACCEL"));
+    SetupCommand::ForceMove { line, stepper, distance, velocity, accel }
 }
 
 /// The limit of a parameter (`minval`, `above` of `GCodeCommand.get_float`).

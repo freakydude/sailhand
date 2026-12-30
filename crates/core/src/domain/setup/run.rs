@@ -7,11 +7,11 @@
 use super::INPUT_SHAPER_SECTION;
 use super::changer::{gate_result, lane_result};
 use super::endstop_phase::phase_result;
-use super::extruder::rotation_result;
 use super::hardware::{endstops_result, probe_query_result};
 use super::probe::{accuracy_result, nozzle_result, probe_point_result};
 use super::resonance::shaper_result;
 use super::results::{ResultKey, SetupResults, StepResult};
+use super::rotation::set_result;
 use crate::domain::macro_runs::{MacroRun, RunOutcome};
 use crate::sources::afc;
 use crate::sources::happy_hare::commands as mmu;
@@ -42,13 +42,11 @@ pub fn run_result(run: &MacroRun, results: &SetupResults, now: i64) -> Option<(R
             let pending = command_status::pending_options(status?, INPUT_SHAPER_SECTION)?;
             shaper_result(&pending, &lines, results, now)
         }
-        ROTATION_DISTANCE => rotation_result(&run.script, &lines, now),
+        ROTATION_DISTANCE => set_result(&run.script, &lines, now),
         ENDSTOP_PHASE_CALIBRATE => phase_result(&run.script, &lines, now),
-        command @ (mmu::TEST_MOVE
-        | mmu::CALIBRATE_GEAR
-        | mmu::CALIBRATE_ENCODER
-        | mmu::CALIBRATE_GATE
-        | mmu::CALIBRATE_BOWDEN) => gate_result(command, &run.script, status?, now),
+        command @ (mmu::CALIBRATE_GEAR | mmu::CALIBRATE_ENCODER | mmu::CALIBRATE_GATE | mmu::CALIBRATE_BOWDEN) => {
+            gate_result(command, &run.script, status?, now)
+        }
         afc::CALIBRATE => lane_result(&run.script, &lines, now),
         _ => None,
     }
@@ -97,7 +95,7 @@ pub fn step_run(run: &MacroRun) -> StepRun {
 
 /// Each line of the run's responses without Klipper's `// ` mark; one response may hold several lines
 /// (`klippy/gcode.py` l.250-254).
-fn answer_lines(run: &MacroRun) -> Vec<&str> {
+pub(super) fn answer_lines(run: &MacroRun) -> Vec<&str> {
     run.lines
         .iter()
         .flat_map(|line| line.message.lines())

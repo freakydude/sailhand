@@ -1,0 +1,20 @@
+// Preview: Actions › Setup › Rotation distance of an AFC lane: two measurements, where to keep the value, only Extrude
+// (AFC saves nothing), so the values take the rest of the row.
+
+import { AppWindow } from "../app.slint";
+import { Printer } from "../state.slint";
+import { Sample } from "sample.slint";
+
+export component SetupMeasureLanePreview inherits AppWindow {
+    init => {
+        Sample.rotation-distance("lane1", 5);
+        Printer.setup-measurements = [
+            Sample.measurement(1, "41.5 mm", "428.5 mm extruded", "", false),
+            Sample.measurement(2, "42.0 mm", "428.0 mm extruded", "", false),
+        ];
+        Printer.setup-notes = ["To keep it: rotation_distance in [AFC_stepper lane1]."];
+        Printer.setup-actions = [{ key: "extrude", label: "Extrude", icon: "extrude", enabled: true }];
+        Printer.setup-rotation-used = "4.650";
+        Printer.setup-rotation-new = "4.425";
+    }
+}

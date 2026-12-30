@@ -94,7 +94,7 @@ fn respond(line: &str) -> Result<Command, CommandError> {
 
 /// `KEY=value` words as Klipper's G-code parser reads them: the key in upper case, a value in double quotes keeps
 /// its spaces.
-fn parameters(text: &str) -> Vec<(String, String)> {
+pub(super) fn parameters(text: &str) -> Vec<(String, String)> {
     let mut found = Vec::new();
     let mut rest = text.trim_start();
     while let Some((key, after_key)) = rest.split_once('=') {

@@ -1,7 +1,9 @@
-//! The Setup tab of the Routines page for the helpers without a bed: the extruder's rotation distance and the input
-//! shaper, and the hardware check, probe, load cell, bed tilt and endstop phase helpers. Their results come from the console, so each scene waits for the step's result line in the list.
+//! The Setup tab of the Routines page for the helpers without a bed: the filament gears and the input shaper, and the
+//! hardware check, probe, load cell, bed tilt and endstop phase helpers. Their results come from the console, so each
+//! scene waits for the step's result line in the list.
 
 use super::setup_changer::changer;
+use super::setup_rotation::rotation;
 use crate::session::Session;
 use sailhand::{Actions, MacroRunState, Printer};
 use sailhand_core::Command;
@@ -9,24 +11,18 @@ use sailhand_core::sources::klipper::{Axis, ProbeKind, Setup};
 use slint::{ComponentHandle, Model};
 use std::time::Duration;
 
-/// A nozzle temperature the fake's extruder takes (assumed, above Klipper's default `min_extrude_temp` of 170 °C).
-const EXTRUDE_TEMPERATURE_C: f64 = 220.0;
-/// What is left to the mark after extruding: 3 mm short of the 100 mm asked for, so the step works out a new value.
-const REST_TO_MARK_MM: f64 = 23.0;
 /// How far the nozzle is moved off the probe's point before its position is read (mm).
 const NOZZLE_SHIFT_MM: f64 = 20.0;
 /// Homings before the endstop phase report: Klipper's guide asks for at least five.
 const HOMINGS: usize = 5;
 /// A known weight on the load cell (g), within Klipper's 50 to 25000 g (`load_cell.py` l.239).
 const CALIBRATION_WEIGHT_G: f64 = 500.0;
-/// The slow extrusion and a sweep of one axis take a while even sped up.
+/// A long extrusion and a sweep of one axis take a while even sped up.
 const RESULT_LIMIT: Duration = Duration::from_mins(2);
 
 pub(super) fn setup(session: &mut Session) -> Result<(), String> {
     let klipper = session.presenter.snapshot().sources.klipper;
-    if !klipper.extruders.is_empty() {
-        extruder(session)?;
-    }
+    rotation(session)?;
     if klipper.resonance_tester && !klipper.accelerometers.is_empty() {
         resonances(session)?;
     }
@@ -150,34 +146,6 @@ fn endstop_phase(session: &mut Session) -> Result<(), String> {
     session.capture("setup-endstop-phase")?;
     session.open_setup("endstop_phase/phase_calibrate/");
     session.capture("setup-endstop-phase-keep")?;
-    Ok(())
-}
-
-/// Heat, extrude 100 mm, enter the rest to the mark, set the new value; the heater is switched off at the end.
-fn extruder(session: &mut Session) -> Result<(), String> {
-    // A tool changer may start with another head than the first.
-    let active = session.presenter.snapshot().status.extruder.active_name().to_owned();
-    let path = |step: &str| format!("extruder/{step}/{active}");
-    session.open_setup(&path("heat"));
-    input(session, "extrude_temperature", EXTRUDE_TEMPERATURE_C);
-    session.capture("setup-extruder-heat")?;
-    action(session, "heat");
-    session.wait_until_for("nozzle hot", RESULT_LIMIT, |snapshot| snapshot.status.extruder.can_extrude)?;
-
-    session.open_setup(&path("extrude"));
-    action(session, "extrude");
-    wait_for_result(session, "extrude")?;
-    session.capture("setup-extruder-extrude")?;
-
-    session.open_setup(&path("rotation_distance"));
-    input(session, "rest_to_mark", REST_TO_MARK_MM);
-    session.capture("setup-extruder-rotation")?;
-    action(session, "set_rotation");
-    wait_for_result(session, "rotation_distance")?;
-    session.capture("setup-extruder-set")?;
-
-    session.open_setup(&path("heat"));
-    action(session, "heat_off");
     Ok(())
 }
 

@@ -63,6 +63,11 @@ pub fn path_distance(millimetres: f64) -> String {
     quantity(millimetres, LENGTH, Fit::width(4, 0.1))
 }
 
+/// A length that is typed in whole millimetres (`470 mm`).
+pub fn whole_length(millimetres: f64) -> String {
+    format!("{} mm", fixed(millimetres, 0))
+}
+
 /// Heights of the print: each layer step shows (`0.28 mm`), above 100 mm one decimal is left (`245.0 mm`).
 const HEIGHT: Fit = Fit::width(4, 0.01);
 

@@ -166,7 +166,7 @@ impl HappyHare {
         let line = command.line;
         let mut run = Run::default();
         let result = match command.kind {
-            MmuCalibrationKind::TestMove { distance } => self.test_move(&mut run, &line, distance),
+            MmuCalibrationKind::TestMove { distance, speed } => self.test_move(&mut run, &line, distance, speed),
             MmuCalibrationKind::Gear { length, measured, reset } => {
                 self.calibrate_gear(&mut run, &line, length, measured, reset)
             }
@@ -237,13 +237,26 @@ impl HappyHare {
         TRUE_GEAR_RD + TRUE_GEAR_RD_STEP * gate as f64
     }
 
-    /// `mmu_test_move.py` L60-75, `mmu_misc_mixins.py` `_move_cmd`; GRIP only moves the selector.
-    fn test_move(&mut self, run: &mut Run, line: &str, distance: Option<String>) -> Result<f64, CommandError> {
+    /// `mmu_test_move.py` L60-80, `mmu_misc_mixins.py` `_move_cmd` L111-131 (9961fb4f); GRIP only moves the selector.
+    /// The move waits until it is over (`WAIT` 1, L125) and `SPEED` sets how long that is; without one the fake takes
+    /// a fixed time (Happy Hare picks a configured speed). The encoder counts pulses in either direction
+    /// (`mmu_encoder.py` L440-441).
+    fn test_move(
+        &mut self,
+        run: &mut Run,
+        line: &str,
+        distance: Option<String>,
+        speed: Option<String>,
+    ) -> Result<f64, CommandError> {
         if self.refuses_bypass(run) {
             return Ok(0.0);
         }
         let distance = optional_float(line, "MOVE", distance, Bound::None)?.unwrap_or(100.0);
+        let speed = optional_float(line, "SPEED", speed, Bound::None)?.filter(|speed| *speed > 0.0);
         self.test_moved += distance;
+        if self.encoder {
+            self.encoder_moved += distance.abs();
+        }
         let measured = if self.saved[self.selected_values()].encoder.is_some() {
             format!(" (measured {:.1}mm)", distance.abs())
         } else {
@@ -251,7 +264,7 @@ impl HappyHare {
         };
         run.info(&format!("Moved {distance:.2}mm{measured}"));
         run.info(&format!("Filament position: {:.2}", self.commanded_distance() + self.test_moved));
-        Ok(TEST_MOVE_SECONDS)
+        Ok(speed.map_or(TEST_MOVE_SECONDS, |speed| distance.abs() / speed))
     }
 
     /// cc L71-106.

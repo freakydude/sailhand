@@ -1,0 +1,23 @@
+// Preview: Actions › Setup › Rotation distance of an extruder: one measurement, where to keep the value, Extrude and Set.
+
+import { AppWindow } from "../app.slint";
+import { Printer, SetupNav } from "../state.slint";
+import { Sample } from "sample.slint";
+
+export component SetupMeasureExtruderPreview inherits AppWindow {
+    init => {
+        Sample.rotation-distance("extruder", 1);
+        Printer.setup-steps = [
+            { key: "heat", number: 1, title: "Heat", available: true },
+            { key: "measure", number: 2, title: "Measure", available: true },
+        ];
+        Printer.setup-measurements = [Sample.measurement(1, "41.5 mm", "428.5 mm extruded", "", false)];
+        Printer.setup-notes = ["Until the restart. To keep it: rotation_distance in [extruder]."];
+        Printer.setup-actions = [
+            { key: "extrude", label: "Extrude", icon: "extrude", enabled: true },
+            { key: "set_rotation", label: "Set", icon: "set", enabled: true },
+        ];
+        Printer.setup-rotation-used = "22.679";
+        Printer.setup-rotation-new = "21.595";
+    }
+}

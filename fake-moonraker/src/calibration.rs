@@ -742,7 +742,6 @@ impl Calibration {
             ("PROBE_EDDY_CURRENT_CALIBRATE", "Calibrate eddy current probe"),            // pe l.295
             ("PROBE_EDDY_CURRENT_TAP_CALIBRATE", "Calibrate tap_threshold for 'tap' probing"), // pe l.401
             ("TEMPERATURE_PROBE_CALIBRATE", "Calibrate probe temperature drift compensation"), // tp l.332
-            ("SET_KINEMATIC_POSITION", "Force a low-level kinematic position"),          // force_move l.117
             ("SET_STEPPER_ENABLE", "Enable/disable individual stepper by name"),         // stepper_enable l.130
         ];
         if self.drift_running() {
@@ -954,11 +953,6 @@ impl Calibration {
         let mut sections = Map::new();
         if let Some(drift) = &self.drift {
             sections.insert(eddy_drift::SECTION.to_owned(), drift.settings());
-        }
-        // Frank's Voron sets this for the first setup of the Eddy probe (`docs/Eddy_Probe.md` l.377-379); without
-        // it `SET_KINEMATIC_POSITION` does not exist (force_move.py l.41-46).
-        if self.drift.is_some() {
-            sections.insert("force_move".to_owned(), json!({ "enable_force_move": true }));
         }
         if let Some(eddy) = &self.eddy {
             sections.insert(EddyProbe::section_name().to_owned(), eddy.settings());

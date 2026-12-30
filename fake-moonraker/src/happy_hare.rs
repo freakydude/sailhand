@@ -171,6 +171,8 @@ pub struct HappyHare {
     deferred: crate::deferred::Deferred,
     /// Millimetres moved by `MMU_TEST_MOVE`.
     test_moved: f64,
+    /// Millimetres the encoder counted during `MMU_TEST_MOVE`.
+    encoder_moved: f64,
     /// The MMU pause began, so its timers were set; they end with it.
     pause_timers_set: bool,
     /// `hotend_off_time` in reactor seconds; `None` while the heater timer does not run.
@@ -402,6 +404,7 @@ impl HappyHare {
             saved: Vec::new(),
             deferred: Default::default(),
             test_moved: 0.0,
+            encoder_moved: 0.0,
         };
         hare.saved = hare.start_values();
         hare
@@ -1348,8 +1351,10 @@ impl HappyHare {
             (true, false) => (11.0, 99.2),
             (true, true) => (2.5, 91.0),
         };
+        let way = PATH_LENGTH * f64::from(self.filament_position().max(0)) / f64::from(FILAMENT_POSITION_LOADED);
         json!({
-            "encoder_pos": PATH_LENGTH * f64::from(self.filament_position().max(0)) / f64::from(FILAMENT_POSITION_LOADED),
+            // Rounded to 0.1 like `get_status`.
+            "encoder_pos": ((way + self.encoder_moved) * 10.0).round() / 10.0,
             "detection_length": DETECTION_LENGTH,
             "headroom": headroom,
             "min_headroom": 0.0,

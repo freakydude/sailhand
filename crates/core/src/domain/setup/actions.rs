@@ -5,12 +5,12 @@ use super::catalog::{Availability, Helper, HelperId, Step, StepId};
 use super::changer::changer_detail;
 use super::eddy::eddy_detail;
 use super::endstop_phase::phase_detail;
-use super::extruder::extruder_detail;
 use super::hardware::hardware_detail;
 use super::load_cell::load_cell_detail;
 use super::probe::probe_detail;
 use super::resonance::resonance_detail;
 use super::results::{ResultKey, SetupResults};
+use super::rotation::{Measurement, Measurements, RotationChange, Underway, rotation_detail};
 use super::z_height::z_height_detail;
 use crate::commands::{Command, SetupEffect};
 use crate::domain::macro_runs::macro_name;
@@ -53,14 +53,17 @@ pub enum ActionId {
     DriftNext,
     DriftComplete,
     DriftAbort,
-    /// The extruder's steps: heat to the entered temperature or switch off.
+    /// An extruder before it is measured: heat to the entered temperature or switch off.
     Heat,
     HeatOff,
-    /// Asks the rotation distance in use, then extrudes the entered length slowly.
+    /// Turns the gear by the entered length; `ExtrudeCold` an extruder below its minimum temperature.
     Extrude,
+    ExtrudeCold,
     /// `SET_EXTRUDER_ROTATION_DISTANCE … DISTANCE=` with the worked-out value, or again with the last set one.
     SetRotation,
     SetRotationAgain,
+    /// `MMU_CALIBRATE_GEAR`, which also saves the value.
+    SaveRotation,
     /// The resonance steps; the hardware check queries each accelerometer on its own (subject: its section).
     QueryAccelerometer,
     AxesNoise,
@@ -98,11 +101,9 @@ pub enum ActionId {
     /// `ENDSTOP_PHASE_CALIBRATE` without a stepper (the report) and with one (subject: the stepper).
     PhaseReport,
     PhaseCalibrate,
-    /// Happy Hare: select the gate the commands act on, move filament, set the gear from what was measured, then the
-    /// encoder, one or all other gates and the bowden (automatic, or from filament put in by hand).
+    /// Happy Hare: select the gate the commands act on, then the encoder, one or all other gates and the bowden
+    /// (automatic, or from filament put in by hand).
     SelectGate,
-    MoveFilament,
-    SetGear,
     MeasureEncoder,
     MeasureGate,
     MeasureGates,
@@ -121,11 +122,11 @@ impl ActionId {
             TwistX, TwistY, MeasureAdaptive, DriveCurrent, CentreNozzle, CentreSensor, HomeXy,
             HomeToWorkingHeight, HomeToTapHeight, ReleaseZ, SetZ, HomeAndLevel, SaveConfig,
             ApplyOffset, ApplyToProbe, ApplyToTap, PaperTest, TapZHeights, TapGuess, TapRefine, TapVerify, DriftStart, DriftNext, DriftComplete,
-            DriftAbort, Heat, HeatOff, Extrude, SetRotation, SetRotationAgain, QueryAccelerometer,
+            DriftAbort, Heat, HeatOff, Extrude, ExtrudeCold, SetRotation, SetRotationAgain, SaveRotation, QueryAccelerometer,
             AxesNoise, ShaperX, ShaperY, QueryEndstops, Buzz, QueryProbe, PinDown, PinUp, TouchMode,
             ProbeAccuracy, ProbePoint, LiftZ, NozzleHere, LoadCellDiagnose, LoadCellCalibrate,
             LoadCellTare, LoadCellGrams, LoadCellAccept, LoadCellAbort, TestTap, BedTilt, DeltaCalibrate,
-            PhaseReport, PhaseCalibrate, SelectGate, MoveFilament, SetGear, MeasureEncoder, MeasureGate,
+            PhaseReport, PhaseCalibrate, SelectGate, MeasureEncoder, MeasureGate,
             MeasureGates, MeasureBowden, BowdenByHand, MeasureLane, MeasureLanes, MeasureTd1, BackToHub,
     ];
 
@@ -159,8 +160,10 @@ impl ActionId {
             Self::Heat => "heat",
             Self::HeatOff => "heat_off",
             Self::Extrude => "extrude",
+            Self::ExtrudeCold => "extrude_cold",
             Self::SetRotation => "set_rotation",
             Self::SetRotationAgain => "set_rotation_again",
+            Self::SaveRotation => "save_rotation",
             Self::QueryAccelerometer => "query_accelerometer",
             Self::AxesNoise => "axes_noise",
             Self::ShaperX => "shaper_x",
@@ -187,8 +190,6 @@ impl ActionId {
             Self::PhaseReport => "phase_report",
             Self::PhaseCalibrate => "phase_calibrate",
             Self::SelectGate => "select_gate",
-            Self::MoveFilament => "move_filament",
-            Self::SetGear => "set_gear",
             Self::MeasureEncoder => "measure_encoder",
             Self::MeasureGate => "measure_gate",
             Self::MeasureGates => "measure_gates",
@@ -237,23 +238,18 @@ pub enum InputId {
     ExtrudeTemperature,
     /// How far to extrude for the measurement (mm).
     ExtrudeLength,
-    /// What is left from the extruder to the mark after extruding (mm).
-    RestToMark,
+    /// Where the filament is marked, from the inlet of the gear (mm).
+    MarkAt,
     /// The known weight on the load cell for `CALIBRATE GRAMS=` (g).
     LoadGrams,
-    /// How far the gear moves the filament for the measurement (mm).
-    FilamentLength,
-    /// How far the filament really came (mm).
-    MeasuredLength,
     /// Slightly less than the bowden length (mm), for a measurement by collision.
     BowdenEstimate,
 }
 
 impl InputId {
-    const ALL: [Self; 8] = all_variants![
+    const ALL: [Self; 6] = all_variants![
         InputId:
-            DriftTarget, ExtrudeTemperature, ExtrudeLength, RestToMark, LoadGrams, FilamentLength,
-            MeasuredLength, BowdenEstimate,
+            DriftTarget, ExtrudeTemperature, ExtrudeLength, MarkAt, LoadGrams, BowdenEstimate,
     ];
 
     pub fn key(self) -> &'static str {
@@ -262,9 +258,7 @@ impl InputId {
             Self::DriftTarget => "drift_target",
             Self::ExtrudeTemperature => "extrude_temperature",
             Self::ExtrudeLength => "extrude_length",
-            Self::RestToMark => "rest_to_mark",
-            Self::FilamentLength => "filament_length",
-            Self::MeasuredLength => "measured_length",
+            Self::MarkAt => "mark_at",
             Self::BowdenEstimate => "bowden_estimate",
         }
     }
@@ -283,20 +277,24 @@ pub struct InputKey {
     pub input: InputId,
 }
 
-/// The numbers entered while the app runs; not stored.
+/// What was entered and measured while the app runs; not stored.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct StepInputs(pub BTreeMap<InputKey, f64>);
+pub struct StepInputs {
+    pub numbers: BTreeMap<InputKey, f64>,
+    /// The rows of the helper Rotation distance, by gear.
+    pub measurements: Measurements,
+    /// The speed chosen to measure with, for every gear; `None` until one was chosen.
+    pub measure_speed: Option<f64>,
+    /// What the helper Rotation distance has sent and Klipper has not answered yet.
+    pub underway: Option<Underway>,
+}
 
 impl StepInputs {
-    /// A step has a new result: numbers read off the measurement before it are dropped. The rest to the mark belongs to
-    /// one extrusion; with the next one it would give a wrong rotation distance.
+    /// A step has a new result. A saved or set rotation distance ends its measurements: they belong to the old one.
     pub fn result_arrived(&mut self, key: &ResultKey) {
-        let read_off = match (key.helper, key.step) {
-            (HelperId::Extruder, StepId::Extrude) => InputId::RestToMark,
-            (HelperId::FilamentChanger, StepId::FilamentMove) => InputId::MeasuredLength,
-            _ => return,
-        };
-        self.0.retain(|entered, _| entered.input != read_off || entered.target != key.target);
+        if let (HelperId::RotationDistance, StepId::Measure, Some(target)) = (key.helper, key.step, &key.target) {
+            self.measurements.clear(target);
+        }
     }
 }
 
@@ -365,16 +363,34 @@ pub enum StepNote {
     ScrewsMeasureAgain,
     /// Moves of the extruder alone drive the active extruder only (`toolhead.extruder`).
     ExtruderNotActive,
+    /// Klipper refuses to extrude below `min_extrude_temp`; `FORCE_MOVE` would, but is not enabled.
+    ColdNeedsHeat,
+    /// Klipper refuses to extrude more at once than `max_extrude_only_distance`.
+    LengthOverLimit,
+    /// The length lies outside the range of the entry field.
+    LengthOutOfRange,
+    /// The mark lies within the length: it would run through the gear.
+    MarkWithinLength,
+    /// The mark lies beyond the range of the entry field.
+    MarkTooFar,
+    /// Another gear is being measured, or its value taken.
+    OtherGearRuns,
+    /// The filament is loaded: neither Happy Hare nor AFC refuses, and pushes it on into the extruder.
+    MovePushesOn,
     /// The flow factor (`M221`) scales the extruded length (`gcode_move.py` l.143, l.202).
     FlowFactorNotNormal,
-    /// Mark the filament at the shown distance above the extruder's inlet, then extrude
+    /// Mark the filament at the entered distance before the gear's inlet, then extrude
     /// (`docs/Rotation_Distance.md` l.55-63).
     MarkFilament,
-    /// There is no measured extrusion yet.
-    ExtrudeFirst,
     /// It takes effect at once; `SAVE_CONFIG` does not keep it and a restart takes the configured value again: copy the
     /// line into the configuration (`extruder.py` l.111-131, `docs/G-Codes.md` l.485).
     RotationNotSaved,
+    /// Nothing but the configuration takes the value (AFC).
+    RotationIntoConfig,
+    /// The encoder does not differ from the tape here as in the other rows: misread, or the filament slipped.
+    EncoderStandsOut,
+    /// The encoder was calibrated against the gear's old value.
+    CalibrateEncoderNext,
     /// More than 2 mm off: set it, then measure again (`docs/Rotation_Distance.md` l.76-80).
     RotationMeasureAgain,
     /// The test shakes the machine hard: watch it, the emergency stop at hand, and do not repeat it often
@@ -429,12 +445,6 @@ pub enum StepNote {
     PhaseSaveDropsOptions,
     /// Happy Hare's command acts on the selected gate, and that is another one.
     GateNotSelected,
-    /// Cut the filament flush where it leaves the gate, then move it and measure what came out.
-    CutFilamentFlush,
-    /// Filament is loaded: Happy Hare moves it all the same, on into the extruder.
-    MovePushesOn,
-    /// There is no moved length to measure, or it was used already.
-    MoveFilamentFirst,
     /// The value counts for every gate of the unit.
     CountsForUnit,
     /// The unit of the chosen gate has nothing to calibrate here.
@@ -469,6 +479,12 @@ pub struct StepDetail {
     /// Values the core worked out from the inputs, by name.
     pub computed: Vec<(String, String)>,
     pub notes: Vec<StepNote>,
+    /// The measurements of the open gear, the oldest first, and the ids of those the encoder disagrees with.
+    pub measurements: Vec<Measurement>,
+    pub standing_out: Vec<u32>,
+    /// The speed to measure with; `None` where the gear offers no choice.
+    pub speed: Option<f64>,
+    pub rotation: Option<RotationChange>,
 }
 
 impl StepDetail {
@@ -495,7 +511,7 @@ pub fn step_detail(
     let mut detail = StepDetail::default();
     match helper.id {
         HelperId::EddyProbe => eddy_detail(setup, status, helper, step, inputs, &mut detail),
-        HelperId::Extruder => extruder_detail(setup, status, step.id, target, inputs, results, &mut detail),
+        HelperId::RotationDistance => rotation_detail(setup, status, step.id, target, inputs, results, &mut detail),
         HelperId::Resonances => resonance_detail(setup, status, step.id, results, &mut detail),
         HelperId::HardwareCheck => hardware_detail(setup, status, step.id, &mut detail),
         HelperId::Probe => probe_detail(setup, status, step.id, results, &mut detail),

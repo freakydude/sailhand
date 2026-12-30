@@ -18,6 +18,7 @@ pub(super) fn parse(name: &str, args: &[&str]) -> Result<Option<Command>, Comman
         "SET_GCODE_OFFSET" => {
             Ok(Command::SetGcodeOffset { z: named_value(args, "Z")?, z_adjust: named_value(args, "Z_ADJUST")? })
         }
+        "M400" => Ok(Command::WaitForMoves),
         "M82" => Ok(Command::AbsoluteExtrusion),
         "M83" => Ok(Command::RelativeExtrusion),
         "M220" => Ok(Command::SetSpeedFactor(letter_value(args, 'S')?.unwrap_or(100.0) / 100.0)),
@@ -50,6 +51,7 @@ fn parse_move(args: &[&str]) -> Result<Move, CommandError> {
         y: letter_value(args, 'Y')?,
         z: letter_value(args, 'Z')?,
         e: letter_value(args, 'E')?,
+        f: letter_value(args, 'F')?,
     })
 }
 

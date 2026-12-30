@@ -299,10 +299,27 @@ component StepRun inherits VerticalLayout {
 }
 
 // A button the core adds to a step; where the core asks first, the question comes before the action.
-component SetupActionButton inherits IconButton {
+export component SetupActionButton inherits IconButton {
     in property <SetupActionItem> action;
     in property <bool> available;
+    // The icon word of a core action (`SetupActionItem.icon`); a word it does not know shows a calibration icon.
+    pure function action-icon(word: string) -> image {
+        if (word == "probe") { return Icons.calibration-probe; }
+        if (word == "mesh") { return Icons.calibration-bed-mesh; }
+        if (word == "home") { return Icons.motion-home; }
+        if (word == "level") { return Icons.calibration-gantry-level; }
+        if (word == "heat") { return Icons.thermal-heating; }
+        if (word == "off") { return Icons.thermal-off; }
+        if (word == "stop") { return Icons.print-cancel; }
+        if (word == "extrude") { return Icons.filament-extrude; }
+        if (word == "set") { return Icons.calibration-z-offset; }
+        if (word == "save") { return Icons.ui-save; }
+        if (word == "buzz") { return Icons.calibration-vibration; }
+        if (word == "run") { return Icons.calibration-run; }
+        return Icons.calibration-wizard;
+    }
     horizontal: true;
+    icon: root.action-icon(root.action.icon);
     text: root.action.label;
     enabled: root.action.enabled && root.available;
     clicked => {
@@ -316,25 +333,26 @@ component SetupActionButton inherits IconButton {
 }
 
 // A number the person enters, built like the PID target field; a tap asks the page for the keypad.
-component InputField inherits Rectangle {
+export component InputField inherits Rectangle {
     in property <SetupInputItem> input;
+    in property <bool> enabled: true;
     callback tapped();
-    width: 176px;
     height: Theme.touch;
     border-radius: Theme.radius;
     background: touch.pressed ? Theme.surface-active : Theme.surface-raised;
     accessible-role: button;
     accessible-label: root.input.label;
     touch := TouchArea {
+        enabled: root.enabled;
         clicked => { root.tapped(); }
     }
     VerticalLayout {
         alignment: center;
-        Text { text: root.input.label; color: Theme.muted; font-size: Theme.font-small; horizontal-alignment: center; overflow: elide; }
+        Text { text: root.input.label; color: root.enabled ? Theme.muted : Theme.disabled-foreground; font-size: Theme.font-small; horizontal-alignment: center; overflow: elide; }
         Text {
             overflow: elide;
             text: root.input.shown != "" ? root.input.shown : "-";
-            color: root.input.shown != "" ? Theme.foreground : Theme.muted;
+            color: !root.enabled ? Theme.disabled-foreground : root.input.shown != "" ? Theme.foreground : Theme.muted;
             font-size: Theme.font-large;
             font-weight: 600;
             horizontal-alignment: center;
@@ -351,21 +369,6 @@ export component StepPanel inherits Rectangle {
     // The number of a core input was tapped; the keypad lies over the whole page too.
     callback edit-input(SetupInputItem);
     property <bool> tune-running: Printer.history-pid-running-target > 0;
-    // The icon word of a core action (`SetupActionItem.icon`); a word it does not know shows a calibration icon.
-    pure function action-icon(word: string) -> image {
-        if (word == "probe") { return Icons.calibration-probe; }
-        if (word == "mesh") { return Icons.calibration-bed-mesh; }
-        if (word == "home") { return Icons.motion-home; }
-        if (word == "level") { return Icons.calibration-gantry-level; }
-        if (word == "heat") { return Icons.thermal-heating; }
-        if (word == "off") { return Icons.thermal-off; }
-        if (word == "stop") { return Icons.print-cancel; }
-        if (word == "extrude") { return Icons.filament-extrude; }
-        if (word == "set") { return Icons.calibration-z-offset; }
-        if (word == "buzz") { return Icons.calibration-vibration; }
-        if (word == "run") { return Icons.calibration-run; }
-        return Icons.calibration-wizard;
-    }
     // The offset table holds the positions read after each run, and both offsets must be seen without scrolling: the
     // run shows there only when it failed.
     property <bool> table-replaces-output: root.step.key == "probe_offset" && Printer.setup-values.length > 0
@@ -427,6 +430,7 @@ export component StepPanel inherits Rectangle {
             if root.step.key != "tune" && Printer.setup-inputs.length > 0: HorizontalLayout {
                 spacing: Theme.spacing;
                 for input in Printer.setup-inputs: InputField {
+                    width: 176px;
                     input: input;
                     tapped => { root.edit-input(input); }
                 }
@@ -653,7 +657,6 @@ export component StepPanel inherits Rectangle {
                     width: parent.width;
                     height: parent.height;
                     action: action;
-                    icon: root.action-icon(action.icon);
                     available: root.step.available;
                 }
             }

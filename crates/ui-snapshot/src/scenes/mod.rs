@@ -24,6 +24,7 @@ mod prompt;
 mod sensors;
 mod setup;
 mod setup_changer;
+mod setup_rotation;
 mod setup_steps;
 mod spools;
 mod system;
