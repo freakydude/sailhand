@@ -41,6 +41,7 @@ mod prompt_view;
 mod sensors_view;
 pub mod settings_controller;
 mod setup_detail;
+mod setup_measure;
 mod setup_view;
 mod spool_view;
 pub mod startup;

@@ -10,20 +10,23 @@
 use super::ObjectStore;
 use super::compat::afc as compat;
 use super::fields::{count, flag, section, text};
-use super::klipper::DEFAULT_MIN_EXTRUDE_TEMP;
+use super::klipper::{DEFAULT_MIN_EXTRUDE_TEMP, LaneDrive};
 use super::subscription::Subscription;
 use crate::color::{self, Rgba};
 use serde_json::Value;
 
 const AFC_OBJECT: &str = "AFC";
-const LANE_PREFIXES: [&str; 2] = ["AFC_stepper ", "AFC_lane "];
+/// A lane with a motor of its own, as its object and as its section in `configfile.settings`.
+const STEPPER_LANE_PREFIX: &str = "AFC_stepper ";
+const STEPPER_LANE_SECTION: &str = "afc_stepper ";
+const LANE_PREFIXES: [&str; 2] = [STEPPER_LANE_PREFIX, "AFC_lane "];
 const EXTRUDER_PREFIX: &str = "AFC_extruder ";
 /// Configuration sections are lowercased in `configfile.settings`.
 const EXTRUDER_SECTION: &str = "afc_extruder ";
 const HUB_PREFIX: &str = "AFC_hub ";
 const BUFFER_PREFIX: &str = "AFC_buffer ";
 /// Section prefixes of lanes in `configfile.settings` (lowercased like every section there).
-const LANE_SECTIONS: [&str; 2] = ["afc_stepper ", "afc_lane "];
+const LANE_SECTIONS: [&str; 2] = [STEPPER_LANE_SECTION, "afc_lane "];
 const HUB_SECTION: &str = "afc_hub ";
 const AFC_FIELDS: [&str; 7] =
     ["current_load", "current_state", "error_state", "quiet_mode", "bypass_state", "td1_present", "lanes"];
@@ -309,6 +312,23 @@ fn read_lane(store: &ObjectStore, settings: &Value, material_temps: &[MaterialTe
         at_hub: flag(lane, "loaded_to_hub"),
         in_tool: flag(lane, "tool_loaded"),
         status: text(lane, "status").to_owned(),
+    })
+}
+
+pub(super) fn is_stepper_lane(object: &str) -> bool {
+    object.starts_with(STEPPER_LANE_PREFIX)
+}
+
+/// The drive of the lane behind `object`; `None` for a lane without a motor of its own (`step_pin`) or a configured
+/// rotation distance.
+pub(super) fn lane_drive(settings: &Value, object: &str) -> Option<LaneDrive> {
+    let lane = object.strip_prefix(STEPPER_LANE_PREFIX)?;
+    let options = section(settings, STEPPER_LANE_SECTION, lane)?;
+    options.get("step_pin")?;
+    Some(LaneDrive {
+        lane: lane.to_owned(),
+        section: object.to_owned(),
+        rotation_distance: options.get("rotation_distance")?.as_f64()?,
     })
 }
 
@@ -602,6 +622,9 @@ pub fn reset_tool_map(command: &str) -> String {
 /// Measures the lengths of a lane's way (`cmd_CALIBRATE_AFC`, `AFC_functions.py` L2995 at 790e74d).
 pub const CALIBRATE: &str = "CALIBRATE_AFC";
 pub const LANE_RESET: &str = "AFC_LANE_RESET";
+/// Moves a lane's own drive by `DISTANCE=` mm at AFC's speed; AFC refuses it while printing with an error line
+/// (`cmd_LANE_MOVE`, `AFC.py` L1158-1205 at 790e74d).
+pub const LANE_MOVE: &str = "LANE_MOVE";
 
 /// Clears the error state and sets AFC idle; no resume (`RESET_FAILURE`, `AFC_error.py` L172-195).
 pub const RESET_FAILURE: &str = "RESET_FAILURE";

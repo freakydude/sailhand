@@ -77,7 +77,7 @@ impl Shown {
 
     fn enter(mut self, step: StepId, target: &str, input: InputId, value: f64) -> Self {
         let key = InputKey { helper: HelperId::FilamentChanger, step, target: Some(target.into()), input };
-        self.inputs.0.insert(key, value);
+        self.inputs.numbers.insert(key, value);
         self
     }
 
@@ -108,13 +108,19 @@ fn ready(detail: &StepDetail) -> Vec<(ActionId, &str)> {
 
 #[test]
 fn happy_hare_has_the_steps_its_units_need() {
-    use StepId::{BowdenLength, EncoderResolution, FilamentMove, GearDistance, OtherGates};
-    assert_eq!(step_ids(&happy_hare(0, vec![unit("T", 0, false)])), [FilamentMove, GearDistance, BowdenLength]);
+    use StepId::{BowdenLength, EncoderResolution, OtherGates};
+    assert_eq!(step_ids(&happy_hare(0, vec![unit("T", 0, false)])), [BowdenLength]);
     let with_encoder = happy_hare(0, vec![unit("T", 0, false), unit("ercf", 2, true)]);
-    assert_eq!(step_ids(&with_encoder), [FilamentMove, GearDistance, EncoderResolution, OtherGates, BowdenLength]);
+    assert_eq!(step_ids(&with_encoder), [EncoderResolution, OtherGates, BowdenLength]);
     assert_eq!(helper(&with_encoder).unwrap().targets, ["0", "1", "2", "3"]);
     let shared = UnitCalibration { gear_per_gate: false, bowden_per_gate: false, ..unit("T", 0, false) };
     assert_eq!(helper(&happy_hare(0, vec![shared])).unwrap().targets, ["0"], "one gate stands for the unit");
+}
+
+#[test]
+fn a_changer_without_steps_has_no_helper() {
+    let direct = UnitCalibration { has_bowden: false, ..unit("T", 0, false) };
+    assert!(helper(&happy_hare(0, vec![direct])).is_none());
 }
 
 #[test]
@@ -126,37 +132,10 @@ fn without_a_changer_there_is_no_helper() {
 
 #[test]
 fn another_selected_gate_leaves_only_its_selection() {
-    let detail = Shown::new().detail(&happy_hare(1, vec![unit("T", 0, false)]), StepId::FilamentMove, "0");
+    let detail = Shown::new().detail(&happy_hare(1, vec![unit("T", 0, false)]), StepId::BowdenLength, "0");
     assert_eq!(detail.actions.len(), 1);
     assert_matches!(detail.actions[0].command, Command::MmuSelectGate { gate: 0 });
     assert_eq!(detail.notes, [StepNote::GateNotSelected]);
-}
-
-#[test]
-fn the_same_measurement_sets_the_gear_once() {
-    let status = happy_hare(0, vec![unit("T", 0, false)]);
-    let gear = StepId::GearDistance;
-    assert_eq!(Shown::new().detail(&status, gear, "0").notes, [StepNote::MoveFilamentFirst]);
-
-    let moved = Shown::new().found(StepId::FilamentMove, "0", 10, &[(LENGTH_VALUE, "100")]);
-    assert_eq!(moved.detail(&status, gear, "0").actions[0].availability, Availability::NeedsInput);
-    let measured = moved.enter(gear, "0", InputId::MeasuredLength, 98.5);
-    let detail = measured.detail(&status, gear, "0");
-    assert_eq!(ready(&detail), [(ActionId::SetGear, "MMU_CALIBRATE_GEAR LENGTH=100 MEASURED=98.5")]);
-
-    let set = measured.found(gear, "0", 20, &[(ROTATION_DISTANCE_VALUE, "22.1625")]);
-    let detail = set.detail(&status, gear, "0");
-    assert!(detail.actions.is_empty());
-    assert_eq!(detail.notes, [StepNote::MoveFilamentFirst]);
-}
-
-#[test]
-fn a_new_move_forgets_what_was_measured_before() {
-    let mut shown = Shown::new().enter(StepId::GearDistance, "0", InputId::MeasuredLength, 98.5);
-    shown.inputs.result_arrived(&key(StepId::FilamentMove, "1"));
-    assert_eq!(shown.inputs.0.len(), 1, "another gate");
-    shown.inputs.result_arrived(&key(StepId::FilamentMove, "0"));
-    assert!(shown.inputs.0.is_empty());
 }
 
 #[test]
@@ -197,10 +176,10 @@ fn the_first_gate_is_the_reference_of_the_others() {
 fn a_print_locks_the_changer_and_a_pause_does_not() {
     let mut status = happy_hare(0, vec![unit("T", 0, false)]);
     status.job.state = PrintState::Printing;
-    let detail = Shown::new().detail(&status, StepId::FilamentMove, "0");
+    let detail = Shown::new().detail(&status, StepId::BowdenLength, "0");
     assert_matches!(detail.actions[0].availability, Availability::Locked(_));
     status.job.state = PrintState::Paused;
-    assert_eq!(ready(&Shown::new().detail(&status, StepId::FilamentMove, "0")).len(), 1);
+    assert_eq!(ready(&Shown::new().detail(&status, StepId::BowdenLength, "0")).len(), 2);
 }
 
 #[test]
@@ -293,12 +272,10 @@ fn happy_hare_results_come_from_the_saved_values_of_the_gate() {
     });
     let result = |command: &str, script: &str| gate_result(command, script, &status, 7);
     let (found, values) = result(mmu::CALIBRATE_GEAR, "MMU_CALIBRATE_GEAR LENGTH=100 MEASURED=99.0").unwrap();
-    assert_eq!((found, values.value(ROTATION_DISTANCE_VALUE)), (key(StepId::GearDistance, "1"), Some("21.2500")));
+    assert_eq!((found, values.value(ROTATION_DISTANCE_VALUE)), (rotation::result_key("1"), Some("21.2500")));
     let (found, _) = result(mmu::CALIBRATE_GATE, "MMU_CALIBRATE_GATE GATE=0").unwrap();
     assert_eq!(found, key(StepId::OtherGates, "0"));
     assert!(result(mmu::CALIBRATE_GATE, "MMU_CALIBRATE_GATE ALL=1 UNIT=T").is_none(), "no single gate");
-    let (_, moved) = result(mmu::TEST_MOVE, "MMU_TEST_MOVE MOVE=100 GRIP=1").unwrap();
-    assert_eq!(moved.number(LENGTH_VALUE), Some(100.0));
 }
 
 #[test]

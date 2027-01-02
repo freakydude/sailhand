@@ -223,6 +223,8 @@ pub struct Steps {
     pub extrude_speed: f64,
     /// Top speed of the live pad, mm/s.
     pub drive_speed: f64,
+    /// The speed the helper Rotation distance measures with, mm/s; `None` until one was chosen.
+    pub measure_speed_mm_s: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -269,6 +271,7 @@ impl Default for Steps {
             extrude_mm: 10.0,
             extrude_speed: 5.0,
             drive_speed: 50.0,
+            measure_speed_mm_s: None,
         }
     }
 }

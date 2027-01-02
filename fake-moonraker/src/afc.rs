@@ -5,7 +5,7 @@
 //! simulation: a tool change ends in the state `Idle` at once. AFC reports most of its problems as a log line
 //! (`AFC_error(msg, pause=False)`) and not as a G-code error; the fake answers them with a G-code error.
 
-use crate::gcode::{AfcCommand, CommandError};
+use crate::gcode::{AfcCommand, Bound, CommandError, float_param};
 use crate::machine::AfcLayout;
 use crate::spoolman;
 use serde_json::{Map, Value, json};
@@ -30,6 +30,15 @@ const STATUS_LED_NOT_READY: &str = "#ff0000";
 /// A log error reaches the console as `!! <message>` (`AFC_logger.py` L134-148 at 5ea84ea: `error` sends
 /// `"!! {}".format(message)`).
 const ERROR_PREFIX: &str = "!! ";
+/// `rotation_distance` of the Box Turtle's lane steppers in the config, `lane1` first (assumed, a little apart so
+/// that a lane cannot be taken for another).
+const BOX_TURTLE_ROTATION_DISTANCE: [f64; 4] = [4.65, 4.68, 4.62, 4.66];
+/// `long_moves_speed`, `short_moves_speed` and `quiet_moves_speed` by default in mm/s (`AFC.py` L265-268 at 790e74d),
+/// and the length from which `LANE_MOVE` is a long move (L1199).
+const LONG_MOVES_SPEED: f64 = 100.0;
+const SHORT_MOVES_SPEED: f64 = 25.0;
+const QUIET_MOVES_SPEED: f64 = 50.0;
+const LONG_MOVE_FROM: f64 = 200.0;
 
 /// A lane loaded without Spoolman data: `AFC_spool._set_values` logs "Defaulting weight to 1000 upon load" and takes
 /// `default_material_type`, whose value (`PLA`) is assumed here.
@@ -89,6 +98,8 @@ const DEFAULT_DIST_HUB: f64 = 60.0;
 
 #[derive(Debug, Clone)]
 struct Lane {
+    /// `rotation_distance` of `[AFC_stepper <name>]`; `None` for an `AFC_lane`, which has no stepper.
+    rotation_distance: Option<f64>,
     name: String,
     /// The unit-local number (`unit: Turtle_1:2` is 2; a lane without it has 0, `AFC_lane.py` L150-154).
     index: u32,
@@ -126,6 +137,7 @@ struct Lane {
 impl Lane {
     fn new(name: String, index: u32, hub: &'static str, head: usize, dist_hub: f64) -> Self {
         let mut lane = Self {
+            rotation_distance: None,
             name,
             index,
             map: Vec::new(),
@@ -318,6 +330,9 @@ impl Afc {
             lane(3).with_start_filament(spoolman, SPOOL_ON_THIRD_LANE),
             lane(4),
         ];
+        for (lane, rotation_distance) in lanes.iter_mut().zip(BOX_TURTLE_ROTATION_DISTANCE) {
+            lane.rotation_distance = Some(rotation_distance);
+        }
         lanes[1].tool_loaded = true;
         lanes[1].loaded_to_hub = true;
         lanes[1].status = LANE_TOOLED;
@@ -477,6 +492,53 @@ impl Afc {
         lane.weight = (lane.weight - volume * FILAMENT_DENSITY / 1000.0).max(0.0);
     }
 
+    /// The lanes with a stepper (`AFC_stepper <name>`) and the `rotation_distance` of each in the config.
+    pub fn extruder_steppers(&self) -> impl Iterator<Item = (&str, f64)> {
+        self.lanes.iter().filter_map(|lane| lane.rotation_distance.map(|value| (lane.name.as_str(), value)))
+    }
+
+    /// `AFC.cmd_LANE_MOVE` (`AFC.py` L1158-1207 at 790e74d), a mux command over the lanes (L426). Its refusals are
+    /// error lines (`AFC_error(pause=False)`, `AFC_error.py` L223-241; `AFC_logger.py` L238) and the command ends
+    /// well. The move blocks until it is over (`AFC_stepper.py` `_move`) at the speeds of `AFC.py` L265-268 (their
+    /// defaults), a long move from 200 mm on (`AFC.py` L1198-1199, quiet mode `AFC_lane.py` L966-967); the
+    /// acceleration is left out. Nothing of it shows in AFC's status (its message queue is not simulated).
+    fn lane_move(
+        &mut self,
+        line: &str,
+        lane: Option<&str>,
+        distance: Option<&str>,
+        force: Option<&str>,
+        printing: bool,
+    ) -> Result<(), CommandError> {
+        let lane = lane.ok_or_else(|| CommandError::new(format!("Error on '{line}': missing LANE")))?;
+        let lane = self.mux_lane(Some(lane))?;
+        let force = force
+            .map(|text| {
+                text.parse::<i64>().map_err(|_| CommandError::new(format!("Error on '{line}': unable to parse {text}")))
+            })
+            .transpose()?;
+        if printing && force != Some(1) {
+            self.console.push(format!("{ERROR_PREFIX}Cannot move lane while printer is printing"));
+            return Ok(());
+        }
+        let distance = distance.map(|text| float_param(line, "DISTANCE", text, Bound::None)).transpose()?;
+        let distance = distance.unwrap_or(0.0);
+        if distance == 0.0 {
+            self.console.push(format!("{ERROR_PREFIX}Distance to move cannot be zero"));
+            return Ok(());
+        }
+        // An `AFC_lane` has no drive stepper, so its `move` does nothing (`AFC_lane.py` L1020).
+        if self.lanes[lane].rotation_distance.is_some() {
+            let speed = match distance.abs() {
+                _ if self.quiet_mode => QUIET_MOVES_SPEED,
+                length if length >= LONG_MOVE_FROM => LONG_MOVES_SPEED,
+                _ => SHORT_MOVES_SPEED,
+            };
+            self.deferred.add(distance.abs() / speed, []);
+        }
+        Ok(())
+    }
+
     fn lane_index(&self, name: &str) -> Option<usize> {
         self.lanes.iter().position(|lane| lane.name == name)
     }
@@ -497,6 +559,9 @@ impl Afc {
             AfcCommand::ToolUnload { lane } => {
                 self.tool_unload_command(lane.as_deref());
                 Ok(())
+            }
+            AfcCommand::LaneMove { line, lane, distance, force } => {
+                self.lane_move(&line, lane.as_deref(), distance.as_deref(), force.as_deref(), printing)
             }
             AfcCommand::LaneUnload { lane } => self.lane_unload_command(lane.as_deref(), printing),
             AfcCommand::SetSpoolId { lane, spool_id } => self.set_spool_id(lane.as_deref(), spool_id.as_deref()),
@@ -1168,6 +1233,9 @@ impl Afc {
         for lane in &self.lanes {
             let mut options = json!({
                 "unit": format!("{BOX_TURTLE_UNIT}:{}", lane.index),
+                // The pin names are assumed, as for `prep` and `load`.
+                "step_pin": format!("{BOX_TURTLE_UNIT}:M{}_STEP", lane.index),
+                "rotation_distance": lane.rotation_distance,
                 "dist_hub": lane.dist_hub,
                 "prep": format!("^!{BOX_TURTLE_UNIT}:TRG{}", lane.index),
                 "load": format!("^{BOX_TURTLE_UNIT}:EXT{}", lane.index),

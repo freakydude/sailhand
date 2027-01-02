@@ -2,7 +2,7 @@
 // Not part of the app: nothing in app.slint imports this folder. In the app, Rust fills these globals.
 
 import { LaneWord } from "../structs.slint";
-import { AdapterStatus, FilamentPathItem, RoutinesTab, Navigation, Network, Page, PathPartKind, Printer, PrinterChoice, SetupNav, Severity, UiSettings } from "../state.slint";
+import { AdapterStatus, FilamentPathItem, RoutinesTab, Navigation, Network, Page, PathPartKind, Printer, PrinterChoice, SetupMeasurementItem, SetupNav, Severity, UiSettings } from "../state.slint";
 
 export global Sample {
     // The way at a head without sensors of its own, as the core builds it (`LoadPath::parts`, `PathScope::HeadOnly`) and
@@ -213,6 +213,38 @@ export global Sample {
             { key: "save_config", number: 4, title: "Save config", available: true },
         ];
         Printer.setup-values = [{ name: "range", result: "0.184 mm", config: "" }];
+        Printer.setup-has-config = false;
+    }
+
+    // A measurement of the step Measure of Rotation distance; `left` empty: not entered yet.
+    public pure function measurement(number: int, left: string, extruded: string, encoder: string, stands-out: bool) -> SetupMeasurementItem {
+        return {
+            number: number,
+            id: number,
+            left: { key: "left:" + number, label: "Left to mark", shown: left, unit: "mm", min: 0, max: 470, decimals: 1 },
+            extruded: extruded,
+            encoder: encoder,
+            stands-out: stands-out,
+        };
+    }
+
+    // Actions › Setup › Rotation distance, step Measure, of the gear `target`: 450 mm from a mark at 470 mm at `speed`.
+    // The preview adds the measurements, notes, buttons and values.
+    public function rotation-distance(target: string, speed: float) {
+        self.calibration();
+        Printer.setup-helpers = [{ key: "rotation_distance", group: "Hardware", title: "Rotation distance", state: "" }];
+        SetupNav.helper = "rotation_distance";
+        SetupNav.step = "measure";
+        SetupNav.target = target;
+        Printer.setup-targets = [target, "extruder1"];
+        Printer.setup-target-labels = [target == "extruder" ? "Extruder" : target == "gate1" ? "Gate 1" : target, "Extruder 1"];
+        Printer.setup-steps = [{ key: "measure", number: 1, title: "Measure", available: true }];
+        Printer.setup-inputs = [
+            { key: "mark", label: "Mark at", value: 470, shown: "470 mm", unit: "mm", min: 1, max: 1000, decimals: 0 },
+            { key: "length", label: "Length", value: 450, shown: "450 mm", unit: "mm", min: 1, max: 1000, decimals: 0 },
+            { key: "measure_speed", label: "Speed", value: speed, unit: "mm/s", choices: [1, 3, 5, 10] },
+        ];
+        Printer.setup-values = [];
         Printer.setup-has-config = false;
     }
 

@@ -29,6 +29,7 @@ For more detail turn on the [verbose log](bug-reports.md#log).
   ~/sailhand/install.sh
   ```
 
+- KlipperScreen shows instead: [switch it off or remove it](install.md#if-klipperscreen-is-installed).
 - Two kiosks compete for `tty1`, e.g. the installer and a package at the same time. Remove one.
 - Graphics driver trouble: start with `SLINT_BACKEND=winit-software` (see [Command line](configuration.md#command-line)).
 

@@ -12,8 +12,8 @@ mod spoolman_mode;
 mod sync_feedback;
 
 pub use calibration::{
-    GateValues, UnitCalibration, query_after_calibration, saved_values_of, saved_values_query, selected_gate,
-    values_of_gate,
+    GateValues, UnitCalibration, encoder_position, query_after_calibration, saved_values_of, saved_values_query,
+    selected_gate, values_of_gate,
 };
 pub use gates::{BYPASS, BypassFilament, GateAvailability, LoadedFilament, MmuGate};
 pub use pause_timers::PauseTimers;
@@ -130,6 +130,9 @@ pub struct MmuStatus {
     pub flowguard: Option<FlowGuard>,
     /// With an armed encoder: how far FlowGuard is from tripping on it.
     pub encoder_headroom: Option<EncoderHeadroom>,
+    /// What the encoder of the selected gate has counted in mm (`encoder_pos`, `unit/mmu_encoder.py` `get_status`
+    /// L471-473 at 9961fb4f); the difference of two readings is what it saw move.
+    pub encoder_position: Option<f64>,
     /// Flow rate in percent: measured by the encoder, else estimated by the sync-feedback controller with a
     /// proportional sensor. `None` if neither exists.
     pub flow_rate: Option<Sourced<f64>>,
@@ -366,6 +369,7 @@ pub(super) fn read_mmu(store: &ObjectStore) -> Option<MmuStatus> {
         flow_rate: read_flow_rate(mmu, &sensors),
         flowguard,
         encoder_headroom: read_encoder_headroom(mmu),
+        encoder_position: calibration::read_encoder_position(mmu),
         sensors,
         sync_feedback,
     })
@@ -829,6 +833,7 @@ mod tests {
     fn flow_rate_comes_from_the_encoder_dictionary() {
         let store = store(json!({ "mmu": { "encoder": { "flow_rate": 97.5, "encoder_pos": 12.0 } } }));
         assert_eq!(read_mmu(&store).unwrap().flow_rate, Some(Sourced::measured(97.5, ORIGIN_ENCODER)));
+        assert_eq!(read_mmu(&store).unwrap().encoder_position, Some(12.0));
     }
 
     #[test]

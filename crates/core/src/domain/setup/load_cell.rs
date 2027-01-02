@@ -58,7 +58,7 @@ fn calibrate_detail(status: &PrinterStatus, target: &str, name: &str, inputs: &S
     };
     let input = StepInput {
         id: InputId::LoadGrams,
-        value: inputs.0.get(&key).copied(),
+        value: inputs.numbers.get(&key).copied(),
         min: Some(MIN_GRAMS),
         max: Some(MAX_GRAMS),
     };
@@ -125,7 +125,7 @@ mod tests {
             target: Some("load_cell".into()),
             input: InputId::LoadGrams,
         };
-        inputs.0.insert(key, 555.0);
+        inputs.numbers.insert(key, 555.0);
         let entered = detail(&status, StepId::Calibrate, "load_cell", &inputs);
         assert_eq!(script(&entered, "load_cell_grams"), "CALIBRATE GRAMS=555");
         assert_eq!(find_action(&entered, "load_cell_grams").unwrap().availability, Availability::Ready);

@@ -12,7 +12,7 @@ pub struct MmuCalibration {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MmuCalibrationKind {
-    TestMove { distance: Option<String> },
+    TestMove { distance: Option<String>, speed: Option<String> },
     Gear { length: Option<String>, measured: Option<String>, reset: Option<String> },
     Encoder { length: Option<String> },
     Gate { length: Option<String>, all: Option<String>, gate: Option<String>, unit: Option<String> },
@@ -22,7 +22,7 @@ pub enum MmuCalibrationKind {
 pub(super) fn parse(line: &str, name: &str, args: &[&str]) -> Option<Command> {
     let text = |name: &str| named_text(args, name);
     let kind = match name {
-        "MMU_TEST_MOVE" => MmuCalibrationKind::TestMove { distance: text("MOVE") },
+        "MMU_TEST_MOVE" => MmuCalibrationKind::TestMove { distance: text("MOVE"), speed: text("SPEED") },
         "MMU_CALIBRATE_GEAR" => {
             MmuCalibrationKind::Gear { length: text("LENGTH"), measured: text("MEASURED"), reset: text("RESET") }
         }

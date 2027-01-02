@@ -226,6 +226,22 @@ pub fn extrude(length: f64, speed: f64) -> String {
     format!("SAVE_GCODE_STATE NAME={MOVE_STATE}\n{}\nRESTORE_GCODE_STATE NAME={MOVE_STATE}", extrusion(length, speed))
 }
 
+/// [`extrude`] that answers only once the filament has moved.
+pub fn extrude_and_wait(length: f64, speed: f64) -> String {
+    format!("{}\nM400", extrude(length, speed))
+}
+
+/// Turns one stepper alone, by the name Klipper registers it with (its section as written), without any check of
+/// temperature or extrude limit. Only with `enable_force_move` (`klippy/extras/force_move.py` l.56-57, l.108-117).
+pub fn force_move(stepper: &str, distance: f64, velocity: f64) -> String {
+    format!(
+        "FORCE_MOVE STEPPER={} DISTANCE={} VELOCITY={}",
+        parameter_value(stepper),
+        number(distance),
+        number(velocity)
+    )
+}
+
 /// Makes `extruder` the one the toolhead moves (`ACTIVATE_EXTRUDER`, registered per extruder: Klipper 716ec7c2
 /// `klippy/kinematics/extruder.py` l.189, 281-289). The name is a section name, one word.
 pub fn activate_extruder(extruder: &str) -> Option<String> {
@@ -487,6 +503,16 @@ mod tests {
         assert_eq!(activate_extruder(""), None);
         assert_eq!(activate_extruder("extruder 1"), None);
         assert_eq!(extrude_with("extruder1", "my extruder", 5.0, 5.0), None);
+    }
+
+    #[test]
+    fn a_gear_runs_until_done_by_extrusion_or_alone() {
+        assert_eq!(
+            force_move("AFC_stepper lane1", 450.0, 5.0),
+            "FORCE_MOVE STEPPER=\"AFC_stepper lane1\" DISTANCE=450 VELOCITY=5"
+        );
+        assert_eq!(force_move("extruder", 100.5, 1.0), "FORCE_MOVE STEPPER=extruder DISTANCE=100.5 VELOCITY=1");
+        assert_eq!(extrude_and_wait(450.0, 5.0), format!("{}\nM400", extrude(450.0, 5.0)));
     }
 
     #[test]

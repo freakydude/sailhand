@@ -21,6 +21,8 @@ use std::time::Duration;
 
 mod afc;
 mod config;
+#[cfg(test)]
+mod rotation_tests;
 mod setup;
 mod status;
 #[cfg(test)]
@@ -32,6 +34,8 @@ pub(crate) use toolchanger::mux_error;
 
 const AMBIENT_TEMPERATURE: f64 = 24.0;
 const HEAT_RATE_PER_SECOND: f64 = 3.0;
+/// Klipper's feed rate before the first `F` in mm/s (`gcode_move.py` l.34).
+const DEFAULT_FEED_RATE: f64 = 25.0;
 const COOL_RATE_PER_SECOND: f64 = 0.5;
 const MIN_EXTRUDE_TEMPERATURE: f64 = 170.0;
 const MAX_EXTRUDER_TARGET: f64 = 300.0;
@@ -276,8 +280,13 @@ pub struct Printer {
     homed: [bool; 3],
     relative_positioning: bool,
     relative_extrusion: bool,
-    /// Positioning modes (relative positioning, relative extrusion) by the name of `SAVE_GCODE_STATE`.
-    saved_gcode_states: HashMap<String, (bool, bool)>,
+    /// The feed rate of the last `F` in mm/s.
+    feed_rate: f64,
+    /// Simulated seconds the queued extrusions still run; `M400` waits for them.
+    extruding_seconds: f64,
+    /// Positioning modes and feed rate (relative positioning, relative extrusion, mm/s) by the name of
+    /// `SAVE_GCODE_STATE`.
+    saved_gcode_states: HashMap<String, (bool, bool, f64)>,
     fan_speed: f64,
     speed_factor: f64,
     extrude_factor: f64,
@@ -354,7 +363,8 @@ impl Printer {
     }
 
     /// Whether a filament changer tells Moonraker the active spool.
-    /// The commands of the Eddy probe's setup (`printer.gcode.help`), each with Klipper's help text.
+    /// The commands of the Eddy probe's and the setup helpers' modules (`printer.gcode.help`), each with Klipper's
+    /// help text.
     pub fn eddy_commands(&self) -> Vec<(&'static str, &'static str)> {
         let mut commands = self.calibration.help_commands();
         commands.extend(self.setup_help_commands());
@@ -363,6 +373,7 @@ impl Printer {
 
     pub fn with_profile(time_scale: f64, profile: MachineProfile) -> Self {
         let afc = profile.afc.map(|layout| Afc::new(layout, profile.spoolman));
+        let setup = setup::SetupState::new(&profile, afc.as_ref());
         let mut printer = Self {
             time_scale,
             uptime: 0.0,
@@ -390,6 +401,8 @@ impl Printer {
             homed: [false; 3],
             relative_positioning: false,
             relative_extrusion: false,
+            feed_rate: DEFAULT_FEED_RATE,
+            extruding_seconds: 0.0,
             saved_gcode_states: HashMap::new(),
             fan_speed: 0.0,
             speed_factor: 1.0,
@@ -418,7 +431,7 @@ impl Printer {
             },
             pid_config: PidConfig::new(),
             pid_run: None,
-            setup: setup::SetupState::new(&profile),
+            setup,
             gantry_leveled: false,
             print_state: PrintState::Standby,
             filename: String::new(),
@@ -487,6 +500,7 @@ impl Printer {
             chamber.advance(seconds);
         }
         self.advance_print(seconds);
+        self.extruding_seconds = (self.extruding_seconds - seconds).max(0.0);
         self.calibration.advance(seconds);
         self.advance_idle(seconds);
         self.follow_mmu_pause();
@@ -617,16 +631,19 @@ impl Printer {
             Command::AbsolutePositioning => self.relative_positioning = false,
             Command::RelativePositioning => self.relative_positioning = true,
             Command::SaveGcodeState(name) => {
-                self.saved_gcode_states.insert(name, (self.relative_positioning, self.relative_extrusion));
+                let state = (self.relative_positioning, self.relative_extrusion, self.feed_rate);
+                self.saved_gcode_states.insert(name, state);
             }
             Command::RestoreGcodeState(name) => {
-                let Some(&(positioning, extrusion)) = self.saved_gcode_states.get(&name) else {
+                let Some(&(positioning, extrusion, feed_rate)) = self.saved_gcode_states.get(&name) else {
                     // Klipper's text (klippy/extras/gcode_move.py, cmd_RESTORE_GCODE_STATE).
                     return Err(CommandError::new(format!("Unknown g-code state: {name}")));
                 };
                 (self.relative_positioning, self.relative_extrusion) = (positioning, extrusion);
+                self.feed_rate = feed_rate;
             }
             Command::Move(movement) => self.move_toolhead(movement)?,
+            Command::WaitForMoves => self.setup.add_wait(std::mem::take(&mut self.extruding_seconds)),
             Command::SetKinematicPosition { x, y, z, set_homed, clear_homed } => {
                 self.set_kinematic_position([x, y, z], &set_homed, &clear_homed)?
             }
@@ -717,11 +734,12 @@ impl Printer {
 
     /// Happy Hare's pause after an MMU error: the print pauses and its dialog appears (`handle_mmu_error`).
     fn mmu_pause(&mut self, message: bool, extra_button: bool) -> Result<(), CommandError> {
-        if self.mmu.is_none() {
+        let Some(mmu) = &self.mmu else {
             return Err(CommandError::new("Unknown command:\"FAKE_MMU_PAUSE\""));
-        }
+        };
+        let notice = mmu.pause_notice(message, extra_button);
         self.pause_print()?;
-        self.responses.extend(crate::happy_hare::pause_notice(message, extra_button));
+        self.responses.extend(notice);
         Ok(())
     }
 
@@ -1058,8 +1076,8 @@ impl Printer {
         self.setup.note_home(axes.contains(&Axis::Z));
     }
 
-    /// `SET_KINEMATIC_POSITION` (force_move.py l.117-135): exists only with `enable_force_move`, which the Eddy
-    /// profiles set. The toolhead is put there without moving; the axes of `SET_HOMED` count as homed, then those of
+    /// `SET_KINEMATIC_POSITION` (force_move.py l.117-135): exists only with `enable_force_move` (the profile option
+    /// `force_move`). The toolhead is put there without moving; the axes of `SET_HOMED` count as homed, then those of
     /// `CLEAR_HOMED` as not (corexy.py l.38-46).
     fn set_kinematic_position(
         &mut self,
@@ -1067,7 +1085,7 @@ impl Printer {
         set_homed: &[Axis],
         clear_homed: &[Axis],
     ) -> Result<(), CommandError> {
-        if !self.profile.eddy {
+        if !self.profile.force_move {
             return Err(CommandError::new("Unknown command:\"SET_KINEMATIC_POSITION\""));
         }
         for (index, value) in position.into_iter().enumerate() {
@@ -1105,6 +1123,14 @@ impl Printer {
             } else {
                 distance
             };
+        }
+        if let Some(feed_rate) = movement.f.filter(|feed_rate| *feed_rate > 0.0) {
+            self.feed_rate = feed_rate / 60.0;
+        }
+        // Only the time of a move of the extruder alone is followed, as the test extrusions are.
+        if movement.linear_axes().next().is_none() {
+            let length = (target[EXTRUDER_INDEX] - self.position[EXTRUDER_INDEX]).abs();
+            self.extruding_seconds += length / (self.feed_rate * self.speed_factor);
         }
         self.position = target;
         if movement.x.is_some() || movement.y.is_some() {

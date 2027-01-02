@@ -44,6 +44,8 @@ pub struct Move {
     pub y: Option<f64>,
     pub z: Option<f64>,
     pub e: Option<f64>,
+    /// The feed rate `F` in mm/min, which stays for the moves that follow.
+    pub f: Option<f64>,
 }
 
 impl Move {
@@ -128,6 +130,8 @@ pub enum Command {
     Help,
     /// `G4 P<milliseconds>`: waits; the fake answers the script only afterwards, like Klipper.
     Dwell(std::time::Duration),
+    /// `M400`: the script is answered only once the queued moves are over (Klipper `toolhead.py` l.569-571).
+    WaitForMoves,
     Mmu(MmuCommand),
     /// Tool changer and the macro variable commands.
     Toolchanger(ToolchangerCommand),
@@ -171,6 +175,14 @@ pub enum SetupCommand {
         line: String,
         extruder: Option<String>,
         distance: Option<String>,
+    },
+    /// `FORCE_MOVE STEPPER= DISTANCE= VELOCITY= [ACCEL=]` (mux key `STEPPER`; only with `enable_force_move`).
+    ForceMove {
+        line: String,
+        stepper: Option<String>,
+        distance: Option<String>,
+        velocity: Option<String>,
+        accel: Option<String>,
     },
     /// `ACCELEROMETER_QUERY [CHIP=]`.
     AccelerometerQuery {
@@ -323,6 +335,13 @@ pub enum AfcCommand {
     /// `TOOL_UNLOAD [LANE=]` (L1828).
     ToolUnload {
         lane: Option<String>,
+    },
+    /// `LANE_MOVE LANE= DISTANCE= [FORCE=]` (`AFC.py` L1158-1207 at 790e74d).
+    LaneMove {
+        line: String,
+        lane: Option<String>,
+        distance: Option<String>,
+        force: Option<String>,
     },
     /// `LANE_UNLOAD LANE=` (L1321).
     LaneUnload {
@@ -637,6 +656,9 @@ fn parse_line(line: &str) -> Result<Command, CommandError> {
     if let Some(command) = happy_hare_calibration::parse(line, &name, &args) {
         return Ok(command);
     }
+    if let Some(command) = afc::parse_with_line(line, &name, &args) {
+        return Ok(command);
+    }
     if let Some(command) = afc_calibration::parse(line, &name, &args) {
         return Ok(command);
     }
@@ -738,7 +760,10 @@ mod tests {
 
         assert_eq!(
             commands,
-            vec![Command::RelativePositioning, Command::Move(Move { e: Some(10.0), ..Move::default() }),]
+            vec![
+                Command::RelativePositioning,
+                Command::Move(Move { e: Some(10.0), f: Some(180.0), ..Move::default() })
+            ]
         );
     }
 

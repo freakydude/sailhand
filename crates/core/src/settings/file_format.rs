@@ -20,6 +20,8 @@ const BACKLIGHT: &str = "backlight";
 const SETUP: &str = "setup";
 /// Below the SAVE_CONFIG line only.
 const SELECTED_STEPS: &str = "selected_steps";
+/// How the lines of setup results start whose helper or step is gone; they are dropped.
+const REMOVED_RESULTS: [&str; 3] = ["extruder.", "filament_changer.filament_move.", "filament_changer.gear_distance."];
 
 mod key {
     pub(super) const FULLSCREEN: &str = "fullscreen";
@@ -44,6 +46,7 @@ mod key {
     pub(super) const EXTRUDE_MM: &str = "extrude_mm";
     pub(super) const EXTRUDE_SPEED: &str = "extrude_speed";
     pub(super) const DRIVE_SPEED: &str = "drive_speed";
+    pub(super) const MEASURE_SPEED: &str = "measure_speed_mm_s";
     pub(super) const MANUAL_PROBE_MM: &str = "manual_probe_mm";
     pub(super) const DEVICE: &str = "device";
     pub(super) const BRIGHTNESS: &str = "brightness";
@@ -445,6 +448,7 @@ fn read_saved(saved: &Document, settings: &mut Settings) {
         steps.extrude_mm = read(key::EXTRUDE_MM, steps.extrude_mm);
         steps.extrude_speed = read(key::EXTRUDE_SPEED, steps.extrude_speed);
         steps.drive_speed = read(key::DRIVE_SPEED, steps.drive_speed);
+        steps.measure_speed_mm_s = lenient(number(key::MEASURE_SPEED).read(section));
     }
     for printer in &mut settings.printers {
         let Some(section) = saved.section(PRINTER, Some(&printer.name)) else { continue };
@@ -461,10 +465,13 @@ fn read_saved(saved: &Document, settings: &mut Settings) {
 /// A line that cannot be read stays as it was (see [`SavedPrinter::setup_unread`]); the others count.
 fn read_setup_results(section: &Section, printer: &mut SavedPrinter) {
     for (key, value, line) in section.entries() {
-        match stored::parse_result(key, value) {
-            Ok((result_key, _)) if !stored::is_kept(&result_key) => {
-                log::debug!("settings: {} line {line}: {key} is no longer kept, dropped", section.title());
-            }
+        let parsed = stored::parse_result(key, value);
+        let removed = REMOVED_RESULTS.iter().any(|removed| key.starts_with(removed));
+        if removed || parsed.as_ref().is_ok_and(|(result_key, _)| !stored::is_kept(result_key)) {
+            log::debug!("settings: {} line {line}: {key} is no longer kept, dropped", section.title());
+            continue;
+        }
+        match parsed {
             Ok((result_key, result)) => {
                 printer.setup_results.0.insert(result_key, result);
             }
@@ -521,6 +528,7 @@ fn write_selected_steps(steps: &Steps, section: &mut Section) {
     number(key::EXTRUDE_MM).write(section, &steps.extrude_mm);
     number(key::EXTRUDE_SPEED).write(section, &steps.extrude_speed);
     number(key::DRIVE_SPEED).write(section, &steps.drive_speed);
+    number(key::MEASURE_SPEED).write_optional(section, steps.measure_speed_mm_s.as_ref());
 }
 
 fn lenient<T>(result: Result<Option<T>, String>) -> Option<T> {
@@ -533,5 +541,48 @@ fn lenient<T>(result: Result<Option<T>, String>) -> Option<T> {
 fn warn_unknown(section: &Section, known: &[&str]) {
     for (key, _, line) in section.entries().filter(|(key, _, _)| !known.contains(key)) {
         log::warn!("settings: {} has no option `{key}` (line {line}); it is ignored", section.title());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::setup::{HelperId, StepId};
+
+    #[test]
+    fn the_speed_survives_a_round_trip() {
+        let written = |speed| {
+            let mut settings = Settings::default();
+            settings.steps.measure_speed_mm_s = speed;
+            let mut file = ConfigFile::new("");
+            write(None, &settings, &mut file);
+            file
+        };
+        let chosen = written(Some(10.0));
+        let selected = chosen.saved.section(SELECTED_STEPS, None).unwrap();
+        assert_eq!(selected.get(key::MEASURE_SPEED), Some("10"));
+        assert_eq!(read(&chosen).unwrap().steps.measure_speed_mm_s, Some(10.0));
+        assert_eq!(read(&written(None)).unwrap().steps.measure_speed_mm_s, None);
+    }
+
+    #[test]
+    fn lines_of_removed_helpers_and_steps_are_dropped_and_the_rest_is_read() {
+        let mut saved = Document::new("", Separator::Equals);
+        let section = saved.ensure_section(SETUP, Some("voron"));
+        section.set("extruder.extrude.extruder", "at=5; target=extruder; length=100");
+        section.set("extruder.rotation_distance.extruder", "at=5; target=extruder; rotation_distance=22.1");
+        section.set("filament_changer.filament_move.0", "at=5; target=0; length=100");
+        section.set("filament_changer.gear_distance.0", "at=5; target=0; rotation_distance=22.1");
+        section.set("filament_changer.other_gates.1", "at=5; target=1; rotation_distance=22.2");
+        section.set("z_height.paper_test", "at=5; z_offset=0.550");
+        let mut printer = SavedPrinter::default();
+
+        read_setup_results(section, &mut printer);
+
+        let read: Vec<(HelperId, StepId)> = printer.setup_results.0.keys().map(|key| (key.helper, key.step)).collect();
+        assert_eq!(read.len(), 2, "{read:?}");
+        assert!(read.contains(&(HelperId::ZHeight, StepId::PaperTest)));
+        assert!(read.contains(&(HelperId::FilamentChanger, StepId::OtherGates)));
+        assert!(printer.setup_unread.is_empty(), "{:?}", printer.setup_unread);
     }
 }

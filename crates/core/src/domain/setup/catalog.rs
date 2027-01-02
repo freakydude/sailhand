@@ -5,6 +5,7 @@ use super::super::pid_tuning::tunable_heaters;
 use super::changer;
 use super::eddy;
 use super::pending::pending_steps;
+use super::rotation::gears;
 use crate::commands::{Command, CommandError, SetupEffect};
 use crate::sources::PrinterStatus;
 use crate::sources::afc;
@@ -22,7 +23,8 @@ pub enum HelperId {
     EddyProbe,
     Leveling,
     BedMesh,
-    Extruder,
+    /// The gears that push filament: extruders, Happy Hare's gates, AFC's lanes.
+    RotationDistance,
     Resonances,
     HardwareCheck,
     Probe,
@@ -35,7 +37,7 @@ pub enum HelperId {
 impl HelperId {
     const ALL: [Self; 12] = all_variants![
         HelperId:
-            ZHeight, EddyProbe, Leveling, BedMesh, Heaters, Extruder, Resonances, HardwareCheck, Probe,
+            ZHeight, EddyProbe, Leveling, BedMesh, Heaters, RotationDistance, Resonances, HardwareCheck, Probe,
             LoadCell, EndstopPhase, FilamentChanger,
     ];
 
@@ -46,7 +48,7 @@ impl HelperId {
             Self::Leveling => "leveling",
             Self::BedMesh => "bed_mesh",
             Self::Heaters => "heaters",
-            Self::Extruder => "extruder",
+            Self::RotationDistance => "rotation_distance",
             Self::Resonances => "resonances",
             Self::HardwareCheck => "hardware_check",
             Self::Probe => "probe",
@@ -82,8 +84,7 @@ pub enum StepId {
     MeshProfiles,
     Tune,
     Heat,
-    Extrude,
-    RotationDistance,
+    Measure,
     Accelerometer,
     Shaper,
     SaveConfig,
@@ -100,8 +101,6 @@ pub enum StepId {
     PhaseReport,
     PhaseCalibrate,
     /// The changer's steps; `BowdenLength` is Happy Hare's and AFC's.
-    FilamentMove,
-    GearDistance,
     EncoderResolution,
     OtherGates,
     LaneLength,
@@ -110,13 +109,13 @@ pub enum StepId {
 }
 
 impl StepId {
-    const ALL: [Self; 42] = all_variants![
+    const ALL: [Self; 39] = all_variants![
         StepId:
             Home, PaperTest, ProbePaperTest, FirstLayer, ApplyOffset, Position, DriveCurrent, ZHeights, TapThreshold,
             Drift, Level, MeasureScrews, AxisTwist, AdjustScrews, MeasureMesh, MeshProfiles, Tune, Heat,
-            Extrude, RotationDistance, Accelerometer, Shaper, SaveConfig, Endstops, Steppers, ProbeCheck,
+            Measure, Accelerometer, Shaper, SaveConfig, Endstops, Steppers, ProbeCheck,
             ProbeAccuracy, ProbeOffset, Diagnose, Calibrate, TestTap, BedTilt, DeltaCalibrate,
-            PhaseReport, PhaseCalibrate, FilamentMove, GearDistance, EncoderResolution, OtherGates,
+            PhaseReport, PhaseCalibrate, EncoderResolution, OtherGates,
             LaneLength, BowdenLength, Td1Length,
     ];
 
@@ -140,8 +139,7 @@ impl StepId {
             Self::MeshProfiles => "mesh_profiles",
             Self::Tune => "tune",
             Self::Heat => "heat",
-            Self::Extrude => "extrude",
-            Self::RotationDistance => "rotation_distance",
+            Self::Measure => "measure",
             Self::Accelerometer => "accelerometer",
             Self::Shaper => "shaper",
             Self::SaveConfig => "save_config",
@@ -157,8 +155,6 @@ impl StepId {
             Self::DeltaCalibrate => "delta_calibrate",
             Self::PhaseReport => "phase_report",
             Self::PhaseCalibrate => "phase_calibrate",
-            Self::FilamentMove => "filament_move",
-            Self::GearDistance => "gear_distance",
             Self::EncoderResolution => "encoder_resolution",
             Self::OtherGates => "other_gates",
             Self::LaneLength => "lane_length",
@@ -257,15 +253,10 @@ pub fn catalog(setup: &Setup, status: &PrinterStatus) -> Vec<Helper> {
     if !targets.is_empty() {
         add(HelperId::Heaters, Group::Hardware, targets.clone(), vec![(Tune, Run), (SaveConfig, Save)]);
     }
-    // Only Klipper's extruders; the gear of an MMU is its own (Block B).
-    let extruders: Vec<String> = setup.extruders.iter().map(|extruder| extruder.name.clone()).collect();
-    if !extruders.is_empty() {
-        add(
-            HelperId::Extruder,
-            Group::Hardware,
-            extruders,
-            vec![(Heat, Command), (Extrude, Command), (RotationDistance, Command)],
-        );
+    let gears: Vec<String> = gears(setup, status).into_iter().map(|(target, _)| target).collect();
+    if !gears.is_empty() {
+        let heat = (!setup.extruders.is_empty()).then_some((Heat, Command));
+        add(HelperId::RotationDistance, Group::Hardware, gears, heat.into_iter().chain([(Measure, Command)]).collect());
     }
     // Happy Hare and AFC keep what they measure in their own files: no `SAVE_CONFIG`.
     let changer_steps = changer::steps(setup, status);
@@ -424,16 +415,12 @@ fn command_of(step: StepId, targets: &[String]) -> Option<Command> {
         StepId::SaveConfig => Command::SaveConfig,
         StepId::Heat => Command::SetupScript { script: String::new(), effect: SetupEffect::Heats },
         // The changer moves only filament: open in a pause, where it can save a print after a failed load.
-        StepId::Extrude
-        | StepId::FilamentMove
-        | StepId::GearDistance
+        StepId::Measure
         | StepId::EncoderResolution
         | StepId::OtherGates
         | StepId::LaneLength
         | StepId::BowdenLength
         | StepId::Td1Length => scripts(SetupEffect::Extrudes),
-        // A new rotation distance would change the rest of a paused print.
-        StepId::RotationDistance => Command::SetupScript { script: String::new(), effect: SetupEffect::Heats },
         StepId::Accelerometer => Command::SetupScript { script: String::new(), effect: SetupEffect::Heats },
         StepId::Shaper => Command::SetupScript { script: String::new(), effect: SetupEffect::Moves },
         StepId::DriveCurrent => Command::CalibrateEddyDriveCurrent,
@@ -447,8 +434,6 @@ fn command_of(step: StepId, targets: &[String]) -> Option<Command> {
 
 fn builtin_of(step: StepId, setup: &Setup, status: &PrinterStatus) -> &'static str {
     match step {
-        StepId::FilamentMove => mmu::TEST_MOVE,
-        StepId::GearDistance => mmu::CALIBRATE_GEAR,
         StepId::EncoderResolution => mmu::CALIBRATE_ENCODER,
         StepId::OtherGates => mmu::CALIBRATE_GATE,
         StepId::BowdenLength if status.happy_hare().is_some() => mmu::CALIBRATE_BOWDEN,
@@ -473,7 +458,6 @@ fn builtin_of(step: StepId, setup: &Setup, status: &PrinterStatus) -> &'static s
         StepId::AxisTwist => klipper::AXIS_TWIST_CALIBRATE,
         StepId::Tune => klipper::PID_CALIBRATE,
         StepId::SaveConfig => klipper::SAVE_CONFIG,
-        StepId::RotationDistance => klipper::ROTATION_DISTANCE,
         StepId::Accelerometer => klipper::ACCELEROMETER_QUERY,
         StepId::Shaper => klipper::SHAPER_CALIBRATE,
         StepId::Endstops => klipper::QUERY_ENDSTOPS,
@@ -487,7 +471,8 @@ fn builtin_of(step: StepId, setup: &Setup, status: &PrinterStatus) -> &'static s
         StepId::BedTilt => klipper::BED_TILT_CALIBRATE,
         StepId::DeltaCalibrate => klipper::DELTA_CALIBRATE,
         StepId::PhaseReport | StepId::PhaseCalibrate => klipper::ENDSTOP_PHASE_CALIBRATE,
-        StepId::MeshProfiles | StepId::Heat | StepId::Extrude => "",
+        // Measuring sends what turns the chosen gear.
+        StepId::MeshProfiles | StepId::Heat | StepId::Measure => "",
     }
 }
 

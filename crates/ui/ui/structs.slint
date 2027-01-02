@@ -93,6 +93,20 @@ export struct SetupInputItem {
     min: float,
     max: float,
     decimals: int,
+    // Fixed values to choose from instead of typing one; empty: the keypad.
+    choices: [float],
+}
+
+// One measurement of the step Measure of Rotation distance: `left` is what is left to the mark (empty until entered),
+// `extruded` and `encoder` what came of it ("428.5 mm extruded", "Encoder 449.8 mm"; empty when unknown), `stands-out` a row
+// that does not match the others.
+export struct SetupMeasurementItem {
+    number: int,
+    id: int,
+    left: SetupInputItem,
+    extruded: string,
+    encoder: string,
+    stands-out: bool,
 }
 
 export struct HeaterItem {

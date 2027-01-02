@@ -8,6 +8,19 @@
 
 use super::*;
 
+/// `LANE_MOVE`, whose parameter errors quote the whole line.
+pub(super) fn parse_with_line(line: &str, name: &str, args: &[&str]) -> Option<Command> {
+    let text = |key: &str| named_text(args, key);
+    (name == "LANE_MOVE").then(|| {
+        Command::Afc(AfcCommand::LaneMove {
+            line: line.to_owned(),
+            lane: text("LANE"),
+            distance: text("DISTANCE"),
+            force: text("FORCE"),
+        })
+    })
+}
+
 /// Parses `name` if it belongs to this group. A missing parameter is not an error here: a printer without AFC ignores
 /// the command, and AFC reports what it misses.
 pub(super) fn parse(name: &str, args: &[&str]) -> Result<Option<Command>, CommandError> {

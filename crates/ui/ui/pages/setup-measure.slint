@@ -1,0 +1,296 @@
+// The step Measure of Actions › Setup › Rotation distance, the same for every filament gear: mark, length and speed at
+// the top, one row per measurement, what comes out of them and the buttons at the bottom. The core works out all values.
+
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { StateIcons } from "../state-icons.slint";
+import { MacroRunState, Printer, SetupInputItem, SetupMeasurementItem, SetupStepItem } from "../state.slint";
+import { Severity } from "../structs.slint";
+import { Actions } from "../actions.slint";
+import { IconButton, Note, ScrollList } from "../components/controls.slint";
+import { RunHeader } from "../components/run-header.slint";
+import { InputField, SetupActionButton } from "setup-steps.slint";
+
+// A measurement: left to the mark (a tap opens the keypad), what went through, what the encoder saw, delete.
+component MeasurementRow inherits Rectangle {
+    in property <SetupMeasurementItem> item;
+    in property <bool> enabled;
+    callback edit-left();
+    callback remove();
+    property <length> number-width: 18px;
+    // Holds "Left to mark" beside a value in millimetres.
+    property <length> field-width: 164px;
+
+    // The tint of a row that stands out frames number, field and result; the delete button stays outside.
+    if root.item.stands-out: Rectangle {
+        x: 0;
+        width: parent.width - Theme.touch-wide - Theme.spacing-tight;
+        border-radius: Theme.radius;
+        background: StateIcons.severity-tint(Severity.attention);
+    }
+    HorizontalLayout {
+        spacing: Theme.spacing;
+        Text {
+            width: root.number-width;
+            text: root.item.number;
+            color: Theme.muted;
+            font-size: Theme.font-normal;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        // The whole height takes the tap; in a tinted row the field is drawn lower so that the tint surrounds it.
+        Rectangle {
+            width: root.field-width;
+            accessible-role: button;
+            accessible-label: root.item.left.label;
+            accessible-action-default => { root.edit-left(); }
+            touch := TouchArea {
+                enabled: root.enabled;
+                clicked => { root.edit-left(); }
+            }
+            Rectangle {
+                property <length> inset: root.item.stands-out ? Theme.spacing-small : 0px;
+                y: self.inset;
+                height: parent.height - 2 * self.inset;
+                border-radius: Theme.radius;
+                background: touch.pressed ? Theme.surface-active : Theme.surface-raised;
+                border-width: root.item.left.shown == "" ? 2px : 0px;
+                border-color: Theme.accent;
+                HorizontalLayout {
+                    padding-left: Theme.padding;
+                    padding-right: Theme.padding;
+                    spacing: Theme.spacing-small;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.item.left.label;
+                        color: root.enabled ? Theme.muted : Theme.disabled-foreground;
+                        font-size: Theme.font-small;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    Text {
+                        // The value stays whole, the label gives way.
+                        min-width: self.preferred-width;
+                        text: root.item.left.shown != "" ? root.item.left.shown : "-";
+                        color: root.enabled ? Theme.foreground : Theme.disabled-foreground;
+                        font-size: Theme.font-normal;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            if root.item.extruded != "": Text {
+                text: root.item.extruded;
+                color: Theme.foreground;
+                font-size: Theme.font-normal;
+                overflow: elide;
+            }
+            if root.item.encoder != "": Note {
+                text: root.item.encoder;
+                wrap: no-wrap;
+            }
+        }
+        if root.item.stands-out: Image {
+            source: StateIcons.severity-icon(Severity.attention);
+            colorize: StateIcons.severity-color(Severity.attention);
+            width: Theme.icon-small;
+            height: Theme.icon-small;
+            cross-axis-self-alignment: center;
+        }
+        IconButton {
+            width: Theme.touch-wide;
+            height: Theme.touch-wide;
+            icon: Icons.ui-delete;
+            accessible-label: @tr("Delete measurement");
+            enabled: root.enabled;
+            clicked => { root.remove(); }
+        }
+    }
+}
+
+// The speeds to choose from, narrower than a `StepSelector` as two entry fields stand beside them.
+component SpeedChoice inherits HorizontalLayout {
+    in property <SetupInputItem> input;
+    in property <bool> enabled;
+    spacing: Theme.spacing-small;
+    Text {
+        text: root.input.unit;
+        color: root.enabled ? Theme.muted : Theme.disabled-foreground;
+        font-size: Theme.font-small;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    for value in root.input.choices: Rectangle {
+        property <bool> selected: value == root.input.value;
+        width: Theme.touch-wide;
+        border-radius: Theme.radius;
+        background: self.selected || touch.pressed ? Theme.surface-active : Theme.surface-raised;
+        border-width: self.selected ? 2px : 0px;
+        border-color: Theme.accent;
+        accessible-role: button;
+        accessible-label: value + " " + root.input.unit;
+        accessible-checked: self.selected;
+        accessible-action-default => { Actions.setup-input(root.input.key, value); }
+        touch := TouchArea {
+            enabled: root.enabled;
+            clicked => { Actions.setup-input(root.input.key, value); }
+        }
+        Text {
+            text: value;
+            color: root.enabled ? Theme.foreground : Theme.disabled-foreground;
+            font-size: Theme.font-normal;
+            font-weight: 600;
+            overflow: elide;
+        }
+    }
+}
+
+// The rotation distance in use and, once the measurements give one, the new one.
+component ResultCell inherits HorizontalLayout {
+    alignment: center;
+    spacing: Theme.spacing-small;
+    Text {
+        min-width: self.preferred-width;
+        text: Printer.setup-rotation-used != "" ? Printer.setup-rotation-used : "-";
+        color: Theme.muted;
+        font-size: Theme.font-normal;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    if Printer.setup-rotation-new != "": Text {
+        min-width: self.preferred-width;
+        text: "→";
+        color: Theme.muted;
+        font-size: Theme.font-normal;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    if Printer.setup-rotation-new != "": Text {
+        min-width: self.preferred-width;
+        text: Printer.setup-rotation-new;
+        color: Theme.foreground;
+        font-size: Theme.font-tool;
+        font-weight: 700;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+export component MeasurePanel inherits Rectangle {
+    in property <SetupStepItem> step;
+    // The panel only asks: the keypad lies over the whole page.
+    callback edit-input(SetupInputItem);
+
+    property <bool> running: Printer.setup-run.state == MacroRunState.running;
+    // While it runs and after a failure the run stands where the next row would.
+    property <bool> run-shown: root.running || Printer.setup-run.state == MacroRunState.failed;
+    property <length> row-step: Theme.touch-wide + Theme.spacing-tight;
+    property <int> row-count: Printer.setup-measurements.length + (root.run-shown ? 1 : 0);
+    property <length> content-width: root.width - 2 * Theme.padding;
+    // The bottom row has three equal cells: button, values, button.
+    property <length> cell-width: (root.content-width - 2 * Theme.spacing) / 3;
+    // A single button that does not extrude (choosing the gate) takes the whole row; there is nothing to compare yet.
+    property <bool> single-button: Printer.setup-actions.length == 1 && Printer.setup-actions[0].icon != "extrude";
+    // Where the list shows its end: the newest row or the run.
+    property <length> list-end: min(0px, rows.height - rows.content-height);
+    changed list-end => { rows.offset = root.list-end; }
+    changed running => { rows.offset = root.list-end; }
+
+    background: Theme.surface;
+    border-radius: Theme.radius;
+
+    // Fixed to the panel: the cells take their width from the panel, so the layout must not size the panel.
+    VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        padding: Theme.padding;
+        spacing: Theme.spacing-medium;
+
+        HorizontalLayout {
+            height: Theme.touch;
+            spacing: Theme.spacing;
+            // The fields share what the speed tiles leave.
+            for input in Printer.setup-inputs: HorizontalLayout {
+                horizontal-stretch: input.choices.length == 0 ? 1 : 0;
+                if input.choices.length == 0: InputField {
+                    preferred-width: 0px;
+                    horizontal-stretch: 1;
+                    input: input;
+                    enabled: !root.running;
+                    tapped => { root.edit-input(input); }
+                }
+                if input.choices.length > 0: SpeedChoice {
+                    input: input;
+                    enabled: !root.running;
+                }
+            }
+        }
+
+        // Takes what the notes leave; more rows than fit scroll.
+        rows := ScrollList {
+            vertical-stretch: 1;
+            content-height: max(0px, root.row-count * root.row-step - Theme.spacing-tight);
+            offset: min(0px, self.height - self.content-height);
+            for item[index] in Printer.setup-measurements: MeasurementRow {
+                x: 0;
+                y: index * root.row-step;
+                width: rows.row-width;
+                height: Theme.touch-wide;
+                item: item;
+                enabled: !root.running;
+                edit-left => { root.edit-input(item.left); }
+                remove => { Actions.setup-remove-measurement(item.id); }
+            }
+            if root.run-shown: RunHeader {
+                x: 0;
+                y: Printer.setup-measurements.length * root.row-step;
+                width: rows.row-width;
+                height: Theme.touch-wide;
+                run: Printer.setup-run;
+            }
+        }
+
+        // Why the step cannot run now, the hint and the core's notes, as in the other steps.
+        if (!root.step.available && root.step.lock != "") || root.step.hint != "" || Printer.setup-notes.length > 0: VerticalLayout {
+            spacing: Theme.spacing-tight;
+            if !root.step.available && root.step.lock != "": Note {
+                text: root.step.lock;
+                wrap: no-wrap;
+            }
+            if root.step.hint != "": Note {
+                text: root.step.hint;
+                wrap: no-wrap;
+            }
+            for note in Printer.setup-notes: Note {
+                text: note;
+                wrap: no-wrap;
+            }
+        }
+
+        HorizontalLayout {
+            height: Theme.touch-wide;
+            spacing: Theme.spacing;
+            for action[index] in Printer.setup-actions: HorizontalLayout {
+                spacing: Theme.spacing;
+                // The values stand before the button that takes the new one.
+                if index == 1: ResultCell { width: root.cell-width; }
+                SetupActionButton {
+                    width: root.single-button ? root.content-width : root.cell-width;
+                    height: Theme.touch-wide;
+                    action: action;
+                    available: root.step.available && !root.running;
+                }
+            }
+            // With the extrude button alone the values take the rest.
+            if Printer.setup-actions.length == 1 && !root.single-button: ResultCell { horizontal-stretch: 1; }
+        }
+    }
+}

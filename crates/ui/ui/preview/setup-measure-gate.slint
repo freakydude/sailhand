@@ -1,0 +1,24 @@
+// Preview: Actions › Setup › Rotation distance of a Happy Hare gate: three measurements with the encoder, the second
+// stands out, Extrude and Save.
+
+import { AppWindow } from "../app.slint";
+import { Printer } from "../state.slint";
+import { Sample } from "sample.slint";
+
+export component SetupMeasureGatePreview inherits AppWindow {
+    init => {
+        Sample.rotation-distance("gate1", 5);
+        Printer.setup-measurements = [
+            Sample.measurement(1, "41.5 mm", "428.5 mm extruded", "Encoder 449.8 mm", false),
+            Sample.measurement(2, "51.0 mm", "419.0 mm extruded", "Encoder 449.7 mm", true),
+            Sample.measurement(3, "42.0 mm", "428.0 mm extruded", "Encoder 449.8 mm", false),
+        ];
+        Printer.setup-notes = ["Marked: tape and encoder do not match the other measurements."];
+        Printer.setup-actions = [
+            { key: "extrude", label: "Extrude", icon: "extrude", enabled: true },
+            { key: "save_rotation", label: "Save", icon: "save", enabled: true },
+        ];
+        Printer.setup-rotation-used = "22.679";
+        Printer.setup-rotation-new = "21.427";
+    }
+}

@@ -211,6 +211,8 @@ pub struct MachineProfile {
     pub load_cell: bool,
     /// The load cell starts without `counts_per_gram` and `reference_tare_counts` (`--load-cell-fresh`).
     pub load_cell_fresh: bool,
+    /// `[force_move] enable_force_move: True`: `FORCE_MOVE` and `SET_KINEMATIC_POSITION` exist.
+    pub force_move: bool,
     /// `rotation_distance` of the extruders in the config (`rotation_distance.rs`).
     pub rotation_distance: f64,
     /// `max_extrude_only_distance` of `[extruder]`; Klipper's default is 50 (`extruder.py` l.169, assumed 150 on the
@@ -314,6 +316,7 @@ impl MachineProfile {
             endstop_phase: false,
             load_cell: false,
             load_cell_fresh: false,
+            force_move: false,
             rotation_distance: crate::rotation_distance::BASIC_CONFIGURED,
             max_extrude_only_distance: crate::rotation_distance::KLIPPER_MAX_EXTRUDE_ONLY_DISTANCE,
             axis_twist_compensation: false,
@@ -360,6 +363,7 @@ impl MachineProfile {
             endstop_phase: false,
             load_cell: false,
             load_cell_fresh: false,
+            force_move: true,
             rotation_distance: crate::rotation_distance::VORON_CONFIGURED,
             max_extrude_only_distance: crate::rotation_distance::VORON_MAX_EXTRUDE_ONLY_DISTANCE,
             axis_twist_compensation: true,
@@ -406,6 +410,7 @@ impl MachineProfile {
             endstop_phase: false,
             load_cell: false,
             load_cell_fresh: false,
+            force_move: false,
             rotation_distance: crate::rotation_distance::VORON_CONFIGURED,
             max_extrude_only_distance: crate::rotation_distance::KLIPPER_MAX_EXTRUDE_ONLY_DISTANCE,
             axis_twist_compensation: false,
@@ -457,7 +462,7 @@ impl MachineProfile {
 
     /// A Voron with a load cell probe (`[load_cell_probe]`, HX711) in place of the Eddy probe; Z homes over the probe.
     pub fn load_cell() -> Self {
-        Self { load_cell: true, eddy: false, ..Self::voron() }
+        Self { load_cell: true, eddy: false, force_move: false, ..Self::voron() }
     }
 
     /// The load cell has never been calibrated (no `counts_per_gram`, no `reference_tare_counts`).
@@ -475,7 +480,7 @@ impl MachineProfile {
 
     /// A tool changer of four heads with AFC, after the template for the Snapmaker U1.
     pub fn afc_toolchanger() -> Self {
-        Self { afc: Some(AfcLayout::Toolchanger), ..Self::voron() }
+        Self { afc: Some(AfcLayout::Toolchanger), force_move: false, ..Self::voron() }
     }
 
     /// Happy Hare without Moonraker's Spoolman: material and colour of the gates live in Happy Hare's gate map.

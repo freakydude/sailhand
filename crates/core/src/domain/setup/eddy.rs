@@ -201,7 +201,7 @@ fn drift_detail(setup: &Setup, status: &PrinterStatus, chip: &str, inputs: &Step
     let key = InputKey { helper: HelperId::EddyProbe, step: StepId::Drift, target: None, input: InputId::DriftTarget };
     let input = StepInput {
         id: InputId::DriftTarget,
-        value: inputs.0.get(&key).copied(),
+        value: inputs.numbers.get(&key).copied(),
         min: status.calibration.drift_temperature.map(|now| (now + DRIFT_MIN_RISE_C).ceil()),
         max: setup.drift_max_temp,
     };
@@ -445,7 +445,7 @@ mod tests {
         let mut inputs = StepInputs::default();
         let key =
             InputKey { helper: HelperId::EddyProbe, step: StepId::Drift, target: None, input: InputId::DriftTarget };
-        inputs.0.insert(key, 70.0);
+        inputs.numbers.insert(key, 70.0);
         let helpers = catalog(&setup, &status);
         let eddy = helpers.iter().find(|helper| helper.id == HelperId::EddyProbe).unwrap();
         let step = eddy.steps.iter().find(|step| step.id == StepId::Drift).unwrap();

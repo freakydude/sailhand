@@ -17,6 +17,7 @@ import { NumberEntryDialog } from "../components/entry-dialogs.slint";
 import { Arrange, MainArea, SideArea, SplitPane } from "../components/layout.slint";
 import { Actions } from "../actions.slint";
 import { StepPanel } from "setup-steps.slint";
+import { MeasurePanel } from "setup-measure.slint";
 
 // A row of the list. The groups are cards made of the rows of their helpers: the first row carries the group's title,
 // the first and last round the corners of the card.
@@ -320,7 +321,13 @@ component HelperView inherits VerticalLayout {
             row: Arrange.pane-row(1);
             col: Arrange.pane-col(1);
             for step[index] in Printer.setup-steps: Rectangle {
-                if step.key == SetupNav.step || (SetupNav.step == "" && index == 0): StepPanel {
+                property <bool> shown: step.key == SetupNav.step || (SetupNav.step == "" && index == 0);
+                // Measuring a filament gear has a panel of its own.
+                if shown && step.key == "measure": MeasurePanel {
+                    step: step;
+                    edit-input(input) => { root.edit-input(input); }
+                }
+                if shown && step.key != "measure": StepPanel {
                     step: step;
                     pid-target: root.pid-target;
                     edit-pid-target => { root.edit-pid-target(); }

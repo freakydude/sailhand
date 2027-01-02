@@ -487,6 +487,7 @@ fn gcode_help(backend: &Backend) -> Value {
         }
     }
     if status.get("AFC").is_some() {
+        help.insert("LANE_MOVE".to_owned(), json!("Lane Manual Movements")); // `AFC.py` L1158
         for (command, text) in AFC_CALIBRATION_COMMANDS {
             help.insert(command.to_owned(), json!(text));
         }

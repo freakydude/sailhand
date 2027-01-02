@@ -10,8 +10,6 @@ use slint::{ComponentHandle, Model};
 
 /// The gate shown, the reference of its unit.
 const GATE: &str = "0";
-/// What came out of the 100 mm asked for (mm).
-const MEASURED_MM: f64 = 98.5;
 /// Slightly less than the simulated bowden (mm), for a unit that measures by collision.
 const BOWDEN_ESTIMATE_MM: f64 = 1500.0;
 /// The fake's own command: the next `CALIBRATE_AFC` fails.
@@ -26,7 +24,8 @@ pub(super) fn changer(session: &mut Session) -> Result<(), String> {
     if session.presenter.snapshot().status.happy_hare().is_some() { gates(session) } else { lanes(session) }
 }
 
-fn gates(session: &mut Session) -> Result<(), String> {
+/// Happy Hare without filament in the nozzle and with a known gate, as its calibrations need it.
+pub(super) fn unloaded_and_homed(session: &mut Session) -> Result<(), String> {
     if session.presenter.snapshot().status.happy_hare().is_some_and(|mmu| mmu.is_filament_loaded()) {
         session.service.send(Command::MmuUnload);
         session.wait_until("filament unloaded", |snapshot| {
@@ -37,25 +36,18 @@ fn gates(session: &mut Session) -> Result<(), String> {
         session.service.send(Command::MmuHome);
         session.wait_until("changer homed", |snapshot| snapshot.status.happy_hare().is_some_and(|mmu| mmu.homed))?;
     }
+    Ok(())
+}
+
+fn gates(session: &mut Session) -> Result<(), String> {
+    unloaded_and_homed(session)?;
     let path = |step: &str| format!("filament_changer/{step}/{GATE}");
-    session.open_setup(&path("filament_move"));
-    session.capture("setup-changer-move")?;
-    if offers(session, "select_gate") {
-        action(session, "select_gate");
-        wait_for_action(session, "move_filament")?;
-    }
-    action(session, "move_filament");
-    wait_for_result(session, "filament_move")?;
-
-    session.open_setup(&path("gear_distance"));
-    input(session, "measured_length", MEASURED_MM);
-    session.capture("setup-changer-gear")?;
-    action(session, "set_gear");
-    wait_for_result(session, "gear_distance")?;
-    session.capture("setup-changer-gear-set")?;
-
     if has_step(session, "encoder_resolution") {
         session.open_setup(&path("encoder_resolution"));
+        if offers(session, "select_gate") {
+            action(session, "select_gate");
+            wait_for_action(session, "measure_encoder")?;
+        }
         action(session, "measure_encoder");
         wait_for_result(session, "encoder_resolution")?;
         session.capture("setup-changer-encoder")?;
@@ -135,10 +127,10 @@ fn failed_lane(session: &mut Session) -> Result<(), String> {
     wait_for(session, "the clear hub", |session| !offers(session, BACK_TO_HUB))
 }
 
-fn offers(session: &Session, key: &str) -> bool {
+pub(super) fn offers(session: &Session, key: &str) -> bool {
     session.window.global::<Printer>().get_setup_actions().iter().any(|action| action.key == key && action.enabled)
 }
 
-fn has_step(session: &Session, key: &str) -> bool {
+pub(super) fn has_step(session: &Session, key: &str) -> bool {
     session.window.global::<Printer>().get_setup_steps().iter().any(|step| step.key == key)
 }

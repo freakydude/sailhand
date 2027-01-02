@@ -146,7 +146,8 @@ fn bind_temperatures(
         }
     });
     let input_presenter = Rc::clone(presenter);
-    actions.on_setup_input(move |key, value| input_presenter.setup_input(&key, f64::from(value)));
+    actions.on_setup_input(move |key, value| input_presenter.setup_input(&key, slint_decimal(value)));
+    actions.on_setup_remove_measurement(with_presenter(presenter, Presenter::setup_remove_measurement));
     actions.on_open_setup(with_presenter(presenter, |presenter, name: SharedString| presenter.open_setup(&name)));
     let pid_service = service.clone();
     actions.on_pid_tune(move |heater, target| {

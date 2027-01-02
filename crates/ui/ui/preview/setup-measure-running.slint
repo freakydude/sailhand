@@ -1,0 +1,21 @@
+// Preview: Actions › Setup › Rotation distance while the gear runs: the run stands where the next row comes, fields,
+// speeds, delete and buttons are off.
+
+import { AppWindow } from "../app.slint";
+import { MacroRunState, Printer } from "../state.slint";
+import { Sample } from "sample.slint";
+
+export component SetupMeasureRunningPreview inherits AppWindow {
+    init => {
+        Sample.rotation-distance("gate1", 5);
+        Printer.setup-measurements = [Sample.measurement(1, "41.5 mm", "428.5 mm extruded", "Encoder 449.8 mm", false)];
+        Printer.setup-notes = [];
+        Printer.setup-actions = [
+            { key: "extrude", label: "Extrude", icon: "extrude", enabled: true },
+            { key: "save_rotation", label: "Save", icon: "save", enabled: true },
+        ];
+        Printer.setup-rotation-used = "22.679";
+        Printer.setup-rotation-new = "21.595";
+        Printer.setup-run = { state: MacroRunState.running, script: "MMU_TEST_MOVE MOVE=450", started: "14:02:11", duration: "", error: "" };
+    }
+}

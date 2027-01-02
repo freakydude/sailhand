@@ -3,6 +3,7 @@
 //! the printer's state (homing, position, extruders, profile) and takes the lines they write.
 
 use super::*;
+use crate::afc::Afc;
 use crate::calibration::CalibrationCommand;
 use crate::endstop_phase::EndstopPhases;
 use crate::gcode::{Bound, SetupCommand, float_param, int_param};
@@ -48,9 +49,15 @@ impl SetupState {
         self.endstop_phase.note_home(z_homed);
     }
 
-    pub(super) fn new(profile: &MachineProfile) -> Self {
+    /// The answer of the script waits this long as well.
+    pub(super) fn add_wait(&mut self, seconds: f64) {
+        self.wait_seconds += seconds;
+    }
+
+    pub(super) fn new(profile: &MachineProfile, afc: Option<&Afc>) -> Self {
+        let lanes = afc.into_iter().flat_map(Afc::extruder_steppers);
         Self {
-            rotation_distances: RotationDistances::new(profile.rotation_distance),
+            rotation_distances: RotationDistances::new(profile.rotation_distance).with_own(lanes),
             endstops_queried: false,
             probe_last_query: false,
             probe_last_position: hardware_check::INITIAL_PROBE_POSITION,
@@ -67,6 +74,9 @@ impl Printer {
         match command {
             SetupCommand::ExtruderRotationDistance { line, extruder, distance } => {
                 self.set_rotation_distance(&line, extruder.as_deref(), distance.as_deref())
+            }
+            SetupCommand::ForceMove { line, stepper, distance, velocity, accel } => {
+                self.force_move(&line, stepper.as_deref(), [distance, velocity, accel])
             }
             SetupCommand::StepperEnable { stepper } => {
                 let names = self.stepper_names();
@@ -311,15 +321,18 @@ impl Printer {
         Duration::from_secs_f64(seconds / self.time_scale)
     }
 
-    /// `SET_EXTRUDER_ROTATION_DISTANCE`: a mux command over the extruders with the key `EXTRUDER` and no default
-    /// (`extruder.py` l.35-37; `gcode.py` l.317-336 checks the key before the command runs).
+    /// `SET_EXTRUDER_ROTATION_DISTANCE`: a mux command over the extruder steppers with the key `EXTRUDER` and no
+    /// default (`extruder.py` l.35-37; `gcode.py` l.317-336 checks the key before the command runs). An extruder
+    /// stepper registers under the last word of its section name (`extruder.py` l.12), so AFC's `AFC_stepper <lane>`
+    /// answers as `<lane>` (`AFC_stepper.py` L121 at 790e74d).
     fn set_rotation_distance(
         &mut self,
         line: &str,
         extruder: Option<&str>,
         distance: Option<&str>,
     ) -> Result<(), CommandError> {
-        let names = self.extruder_names();
+        let lanes = self.afc.iter().flat_map(Afc::extruder_steppers).map(|(lane, _)| lane.to_owned());
+        let names: Vec<String> = self.extruder_names().into_iter().chain(lanes).collect();
         let extruder = extruder.ok_or_else(|| CommandError::new(format!("Error on '{line}': missing EXTRUDER")))?;
         if !names.iter().any(|name| name == extruder) {
             return Err(mux_error(extruder, "EXTRUDER", &names));
@@ -330,7 +343,38 @@ impl Printer {
         Ok(())
     }
 
-    /// `extruder` and, with a tool changer, the extruders of the other tools.
+    /// `FORCE_MOVE` (`force_move.py` l.108-116): a mux command over every stepper, registered only with
+    /// `enable_force_move` (l.42, l.56-59). It checks no temperature, takes distance / velocity seconds (l.15-31; the fake
+    /// leaves out the acceleration ramps) and moves nothing the status reports. Without the option the command is
+    /// unknown, which Klipper only says in the console while the script ends well (`gcode.py` l.283, l.316).
+    fn force_move(
+        &mut self,
+        line: &str,
+        stepper: Option<&str>,
+        [distance, velocity, accel]: [Option<String>; 3],
+    ) -> Result<(), CommandError> {
+        if !self.profile.force_move {
+            self.responses.push("// Unknown command:\"FORCE_MOVE\"".to_owned());
+            return Ok(());
+        }
+        let lanes = self.afc.iter().flat_map(Afc::extruder_steppers).map(|(lane, _)| format!("AFC_stepper {lane}"));
+        let names: Vec<String> = self.stepper_names().into_iter().chain(lanes).collect();
+        let missing = |name: &str| CommandError::new(format!("Error on '{line}': missing {name}"));
+        let stepper = stepper.ok_or_else(|| missing("STEPPER"))?;
+        if !names.iter().any(|name| name == stepper) {
+            return Err(mux_error(stepper, "STEPPER", &names));
+        }
+        let distance = distance.ok_or_else(|| missing("DISTANCE"))?;
+        let distance = float_param(line, "DISTANCE", &distance, Bound::None)?;
+        let velocity = velocity.ok_or_else(|| missing("VELOCITY"))?;
+        let velocity = float_param(line, "VELOCITY", &velocity, Bound::Above(0.0))?;
+        if let Some(accel) = accel {
+            float_param(line, "ACCEL", &accel, Bound::Min(0.0))?;
+        }
+        self.setup.wait_seconds += distance.abs() / velocity;
+        Ok(())
+    }
+
     /// The steppers of the profile: its rails and extruders (`stepper_enable.py` l.85-89, `force_move.py` l.51-55).
     fn stepper_names(&self) -> Vec<String> {
         let rails = crate::rails::names(self.profile.quad_gantry_level).into_iter().map(str::to_owned);
@@ -428,6 +472,11 @@ impl Printer {
     /// `[resonance_tester]` and `[adxl345]`, only on a machine that has them.
     pub(super) fn setup_config_sections(&self) -> Map<String, Value> {
         let mut sections = Map::new();
+        // Frank's Voron sets this for the first setup of the Eddy probe (`docs/Eddy_Probe.md` l.377-379); without it
+        // neither `FORCE_MOVE` nor `SET_KINEMATIC_POSITION` exist (force_move.py l.42-47, l.56-59).
+        if self.profile.force_move {
+            sections.insert("force_move".to_owned(), json!({ "enable_force_move": true }));
+        }
         if self.profile.resonance_tester {
             sections.extend(resonances::config_sections());
         }
@@ -445,7 +494,13 @@ impl Printer {
 
     /// The commands the setup helpers register, with Klipper's help text (`printer.gcode.help`).
     pub(super) fn setup_help_commands(&self) -> Vec<(&'static str, &'static str)> {
-        let mut commands = Vec::new();
+        let mut commands = vec![
+            ("SET_EXTRUDER_ROTATION_DISTANCE", "Set extruder rotation distance"), // extruder.py l.110
+        ];
+        if self.profile.force_move {
+            commands.push(("FORCE_MOVE", "Manually move a stepper; invalidates kinematics")); // force_move l.107
+            commands.push(("SET_KINEMATIC_POSITION", "Force a low-level kinematic position")); // force_move l.117
+        }
         if self.profile.bltouch {
             commands.push(("BLTOUCH_DEBUG", "Send a command to the bltouch for debugging")); // bl l.258
             commands.push(("BLTOUCH_STORE", "Store an output mode in the BLTouch EEPROM")); // bl l.269

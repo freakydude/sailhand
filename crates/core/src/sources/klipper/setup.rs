@@ -10,6 +10,7 @@ use super::leveling::Leveling;
 use super::macros::{self, MacroDetails};
 use super::setup_config::{self, ExtruderConfig, ProbeKind};
 use super::tuning::TuningConfig;
+use crate::sources::afc;
 use crate::sources::fields::section;
 use crate::sources::subscription::Subscription;
 use serde_json::Value;
@@ -96,6 +97,10 @@ pub struct Setup {
     pub drift_max_temp: Option<f64>,
     /// The extruders with their own stepper, for the rotation distance.
     pub extruders: Vec<ExtruderConfig>,
+    /// The `AFC_stepper` objects by their names as written; `configfile.settings` only has them in lower case.
+    pub lane_objects: Vec<String>,
+    /// The AFC lanes with a motor of their own, for the rotation distance; in the order of the object list.
+    pub lane_drives: Vec<LaneDrive>,
     /// `[resonance_tester]`, for the input shaper.
     pub resonance_tester: bool,
     /// The accelerometer sections (`adxl345`, `lis2dw toolhead`), for the hardware check and the resonances.
@@ -108,6 +113,19 @@ pub struct Setup {
     pub endstops: bool,
     /// The load cell sections (`load_cell`, `load_cell <name>`, `load_cell_probe`).
     pub load_cells: Vec<String>,
+}
+
+/// An AFC lane that drives its filament with its own stepper (`[AFC_stepper <lane>]`). AFC builds a Klipper
+/// `ExtruderStepper` from the section (`AFC_stepper.py` L121 at 790e74d), whose stepper `force_move` knows by the
+/// section's full name (`klippy/stepper.py` l.26, l.282-284).
+#[derive(Debug, Clone, PartialEq)]
+pub struct LaneDrive {
+    /// The lane's name (`lane1`), which AFC's commands take as `LANE=`.
+    pub lane: String,
+    /// Its section as written (`AFC_stepper lane1`), which `FORCE_MOVE` takes as `STEPPER=`.
+    pub section: String,
+    /// `rotation_distance` in mm per turn as configured.
+    pub rotation_distance: f64,
 }
 
 /// What sets the nozzle's Z zero, and so where a paper test or an applied babystep writes its value.
@@ -162,6 +180,7 @@ impl Setup {
                 // Known before subscribing, which needs them (`gcode.commands`); every loaded section is an object
                 // under its name as written (`klippy.py` l.112).
                 ("load_cell", _) | ("load_cell_probe", None) => setup.load_cells.push(name.to_owned()),
+                _ if afc::is_stepper_lane(name) => setup.lane_objects.push(name.to_owned()),
                 // What is only shown leaves out helpers; what changes behaviour (probe, leveling) counts above.
                 _ if devices::is_hidden(name) => {}
                 _ if FanKind::of(name).is_some() => setup.fans.push(name.to_owned()),
@@ -212,6 +231,9 @@ impl Setup {
         self.eddy_drift |= drift_section.as_deref().and_then(section).is_some();
         self.drift_max_temp = drift_section.and_then(|drift| value(&drift, "max_temp"));
         self.extruders = setup_config::extruders(settings);
+        self.lane_drives = settings.map_or_default(|settings| {
+            self.lane_objects.iter().filter_map(|object| afc::lane_drive(settings, object)).collect()
+        });
         self.resonance_tester = setup_config::resonance_tester(settings);
         self.accelerometers = setup_config::accelerometers(settings);
         self.probe_kind = setup_config::probe_kind(settings);
@@ -440,6 +462,32 @@ mod tests {
         assert_eq!(setup.filament_diameter, Some(2.85));
         setup.apply_settings(Some(&serde_json::json!({})));
         assert_eq!(setup.filament_diameter, None);
+    }
+
+    #[test]
+    fn lane_drives_are_the_stepper_lanes_with_a_motor_of_their_own() {
+        let mut setup = Setup::from_objects([
+            "AFC_stepper lane1",
+            "AFC_lane lane2",
+            "AFC_stepper lane3",
+            "AFC_stepper lane4",
+            "AFC_stepper Lane5",
+        ]);
+        setup.apply_settings(Some(&serde_json::json!({
+            "afc_stepper lane1": { "step_pin": "PA1", "rotation_distance": 4.65 },
+            "afc_lane lane2": { "rotation_distance": 4.65 },
+            "afc_stepper lane3": { "rotation_distance": 4.65 },
+            "afc_stepper lane4": { "step_pin": "PA4" },
+            "afc_stepper lane5": { "step_pin": "PA5", "rotation_distance": 4.7 }
+        })));
+        let drive = |lane: &str, rotation_distance| LaneDrive {
+            lane: lane.to_owned(),
+            section: format!("AFC_stepper {lane}"),
+            rotation_distance,
+        };
+        assert_eq!(setup.lane_drives, [drive("lane1", 4.65), drive("Lane5", 4.7)]);
+        setup.apply_settings(Some(&serde_json::json!({})));
+        assert!(setup.lane_drives.is_empty());
     }
 
     #[test]

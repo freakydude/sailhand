@@ -1318,7 +1318,8 @@ fn the_drift_commands_show_in_gcode_help_only_during_the_calibration() {
     run(&mut printer, &format!("{DRIFT}40")).unwrap();
     assert!(names(&printer).contains(&"TEMPERATURE_PROBE_NEXT"));
     assert!(names(&printer).contains(&"TEMPERATURE_PROBE_COMPLETE"));
-    assert!(Printer::with_profile(1.0, MachineProfile::basic()).eddy_commands().is_empty());
+    let basic = Printer::with_profile(1.0, MachineProfile::basic());
+    assert_eq!(names(&basic), ["SET_EXTRUDER_ROTATION_DISTANCE"]);
     let sensors = printer.status()["heaters"]["available_sensors"].clone();
     assert!(sensors.as_array().unwrap().contains(&json!("temperature_probe eddy")));
 }

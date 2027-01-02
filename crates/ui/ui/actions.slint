@@ -54,6 +54,8 @@ export global Actions {
     callback show-setup-run-in-console();
     // A number typed for the open Setup step (`Printer.setup-inputs`), by its key.
     callback setup-input(key: string, value: float);
+    // A measurement of the step Measure is deleted, by `SetupMeasurementItem.id`.
+    callback setup-remove-measurement(id: int);
     callback load-bed-mesh(string);
     callback clear-bed-mesh();
     callback save-bed-mesh(string);

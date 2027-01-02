@@ -70,6 +70,7 @@ use std::rc::Rc;
 
 type SnapshotObserver = Box<dyn Fn(&Snapshot)>;
 type ResultsObserver = Box<dyn Fn(&str, &SetupResults)>;
+type SpeedObserver = Box<dyn Fn(f64)>;
 
 /// The light and the chamber chosen in the settings of the printer in use; `None` while there is no entry (found by
 /// name then), an empty name for none. See [`sailhand_core::settings::SavedPrinter::light`].
@@ -136,6 +137,8 @@ pub struct Presenter {
     setup_results: RefCell<(String, SetupResults)>,
     result_watcher: RefCell<ResultWatcher>,
     results_observer: RefCell<Option<ResultsObserver>>,
+    /// Keeps the speed chosen to measure a rotation distance with.
+    speed_observer: RefCell<Option<SpeedObserver>>,
     mmu: MmuView,
     files: FilesView,
     spools: SpoolView,
@@ -188,6 +191,7 @@ impl Presenter {
             setup_results: RefCell::default(),
             result_watcher: RefCell::default(),
             results_observer: RefCell::default(),
+            speed_observer: RefCell::default(),
             mmu: MmuView::default(),
             files: FilesView::default(),
             spools: SpoolView::default(),
@@ -427,6 +431,11 @@ impl Presenter {
             self.follow_pid("");
         }
         self.print_objects.show(&printer, &status.print_objects, status.motion.bed());
+        if !ready {
+            self.setup.cut_off();
+        } else if !is_ready(&self.cache.borrow().snapshot) {
+            self.query_changer_values(&window);
+        }
         self.show_capabilities(&printer, snapshot);
         self.show_filament(&printer, snapshot, &lanes, active_spool.as_ref());
 
@@ -860,7 +869,9 @@ impl Presenter {
                 }
                 self.console.push(&line);
                 let on_run_card = self.macros.add_line(&line);
-                let in_setup_output = self.macros.any_running(&self.setup.output_macros());
+                // A run of another gear is not on the screen, so its lines stay unseen.
+                let in_setup_output =
+                    self.macros.any_running(&self.setup.output_macros()) && self.setup_run().is_some();
                 self.show_setup_output();
                 let changed = self
                     .prompt
@@ -891,6 +902,9 @@ impl Presenter {
                 let seen = matches!(&command, Command::RunMacro { name } if self.macros.is_selected(name))
                     && self.run_card_visible();
                 self.status.command_failed(&shown, &message, seen, self.routine_of(&command));
+                if self.setup.command_refused(&command) {
+                    self.show_setup(&self.snapshot());
+                }
             }
             Event::LoginFailed(message) => {
                 if let Some(window) = self.window.upgrade() {
@@ -1030,12 +1044,15 @@ impl Presenter {
         }
     }
 
-    /// A setup script finished whose console answer is a step's result (rotation distance, resonances): kept like the
-    /// results noticed in the status, for the printer the results belong to.
+    /// A setup script finished: it gives a measurement of a gear, or its console answer is a step's result (rotation
+    /// distance, resonances), kept like the results noticed in the status, for the printer the results belong to.
     fn note_console_result(&self, run: &MacroRun) {
         let snapshot = self.snapshot();
         if snapshot.endpoint != self.setup_results.borrow().0 {
             return;
+        }
+        if self.setup.run_finished(run) {
+            self.show_setup(&snapshot);
         }
         let Some((key, result)) = run_result(run, &self.setup_results.borrow().1, unix_now()) else { return };
         self.setup.result_arrived(&key);
@@ -1073,8 +1090,12 @@ impl Presenter {
     /// The open setup step shows the newest run of its scripts.
     fn show_setup_output(&self) {
         let Some(window) = self.window.upgrade() else { return };
-        let run = self.macros.newest_run(&self.setup.output_macros());
-        self.setup.show_run(&window.global::<Printer>(), run.as_ref());
+        self.setup.show_run(&window.global::<Printer>(), self.setup_run().as_ref());
+    }
+
+    /// The newest run of the open setup step, if it is one the step shows.
+    fn setup_run(&self) -> Option<MacroRun> {
+        self.macros.newest_run(&self.setup.output_macros()).filter(|run| self.setup.shows_run(run))
     }
 
     /// The open setup step's last run leads into the console: its command's row is marked once the history arrived.
@@ -1082,7 +1103,7 @@ impl Presenter {
         let Some(window) = self.window.upgrade() else { return };
         // A new target even when it is the row of the last jump, so that the console scrolls to it again.
         window.global::<Printer>().set_console_target(-1);
-        match self.macros.newest_run(&self.setup.output_macros()) {
+        match self.setup_run() {
             Some(run) => self.console.jump_to(run.started, run.script.lines().next().map(str::to_owned)),
             None => window.global::<Navigation>().invoke_highlight_done(),
         }
@@ -1094,15 +1115,41 @@ impl Presenter {
         if let Some(object) = self.window.upgrade().and_then(|window| SetupView::heater_in_view(&window)) {
             self.follow_pid(&object);
         }
-        if self.window.upgrade().is_some_and(|window| SetupView::changer_in_view(&window)) {
+        if let Some(window) = self.window.upgrade() {
+            self.query_changer_values(&window);
+        }
+    }
+
+    /// Asks for what the filament changer saved, if the open helper shows it: the subscription does not tell it.
+    fn query_changer_values(&self, window: &AppWindow) {
+        if SetupView::changer_values_in_view(window) {
             self.service.query(Query::ChangerCalibration);
         }
     }
 
     /// A number entered at the open setup step: kept, and the step shown with it.
     pub fn setup_input(&self, key: &str, value: f64) {
+        let speed = self.window.upgrade().and_then(|window| self.setup.set_input(&window, key, value));
+        if let (Some(speed), Some(observer)) = (speed, self.speed_observer.borrow().as_ref()) {
+            observer(speed);
+        }
+        self.show_setup(&self.snapshot());
+    }
+
+    /// The speed to measure a rotation distance with, as the settings keep it.
+    pub fn set_measure_speed(&self, speed: Option<f64>) {
+        self.setup.set_measure_speed(speed);
+    }
+
+    /// Called with the speed whenever one is chosen.
+    pub fn on_measure_speed(&self, handler: impl Fn(f64) + 'static) {
+        *self.speed_observer.borrow_mut() = Some(Box::new(handler));
+    }
+
+    /// A measurement of the open setup step is deleted.
+    pub fn setup_remove_measurement(&self, id: i32) {
         if let Some(window) = self.window.upgrade() {
-            self.setup.set_input(&window, key, value);
+            self.setup.remove_measurement(&window, id);
         }
         self.show_setup(&self.snapshot());
     }
@@ -1112,7 +1159,10 @@ impl Presenter {
         let window = self.window.upgrade()?;
         let snapshot = self.snapshot();
         let results = &self.setup_results.borrow().1;
-        self.setup.action_command(&window, &snapshot.sources.klipper, &snapshot.status, results, key)
+        let command = self.setup.action_command(&window, &snapshot.sources.klipper, &snapshot.status, results, key);
+        // What was sent may lock the buttons until its answer.
+        self.setup.show(&window, &snapshot.sources.klipper, &snapshot.status, results);
+        command
     }
 
     /// A message leads to a helper, step and target: `helper/step/target`.

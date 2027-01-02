@@ -187,3 +187,51 @@ async fn basic_profile_hides_optional_modules() {
     assert!(!objects.contains(&json!("quad_gantry_level")));
     assert_eq!(tool_change["error"]["code"], 400);
 }
+
+/// Sends `script` and returns its reply together with the status updates that came before it.
+async fn run_watching(client: &mut Client, script: &str) -> (Value, Vec<Value>) {
+    let request =
+        json!({ "jsonrpc": "2.0", "id": "watched", "method": "printer.gcode.script", "params": { "script": script } });
+    client.socket.send(Message::text(request.to_string())).await.unwrap();
+    let mut updates = Vec::new();
+    loop {
+        let message = client.next_message().await;
+        if message["id"] == "watched" {
+            return (message, updates);
+        }
+        if message["method"] == "notify_status_update" {
+            updates.push(message["params"][0].clone());
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_test_move_shows_at_the_encoder_and_in_gcode_help() {
+    let mut client = Client::connect(start_server_with(MachineProfile::happy_hare_encoder(4)).await).await;
+    let objects = json!({ "objects": { "mmu": ["encoder"] } });
+    let before = client.request("printer.objects.subscribe", objects.clone()).await;
+    let before = before["result"]["status"]["mmu"]["encoder"]["encoder_pos"].as_f64().unwrap();
+
+    let (reply, mut updates) = run_watching(&mut client, "MMU_TEST_MOVE MOVE=450 SPEED=5 GRIP=1").await;
+    assert_eq!(reply["result"], "ok");
+    if updates.is_empty() {
+        updates.push(client.wait_for_status_update(|update| update["mmu"].is_object()).await);
+    }
+    let pushed = updates.iter().rev().find_map(|update| update["mmu"]["encoder"]["encoder_pos"].as_f64()).unwrap();
+    let queried = client.request("printer.objects.query", objects).await;
+
+    assert!((pushed - before - 450.0).abs() < 0.06, "{before} {pushed}");
+    assert_eq!(queried["result"]["status"]["mmu"]["encoder"]["encoder_pos"].as_f64(), Some(pushed));
+}
+
+#[tokio::test]
+async fn a_lane_printer_lists_the_commands_of_the_rotation_distance() {
+    let mut client = Client::connect(start_server_with(MachineProfile::afc()).await).await;
+
+    let help = client.request("printer.gcode.help", json!({})).await;
+
+    let help = &help["result"];
+    assert_eq!(help["LANE_MOVE"], "Lane Manual Movements");
+    assert_eq!(help["FORCE_MOVE"], "Manually move a stepper; invalidates kinematics");
+    assert_eq!(help["SET_EXTRUDER_ROTATION_DISTANCE"], "Set extruder rotation distance");
+}

@@ -2,9 +2,13 @@
 //! the UI.
 
 use crate::format;
+use crate::setup_measure::mark_of;
 use crate::{SetupActionItem, SetupInputItem};
-use sailhand_core::domain::setup::{ActionId, Availability, InputId, StepAction, StepInput, StepNote, action_key};
+use sailhand_core::domain::setup::{
+    ActionId, Availability, InputId, StepAction, StepDetail, StepInput, StepNote, action_key,
+};
 use sailhand_core::sources::klipper::label;
+use slint::ModelRc;
 
 /// A button with its label, icon word and, where the core asks first, the question.
 pub fn action_item(action: &StepAction) -> SetupActionItem {
@@ -58,9 +62,10 @@ fn fixed_label(id: ActionId) -> &'static str {
         ActionId::DriftAbort => "Abort",
         ActionId::Heat => "Heat",
         ActionId::HeatOff => "Off",
-        ActionId::Extrude => "Extrude",
+        ActionId::Extrude | ActionId::ExtrudeCold => "Extrude",
         ActionId::SetRotation => "Set",
         ActionId::SetRotationAgain => "Set again",
+        ActionId::SaveRotation => "Save",
         ActionId::QueryAccelerometer => "Query",
         ActionId::AxesNoise => "Noise",
         ActionId::ShaperX => "Measure X",
@@ -85,8 +90,6 @@ fn fixed_label(id: ActionId) -> &'static str {
         ActionId::PhaseReport => "Read phases",
         ActionId::PhaseCalibrate => "Keep phase",
         ActionId::SelectGate => "Select gate",
-        ActionId::MoveFilament => "Move",
-        ActionId::SetGear => "Set",
         ActionId::MeasureEncoder | ActionId::MeasureBowden | ActionId::MeasureLane | ActionId::MeasureTd1 => "Measure",
         ActionId::MeasureGate => "This gate",
         ActionId::MeasureGates => "All gates",
@@ -109,8 +112,9 @@ fn action_icon(id: ActionId) -> &'static str {
         ActionId::DriftStart | ActionId::Heat => "heat",
         ActionId::HeatOff => "off",
         ActionId::DriftAbort | ActionId::LoadCellAbort => "stop",
-        ActionId::Extrude | ActionId::MoveFilament => "extrude",
-        ActionId::SetRotation | ActionId::SetRotationAgain | ActionId::SetGear => "set",
+        ActionId::Extrude | ActionId::ExtrudeCold => "extrude",
+        ActionId::SetRotation | ActionId::SetRotationAgain => "set",
+        ActionId::SaveRotation => "save",
         ActionId::QueryAccelerometer
         | ActionId::AxesNoise
         | ActionId::ShaperX
@@ -188,11 +192,10 @@ fn confirmation(id: ActionId) -> Option<(&'static str, &'static str, &'static st
             "The nozzle touches the bed. It must be clean; keep the emergency stop at hand.",
             "Start",
         )),
-        ActionId::SetRotation => Some((
-            "Set rotation distance",
-            "Klipper uses the new value at once. A restart brings back the configured one: copy the value into the \
-             config.",
-            "Set",
+        ActionId::ExtrudeCold => Some((
+            "Extrude cold",
+            "The extruder is cold. Only without the nozzle: the filament has to come out freely.",
+            "Extrude",
         )),
         ActionId::ShaperX => Some(("Measure X", SHAKE_WARNING, "Start")),
         ActionId::ShaperY => Some(("Measure Y", SHAKE_WARNING, "Start")),
@@ -212,8 +215,39 @@ fn confirmation(id: ActionId) -> Option<(&'static str, &'static str, &'static st
 const SHAKE_WARNING: &str =
     "The machine shakes hard for about two minutes. Watch it and keep the emergency stop at hand.";
 
-pub fn note_text(note: StepNote) -> &'static str {
-    match note {
+fn input(detail: &StepDetail, id: InputId) -> Option<&StepInput> {
+    detail.inputs.iter().find(|input| input.id == id)
+}
+
+/// The text of a note; some name the entered mark or the config section, which come with the step's detail.
+pub fn note_text(note: StepNote, detail: &StepDetail) -> String {
+    let text = match note {
+        StepNote::MarkFilament => {
+            let mark = mark_of(detail).map_or_default(format::whole_length);
+            return format!("Mark the filament {mark} before the inlet of the gear.");
+        }
+        StepNote::LengthOverLimit => {
+            let limit = input(detail, InputId::ExtrudeLength)
+                .and_then(|length| length.max)
+                .map_or_default(format::whole_length);
+            return format!(
+                "Klipper takes {limit} at most: max_extrude_only_distance in [{}].",
+                config_section(detail)
+            );
+        }
+        StepNote::LengthOutOfRange => {
+            let range = input(detail, InputId::ExtrudeLength).and_then(|length| length.min.zip(length.max));
+            let (min, max) = range.unwrap_or_default();
+            return format!("The length has to be {min:.0} to {max:.0} mm.");
+        }
+        StepNote::MarkTooFar => "The mark is too far away.",
+        StepNote::OtherGearRuns => "Another gear is running. This one can be measured afterwards.",
+        StepNote::MovePushesOn => "Filament is loaded: it is pushed on into the extruder.",
+        StepNote::MarkWithinLength => "The mark has to lie further away than the length.",
+        StepNote::RotationNotSaved => return format!("Until the restart. To keep it: {}.", config_line(detail)),
+        StepNote::RotationIntoConfig => return format!("To keep it: {}.", config_line(detail)),
+        StepNote::RotationMeasureAgain if takes_value(detail) => "More than 2 mm off: set it, then measure again.",
+        StepNote::RotationMeasureAgain => "More than 2 mm off: measure again.",
         StepNote::ProfileNotLoaded => "No profile is loaded. Klipper loads none after a restart.",
         StepNote::TwistPrerequisites => "Probe X/Y offsets must be right first. Not for dockable probes.",
         StepNote::TwistRedoZOffset => "Measure the Z offset again afterwards.",
@@ -233,11 +267,10 @@ pub fn note_text(note: StepNote) -> &'static str {
         StepNote::ScrewsLevel => "Every screw is under 6 minutes: the bed is level.",
         StepNote::ScrewsMeasureAgain => "Turn the screws as shown, then measure again.",
         StepNote::ExtruderNotActive => "Only the active extruder extrudes.",
+        StepNote::ColdNeedsHeat => "Too cold: heat first, or allow [force_move] enable_force_move.",
         StepNote::FlowFactorNotNormal => "The flow factor is not 100 %; it changes the extruded length.",
-        StepNote::MarkFilament => "Mark the filament at the mark distance above the extruder inlet.",
-        StepNote::ExtrudeFirst => "Extrude a measured length first.",
-        StepNote::RotationNotSaved => "Takes effect at once; SAVE_CONFIG does not keep it.",
-        StepNote::RotationMeasureAgain => "More than 2 mm off: set it, then measure again.",
+        StepNote::EncoderStandsOut => "Marked: tape and encoder do not match the other measurements.",
+        StepNote::CalibrateEncoderNext => "Calibrate the encoder again: Filament changer, Encoder.",
         StepNote::ShaperRisk => "Strong vibrations. Emergency stop at hand; do not repeat often.",
         StepNote::HomeFirst => "Home X and Y first.",
         StepNote::MaxAccelByHand => "Set max_accel in [printer] by hand, at most the value shown.",
@@ -258,9 +291,6 @@ pub fn note_text(note: StepNote) -> &'static str {
         StepNote::PhaseNotWithProbeEndstop => "Z homes on the probe: its phase is not valid.",
         StepNote::PhaseSaveDropsOptions => "SAVE_CONFIG replaces the whole [endstop_phase] section; restart after.",
         StepNote::GateNotSelected => "Another gate is selected.",
-        StepNote::CutFilamentFlush => "Cut the filament flush at the gate, move it, then measure what came out.",
-        StepNote::MovePushesOn => "Filament is loaded: it is pushed on into the extruder.",
-        StepNote::MoveFilamentFirst => "Move the filament first.",
         StepNote::CountsForUnit => "Counts for every gate of the unit.",
         StepNote::NotForThisUnit => "Nothing to calibrate on this unit.",
         StepNote::NotForThisLane => "Nothing to calibrate on this lane.",
@@ -269,12 +299,28 @@ pub fn note_text(note: StepNote) -> &'static str {
         StepNote::LaneNotLoaded => "The lane has no filament.",
         StepNote::HubNotClear => "Filament is still in the hub.",
         StepNote::EncoderNeedsFilament => "The filament must reach through the encoder.",
-        StepNote::ReferenceGate => "The first gate is the reference, set in the gear step.",
+        StepNote::ReferenceGate => "The first gate is the reference: measure it in Rotation distance.",
         StepNote::BowdenEstimateBelow => "Enter a little less than the real length.",
         StepNote::BowdenByHandFirst => "By hand: push the filament up to the extruder gear first.",
         StepNote::OneLanePerHub => "One lane per hub is enough.",
         StepNote::Td1TakesLong => "Moves 50 mm at a time with a pause after each.",
-    }
+    };
+    text.to_owned()
+}
+
+/// Where to enter the rotation distance by hand.
+fn config_line(detail: &StepDetail) -> String {
+    format!("rotation_distance in [{}]", config_section(detail))
+}
+
+fn config_section(detail: &StepDetail) -> &str {
+    detail.rotation.as_ref().and_then(|rotation| rotation.section.as_deref()).unwrap_or_default()
+}
+
+/// Whether the open gear has a button that sets or saves the value.
+fn takes_value(detail: &StepDetail) -> bool {
+    let takes = |id| matches!(id, ActionId::SetRotation | ActionId::SetRotationAgain | ActionId::SaveRotation);
+    detail.actions.iter().any(|action| takes(action.id))
 }
 
 /// An entry field; `shown` stays empty until a value is entered. No bound from Klipper: the keypad shows none.
@@ -283,19 +329,14 @@ pub fn input_item(input: &StepInput) -> SetupInputItem {
         InputId::DriftTarget => ("Target", "°C", 0),
         InputId::ExtrudeTemperature => ("Nozzle", "°C", 0),
         InputId::ExtrudeLength => ("Length", "mm", 0),
-        InputId::RestToMark => ("Left to mark", "mm", 1),
+        InputId::MarkAt => ("Mark at", "mm", 0),
         InputId::LoadGrams => ("Weight", "g", 0),
-        InputId::FilamentLength => ("Length", "mm", 0),
-        InputId::MeasuredLength => ("Measured", "mm", 1),
         InputId::BowdenEstimate => ("Estimate", "mm", 0),
     };
     let shown = |value: f64| match input.id {
         InputId::DriftTarget | InputId::ExtrudeTemperature => format::temperature(value, 0),
-        InputId::ExtrudeLength
-        | InputId::RestToMark
-        | InputId::FilamentLength
-        | InputId::MeasuredLength
-        | InputId::BowdenEstimate => format::path_distance(value),
+        InputId::ExtrudeLength | InputId::MarkAt => format::whole_length(value),
+        InputId::BowdenEstimate => format::path_distance(value),
         InputId::LoadGrams => format::filament_weight(value),
     };
     SetupInputItem {
@@ -307,12 +348,15 @@ pub fn input_item(input: &StepInput) -> SetupInputItem {
         min: input.min.unwrap_or_default() as f32,
         max: input.max.unwrap_or_default() as f32,
         decimals,
+        // Typed on the keypad.
+        choices: ModelRc::default(),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sailhand_core::domain::setup::RotationChange;
 
     #[test]
     fn an_entered_target_is_shown_and_an_empty_one_is_not() {
@@ -325,11 +369,13 @@ mod tests {
     }
 
     #[test]
-    fn the_rest_to_the_mark_is_entered_in_tenths_of_a_millimetre() {
-        let input = StepInput { id: InputId::RestToMark, value: Some(23.5), min: Some(0.0), max: Some(120.0) };
-        let item = input_item(&input);
-        assert_eq!((item.unit.as_str(), item.decimals), ("mm", 1));
-        assert_eq!(item.shown, format::path_distance(23.5));
+    fn mark_and_length_are_entered_in_whole_millimetres() {
+        let entered = |id| {
+            let item = input_item(&StepInput { id, value: Some(470.0), min: Some(10.0), max: Some(950.0) });
+            (item.label.to_string(), item.shown.to_string(), item.unit.to_string(), item.decimals)
+        };
+        assert_eq!(entered(InputId::MarkAt), ("Mark at".into(), "470 mm".into(), "mm".into(), 0));
+        assert_eq!(entered(InputId::ExtrudeLength), ("Length".into(), "470 mm".into(), "mm".into(), 0));
     }
 
     fn action(id: ActionId, subject: Option<&str>) -> StepAction {
@@ -354,8 +400,77 @@ mod tests {
 
     #[test]
     fn every_note_reads_as_one_short_sentence() {
-        assert_eq!(note_text(StepNote::PhaseNotWithProbeEndstop), "Z homes on the probe: its phase is not valid.");
-        assert!(note_text(StepNote::EndstopsByHand).len() <= 75);
+        let text = |note| note_text(note, &StepDetail::default());
+        assert_eq!(text(StepNote::PhaseNotWithProbeEndstop), "Z homes on the probe: its phase is not valid.");
+        assert!(text(StepNote::EndstopsByHand).len() <= 75);
+    }
+
+    /// The step Measure with a mark, a config section and a button that takes the value, or none.
+    fn measure_detail(section: &str, take: Option<ActionId>) -> StepDetail {
+        let mark = StepInput { id: InputId::MarkAt, value: Some(470.0), min: None, max: None };
+        let length = StepInput { id: InputId::ExtrudeLength, value: Some(450.0), min: Some(10.0), max: Some(50.0) };
+        StepDetail {
+            inputs: vec![mark, length],
+            actions: take.map(|id| action(id, None)).into_iter().collect(),
+            rotation: Some(RotationChange { section: Some(section.to_owned()), ..RotationChange::default() }),
+            ..StepDetail::default()
+        }
+    }
+
+    #[test]
+    fn the_notes_of_a_measurement_name_mark_section_and_what_to_do() {
+        let extruder = measure_detail("extruder", Some(ActionId::SetRotation));
+        let lane = measure_detail("AFC_stepper lane1", None);
+        let gate = measure_detail("", Some(ActionId::SaveRotation));
+        for (note, detail, expected) in [
+            (StepNote::MarkFilament, &extruder, "Mark the filament 470 mm before the inlet of the gear."),
+            (
+                StepNote::LengthOverLimit,
+                &extruder,
+                "Klipper takes 50 mm at most: max_extrude_only_distance in [extruder].",
+            ),
+            (StepNote::LengthOutOfRange, &gate, "The length has to be 10 to 50 mm."),
+            (StepNote::RotationNotSaved, &extruder, "Until the restart. To keep it: rotation_distance in [extruder]."),
+            (StepNote::RotationIntoConfig, &lane, "To keep it: rotation_distance in [AFC_stepper lane1]."),
+            (StepNote::RotationMeasureAgain, &extruder, "More than 2 mm off: set it, then measure again."),
+            (StepNote::RotationMeasureAgain, &gate, "More than 2 mm off: set it, then measure again."),
+            (StepNote::RotationMeasureAgain, &lane, "More than 2 mm off: measure again."),
+            (StepNote::EncoderStandsOut, &gate, "Marked: tape and encoder do not match the other measurements."),
+            (StepNote::CalibrateEncoderNext, &gate, "Calibrate the encoder again: Filament changer, Encoder."),
+            (StepNote::ColdNeedsHeat, &extruder, "Too cold: heat first, or allow [force_move] enable_force_move."),
+            (StepNote::ReferenceGate, &gate, "The first gate is the reference: measure it in Rotation distance."),
+        ] {
+            let text = note_text(note, detail);
+            assert_eq!(text, expected);
+            assert!(text.len() <= 72, "{text}");
+        }
+    }
+
+    #[test]
+    fn extrude_set_and_save_are_the_words_of_a_measurement() {
+        let words = |id| {
+            let item = action_item(&action(id, None));
+            (item.label.to_string(), item.icon.to_string())
+        };
+        assert_eq!(words(ActionId::Extrude), ("Extrude".into(), "extrude".into()));
+        assert_eq!(words(ActionId::ExtrudeCold), ("Extrude".into(), "extrude".into()));
+        assert_eq!(words(ActionId::SetRotation), ("Set".into(), "set".into()));
+        assert_eq!(words(ActionId::SetRotationAgain), ("Set again".into(), "set".into()));
+        assert_eq!(words(ActionId::SaveRotation), ("Save".into(), "save".into()));
+    }
+
+    #[test]
+    fn extruding_cold_asks_first() {
+        let cold = StepAction { confirm: true, ..action(ActionId::ExtrudeCold, None) };
+        let item = action_item(&cold);
+        assert_eq!(
+            (item.confirm_title.as_str(), item.confirm_text.as_str(), item.confirm_button.as_str()),
+            (
+                "Extrude cold",
+                "The extruder is cold. Only without the nozzle: the filament has to come out freely.",
+                "Extrude"
+            )
+        );
     }
 
     #[test]

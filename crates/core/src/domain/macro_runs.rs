@@ -52,9 +52,10 @@ impl MacroRun {
         self.outcome == RunOutcome::Running
     }
 
-    /// The first error line of a command that ends well although it failed ([`reports_errors_as_lines`]).
+    /// The first error line of a script with a command that ends well although it failed
+    /// ([`reports_errors_as_lines`]).
     fn reported_error(&self) -> Option<String> {
-        if !reports_errors_as_lines(&self.name) {
+        if !self.script.lines().any(|line| reports_errors_as_lines(macro_name(line))) {
             return None;
         }
         let error = self.lines.iter().find(|line| line.is_error())?;
