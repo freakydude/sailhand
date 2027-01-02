@@ -11,16 +11,12 @@ use crate::spoolman;
 use serde_json::{Map, Value, json};
 
 mod calibration;
+mod pause;
 pub(crate) use calibration::only_calibration_differs;
 
 const VERSION: &str = "4.3.1";
-/// The reason and hint the fake states for every pause.
-const PAUSE_REASON: &str = "Runout on gate 1";
-const PAUSE_HINT: &str = "Load a new spool into gate 1, then RESUME";
-/// The extra line and button `FAKE_MMU_PAUSE` puts into the notice (assumed texts, as a print start macro would set
-/// them with `MMU_ERROR_DIALOG MSG=` and `BUTTONS=`).
-const NOTICE_MESSAGE: &str = "Spare spools are in the drawer under the printer";
-const NOTICE_BUTTON: &str = "Purge|MMU_EJECT|secondary";
+/// The name of the `[mmu_buffer]` section of a machine without listed units.
+const SINGLE_UNIT_BUFFER: &str = "buffer";
 const NONE_SELECTED: i32 = -1;
 /// `gate` and `tool` while the bypass is selected.
 const BYPASS: i32 = -2;
@@ -613,7 +609,7 @@ impl HappyHare {
             ("mmu_extruder extruder".to_owned(), json!({})),
             (format!("mmu_stepper {UNIT_NAME}_gear"), json!({})),
             // The section name is the user's choice (made up here); the default is listed as Klipper does.
-            ("mmu_buffer buffer".to_owned(), self.buffer_options()),
+            (format!("mmu_buffer {SINGLE_UNIT_BUFFER}"), self.buffer_options()),
             ("mmu_toolhead default".to_owned(), toolhead_options()),
         ];
         // `encoder` is a list option (`mmu_unit.py` L517), the encoder named like its unit (`Kconfig.encoder` L95).
@@ -1177,8 +1173,8 @@ impl HappyHare {
             "filament_position": round(self.commanded_distance(), 2),
             "action": self.action(),
             // The fake states a reason for every pause; `pause_hint` is Happy Hare 4.2 and newer.
-            "reason_for_pause": if paused { PAUSE_REASON } else { "" },
-            "pause_hint": if paused { PAUSE_HINT } else { "" },
+            "reason_for_pause": if paused { self.pause_reason() } else { String::new() },
+            "pause_hint": if paused { self.pause_hint() } else { String::new() },
             "is_paused": paused,
             "is_locked": false,
             "sensors": self.sensors_json(printing),
@@ -1606,26 +1602,6 @@ fn extruder_wrapper_json(extruder: &str) -> Value {
         "filament_remaining_material": "",
         "filament_remaining_temp": 0,
     })
-}
-
-/// The console lines of Happy Hare's pause dialog for the fake's pause, as `MmuErrorDialog.show_error` sends them
-/// (`extras/mmu/mmu_dialog.py`, `main` and `development` 2026-11): the reason as a paragraph, the `MSG=` lines, then
-/// "Fix: <hint>"; footer buttons of `BUTTONS=` (only `development`) before RESUME and UNLOCK.
-pub(crate) fn pause_notice(message: bool, extra_button: bool) -> Vec<String> {
-    let mut lines = vec!["begin Happy Hare Pause Notice".to_owned(), format!("text {PAUSE_REASON}.")];
-    if message {
-        lines.push(format!("text {NOTICE_MESSAGE}"));
-    }
-    lines.push(format!("text Fix: {PAUSE_HINT}"));
-    if extra_button {
-        lines.push(format!("footer_button {NOTICE_BUTTON}"));
-    }
-    lines.extend([
-        "footer_button RESUME|RESUME|warning".to_owned(),
-        "footer_button UNLOCK|MMU_UNLOCK|primary".to_owned(),
-    ]);
-    lines.push("show".to_owned());
-    lines.into_iter().map(|line| format!("// action:prompt_{line}")).collect()
 }
 
 #[cfg(test)]

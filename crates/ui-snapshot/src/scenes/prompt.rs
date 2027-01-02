@@ -54,14 +54,18 @@ fn expect_open(session: &mut Session, open: bool, after: &str) -> Result<(), Str
     Err(format!("the prompt dialog should be {} after {after}", if open { "open" } else { "closed" }))
 }
 
-/// Happy Hare's pause dialog (the fake's `FAKE_MMU_PAUSE`): with only its standard buttons it stays out, and its
-/// extra line stands on the print page (`print-mmu-notice`); with a button of its own it shows as a dialog
+/// Happy Hare's pause dialog (the fake's `FAKE_MMU_PAUSE`): with only its standard buttons it stays out
+/// (`print-mmu-paused`), and its extra line stands on the print page (`print-mmu-notice`); with a button of its own it shows as a dialog
 /// (`prompt-dialog-happy-hare-buttons`). Skipped without Happy Hare; leaves the print running.
 pub(super) fn happy_hare_pause_notice(session: &mut Session) -> Result<(), String> {
     if session.presenter.snapshot().status.happy_hare().is_none() {
         return Ok(());
     }
     session.window.global::<Navigation>().set_page(Page::Print);
+    mmu_pause(session, "FAKE_MMU_PAUSE")?;
+    session.capture("print-mmu-paused")?;
+    resume(session)?;
+
     mmu_pause(session, "FAKE_MMU_PAUSE MSG=1")?;
     expect_open(session, false, "Happy Hare's notice with its standard buttons")?;
     if !session.window.global::<Printer>().get_interruption_rest().contains("Spare spools are in the drawer") {

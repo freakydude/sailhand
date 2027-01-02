@@ -6,6 +6,8 @@ Sailhand runs on the printer host, starts fullscreen at boot and is updated by M
 
 ## On the printer host
 
+Is KlipperScreen installed? [Switch it off or remove it](#if-klipperscreen-is-installed) first.
+
 Run as the user that runs Klipper and Moonraker:
 
 ```bash
@@ -53,6 +55,30 @@ Files of an installation:
 | `~/.cache/sailhand/pictures`              | Print pictures already drawn, at most [50 MB](configuration.md#sailhand). May be deleted at any time. |
 
 </details>
+
+## If KlipperScreen is installed
+
+Only one program can use the display. Switch KlipperScreen off or remove it before you install Sailhand.
+
+**Switch it off** to try Sailhand and keep the way back:
+
+```bash
+sudo systemctl disable --now KlipperScreen
+```
+
+Leave KlipperScreen out of updates while it is off: Moonraker restarts it after an update, and it takes the display
+again. If that happened, run the command once more.
+
+To go back to KlipperScreen:
+
+```bash
+sudo systemctl disable --now sailhand
+sudo systemctl enable --now KlipperScreen
+```
+
+**Remove it** if you no longer need it. KlipperScreen has no uninstall script of its own, but
+[KIAUH](https://github.com/dw-0/kiauh) can remove it: **Remove**, then **KlipperScreen**. This deletes the service,
+`~/KlipperScreen` with any changes of your own, and the entry in Moonraker's update manager.
 
 ## Release or pre-release
 

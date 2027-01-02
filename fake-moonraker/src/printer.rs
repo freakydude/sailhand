@@ -734,11 +734,12 @@ impl Printer {
 
     /// Happy Hare's pause after an MMU error: the print pauses and its dialog appears (`handle_mmu_error`).
     fn mmu_pause(&mut self, message: bool, extra_button: bool) -> Result<(), CommandError> {
-        if self.mmu.is_none() {
+        let Some(mmu) = &self.mmu else {
             return Err(CommandError::new("Unknown command:\"FAKE_MMU_PAUSE\""));
-        }
+        };
+        let notice = mmu.pause_notice(message, extra_button);
         self.pause_print()?;
-        self.responses.extend(crate::happy_hare::pause_notice(message, extra_button));
+        self.responses.extend(notice);
         Ok(())
     }
 
